@@ -51,10 +51,11 @@ final class PanoramaSceneView: SCNView {
     func configure(imagePath: String, motionEnabled: Bool) {
         if self.imagePath != imagePath, let image = LauncherImages.load(imagePath) {
             self.imagePath = imagePath
-            scene = LauncherPanoramaScene.make(image: image)
+            scene = LauncherPanoramaScene.make(image: image, motionEnabled: motionEnabled)
             pointOfView = scene?.rootNode.childNode(withName: "panorama-camera", recursively: false)
         }
         self.motionEnabled = motionEnabled
+        if let scene { LauncherPanoramaScene.setMotionEnabled(motionEnabled, in: scene) }
         updatePlayback()
     }
 

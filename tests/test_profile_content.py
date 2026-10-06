@@ -133,6 +133,32 @@ class ContentTests(unittest.TestCase):
 
 
 class ShortcutTests(unittest.TestCase):
+    def test_shortcut_keeps_launcher_art_and_icon(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            template = root / 'Template.app'
+            binary = template / 'Contents/MacOS/BedrockOnMacOS'
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b'executable-fixture')
+            resources = template / 'Contents/Resources'
+            resources.mkdir()
+            names = ('app-logo.png', 'minecraft-logo.svg', 'minecraft-preview.webp',
+                     'minecraft-block.png', 'worlds-block.png', 'launcher-default-background.png',
+                     'BedrockOnMacOS.icns')
+            for name in names:
+                (resources / name).write_bytes(name.encode())
+            (resources / 'Workspace.plist').write_bytes(plistlib.dumps({'Path': 'old workspace'}))
+            (resources / 'DirectLaunch.plist').write_bytes(plistlib.dumps({'profile': 'old profile'}))
+            destination = root / 'Minecraft.app'
+            with patch('launcher_shortcuts.subprocess.run'):
+                shortcuts.create_shortcut(template, destination, root / 'workspace', 'default', 'gamehub-x64', root / 'game', True)
+            for name in names:
+                self.assertEqual((destination / 'Contents/Resources' / name).read_bytes(), (resources / name).read_bytes())
+            info = plistlib.loads((destination / 'Contents/Info.plist').read_bytes())
+            self.assertEqual(info['CFBundleIconFile'], 'BedrockOnMacOS.icns')
+            self.assertEqual(plistlib.loads((destination / 'Contents/Resources/Workspace.plist').read_bytes())['Path'], str(root / 'workspace'))
+            self.assertEqual(plistlib.loads((destination / 'Contents/Resources/DirectLaunch.plist').read_bytes())['profile'], 'default')
+
     def test_shortcut_uses_plist_values_not_shell_text(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

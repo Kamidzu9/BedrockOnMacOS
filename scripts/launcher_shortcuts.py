@@ -20,6 +20,10 @@ def create_shortcut(template, destination, workspace, profile, engine, game, met
         contents = bundle / 'Contents'
         (contents / 'MacOS').mkdir(parents=True)
         (contents / 'Resources').mkdir()
+        resources = template / 'Contents/Resources'
+        if resources.is_dir():
+            shutil.copytree(resources, contents / 'Resources', dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns('Workspace.plist', 'DirectLaunch.plist'))
         shutil.copy2(binary, contents / 'MacOS/BedrockOnMacOS')
         helper = template / 'Contents/MacOS/BedrockCredentials'
         if helper.is_file():
@@ -30,6 +34,8 @@ def create_shortcut(template, destination, workspace, profile, engine, game, met
                 'CFBundleExecutable': 'BedrockOnMacOS', 'CFBundlePackageType': 'APPL',
                 'CFBundleShortVersionString': '0.3.0', 'CFBundleVersion': '3',
                 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
+        if (contents / 'Resources/BedrockOnMacOS.icns').is_file():
+            info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         (contents / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(workspace)}))
         config = {'profile': profile, 'engine': engine, 'gamePath': str(game), 'metalHUD': metal_hud,

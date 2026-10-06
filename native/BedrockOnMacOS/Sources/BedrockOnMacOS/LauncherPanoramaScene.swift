@@ -6,7 +6,7 @@ import SceneKit
 enum LauncherPanoramaScene {
     static let secondsPerTurn: TimeInterval = 240
 
-    static func make(image: NSImage) -> SCNScene {
+    static func make(image: NSImage, motionEnabled: Bool = true) -> SCNScene {
         let scene = SCNScene()
         scene.background.contents = image
         let camera = SCNNode()
@@ -17,10 +17,20 @@ enum LauncherPanoramaScene {
         camera.camera?.wantsHDR = false // The cached HDR source is already tone-mapped.
         camera.eulerAngles = SCNVector3(-0.04, Float.pi / 4, 0)
         scene.rootNode.addChildNode(camera)
-        let turn = SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: secondsPerTurn)
-        turn.timingMode = .linear
-        camera.runAction(.repeatForever(turn), forKey: "panorama-turn")
+        setMotionEnabled(motionEnabled, in: scene)
         return scene
     }
-}
 
+    static func setMotionEnabled(_ enabled: Bool, in scene: SCNScene) {
+        guard let camera = scene.rootNode.childNode(withName: "panorama-camera", recursively: false) else { return }
+        if enabled, camera.action(forKey: "panorama-turn") == nil {
+            let turn = SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: secondsPerTurn)
+            turn.timingMode = .linear
+            camera.runAction(.repeatForever(turn), forKey: "panorama-turn")
+        } else if !enabled, camera.action(forKey: "panorama-turn") != nil {
+            let angle = camera.presentation.eulerAngles
+            camera.removeAction(forKey: "panorama-turn")
+            camera.eulerAngles = angle
+        }
+    }
+}

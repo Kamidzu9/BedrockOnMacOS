@@ -41,7 +41,7 @@ subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle / 'Mac
 info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'BedrockOnMacOS',
         'CFBundleDisplayName': 'BedrockOnMacOS', 'CFBundleExecutable': 'BedrockOnMacOS',
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': '0.5.0',
-        'CFBundleVersion': '6', 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
+        'CFBundleVersion': '7', 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
 extensions = ('mcworld', 'mcpack', 'mcaddon', 'mctemplate', 'mcskin', 'bomprofile')
 identifiers = ['dev.bedrockonmacos.' + extension for extension in extensions]
 info['CFBundleDocumentTypes'] = [{'CFBundleTypeName': 'Minecraft content',

@@ -142,9 +142,12 @@ choices and account/world actions. Original profile and saved frame pacing were
 preserved. Recent Activity's empty state now gives a useful Play/Builds action.
 
 The background uses the selected build's six vanilla panorama faces, assembled
-off the UI thread and cached by build/source fingerprint. HDR faces are
-tone-mapped before projection; supported PNG faces are also handled. Scene
-changes crossfade and respect Reduce Motion. Missing, unsupported or corrupt
+off the UI thread into a full 2048×1024 spherical texture and cached by
+build/source fingerprint. A SceneKit skybox camera makes a continuous 360° turn
+over four minutes, capped at 30 FPS. HDR faces are tone-mapped before projection;
+supported PNG faces are also handled. Scene changes crossfade. Reduce Motion
+freezes the camera, and inactive/hidden/minimized windows pause rendering.
+Missing, unsupported or corrupt
 sources use the supplied default; prefix pack caches aren't assigned to builds
 without reliable provenance. Library cards continue using their key art.
 
@@ -153,3 +156,25 @@ fallbacks, cache reuse/invalidation/repair and the installed build; native
 Release build, strict ad-hoc signature verification and `git diff --check`.
 No new gameplay, online-service, sustained-performance or clean-Mac claim is
 made by these checks.
+
+## Supplied branding and panorama motion
+
+The app packages all five supplied assets, retaining the SVG wordmark as vector
+artwork. The green Apple mark is the rail logo and Finder/Dock app icon. Release
+and Preview wordmarks are centered on Builds library cards and installed-build
+tiles. Minecraft and Worlds use the supplied grass and blue/green blocks in
+dashboard cards, build/status metrics, and fallback/empty states.
+
+The first panorama implementation cached only a fixed camera view. It has been
+replaced with a full spherical texture and ongoing GPU camera motion. Swift
+source checks cover all six directions and the longitude seam; rendered-frame
+checks cover continued movement, a seamless full turn, and Reduce Motion with
+motion re-enable. Rendered views of the installed build confirm upright,
+continuous scene geometry. See `tests/panorama_motion_probe.swift` for the
+rendered-frame check, which requires macOS graphics access.
+
+Validation for this follow-up: 88 Python tests pass, including shortcut artwork
+and icon preservation; native Release build and strict signature verification
+pass. Isolated Builds previews show both Release and Preview wordmarks centered;
+dashboard and Worlds previews show the supplied block icons. All five bundled
+source assets decode natively, with their original file contents preserved.

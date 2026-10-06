@@ -34,6 +34,9 @@ struct BedrockOnMacOSApp: App {
 @MainActor
 final class LauncherDelegate: NSObject, NSApplicationDelegate {
     private var pendingURLs: [URL] = []
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.applicationIconImage = LauncherImages.asset(.appLogo)
+    }
     weak var model: LauncherModel? {
         didSet {
             if let model, !pendingURLs.isEmpty {

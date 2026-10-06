@@ -41,8 +41,33 @@ Updated 2026-10-06. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockO
   download choice and saved frame pacing were retained. No new game launch,
   account-binding mutation, or world mutation was performed.
 
+## Branding and continuous panorama follow-up — 2026-10-06
+
+Comparison with commit `a33533a` found two missing requirements: the supplied
+image replacements had not been packaged/wired in, and the panorama was a
+single fixed camera view rather than Minecraft's continually rotating scene.
+Both are now addressed in the working tree:
+
+- All five supplied assets are stored in the app's source Resources folder and
+  copied into the app bundle. `mcbemacos.png` supplies the rail mark and actual
+  Finder/Dock icon. The original Minecraft SVG and Preview WebP are centered
+  on Builds library cards and installed-build tiles, chosen by build edition.
+- The supplied grass-block icon replaces the generic cube beside Minecraft,
+  build status/metrics and empty-build states; the blue/green world block is
+  used beside Worlds and in world fallback/empty states. Saved world thumbnails
+  and library background artwork still come from real local data.
+- The panorama cache now retains the full 2048×1024 spherical environment.
+  A GPU-rendered skybox camera continually makes a slow 360° turn, while scene
+  changes retain the existing crossfade. Rendering is capped at 30 FPS and
+  pauses when the app is inactive, its window is hidden/minimized, or Reduce
+  Motion is enabled. The supplied static background remains the fallback.
+- Swift source/caching checks cover all six sphere directions and the wrap
+  seam, along with the existing source and cache cases. Rendered-frame checks
+  verify continued movement, a seamless full turn, and Reduce Motion stopping
+  and re-enabling movement. The installed build's rendered views were reviewed.
+
 Next substantial work remains the Xbox friends/session panel, graphics game
-comparisons, supplied branding assets, and the play/release validation below.
+comparisons, and the play/release validation below.
 The earlier instructions below are design context; the runtime/menu/activity/
 panorama implementation items above are now implemented.
 
@@ -65,8 +90,8 @@ Relevant code: `native/BedrockOnMacOS/Sources/BedrockOnMacOS/LauncherPages.swift
 ## Window background and build panoramas
 
 - The user supplied `https://i.redd.it/yryvxu5jjy9d1.png` as the default image under the app-wide blur. It has been downloaded to `native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources/launcher-default-background.png`, packaged by `scripts/build-native-app.py`, and wired as the current full-window default. The blur was eased slightly. Keep this image as the fallback when a build panorama cannot be extracted.
-- Next, extract/remake the in-game panorama for the selected installed Minecraft build and use it as the app background instead of reusing the build’s hashed key art. Current key art lookup in `LauncherImages.gameArtworkPath` remains useful for the library cards, but should not be the full-window background.
-- Make panorama changes fluid: crossfade between the old and new background when the selected build changes or a newly installed build’s panorama becomes available. Respect Reduce Motion and avoid blocking the UI while locating/assembling image assets.
+- Implemented: extract/remake the in-game panorama for the selected installed Minecraft build and use it as a continuously rotating app background instead of reusing the build’s hashed key art. Current key art lookup in `LauncherImages.gameArtworkPath` remains useful for the library cards.
+- Implemented: crossfade between scenes when the selected build changes or a newly installed build’s panorama becomes available; the panorama also moves continuously while the build stays selected. Respect Reduce Motion and assemble assets off the UI thread.
 - Installed data has six-face `textures/ui/panorama_0.png` … `panorama_5.png` assets in some resource-pack caches, and current build data also has `panoramahdr_*.hdr` assets. Investigate which source is stable and how to reconstruct/compose it into a suitable app image, and cache the result per build. Fall back to the downloaded default on missing or unsupported panorama data.
 
 ## Current state and preservation
@@ -74,9 +99,9 @@ Relevant code: `native/BedrockOnMacOS/Sources/BedrockOnMacOS/LauncherPages.swift
 - The native UI redesign spans Play, Builds, Worlds, Profiles, Accounts, Settings, and Activity, with shared styles, staged page entrance, artwork, and real local launcher data.
 - Xbox gamerpic resolution replaced generated fake skin faces. A readable selected classic skin is used when available; otherwise the real Xbox gamerpic is the fallback. The current selected Marketplace skin texture was not readable locally.
 - The 0.5.0 profile lifecycle includes archive/restore, recoverable profile removal, and backed-up in-place runtime repair. Xbox sign-in and one server join were confirmed; GameHub x64/Wine 11 with D3DMetal reached a singleplayer world with working input and Vibrant Visuals.
-- The last completed validation before this handoff: 80 Python tests passed, native Release build and strict ad-hoc signature verification passed, `git diff --check` passed, and all seven page layouts/states were reviewed. No new tests were run for this documentation-only handoff.
+- Latest validation: 88 Python tests pass, including shortcut resource/icon preservation. Native Release build and strict ad-hoc signature verification pass. Full-sphere/cache and rendered-motion Swift checks pass. Isolated Release/Preview Builds, dashboard and Worlds layouts were reviewed; all five packaged assets render natively. No new gameplay or online-service claim comes from this pass.
 - A local development preview is at `artifacts/BedrockOnMacOS.app`. It still depends on the checkout, prepared Python/backend modules, and installed GameHub Wine/GPTK runtime; it is not a standalone official release.
-- Work is uncommitted. `README.md`, `docs/ui-overhaul-readiness.md`, Swift sources, backend scripts, and picture tests/assets include the previous redesign work. Start the next chat by inspecting `git status`; preserve these changes and do not reset or overwrite them.
+- Baseline redesign/runtime work and the initial branding/rotation changes are committed through `9d4a3b7` (the HEAD advanced during this pass). Follow-up rendering tests, Reduce Motion improvements, shared state icons, shortcut resource packaging and updated documentation are currently uncommitted. Start the next chat by inspecting `git status`; preserve these changes and do not reset or overwrite them.
 
 ## Remaining work from the project roadmap
 
@@ -134,7 +159,8 @@ The user supplied additional art for a future launcher pass. Treat the annotated
 - `mcbemacos.png`: new app icon (the second image in the first group). Use it for the launcher/app identity in place of the current cube-like mark where appropriate. The first image in that group is only a placement reference.
 - `Minecraft_logo_2.svg`: supplied Minecraft wordmark/logo artwork. Preserve it as vector artwork and use only where the design calls for the full logo.
 - `Minecraft_Preview.webp`: Minecraft Preview build logo. Use it for Preview builds.
-- `minecrafticon.png`: Minecraft grass-block icon. Use for the Release build icon and replace the small generic block symbol beside “Minecraft” labels. Apply the same intentional icon treatment beside “Worlds”.
-- `minecraft-story-mode-block-in-agar-io-worldcraft-3d-build-craft-minecraft-f34363fafcc7f91119395782d845e350 (1).png`: alternate cube/build logo supplied for build artwork. On the large “Your Library” hero card, remove the current overlay logo and “Minecraft” text and center the chosen build logo prominently over the artwork. For installed build tiles, use the icon matching the edition (grass-block for Release, Preview wordmark for Preview).
+- `minecrafticon.png`: Minecraft grass-block icon. Replace the small generic block symbol beside “Minecraft” labels, build/status metrics and empty-build states.
+- `minecraft-story-mode-block-in-agar-io-worldcraft-3d-build-craft-minecraft-f34363fafcc7f91119395782d845e350 (1).png`: supplied blue/green Worlds block icon. Use beside Worlds and for world fallback/empty states.
+- Builds library cards and installed-build tiles use the matching centered wordmark: `Minecraft_logo_2.svg` for Release and `Minecraft_Preview.webp` for Preview. The Builds page removes the old separate cube + Minecraft text treatment; the dashboard's Minecraft/Worlds navigation cards retain their text with the supplied block icons, as shown in reference image 6.
 
-The screenshots numbered 3, 4, and 6 are layout references; do not add those screenshots to the app. The user’s grouping for 6–8 clarifies replacing the block logo next to Minecraft text and doing the same for Worlds. Preserve transparent edges where present and keep the launcher’s Bedrock on macOS identity. These Downloads paths are outside the repository; copy only the required art into the project’s resource tree when implementing.
+The screenshots numbered 3, 4, and 6 are layout references; do not add those screenshots to the app. Source art has now been copied from Downloads into the project Resources folder with transparent edges and SVG vectors preserved. The app builder packages every resource and generates a real `.icns` from the supplied app logo.

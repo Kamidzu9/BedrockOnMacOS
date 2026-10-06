@@ -295,7 +295,11 @@ struct LauncherMetric: View {
     var symbol = "cube"
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(LauncherTheme.mint)
+            Group {
+                if symbol == "cube" { LauncherAssetImage(.minecraftBlock).padding(5) }
+                else if symbol == "globe.americas" { LauncherAssetImage(.worldsBlock).padding(5) }
+                else { Image(systemName: symbol) }
+            }.font(.system(size: 17)).foregroundStyle(LauncherTheme.mint)
                 .frame(width: 32, height: 32).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title.uppercased()).font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
@@ -318,7 +322,11 @@ struct LauncherEmpty: View {
     let symbol: String
     var body: some View {
         VStack(spacing: 13) {
-            Image(systemName: symbol).font(.system(size: 29, weight: .light)).foregroundStyle(LauncherTheme.mint)
+            Group {
+                if symbol == "cube" { LauncherAssetImage(.minecraftBlock).padding(12) }
+                else if symbol == "globe.americas" { LauncherAssetImage(.worldsBlock).padding(12) }
+                else { Image(systemName: symbol) }
+            }.font(.system(size: 29, weight: .light)).foregroundStyle(LauncherTheme.mint)
                 .frame(width: 62, height: 62).background(LauncherTheme.surface, in: Circle())
             Text(title).font(.system(size: 16, weight: .bold))
             LauncherNote(message).multilineTextAlignment(.center).frame(maxWidth: 280)

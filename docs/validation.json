@@ -95,7 +95,7 @@
     "build": "0.5.0 native release build and ad-hoc signing passed; codesign --verify --deep --strict passed",
     "ui": "Live profile switching, empty/populated activity, FPS draft selection, catalogue keyboard selection and Escape dismissal checked. Profile-account, account-actions and world-actions menus opened. Lifecycle dialogs and actual direct shortcut launch remain unverified.",
     "catalogue": "real Release catalogue fetched and filtered successfully",
-    "backend_regression_checks": 87,
+    "backend_regression_checks": 88,
     "limitations": "Xbox sign-in and one server join owner-confirmed. Friends/Realms, new managed profile play, deeper content/shortcut UI, standalone packaging and remaining upstream features pending.",
     "ui_inspection_blocker": "Previous native-pipe failure no longer blocks this pass; periodic refresh can invalidate AX indices, handled using fresh observations.",
     "owner_validation": "Owner confirms native launcher starts Minecraft and reports all options seem to work; VSync override verified by HUD screenshot. Individual acquisition/auth options are not separately recorded.",
@@ -127,7 +127,8 @@
     "world_roundtrip": "Real My World backed up, restored into scratch profile, and re-exported; all 10 archive entries match byte-for-byte.",
     "shortcut": "Real Default direct-launch .app generated; ad-hoc signature verified; actual shortcut launch not yet exercised.",
     "runtime_graphics_settings": "Launcher selection restricted to GameHub x64. Separate per-profile D3DMetal choice carried through launch, shortcuts and archives. Legacy folders retained; old runtime preference requires explicit x64 selection. Installed DXVK/DXMT inspected, neither supplies D3D12; real-game backend comparison unperformed, alternatives disabled as unvalidated.",
-    "panorama": "PNG/HDR six-face discovery, HDR tone mapping, perspective projection, build/source cache, off-main-thread generation and Reduce Motion crossfade implemented. Missing/malformed/mismatched sources, cache reuse/invalidation/repair and installed build passed standalone Swift checks; generated image visually reviewed."
+    "panorama": "PNG/HDR six-face discovery, HDR tone mapping, full 2048x1024 spherical texture, build/source cache and off-main-thread generation. Continuous SceneKit skybox camera turn (240 seconds), 30 FPS cap, crossfade on scene changes, inactive/hidden/minimized pause, and Reduce Motion freeze/resume. Source/caching checks cover all six directions, 360-degree seam, malformed/mismatched sources, cache reuse/invalidation/repair, and the installed build. Rendered-frame checks pass ongoing movement, full-turn continuity and Reduce Motion; installed-build views visually reviewed.",
+    "branding": "All five supplied images are copied unchanged into source and app resources. Release SVG/Preview WebP wordmarks on installed-build tiles and centered Builds cards; grass-block and world-block icons in dashboard, metrics and empty/fallback states. Green Apple logo on rail; generated ICNS plus applicationIconImage for Finder/Dock."
   },
   "xbox_auth": {
     "launcher_authorization": "owner confirms gamertag appears; non-secret status linked/prepared true",
