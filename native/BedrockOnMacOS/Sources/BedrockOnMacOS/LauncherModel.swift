@@ -50,6 +50,7 @@ struct SavedXboxAccount: Codable, Identifiable {
     let gamertag: String?
     let prepared: Bool
     let store: StoreStatus
+    var avatarPath: String? = nil
     var name: String { gamertag ?? "Microsoft account" }
 }
 struct XboxEvent: Decodable {
@@ -68,6 +69,7 @@ struct BackendStatus: Codable {
     let removedProfiles: [RemovedProfile]
     let selectedProfile: String
     let contentPath: String?
+    let skinPath: String?
     let worlds: [SavedWorld]
     let xbox: XboxAccount
     let accounts: [SavedXboxAccount]
@@ -79,6 +81,7 @@ struct BackendStatus: Codable {
 
 @MainActor
 final class LauncherModel: ObservableObject {
+    private let preview: Bool
     @Published var workspace: String
     @Published var installed: [InstalledBuild] = []
     @Published var catalogue: [CatalogueBuild] = []
@@ -87,7 +90,15 @@ final class LauncherModel: ObservableObject {
     @Published var removedProfiles: [RemovedProfile] = []
     @Published var worlds: [SavedWorld] = []
     @Published var contentPath: String?
-    @Published var selectedProfileID: String { didSet { UserDefaults.standard.set(selectedProfileID, forKey: "profile") } }
+    @Published var skinPath: String?
+    private var picturesLoading = false
+    private var attemptedPictures = Set<String>()
+    var playerImagePath: String? {
+        if let skinPath, LauncherImages.load(skinPath, skin: true) != nil { return skinPath }
+        return accounts.first { $0.id == effectiveAccountID }?.avatarPath
+    }
+    var showingSkin: Bool { skinPath != nil && playerImagePath == skinPath }
+    @Published var selectedProfileID: String { didSet { if !preview { UserDefaults.standard.set(selectedProfileID, forKey: "profile") } } }
     @Published var xbox = XboxAccount(linked: false, gamertag: nil, prepared: false)
     @Published var accounts: [SavedXboxAccount] = []
     @Published var globalAccountID = "offline"
@@ -106,8 +117,8 @@ final class LauncherModel: ObservableObject {
     private var attemptedDirectLaunch = false
     @Published var edition = "release"
     @Published var downloadVersion = "latest"
-    @Published var engine: String { didSet { UserDefaults.standard.set(engine, forKey: "engine") } }
-    @Published var metalHUD: Bool { didSet { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } }
+    @Published var engine: String { didSet { if !preview { UserDefaults.standard.set(engine, forKey: "engine") } } }
+    @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
     @Published var running = false
     @Published var busy = false
     @Published var loadingCatalogue = false
@@ -129,7 +140,8 @@ final class LauncherModel: ObservableObject {
         return workspace + "/artifacts/" + name
     }
 
-    init() {
+    init(preview: Bool = false) {
+        self.preview = preview
         let saved = UserDefaults.standard.string(forKey: "workspace")
         let bundled = Bundle.main.url(forResource: "Workspace", withExtension: "plist")
             .flatMap { NSDictionary(contentsOf: $0) }?["Path"] as? String
@@ -142,6 +154,7 @@ final class LauncherModel: ObservableObject {
         engine = direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? "gamehub-x64"
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         selectedPath = direct?["gamePath"] as? String ?? ""
+        guard !preview else { return }
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
@@ -190,7 +203,7 @@ final class LauncherModel: ObservableObject {
     }
 
     func refresh() async {
-        guard !busy else { return }
+        guard !preview, !busy else { return }
         let requestedProfile = selectedProfileID
         let requestedEngine = engine
         do {
@@ -206,6 +219,7 @@ final class LauncherModel: ObservableObject {
             profileAccountChoice = result.profileAccount
             store = result.store
             contentPath = result.contentPath
+            skinPath = result.skinPath
             installed = result.installed
             running = result.running
             videoAvailable = result.graphics.available
@@ -225,6 +239,28 @@ final class LauncherModel: ObservableObject {
             if status != "Backend unavailable" { self.error = error.localizedDescription }
             status = "Backend unavailable"
         }
+    }
+
+    func refreshAccountPictures(force: Bool = false, accountID: String? = nil) async {
+        guard !preview, !picturesLoading else { return }
+        let pending = accounts.filter { account in
+            account.linked && (accountID == nil || account.id == accountID) &&
+                (force || (account.avatarPath == nil && !attemptedPictures.contains(account.id)))
+        }
+        guard !pending.isEmpty else { return }
+        picturesLoading = true
+        defer { picturesLoading = false }
+        for account in pending {
+            attemptedPictures.insert(account.id)
+            var arguments = ["account-picture", "--account", account.id]
+            if force { arguments.append("--force") }
+            struct PictureResult: Decodable { let available: Bool }
+            // Pictures are optional. No Keychain access, credential refresh, or
+            // user-facing alert is triggered by a missing/expired cached token.
+            let result = try? await request(arguments, as: PictureResult.self)
+            if force { xboxMessage = result?.available == true ? "Xbox gamerpic refreshed." : "Gamerpic unavailable. Refresh Xbox sign-in and try again." }
+        }
+        await refresh()
     }
 
     func refreshCatalogue() {
@@ -388,8 +424,18 @@ final class LauncherModel: ObservableObject {
     func switchProfile(_ identifier: String) {
         guard canOperate, profiles.contains(where: { $0.id == identifier }) else { return }
         selectedProfileID = identifier
-        worlds = []; contentPath = nil; videoAvailable = false
+        worlds = []; contentPath = nil; skinPath = nil; videoAvailable = false
         xbox = XboxAccount(linked: false, gamertag: nil, prepared: false); xboxMessage = ""
+        effectiveAccountID = nil
+        store = StoreStatus(saved: false, available: false)
+        status = "Checking profile…"
+        Task { await refresh() }
+    }
+    func switchRuntime(_ identifier: String) {
+        guard canOperate, ["gamehub-x64", "gamehub-fex", "gamehub-10"].contains(identifier), engine != identifier else { return }
+        engine = identifier
+        worlds = []; contentPath = nil; skinPath = nil; videoAvailable = false
+        status = "Checking runtime…"
         Task { await refresh() }
     }
     func createProfile(name: String) {

@@ -79,3 +79,38 @@ shipping a standalone release, close these concrete gaps:
 The UI overhaul can proceed against the lifecycle contract above. It should
 preserve the existing operation/credential boundaries and make the remaining
 capability limits clear without implying completed validation.
+
+## Native reference redesign
+
+All seven pages now share the reference's hero spacing, title scale, icon rails,
+blurred scene, black outer frames, nested cards and mint actions. Builds and
+Worlds use artwork cards; Profiles and Accounts use player tiles; Settings
+uses runtime and performance widgets; Activity pairs a console with session
+widgets. Menus, fields and empty/sign-in states use the same design. Page content
+enters in stages while the rails remain fixed, respecting Reduce Motion.
+
+Data remains connected to installed builds, profiles, accounts, saved worlds
+and live output. The dashboard graph counts each world's most recent save over
+the past seven days; it is not playtime or a full save history. No sample social
+sessions, server history or achievements are presented. Figma's export is
+disabled, so the visual layout is reconstructed. Installed Minecraft artwork
+and world thumbnails are read locally, with code-drawn artwork as a fallback.
+
+Portraits no longer use generated skin faces. The backend resolves the exact
+selected classic skin from readable local packs for the effective account.
+Character Creator and encrypted Marketplace textures are not extracted. The
+fallback is the Xbox account's real gamerpic, then a neutral initial. Gamertag
+and image paths are the only picture data sent to Swift; Xbox bearer tokens
+stay in the backend. Gamerpics are cached per account and bound to XUID, with
+bounded image downloads and Microsoft image hosts. Status remains metadata-only
+and does not read tokens, contact Xbox or prompt Keychain for pictures. Sign-in
+can refresh the picture; the explicit picture command only uses cached tokens.
+
+Validation: Swift release build, strict ad-hoc signature verification, all
+launcher/account/picture backend tests, static renders of all seven pages at
+1280×760 and 960×660, and populated/empty state review. Live navigation and
+profile/graphics menus were checked without changing saved settings or launching
+Minecraft. The signed-in account's gamerpic was retrieved successfully from
+Xbox and observed in Accounts and the profile rail. Its selected Marketplace
+skin ID exists locally, but its readable texture was unavailable, so the real
+gamerpic is used.

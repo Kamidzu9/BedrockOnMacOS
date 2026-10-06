@@ -1,0 +1,365 @@
+import SwiftUI
+
+enum LauncherTheme {
+    static let mint = Color(red: 0.80, green: 0.91, blue: 0.88)
+    static let surface = Color(red: 0.066, green: 0.064, blue: 0.070)
+    static let muted = Color(red: 0.58, green: 0.58, blue: 0.60)
+    static let sand = Color(red: 0.75, green: 0.56, blue: 0.44)
+    static let blue = Color(red: 0.26, green: 0.29, blue: 0.94)
+}
+
+struct LauncherButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .foregroundStyle(enabled ? LauncherTheme.mint : LauncherTheme.muted)
+            .background(configuration.isPressed ? LauncherTheme.mint.opacity(0.18) : .white.opacity(0.06), in: Capsule())
+            .opacity(enabled ? 1 : 0.5)
+    }
+}
+
+struct MintButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .heavy))
+            .foregroundStyle(Color.black)
+            .padding(.horizontal, 20).padding(.vertical, 9)
+            .background(LauncherTheme.mint.opacity(hovered ? 1 : 0.95), in: Capsule())
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .opacity(enabled ? 1 : 0.42)
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+struct RailButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(hovered && enabled ? 0.1 : 0)
+            .scaleEffect(reduceMotion ? 1 : configuration.isPressed ? 0.93 : hovered ? 1.06 : 1)
+            .opacity(enabled ? 1 : 0.45)
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+struct DashboardSection<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 14, weight: .heavy)).tracking(1.5)
+                .foregroundStyle(LauncherTheme.muted)
+            content
+        }
+    }
+}
+
+struct DashboardFrame<Content: View>: View {
+    var padding: CGFloat = 10
+    @ViewBuilder var content: Content
+    var body: some View {
+        content.padding(padding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(.black, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+    }
+}
+
+// The reference's defocused scene, using installed Minecraft artwork when
+// available and a resolution-independent violet/grey fallback.
+struct LauncherBackdrop: View {
+    var imagePath: String? = nil
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color(red: 0.09, green: 0.09, blue: 0.12)
+                Canvas { context, size in
+                    let lights: [(Double, Double, Double, Double, Color)] = [
+                        (0.20, -0.17, 0.65, 0.34, Color(red: 0.91, green: 0.93, blue: 0.97)),
+                        (0.34, -0.02, 0.30, 0.22, Color(red: 0.60, green: 0.62, blue: 0.72)),
+                        (0.64, -0.07, 0.55, 0.30, Color(red: 0.30, green: 0.25, blue: 0.40)),
+                        (0.81, -0.04, 0.16, 0.17, Color(red: 0.53, green: 0.42, blue: 0.62)),
+                        (0.99, 0.27, 0.39, 0.39, Color(red: 0.43, green: 0.43, blue: 0.43)),
+                        (0.27, 0.31, 0.24, 0.26, Color(red: 0.37, green: 0.38, blue: 0.40)),
+                        (0.17, 0.66, 0.39, 0.24, Color(red: 0.09, green: 0.14, blue: 0.12))
+                    ]
+                    for (x, y, w, h, color) in lights {
+                        let rect = CGRect(x: size.width * x - size.width * w / 2,
+                                          y: size.height * y, width: size.width * w, height: size.height * h)
+                        context.fill(Path(ellipseIn: rect), with: .color(color))
+                    }
+                    var ribbon = Path()
+                    ribbon.move(to: CGPoint(x: size.width * 0.17, y: size.height * 0.20))
+                    ribbon.addCurve(to: CGPoint(x: size.width * 0.34, y: size.height * 0.49),
+                                    control1: CGPoint(x: size.width * 0.47, y: size.height * 0.09),
+                                    control2: CGPoint(x: size.width * 0.04, y: size.height * 0.30))
+                    context.stroke(ribbon, with: .color(.white.opacity(0.35)), lineWidth: size.width * 0.048)
+                }.blur(radius: geometry.size.width * 0.033)
+                if let imagePath, let image = LauncherImages.load(imagePath) {
+                    Image(nsImage: image).resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                        .blur(radius: geometry.size.width * 0.028).opacity(0.78)
+                    Color(red: 0.17, green: 0.13, blue: 0.24).opacity(0.12)
+                }
+                LinearGradient(stops: [.init(color: .black.opacity(0.03), location: 0),
+                                       .init(color: .black.opacity(0.32), location: 0.24),
+                                       .init(color: .black.opacity(0.69), location: 0.70),
+                                       .init(color: .black.opacity(0.96), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }.accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
+struct BedrockMark: View {
+    var body: some View {
+        Image(systemName: "cube.transparent.fill").resizable().scaledToFit()
+            .shadow(color: .black.opacity(0.30), radius: 2, y: 2)
+    }
+}
+
+struct BlockLandscape: View {
+    var violet = false
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                Gradient(colors: violet ? [LauncherTheme.blue, Color(red: 0.32, green: 0.23, blue: 0.67)] :
+                            [Color(red: 0.14, green: 0.24, blue: 0.25), Color(red: 0.025, green: 0.055, blue: 0.06)]),
+                startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
+            let unit = size.width / 14
+            for row in 0..<5 {
+                for column in 0..<16 {
+                    let x = CGFloat(column - row) * unit + size.width * 0.25
+                    let y = CGFloat(column + row) * unit * 0.36 + size.height * 0.40
+                    let height = CGFloat((column * 13 + row * 7) % 4 + 1) * unit * 0.45
+                    var top = Path()
+                    top.addLines([CGPoint(x: x, y: y - height), CGPoint(x: x + unit, y: y - height + unit * 0.36),
+                                  CGPoint(x: x, y: y - height + unit * 0.72), CGPoint(x: x - unit, y: y - height + unit * 0.36)])
+                    top.closeSubpath()
+                    var left = Path()
+                    left.addLines([CGPoint(x: x - unit, y: y - height + unit * 0.36), CGPoint(x: x, y: y - height + unit * 0.72),
+                                   CGPoint(x: x, y: y + unit * 0.72), CGPoint(x: x - unit, y: y + unit * 0.36)])
+                    left.closeSubpath()
+                    var right = Path()
+                    right.addLines([CGPoint(x: x + unit, y: y - height + unit * 0.36), CGPoint(x: x, y: y - height + unit * 0.72),
+                                    CGPoint(x: x, y: y + unit * 0.72), CGPoint(x: x + unit, y: y + unit * 0.36)])
+                    right.closeSubpath()
+                    context.fill(left, with: .color(violet ? Color(red: 0.24, green: 0.27, blue: 0.76) : Color(red: 0.10, green: 0.20, blue: 0.15)))
+                    context.fill(right, with: .color(violet ? Color(red: 0.19, green: 0.19, blue: 0.57) : Color(red: 0.07, green: 0.12, blue: 0.11)))
+                    context.fill(top, with: .color(violet ? Color(red: 0.40, green: 0.43, blue: 0.97) : Color(red: 0.27, green: 0.39, blue: 0.27)))
+                    context.stroke(top, with: .color(.white.opacity(0.05)), lineWidth: 0.5)
+                }
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+struct LauncherPageShell<Actions: View, Content: View>: View {
+    @EnvironmentObject private var model: LauncherModel
+    let title: String
+    let subtitle: String
+    @ViewBuilder var actions: Actions
+    @ViewBuilder var content: Content
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                LauncherStatus().padding(.top, 26)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(title).font(.system(size: 42, weight: .bold)).tracking(-0.9)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    HStack(spacing: 16) {
+                        actions
+                        Text(subtitle).font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(LauncherTheme.muted).lineLimit(2)
+                        Spacer(minLength: 0)
+                    }.frame(minHeight: 38)
+                }.padding(.top, 30).launcherEntrance(delay: 0)
+                content.padding(.top, 38).launcherEntrance(delay: 0.07)
+                HStack {
+                    Text("BEDROCK ON MACOS").tracking(1.8)
+                    Spacer()
+                    Text("DEVELOPMENT PREVIEW · 0.5.0")
+                }.font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted.opacity(0.65))
+                    .padding(.top, 24)
+            }.padding(.horizontal, 40).padding(.bottom, 24)
+        }.scrollIndicators(.hidden)
+    }
+}
+
+struct LauncherStatus: View {
+    @EnvironmentObject private var model: LauncherModel
+    var body: some View {
+        HStack(spacing: 10) {
+            Spacer()
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(model.running ? "MINECRAFT · IN GAME" : model.busy ? "LAUNCHER · WORKING" : "BEDROCK · LAUNCHER")
+                    .font(.system(size: 9, weight: .heavy))
+                Text(model.status.uppercased()).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
+            }
+            Image(systemName: model.busy ? "ellipsis" : "cube.fill")
+                .font(.system(size: 17, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                .frame(width: 28, height: 28).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 9))
+                .padding(5).background(.black, in: RoundedRectangle(cornerRadius: 13))
+        }.frame(height: 38)
+    }
+}
+
+struct LauncherPanel<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        DashboardSection(title: title) {
+            VStack(alignment: .leading, spacing: 16) { content }
+                .font(.system(size: 11, weight: .medium))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                .padding(10).background(.black, in: RoundedRectangle(cornerRadius: 28))
+                .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.07)))
+        }
+    }
+}
+
+struct LauncherColumns<Main: View, Aside: View>: View {
+    @ViewBuilder var main: Main
+    @ViewBuilder var aside: Aside
+    var body: some View {
+        LauncherColumnsLayout {
+            main
+            aside
+        }
+    }
+}
+
+private struct LauncherColumnsLayout: Layout {
+    private func widths(_ proposal: ProposedViewSize) -> (CGFloat, CGFloat) {
+        let total = proposal.width ?? 1000
+        let aside = min(330, max(220, (total - 20) * 0.35))
+        return (max(0, total - aside - 20), aside)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (main, aside) = widths(proposal)
+        let mainSize = subviews[0].sizeThatFits(ProposedViewSize(width: main, height: nil))
+        let asideSize = subviews[1].sizeThatFits(ProposedViewSize(width: aside, height: nil))
+        return CGSize(width: main + aside + 20, height: max(mainSize.height, asideSize.height))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (main, aside) = widths(ProposedViewSize(width: bounds.width, height: nil))
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: main, height: nil))
+        subviews[1].place(at: CGPoint(x: bounds.minX + main + 20, y: bounds.minY), proposal: ProposedViewSize(width: aside, height: nil))
+    }
+}
+
+struct LauncherTile<Content: View>: View {
+    var selected = false
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 19))
+            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(selected ? LauncherTheme.mint.opacity(0.45) : .clear))
+    }
+}
+
+struct LauncherMetric: View {
+    let title: String
+    let value: String
+    var symbol = "cube"
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(LauncherTheme.mint)
+                .frame(width: 32, height: 32).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title.uppercased()).font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+                Text(value).font(.system(size: 11, weight: .semibold)).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }.accessibilityElement(children: .combine)
+    }
+}
+
+struct LauncherNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).fixedSize(horizontal: false, vertical: true).lineSpacing(3) }
+}
+
+struct LauncherEmpty: View {
+    let title: String
+    let message: String
+    let symbol: String
+    var body: some View {
+        VStack(spacing: 13) {
+            Image(systemName: symbol).font(.system(size: 29, weight: .light)).foregroundStyle(LauncherTheme.mint)
+                .frame(width: 62, height: 62).background(LauncherTheme.surface, in: Circle())
+            Text(title).font(.system(size: 16, weight: .bold))
+            LauncherNote(message).multilineTextAlignment(.center).frame(maxWidth: 280)
+        }.frame(maxWidth: .infinity).padding(.vertical, 42)
+    }
+}
+
+struct LauncherMenu<Content: View>: View {
+    let title: String
+    let value: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title.uppercased()).font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+            HStack {
+                Text(value).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
+            }.padding(12).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    Menu { content } label: { Text(" ").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                        .accessibilityLabel(title.isEmpty ? value : title + ": " + value)
+                }
+        }
+    }
+}
+
+struct LauncherField: View {
+    let placeholder: String
+    @Binding var text: String
+    var body: some View {
+        TextField(placeholder, text: $text).textFieldStyle(.plain).font(.system(size: 11))
+            .padding(12).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+struct LauncherChoice: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 9, weight: .heavy)).frame(maxWidth: .infinity)
+                .padding(.vertical, 10).foregroundStyle(selected ? Color.black : LauncherTheme.muted)
+                .background(selected ? LauncherTheme.mint : .white.opacity(0.04), in: Capsule())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct LauncherEntrance: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    let delay: Double
+    func body(content: Content) -> some View {
+        content.opacity(entered || reduceMotion ? 1 : 0)
+            .offset(y: entered || reduceMotion ? 0 : 16)
+            .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.36).delay(delay)) { entered = true } }
+    }
+}
+extension View {
+    func launcherEntrance(delay: Double = 0) -> some View { modifier(LauncherEntrance(delay: delay)) }
+}

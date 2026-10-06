@@ -21,6 +21,7 @@ from offline_registry import reg_delete, reg_dword, reg_sz, update_prefix_regist
 import xbox_preauth as preauth
 from threading_runtime import verify_delegate
 import launcher_accounts as accounts
+import launcher_pictures as pictures
 
 CLIENT = '0000000048183522'  # Exact client expected by pinned WineGDK XUser.c.
 SCOPE = 'service::user.auth.xboxlive.com::MBI_SSL'
@@ -175,6 +176,7 @@ def prepare_tokens(profile, refresh, access=None, emit=lambda event: None):
     atomic_json(folder / 'account.json', {'linked': True, 'prepared': True,
                                         'gamertag': payload.get('xbl_gamertag'),
                                         'xuid': payload.get('xbl_xuid')})
+    pictures.fetch_gamerpic(folder, payload)
     emit({'type': 'ready', 'message': 'Xbox credentials prepared.',
           'gamertag': payload.get('xbl_gamertag'),
                                         'xuid': payload.get('xbl_xuid')})

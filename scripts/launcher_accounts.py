@@ -7,6 +7,7 @@ import json
 import os
 import uuid
 from launcher_profiles import DATA, atomic_json, find_profile, profiles
+from launcher_pictures import cached_gamerpic
 
 
 def valid_id(value):
@@ -32,7 +33,8 @@ def metadata(identifier):
         return {'linked': record.get('linked') is True,
                 'prepared': record.get('prepared') is True,
                 'gamertag': tag if isinstance(tag, str) and len(tag) <= 64 else None,
-                'xuid': xuid if isinstance(xuid, str) and xuid.isdigit() and len(xuid) <= 20 else None}
+                'xuid': xuid if isinstance(xuid, str) and xuid.isdigit() and len(xuid) <= 20 else None,
+                'avatarPath': cached_gamerpic(path.parent, record.get('linked') is True, xuid)}
     except (OSError, ValueError, TypeError, AttributeError):
         return {'linked': False, 'prepared': False, 'gamertag': None, 'xuid': None}
 

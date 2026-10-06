@@ -146,9 +146,15 @@ by Git; scripts/prepare-sources.py --gdk recreates the pinned modules.
 
 Open native/BedrockOnMacOS/Package.swift in Xcode to edit the native app. The
 build script honors the selected Xcode, explicitly resolves its macOS SDK,
-and ad-hoc signs a local development app. macOS 14+ is targeted; native
-Liquid Glass controls are used on macOS 26. The installed SDK must support
-those APIs (Xcode 26+).
+and ad-hoc signs a local development app. macOS 14+ is targeted. The launcher
+uses the Sense reference's visual language throughout all seven native SwiftUI
+pages: a blurred backdrop, compact icon rails, nested black cards, mint controls,
+and staged page transitions. Cards show real installed builds, saved worlds,
+the active profile and account. Installed Minecraft artwork and world thumbnails
+are loaded locally when available. Account portraits use the selected readable
+classic skin or a cached Xbox gamerpic, with a neutral initial as the fallback.
+Use the rail tooltips or Command–1 through Command–7 to navigate. Window
+content scrolls at smaller sizes, and motion respects Reduce Motion.
 
 The 0.5.0 preview detects the existing licensed build and connects Play, Microsoft
 Store sign-in, Release/Preview acquisition, build-catalogue selection,
@@ -159,6 +165,14 @@ live in ~/Library/Application Support/BedrockOnMacOS. Prepare runtime installs
 the licensed game’s bundled GameInput MSI into a fresh profile. Profiles
 inherit the selected account’s Store sign-in for licensed launch. Acquisition remains through your Microsoft license.
 Historical builds use BedrockOnLinux's indexed official-CDN validation.
+
+Xbox gamerpics are retrieved from Microsoft's profile service during sign-in,
+once for a missing picture when opening the launcher/Accounts, or through
+Accounts → account menu → Refresh gamerpic. Picture loading uses the existing
+Xbox cache without triggering Keychain or refreshing credentials during status
+polling. An expired token requires Refresh Xbox sign-in. Local classic-skin
+lookup matches the account's options, selected pack UUID and skin name; encrypted
+Marketplace packs and Character Creator appearances fall back to the gamerpic.
 
 Accounts provides **Xbox online sign-in**, separate from Store sign-in.
 Complete the Microsoft device code in your browser. The saved account's refresh

@@ -21,6 +21,7 @@ from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_accounts as accounts
 import launcher_profile_lifecycle as lifecycle
+import launcher_pictures as pictures
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
@@ -152,6 +153,9 @@ def main():
     for name in ('account-select', 'profile-account', 'xbox-login', 'xbox-logout', 'account-store-login'):
         command = commands.add_parser(name)
         command.add_argument('--account', required=True)
+    picture = commands.add_parser('account-picture')
+    picture.add_argument('--account', required=True)
+    picture.add_argument('--force', action='store_true')
     create = commands.add_parser('profile-create')
     create.add_argument('--name', required=True)
     rename = commands.add_parser('profile-rename')
@@ -201,12 +205,20 @@ def main():
             content_path = str(active_content(prefix))
         except RuntimeError:
             content_path = None
-        print(json.dumps({'installed': installed_games(), 'running': game_running(),
+        account_state = accounts.status(args.profile)
+        games = installed_games()
+        skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
+        print(json.dumps({'installed': games, 'running': game_running(),
                           'graphics': read_graphics(prefix), 'prefix': str(prefix),
                           'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
                           'removedProfiles': lifecycle.removed_profiles(),
                           'selectedProfile': args.profile, 'contentPath': content_path,
-                          'worlds': worlds(prefix), **accounts.status(args.profile)}))
+                          'worlds': worlds(prefix), 'skinPath': skin, **account_state}))
+    elif args.command == 'account-picture':
+        accounts.find_account(args.account)
+        folder = xbox.account_folder(args.account)
+        payload = xbox.preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
+        print(json.dumps({'available': pictures.fetch_gamerpic(folder, payload or {}, force=args.force)}))
     elif args.command == 'catalogue':
         print(json.dumps(catalogue(args.edition)))
     elif args.command == 'worlds':

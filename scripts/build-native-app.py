@@ -22,6 +22,8 @@ bundle = ROOT / 'artifacts/BedrockOnMacOS.app/Contents'
 (bundle / 'Resources').mkdir(exist_ok=True)
 shutil.copy2(scratch / 'release/BedrockOnMacOS', bundle / 'MacOS/BedrockOnMacOS')
 shutil.copy2(scratch / 'release/BedrockCredentials', bundle / 'MacOS/BedrockCredentials')
+shutil.copy2(package / 'Sources/BedrockOnMacOS/Resources/launcher-default-background.png',
+             bundle / 'Resources/launcher-default-background.png')
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle / 'MacOS/BedrockCredentials')], check=True)
 info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'BedrockOnMacOS',
         'CFBundleDisplayName': 'BedrockOnMacOS', 'CFBundleExecutable': 'BedrockOnMacOS',

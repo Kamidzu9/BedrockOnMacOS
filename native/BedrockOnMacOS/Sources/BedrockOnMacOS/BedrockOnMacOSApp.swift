@@ -5,16 +5,24 @@ import SwiftUI
 struct BedrockOnMacOSApp: App {
     @NSApplicationDelegateAdaptor(LauncherDelegate.self) private var delegate
     @StateObject private var model = LauncherModel()
+    @FocusedValue(\.launcherNavigation) private var navigate
     var body: some Scene {
         WindowGroup {
             LauncherView().environmentObject(model)
                 .frame(minWidth: 960, minHeight: 660)
                 .onAppear { delegate.model = model; NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
         }
-        .defaultSize(width: 1080, height: 760)
+        .defaultSize(width: 1280, height: 760)
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandMenu("Navigate") {
+                ForEach(Array(LauncherPage.allCases.enumerated()), id: \.element.id) { index, page in
+                    Button(page.rawValue) { navigate?(page) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                        .disabled(navigate == nil)
+                }
+            }
             CommandMenu("Minecraft") {
                 Button("Play", action: model.play).keyboardShortcut("p").disabled(!model.canOperate || model.selectedBuild == nil)
                 Button("Open Game Folder") { if let build = model.selectedBuild { model.reveal(build.path) } }

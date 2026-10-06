@@ -1,0 +1,100 @@
+import AppKit
+import ImageIO
+import SwiftUI
+
+// Bounded local image cache. The view never handles Xbox tokens or downloads.
+enum LauncherImages {
+    private static let cache: NSCache<NSString, NSImage> = {
+        let value = NSCache<NSString, NSImage>(); value.countLimit = 64
+        value.totalCostLimit = 48 * 1024 * 1024; return value
+    }()
+    private static let artworkPaths = NSCache<NSString, NSString>()
+    static var defaultBackgroundPath: String? {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("launcher-default-background.png"),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url.path
+    }
+    static func gameArtworkPath(_ buildPath: String) -> String? {
+        if let cached = artworkPaths.object(forKey: buildPath as NSString) { return cached as String }
+        let directory = URL(fileURLWithPath: buildPath).appendingPathComponent("data/gui/dist/hbui/assets")
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path),
+              let name = files.sorted().first(where: { $0.hasPrefix("background-main-") && $0.hasSuffix(".png") }) else { return nil }
+        let path = directory.appendingPathComponent(name).path
+        artworkPaths.setObject(path as NSString, forKey: buildPath as NSString)
+        return path
+    }
+    static func load(_ path: String, skin: Bool = false) -> NSImage? {
+        let url = URL(fileURLWithPath: path)
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let bytes = attributes[.size] as? NSNumber, bytes.intValue > 0, bytes.intValue <= 4 * 1024 * 1024 else { return nil }
+        let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+        let key = "\(path):\(modified):\(bytes):\(skin)" as NSString
+        if let image = cache.object(forKey: key) { return image }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int,
+              let height = info[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, width <= 4096, height <= 4096,
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let display: CGImage
+        if skin {
+            guard [64, 128, 256].contains(width), height == width || height == width / 2 else { return nil }
+            let unit = width / 8
+            guard let face = cgImage.cropping(to: CGRect(x: unit, y: unit, width: unit, height: unit)),
+                  let overlay = cgImage.cropping(to: CGRect(x: unit * 5, y: unit, width: unit, height: unit)),
+                  let context = CGContext(data: nil, width: unit, height: unit, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            let rect = CGRect(x: 0, y: 0, width: unit, height: unit)
+            context.draw(face, in: rect)
+            context.draw(overlay, in: rect)
+            guard let composed = context.makeImage() else { return nil }
+            display = composed
+        } else { display = cgImage }
+        let image = NSImage(cgImage: display, size: NSSize(width: display.width, height: display.height))
+        cache.setObject(image, forKey: key, cost: display.width * display.height * 4)
+        return image
+    }
+}
+
+struct PlayerPortrait: View {
+    let name: String
+    var imagePath: String? = nil
+    var skin = false
+    var size: CGFloat = 40
+    var online = false
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                Circle().fill(LauncherTheme.surface)
+                if let path = imagePath, let image = LauncherImages.load(path, skin: skin) {
+                    Image(nsImage: image).resizable().interpolation(skin ? .none : .high).scaledToFill()
+                } else {
+                    Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.34, weight: .heavy))
+                        .foregroundStyle(LauncherTheme.mint.opacity(0.8))
+                }
+            }.frame(width: size * 0.77, height: size * 0.77).clipShape(Circle()).padding(size * 0.115)
+                .background(.black, in: Circle())
+            if online {
+                Circle().fill(LauncherTheme.mint).frame(width: size * 0.14, height: size * 0.14)
+                    .overlay(Circle().stroke(.black, lineWidth: 1.5)).offset(x: -size * 0.12, y: -size * 0.12)
+            }
+        }.frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+struct MinecraftArtwork: View {
+    var buildPath: String? = nil
+    var violet = false
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                if let buildPath, let path = LauncherImages.gameArtworkPath(buildPath), let image = LauncherImages.load(path) {
+                    Image(nsImage: image).resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                    (violet ? LauncherTheme.blue : Color.black).opacity(violet ? 0.48 : 0.22)
+                } else { BlockLandscape(violet: violet) }
+            }
+        }.accessibilityHidden(true)
+    }
+}
