@@ -4,7 +4,7 @@ struct BedrockDashboard: View {
     @EnvironmentObject private var model: LauncherModel
     let navigate: (LauncherPage) -> Void
     private var runtimeName: String {
-        model.engine == "gamehub-x64" ? "WINE 11 · ROSETTA" : model.engine == "gamehub-fex" ? "ARM64EC · FEX" : "WINE 10"
+        model.supportedRuntime ? "WINE 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
     }
     private var recentWorlds: [SavedWorld] { model.worlds.sorted { $0.modified > $1.modified } }
 
@@ -152,8 +152,8 @@ struct BedrockDashboard: View {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("SELECTED PROFILE").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
-                    LauncherMenu(title: "", value: model.selectedProfile?.name ?? "Default") {
-                        ForEach(model.profiles) { profile in Button(profile.name) { model.switchProfile(profile.id) } }
+                    LauncherMenu(title: "", value: model.selectedProfile?.name ?? "Default", compact: true) {
+                        ForEach(model.profiles) { profile in LauncherMenuOption(profile.name, selected: model.selectedProfileID == profile.id) { model.switchProfile(profile.id) } }
                     }.disabled(!model.canOperate)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 15))
@@ -265,27 +265,14 @@ struct BedrockDashboard: View {
                     }.buttonStyle(.plain)
                 }
                 if recentWorlds.isEmpty {
-                    Button { navigate(.activity) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "terminal").foregroundStyle(LauncherTheme.mint)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(model.status).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
-                                Text("Open launcher activity").font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
-                            }
-                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
-                    }.buttonStyle(.plain)
-                    Button { navigate(.settings) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "chart.xyaxis.line").foregroundStyle(LauncherTheme.mint)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(model.metalHUD ? "Metal HUD enabled" : "Metal HUD disabled")
-                                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
-                                Text(runtimeName).font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
-                            }
-                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
-                    }.buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Your next adventure starts here").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        Text("Launch Minecraft to see your recent activity.").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                        Button(model.selectedBuild == nil ? "VIEW BUILDS" : "PLAY MINECRAFT") {
+                            if model.selectedBuild == nil { navigate(.builds) } else { model.play() }
+                        }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                    }.padding(15).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
                 }
                 Spacer(minLength: 0)
             }

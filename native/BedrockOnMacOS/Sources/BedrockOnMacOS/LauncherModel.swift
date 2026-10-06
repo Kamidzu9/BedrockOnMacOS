@@ -64,6 +64,7 @@ struct BackendStatus: Codable {
     let installed: [InstalledBuild]
     let running: Bool
     let graphics: VideoSettings
+    let graphicsBackend: String
     let xodusAvailable: Bool
     let profiles: [GameProfile]
     let removedProfiles: [RemovedProfile]
@@ -118,6 +119,8 @@ final class LauncherModel: ObservableObject {
     @Published var edition = "release"
     @Published var downloadVersion = "latest"
     @Published var engine: String { didSet { if !preview { UserDefaults.standard.set(engine, forKey: "engine") } } }
+    @Published private(set) var graphicsBackend = "d3dmetal"
+    var supportedRuntime: Bool { engine == "gamehub-x64" }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
     @Published var running = false
     @Published var busy = false
@@ -204,6 +207,10 @@ final class LauncherModel: ObservableObject {
 
     func refresh() async {
         guard !preview, !busy else { return }
+        guard supportedRuntime else {
+            status = "Choose GameHub x64 in Settings"
+            return
+        }
         let requestedProfile = selectedProfileID
         let requestedEngine = engine
         do {
@@ -225,6 +232,7 @@ final class LauncherModel: ObservableObject {
             videoAvailable = result.graphics.available
             vsync = result.graphics.vsync ?? true
             fps = result.graphics.fps ?? 0
+            graphicsBackend = result.graphicsBackend
             if !installed.contains(where: { $0.path == selectedPath }) && !directLaunch { selectedPath = installed.first?.path ?? "" }
             status = running ? "Minecraft is running" : installed.isEmpty ? "Install Minecraft to begin" : "Ready to play"
             if directLaunch && !attemptedDirectLaunch {
@@ -396,7 +404,8 @@ final class LauncherModel: ObservableObject {
 
     func play() {
         guard canOperate, !selectedPath.isEmpty else { return }
-        var args = ["play", "--game-dir", selectedPath, "--engine", engine]
+        var args = ["play", "--game-dir", selectedPath, "--engine", engine,
+                    "--graphics-backend", directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend]
         if metalHUD { args.append("--metal-hud") }
         run(args, label: "Starting Minecraft")
     }
@@ -432,11 +441,15 @@ final class LauncherModel: ObservableObject {
         Task { await refresh() }
     }
     func switchRuntime(_ identifier: String) {
-        guard canOperate, ["gamehub-x64", "gamehub-fex", "gamehub-10"].contains(identifier), engine != identifier else { return }
+        guard canOperate, identifier == "gamehub-x64", engine != identifier else { return }
         engine = identifier
         worlds = []; contentPath = nil; skinPath = nil; videoAvailable = false
         status = "Checking runtime…"
         Task { await refresh() }
+    }
+    func selectGraphicsBackend(_ identifier: String) {
+        guard canOperate, supportedRuntime, identifier == "d3dmetal" else { return }
+        run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
     }
     func createProfile(name: String) {
         guard canOperate else { return }
@@ -571,7 +584,7 @@ final class LauncherModel: ObservableObject {
         panel.message = "Create an app that starts this profile and build directly."
         if panel.runModal() == .OK, let url = panel.url {
             var arguments = ["shortcut", "--destination", url.path, "--template-app", Bundle.main.bundleURL.path,
-                             "--game-dir", selectedPath, "--engine", engine]
+                             "--game-dir", selectedPath, "--engine", engine, "--graphics-backend", graphicsBackend]
             if metalHUD { arguments.append("--metal-hud") }
             run(arguments, label: "Creating direct-launch app")
         }

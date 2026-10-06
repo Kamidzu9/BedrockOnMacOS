@@ -19,6 +19,7 @@ extension FocusedValues {
 struct LauncherView: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var page: LauncherPage = .play
+    @State private var panoramaPath: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var navigation
     private let accent = LauncherTheme.mint
@@ -30,7 +31,7 @@ struct LauncherView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                LauncherBackdrop(imagePath: LauncherImages.defaultBackgroundPath)
+                LauncherBackdrop(imagePath: panoramaPath ?? LauncherImages.defaultBackgroundPath)
                 HStack(spacing: 0) {
                     navigationRail
                     VStack(spacing: 0) {
@@ -54,6 +55,19 @@ struct LauncherView: View {
         .focusedSceneValue(\.launcherNavigation, navigate)
         .onAppear { if model.directLaunch { page = .activity } }
         .task { await model.refresh(); await model.refreshAccountPictures() }
+        .task(id: model.selectedPath) {
+            let build = model.selectedPath
+            guard !build.isEmpty else { panoramaPath = nil; return }
+            // Keep the previous scene while resolving the next one. Retry so
+            // a just-installed build can acquire its panorama without restart.
+            while !Task.isCancelled {
+                let work = Task.detached(priority: .utility) { LauncherPanorama.cachedPath(build) }
+                let path = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+                guard !Task.isCancelled, model.selectedPath == build else { return }
+                panoramaPath = path
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
+        }
         .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }

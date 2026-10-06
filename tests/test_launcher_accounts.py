@@ -172,6 +172,8 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs['env']['BOM_XODUS_PROFILE'], a)
         self.assertEqual(prepare.call_args.args[0], profile['id'])
         self.assertIn('--install-gameinput', run.call_args.args[0])
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index('--graphics') + 1], 'd3dmetal')
 
     def test_cancelled_add_does_not_change_global_account(self):
         self.linked('default'); accounts.select('default')

@@ -8,6 +8,9 @@ import uuid
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
 ENGINES = {'gamehub-x64': 'minecraft-probe-prefix', 'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
+# Legacy folders remain part of archive/recovery and credential cleanup. They
+# are storage identifiers, not selectable launcher runtimes.
+SUPPORTED_ENGINES = ('gamehub-x64',)
 
 
 def atomic_json(path, value):

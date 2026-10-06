@@ -28,8 +28,8 @@ struct BuildsPage: View {
                             LauncherChoice(title: "PREVIEW", selected: model.edition == "preview") { setEdition("preview") }
                         }.disabled(!model.canOperate)
                         LauncherMenu(title: "Version", value: model.downloadVersion == "latest" ? "Latest from Microsoft" : model.downloadVersion) {
-                            Button("Latest from Microsoft Store") { model.downloadVersion = "latest" }
-                            ForEach(model.catalogue) { build in Button(build.version) { model.downloadVersion = build.version } }
+                            LauncherMenuOption("Latest from Microsoft Store", selected: model.downloadVersion == "latest") { model.downloadVersion = "latest" }
+                            ForEach(model.catalogue) { build in LauncherMenuOption(build.version, selected: model.downloadVersion == build.version) { model.downloadVersion = build.version } }
                         }.disabled(!model.canOperate)
                         Button(action: model.install) { Label("INSTALL BUILD", systemImage: "arrow.down.circle.fill") }
                             .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
@@ -89,11 +89,19 @@ struct SettingsPage: View {
                 VStack(spacing: 22) {
                     LauncherPanel(title: "RUNTIME") {
                         VStack(spacing: 8) {
-                            engineRow("gamehub-x64", title: "GameHub x64", subtitle: "Verified · Rosetta", symbol: "cpu")
-                            engineRow("gamehub-fex", title: "GameHub FEX", subtitle: "Experimental · ARM64EC", symbol: "bolt")
-                            engineRow("gamehub-10", title: "GameHub Wine 10", subtitle: "Unverified", symbol: "flask")
+                            engineRow("gamehub-x64", title: "GameHub x64", subtitle: "Wine 11 · Rosetta · Verified", symbol: "cpu")
                         }.disabled(!model.canOperate)
-                        LauncherNote("Each runtime keeps its own game data. Prepare a runtime before its first launch.")
+                        if !model.supportedRuntime {
+                            LauncherNote("Your saved runtime is no longer supported. Select GameHub x64 to use its separate data folder. Existing runtime files and saves are retained.")
+                        }
+                        Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
+                        Text("GRAPHICS BACKEND").font(.system(size: 8, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+                        VStack(spacing: 8) {
+                            backendRow("d3dmetal", title: "D3DMetal", subtitle: "Verified · Recommended", available: true)
+                            backendRow("dxvk", title: "DXVK", subtitle: "Unavailable · D3D12 path unvalidated", available: false)
+                            backendRow("dxmt", title: "DXMT", subtitle: "Unavailable · D3D12 path unvalidated", available: false)
+                        }
+                        LauncherNote("Graphics is saved per profile. D3DMetal is the supported default; alternatives need game testing before they can be enabled.")
                     }
                     LauncherPanel(title: "WORKSPACE & CONTENT") {
                         LauncherMetric(title: "Source folder", value: URL(fileURLWithPath: model.workspace).lastPathComponent, symbol: "folder")
@@ -137,6 +145,24 @@ struct SettingsPage: View {
                 .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(model.engine == id ? LauncherTheme.mint.opacity(0.3) : .clear))
         }.buttonStyle(.plain).accessibilityAddTraits(model.engine == id ? .isSelected : [])
     }
+    private func backendRow(_ id: String, title: String, subtitle: String, available: Bool) -> some View {
+        let selected = model.graphicsBackend == id
+        return Button { model.selectGraphicsBackend(id) } label: {
+            HStack(spacing: 13) {
+                Image(systemName: "display").font(.system(size: 18)).foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
+                    .frame(width: 38, height: 38).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                    Text(subtitle).font(.system(size: 9)).foregroundStyle(LauncherTheme.muted)
+                }
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : available ? "circle" : "lock.circle")
+                    .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted.opacity(0.6))
+            }.padding(12).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 15))
+                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(selected ? LauncherTheme.mint.opacity(0.3) : .clear))
+        }.buttonStyle(LauncherCapabilityButtonStyle()).disabled(!available || !model.canOperate || !model.supportedRuntime)
+            .accessibilityLabel(title + ". " + subtitle).accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 private struct VideoSettingsView: View {
@@ -149,7 +175,7 @@ private struct VideoSettingsView: View {
             Toggle("Metal performance HUD", isOn: $model.metalHUD).toggleStyle(.switch).controlSize(.mini)
             Toggle("Minecraft VSync", isOn: $proposedVSync).toggleStyle(.switch).controlSize(.mini)
             LauncherMenu(title: "Frame limit", value: proposedFPS == 0 ? "Unlimited" : "\(proposedFPS) FPS") {
-                ForEach(limits, id: \.self) { value in Button(value == 0 ? "Unlimited" : "\(value) FPS") { proposedFPS = value } }
+                ForEach(limits, id: \.self) { value in LauncherMenuOption(value == 0 ? "Unlimited" : "\(value) FPS", selected: proposedFPS == value) { proposedFPS = value } }
                 if !limits.contains(proposedFPS) { Text("\(proposedFPS) FPS") }
             }.disabled(!model.videoAvailable)
             Button("APPLY FRAME PACING") { model.applyVideo(vsync: proposedVSync, fps: proposedFPS) }

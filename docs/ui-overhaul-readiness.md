@@ -114,3 +114,42 @@ Minecraft. The signed-in account's gamerpic was retrieved successfully from
 Xbox and observed in Accounts and the profile rail. Its selected Marketplace
 skin ID exists locally, but its readable texture was unavailable, so the real
 gamerpic is used.
+
+## Runtime, menus, and panoramas — 2026-10-06
+
+Supported launcher dispatch now accepts `gamehub-x64` only. FEX/Wine 10 prefix
+storage and cleanup IDs remain for archive/recovery and retained saves. Settings
+requires an explicit x64 selection if an older preference still names one of
+those engines; it does not migrate data.
+
+`graphics-backend --backend d3dmetal` saves a profile preference independently of
+runtime prefixes and Minecraft VSync/FPS options. `status` exposes
+`graphicsBackend`; `play`, `setup`, `repair` and `shortcut` accept
+`--graphics-backend`. Launch and shortcut generation reject unvalidated
+alternatives before preparing Xbox credentials. Archives carry this preference;
+older archives restore the baseline. D3DMetal is the current supported default.
+The installed DXVK 1.10.3 and DXMT v0.80 packages lack a D3D12 implementation;
+[DXVK](https://github.com/doitsujin/dxvk) and
+[DXMT](https://github.com/3Shain/dxmt) document API coverage through D3D11. This is
+capability inspection, not a real-game failure verdict or a completed backend
+comparison. Settings keeps both alternatives disabled pending game testing.
+
+Menus now use the visible card label as the actual native menu control, with
+explicit current-choice marks and a compact dashboard profile selector. Live
+checks covered profile changes, the empty/populated activity states, FPS draft
+selection, version keyboard selection, Escape dismissal, profile-account
+choices and account/world actions. Original profile and saved frame pacing were
+preserved. Recent Activity's empty state now gives a useful Play/Builds action.
+
+The background uses the selected build's six vanilla panorama faces, assembled
+off the UI thread and cached by build/source fingerprint. HDR faces are
+tone-mapped before projection; supported PNG faces are also handled. Scene
+changes crossfade and respect Reduce Motion. Missing, unsupported or corrupt
+sources use the supplied default; prefix pack caches aren't assigned to builds
+without reliable provenance. Library cards continue using their key art.
+
+Validation: 87 Python checks; standalone Swift panorama checks for PNG/HDR,
+fallbacks, cache reuse/invalidation/repair and the installed build; native
+Release build, strict ad-hoc signature verification and `git diff --check`.
+No new gameplay, online-service, sustained-performance or clean-Mac claim is
+made by these checks.

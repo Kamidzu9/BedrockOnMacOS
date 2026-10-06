@@ -148,6 +148,7 @@ class ShortcutTests(unittest.TestCase):
             self.assertEqual(config['profile'], 'default')
             self.assertEqual(config['gamePath'], str(root / 'game'))
             self.assertTrue(config['metalHUD'])
+            self.assertEqual(config['graphicsBackend'], 'd3dmetal')
             recorded_root = plistlib.loads((destination / 'Contents/Resources/Workspace.plist').read_bytes())
             self.assertEqual(recorded_root['Path'], str(workspace))
             with self.assertRaises(RuntimeError):

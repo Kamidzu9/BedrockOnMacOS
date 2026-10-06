@@ -5,6 +5,6 @@ let package = Package(
     name: "BedrockOnMacOS",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "BedrockOnMacOS", targets: ["BedrockOnMacOS"])],
-    targets: [.executableTarget(name: "BedrockOnMacOS"), .executableTarget(name: "BedrockCredentials")],
+    targets: [.executableTarget(name: "BedrockOnMacOS", exclude: ["Resources"]), .executableTarget(name: "BedrockCredentials")],
     swiftLanguageModes: [.v5]
 )

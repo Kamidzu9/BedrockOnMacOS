@@ -15,13 +15,14 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
-from launcher_profiles import DATA, ENGINES, create_profile, find_profile, profiles, rename_profile
+from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profiles, rename_profile
 from launcher_content import active_content, export_world, import_content, latest_options, safe_name, worlds
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_accounts as accounts
 import launcher_profile_lifecycle as lifecycle
 import launcher_pictures as pictures
+import launcher_graphics as graphics_backend
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
@@ -146,7 +147,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', type=Path, help='Override the Default experimental prefix')
     parser.add_argument('--profile', default='default')
-    parser.add_argument('--runtime', choices=ENGINES, default='gamehub-x64')
+    parser.add_argument('--runtime', choices=SUPPORTED_ENGINES, default='gamehub-x64')
     commands = parser.add_subparsers(dest='command', required=True)
     for command in ('status', 'login', 'worlds', 'xbox-add'):
         commands.add_parser(command)
@@ -176,7 +177,8 @@ def main():
     for name in ('play', 'setup', 'repair', 'shortcut'):
         command = commands.add_parser(name)
         command.add_argument('--game-dir', type=Path, default=ROOT / 'artifacts/Minecraft')
-        command.add_argument('--engine', choices=ENGINES)
+        command.add_argument('--engine', choices=SUPPORTED_ENGINES)
+        command.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
             command.add_argument('--debug-channels', default='-all',
@@ -184,6 +186,8 @@ def main():
         if name == 'shortcut':
             command.add_argument('--destination', type=Path, required=True)
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
+    backend = commands.add_parser('graphics-backend')
+    backend.add_argument('--backend', choices=graphics_backend.BACKENDS, required=True)
     graphics = commands.add_parser('graphics')
     graphics.add_argument('--vsync', choices=('on', 'off'), required=True)
     graphics.add_argument('--fps', type=int, choices=range(0, 1001), metavar='0..1000', required=True)
@@ -209,7 +213,7 @@ def main():
         games = installed_games()
         skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
         print(json.dumps({'installed': games, 'running': game_running(),
-                          'graphics': read_graphics(prefix), 'prefix': str(prefix),
+                          'graphics': read_graphics(prefix), 'graphicsBackend': graphics_backend.read_backend(args.profile), 'prefix': str(prefix),
                           'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
                           'removedProfiles': lifecycle.removed_profiles(),
                           'selectedProfile': args.profile, 'contentPath': content_path,
@@ -267,6 +271,9 @@ def main():
                 print(json.dumps(lifecycle.recover_profile(args.id)))
             elif args.command == 'graphics':
                 apply_graphics(prefix, args.vsync == 'on', args.fps)
+            elif args.command == 'graphics-backend':
+                graphics_backend.save_backend(args.profile, args.backend)
+                print('Graphics backend saved for this profile: ' + args.backend, flush=True)
             elif args.command == 'import-content':
                 for path in args.files:
                     for destination in import_content(prefix, path):
@@ -279,10 +286,11 @@ def main():
                     destination = args.destination
                 print('World archive:', export_world(prefix, args.world, destination), flush=True)
             elif args.command == 'shortcut':
+                selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
                 if game_record(args.game_dir.resolve()) is None:
                     raise RuntimeError('Select an installed build for the shortcut.')
                 destination = create_shortcut(args.template_app, args.destination, ROOT, args.profile,
-                                              engine, args.game_dir.resolve(), args.metal_hud)
+                                              engine, args.game_dir.resolve(), args.metal_hud, selected_backend)
                 print('Direct-launch app:', destination, flush=True)
             else:
                 scope = accounts.find_account(args.account)['storeScope'] if args.command == 'account-store-login' else accounts.store_scope(args.profile)
@@ -309,11 +317,12 @@ def main():
                         raise RuntimeError('The download did not produce a complete licensed game. Check sign-in and available space.')
                     print('Installed:', destination, flush=True)
                 else:
+                    selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
                     command = [sys.executable, '-u', str(ROOT / 'scripts/launch-experiment.py'),
                                '--game-dir', str(args.game_dir.resolve()), '--prefix', str(prefix),
-                               '--engine', engine, '--winrt', '--native-gameinput',
+                               '--engine', engine, '--graphics', selected_backend, '--winrt', '--native-gameinput',
                                '--debug-channels=' + getattr(args, 'debug_channels', '-all')]
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)

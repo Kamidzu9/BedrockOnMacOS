@@ -2,6 +2,50 @@
 
 Updated 2026-10-06. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
 
+## Latest implementation pass — 2026-10-06
+
+- Settings now offers only GameHub x64 / Wine 11 / Rosetta, followed by a
+  divider and separate D3DMetal, DXVK and DXMT graphics cards. D3DMetal is the
+  supported baseline; DXVK/DXMT are disabled and explicitly unvalidated.
+  Installed-package inspection found no D3D12 implementation in either
+  alternative. No new game comparison or sustained performance test was run.
+- Graphics selection lives in per-profile `launch-settings.json`, travels
+  through launch arguments and direct-shortcut configuration, and survives
+  profile archive/restore. Older archives default to D3DMetal.
+- The launcher service rejects FEX/Wine 10 selection. Legacy prefix IDs remain
+  in storage/archive/recovery and Xbox cleanup so existing saves and files are
+  retained. A previously saved obsolete runtime requires explicit selection
+  of GameHub x64 in Settings; no automatic prefix migration occurs.
+- `LauncherMenu` now uses its visible label as the native menu control instead
+  of a blank overlay. Profile, account, version and FPS choices mark their
+  current selection; the dashboard profile selector is more compact.
+- Recent Activity has the adventure empty state and a Play/View Builds action.
+  Existing saved-world activity is preserved.
+- `LauncherPanorama.swift` locates six faces in the selected build's vanilla
+  resource pack, decodes PNG/Radiance HDR with ImageIO, tone-maps HDR, projects a
+  1280×720 scene, and caches by build path/source size/modification time. It runs
+  off the main thread, retries for newly available assets, crossfades scene
+  changes, and honors Reduce Motion. Unsupported/missing assets use the supplied
+  default. Arbitrary prefix resource-pack caches are deliberately excluded
+  because their build provenance is unknown. Library key art is unchanged.
+- Validation: 87 Python tests pass; native panorama fixture checks pass for
+  PNG/HDR, missing/malformed/mismatched faces, cache reuse/invalidation/repair,
+  plus the installed 1.26.5203.0 build. The generated panorama was inspected for
+  tone mapping and face continuity. Native release build and strict ad-hoc
+  signature verification pass.
+- Live app checks: profile dropdown selection switched to the existing empty
+  profile and back, verifying empty/populated activity; FPS selection updated
+  its draft; the real Release catalogue populated and keyboard selection
+  updated its version; Escape dismissed menus. Profile-account choices and
+  Accounts/Worlds action menus opened with expected items. Original profile,
+  download choice and saved frame pacing were retained. No new game launch,
+  account-binding mutation, or world mutation was performed.
+
+Next substantial work remains the Xbox friends/session panel, graphics game
+comparisons, supplied branding assets, and the play/release validation below.
+The earlier instructions below are design context; the runtime/menu/activity/
+panorama implementation items above are now implemented.
+
 ## Goal
 
 Continue the launcher redesign across the whole app, using the Sense Client Figma canvas and its motion-design video as visual references. Keep the product Bedrock on macOS: retain real launcher data and actions, and do not copy Sense Client branding or sample social content. The current redesign has been applied across all seven native pages and their shared components; future work should preserve that cohesive visual language as functionality is added.

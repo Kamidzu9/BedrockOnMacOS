@@ -62,9 +62,9 @@ struct ProfilesPage: View {
                             }
                         }
                         LauncherMenu(title: "Xbox account", value: accountChoiceName) {
-                            Button("Use global selection") { model.assignAccount("inherit") }
-                            Button("Offline") { model.assignAccount("offline") }
-                            ForEach(model.accounts) { account in Button(account.name) { model.assignAccount(account.id) } }
+                            LauncherMenuOption("Use global selection", selected: model.profileAccountChoice == "inherit") { model.assignAccount("inherit") }
+                            LauncherMenuOption("Offline", selected: model.profileAccountChoice == "offline") { model.assignAccount("offline") }
+                            ForEach(model.accounts) { account in LauncherMenuOption(account.name, selected: model.profileAccountChoice == account.id) { model.assignAccount(account.id) } }
                         }.disabled(!model.canOperate)
                         LauncherNote(model.store.label)
                         Button("Microsoft Store sign-in") { model.run(["login"], label: "Signing in for " + (model.selectedProfile?.name ?? "profile")) }.disabled(!model.canOperate)

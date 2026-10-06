@@ -52,6 +52,14 @@ struct RailButtonStyle: ButtonStyle {
     }
 }
 
+// Disabled capability cards still need readable explanations. The lock and
+// disabled accessibility state convey availability without dimming the copy.
+struct LauncherCapabilityButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
 struct DashboardSection<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
@@ -75,10 +83,10 @@ struct DashboardFrame<Content: View>: View {
     }
 }
 
-// The reference's defocused scene, using installed Minecraft artwork when
-// available and a resolution-independent violet/grey fallback.
+// Selected build panorama over the supplied default, with a fluid crossfade.
 struct LauncherBackdrop: View {
     var imagePath: String? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { geometry in
             ZStack {
@@ -109,6 +117,7 @@ struct LauncherBackdrop: View {
                     Image(nsImage: image).resizable().scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                         .blur(radius: geometry.size.width * 0.028).opacity(0.78)
+                        .id(imagePath).transition(.opacity)
                     Color(red: 0.17, green: 0.13, blue: 0.24).opacity(0.12)
                 }
                 LinearGradient(stops: [.init(color: .black.opacity(0.03), location: 0),
@@ -117,7 +126,8 @@ struct LauncherBackdrop: View {
                                        .init(color: .black.opacity(0.96), location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
-        }.accessibilityHidden(true).allowsHitTesting(false)
+        }.animation(reduceMotion ? nil : .easeInOut(duration: 0.7), value: imagePath)
+            .accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 
@@ -310,20 +320,25 @@ struct LauncherEmpty: View {
 struct LauncherMenu<Content: View>: View {
     let title: String
     let value: String
+    var compact = false
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title.uppercased()).font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
-            HStack {
+            if !title.isEmpty {
+                Text(title.uppercased()).font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+            }
+            Menu { content } label: { HStack {
                 Text(value).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
-            }.padding(12).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-                .overlay {
-                    Menu { content } label: { Text(" ").frame(maxWidth: .infinity, maxHeight: .infinity) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                        .accessibilityLabel(title.isEmpty ? value : title + ": " + value)
-                }
+            }.padding(.horizontal, 12).padding(.vertical, compact ? 8 : 12)
+                    .frame(maxWidth: .infinity)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(RoundedRectangle(cornerRadius: 12))
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(title.isEmpty ? "Selected profile" : title)
+                .accessibilityValue(value)
         }
     }
 }
@@ -334,6 +349,19 @@ struct LauncherField: View {
     var body: some View {
         TextField(placeholder, text: $text).textFieldStyle(.plain).font(.system(size: 11))
             .padding(12).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+struct LauncherMenuOption: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    init(_ title: String, selected: Bool, action: @escaping () -> Void) {
+        self.title = title; self.selected = selected; self.action = action
+    }
+    var body: some View {
+        Button(action: action) { Label(title, systemImage: selected ? "checkmark" : "circle") }
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

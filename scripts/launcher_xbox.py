@@ -28,6 +28,8 @@ SCOPE = 'service::user.auth.xboxlive.com::MBI_SSL'
 CONNECT = 'https://login.live.com/oauth20_connect.srf'
 TOKEN = 'https://login.live.com/oauth20_token.srf'
 GDK_KEY = r'Software\Wine\WineGDK'
+# Legacy IDs are retained only to stop/scrub old prefixes during sign-out,
+# archive, and recovery. Launcher dispatch accepts SUPPORTED_ENGINES only.
 ENGINE_IDS = {'gamehub-x64': '10000073', 'gamehub-fex': '10000074', 'gamehub-10': '10000033'}
 
 

@@ -7,7 +7,7 @@ import tempfile
 import uuid
 
 
-def create_shortcut(template, destination, workspace, profile, engine, game, metal_hud):
+def create_shortcut(template, destination, workspace, profile, engine, game, metal_hud, graphics_backend='d3dmetal'):
     template, destination = Path(template), Path(destination).expanduser().absolute()
     binary = template / 'Contents/MacOS/BedrockOnMacOS'
     if not binary.is_file():
@@ -32,7 +32,8 @@ def create_shortcut(template, destination, workspace, profile, engine, game, met
                 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         (contents / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(workspace)}))
-        config = {'profile': profile, 'engine': engine, 'gamePath': str(game), 'metalHUD': metal_hud}
+        config = {'profile': profile, 'engine': engine, 'gamePath': str(game), 'metalHUD': metal_hud,
+                  'graphicsBackend': graphics_backend}
         (contents / 'Resources/DirectLaunch.plist').write_bytes(plistlib.dumps(config))
         subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle)], check=True)
         subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(bundle)], check=True)

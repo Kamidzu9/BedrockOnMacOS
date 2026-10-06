@@ -1,5 +1,5 @@
 {
-  "date": "2026-10-05",
+  "date": "2026-10-06",
   "native_xodus_help": "passed",
   "microsoft_sign_in": "confirmed by account owner",
   "minecraft_version": "1.26.5203.0",
@@ -93,11 +93,11 @@
     "kind": "SwiftUI development preview",
     "sdk": "Xcode 26.0.1 / macOS 26.0 SDK / Swift 6.2",
     "build": "0.5.0 native release build and ad-hoc signing passed; codesign --verify --deep --strict passed",
-    "ui": "Native main window and backend-ready state observed. Computer-use pipe closed on Profiles page click again; new lifecycle dialog interactions remain unverified.",
+    "ui": "Live profile switching, empty/populated activity, FPS draft selection, catalogue keyboard selection and Escape dismissal checked. Profile-account, account-actions and world-actions menus opened. Lifecycle dialogs and actual direct shortcut launch remain unverified.",
     "catalogue": "real Release catalogue fetched and filtered successfully",
-    "backend_regression_checks": 72,
+    "backend_regression_checks": 87,
     "limitations": "Xbox sign-in and one server join owner-confirmed. Friends/Realms, new managed profile play, deeper content/shortcut UI, standalone packaging and remaining upstream features pending.",
-    "ui_inspection_blocker": "Sky Computer Use native pipe closed before response on Profiles click in the 0.5.0 inspection.",
+    "ui_inspection_blocker": "Previous native-pipe failure no longer blocks this pass; periodic refresh can invalidate AX indices, handled using fresh observations.",
     "owner_validation": "Owner confirms native launcher starts Minecraft and reports all options seem to work; VSync override verified by HUD screenshot. Individual acquisition/auth options are not separately recorded.",
     "version": "0.5.0",
     "new_features": [
@@ -125,7 +125,9 @@
     "profile_runtime": "Scratch managed profile initialized, native GameInput MSI installed (895376-byte x64 redist), second setup reused saved registration and DLL contents.",
     "keychain_tests": "3 Rust tests passed: Default service unchanged; profiles distinct; invalid namespaces rejected. No account credentials read by tests.",
     "world_roundtrip": "Real My World backed up, restored into scratch profile, and re-exported; all 10 archive entries match byte-for-byte.",
-    "shortcut": "Real Default direct-launch .app generated; ad-hoc signature verified; actual shortcut launch not yet exercised."
+    "shortcut": "Real Default direct-launch .app generated; ad-hoc signature verified; actual shortcut launch not yet exercised.",
+    "runtime_graphics_settings": "Launcher selection restricted to GameHub x64. Separate per-profile D3DMetal choice carried through launch, shortcuts and archives. Legacy folders retained; old runtime preference requires explicit x64 selection. Installed DXVK/DXMT inspected, neither supplies D3D12; real-game backend comparison unperformed, alternatives disabled as unvalidated.",
+    "panorama": "PNG/HDR six-face discovery, HDR tone mapping, perspective projection, build/source cache, off-main-thread generation and Reduce Motion crossfade implemented. Missing/malformed/mismatched sources, cache reuse/invalidation/repair and installed build passed standalone Swift checks; generated image visually reviewed."
   },
   "xbox_auth": {
     "launcher_authorization": "owner confirms gamertag appears; non-secret status linked/prepared true",

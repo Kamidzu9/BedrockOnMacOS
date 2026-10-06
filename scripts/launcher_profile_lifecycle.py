@@ -17,6 +17,7 @@ import launcher_profiles as profiles
 import launcher_accounts as accounts
 from launcher_content import safe_extract
 import launcher_content as content
+import launcher_graphics as graphics
 
 EXTENSION = '.bomprofile'
 
@@ -88,7 +89,8 @@ def archive_profile(identifier, destination, *, prefix_override=None, engine=Non
     try:
         with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 1,
-                'name': record['name'], 'createdAt': datetime.now(timezone.utc).isoformat()}))
+                'name': record['name'], 'graphicsBackend': graphics.read_backend(identifier),
+                'createdAt': datetime.now(timezone.utc).isoformat()}))
             count, size = 1, 0
             for folder, relative in data_roots(record):
                 # Explicit directory entries preserve even empty world DBs and
@@ -141,6 +143,9 @@ def restore_profile(source, name=None):
         if not isinstance(requested_name, str):
             raise RuntimeError('The profile archive has no valid name.')
         restored_name = profiles.profile_name(requested_name)
+        backend = manifest.get('graphicsBackend', graphics.DEFAULT)
+        if backend not in graphics.BACKENDS:
+            raise RuntimeError('The archive contains an unknown graphics backend.')
         # Validate every payload path before publishing a profile. Only the
         # account-aware com.mojang roots have a destination in a new prefix.
         output = staging / 'profile'
@@ -166,6 +171,7 @@ def restore_profile(source, name=None):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 path.rename(target)
         profiles.atomic_json(output / 'profile.json', {'id': identifier, 'name': restored_name})
+        profiles.atomic_json(output / 'launch-settings.json', {'graphicsBackend': backend})
         # Never import credential references or silently inherit the selected
         # account. Save Offline before publication; roll it back on failure.
         previous = accounts.state()
