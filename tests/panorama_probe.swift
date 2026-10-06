@@ -35,6 +35,17 @@ import ImageIO
         try Data("not an image".utf8).write(to: ui.appendingPathComponent("panorama_3.png"))
         precondition(LauncherPanorama.cachedPath(build.path, cacheDirectory: cache) == nil, "Malformed source must fall back")
 
+        // The cache must retain the whole sphere, not only the initial view.
+        let colors: [[UInt8]] = [[220, 20, 20], [20, 220, 20], [20, 20, 220], [220, 220, 20], [220, 20, 220], [20, 220, 220]]
+        for face in 0..<6 { try png(ui.appendingPathComponent("panorama_\(face).png"), size: 4, color: colors[face]) }
+        let sphere = LauncherPanorama.cachedPath(build.path, cacheDirectory: cache)!
+        for (face, x, y) in [(0, 1024, 512), (1, 1536, 512), (2, 0, 512), (3, 512, 512), (4, 1024, 16), (5, 1024, 1000)] {
+            let actual = try sample(sphere, x: x, y: y)
+            precondition(actual == colors[face], "Full sphere must include face \(face)")
+        }
+        let seamLeft = try sample(sphere, x: 0, y: 512), seamRight = try sample(sphere, x: 2047, y: 512)
+        precondition(seamLeft == seamRight, "360-degree wrap must be continuous")
+
         // ImageIO Radiance decoding plus tone-mapping: 4x4 old-style RGBE.
         var hdr = Data("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 4\n".utf8)
         for _ in 0..<16 { hdr.append(contentsOf: [128, 128, 128, 132]) }
@@ -42,16 +53,16 @@ import ImageIO
         guard let high = LauncherPanorama.cachedPath(build.path, cacheDirectory: cache) else { fatalError("HDR cubemap did not assemble") }
         let hdrPixel = try center(high)
         precondition(hdrPixel[0] > 100 && hdrPixel[0] < 255 && Set(hdrPixel).count == 1, "HDR highlights must be tone-mapped without clipping")
-        print("Panorama checks passed: PNG, HDR, missing/malformed/mismatched sources, cache reuse, invalidation, and repair")
+        print("Panorama checks passed: full 360-degree sphere, six directions and wrap seam, PNG, HDR, missing/malformed/mismatched sources, cache reuse, invalidation, and repair")
         if CommandLine.arguments.count > 1 {
             guard let real = LauncherPanorama.cachedPath(CommandLine.arguments[1], cacheDirectory: cache) else { fatalError("Installed build panorama failed") }
             print("Installed build panorama decoded and assembled: \(real)")
         }
     }
 
-    static func png(_ url: URL, size: Int) throws {
+    static func png(_ url: URL, size: Int, color: [UInt8] = [30, 70, 100]) throws {
         var pixels = [UInt8]()
-        for _ in 0..<(size * size) { pixels += [30, 70, 100, 255] }
+        for _ in 0..<(size * size) { pixels += color + [255] }
         let provider = CGDataProvider(data: Data(pixels) as CFData)!
         let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
                             bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -63,10 +74,14 @@ import ImageIO
     }
 
     static func center(_ path: String) throws -> [UInt8] {
+        try sample(path, x: 1024, y: 512)
+    }
+
+    static func sample(_ path: String, x: Int, y: Int) throws -> [UInt8] {
         let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil)!
         let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
-        precondition(image.width == 1280 && image.height == 720)
-        let cropped = image.cropping(to: CGRect(x: 640, y: 360, width: 1, height: 1))!
+        precondition(image.width == 2048 && image.height == 1024)
+        let cropped = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!
         var pixel = [UInt8](repeating: 0, count: 4)
         pixel.withUnsafeMutableBytes { buffer in
             let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,

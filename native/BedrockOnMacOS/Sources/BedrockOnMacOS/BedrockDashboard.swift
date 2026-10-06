@@ -57,8 +57,10 @@ struct BedrockDashboard: View {
                     .foregroundStyle(LauncherTheme.muted)
             }
             Button { navigate(model.busy || model.running ? .activity : .builds) } label: {
-                Image(systemName: model.busy ? "ellipsis" : "cube.fill")
-                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                Group {
+                    if model.busy { Image(systemName: "ellipsis").foregroundStyle(LauncherTheme.mint) }
+                    else { LauncherAssetImage(.minecraftBlock).padding(3) }
+                }.font(.system(size: 17, weight: .semibold))
                     .frame(width: 28, height: 28).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 9))
                     .padding(5).background(.black, in: RoundedRectangle(cornerRadius: 13))
             }.buttonStyle(RailButtonStyle()).accessibilityLabel("Installation status")
@@ -114,10 +116,10 @@ struct BedrockDashboard: View {
                 if !violet { Color.black.opacity(0.28) }
                 HStack(spacing: 10) {
                     if violet {
-                        Image(systemName: "cube.fill").font(.system(size: 23, weight: .bold))
+                        LauncherAssetImage(.minecraftBlock).frame(width: 30, height: 30)
                         Text("Minecraft").font(.system(size: 21, weight: .heavy)).tracking(-0.6)
                     } else {
-                        BedrockMark().frame(width: 29, height: 29)
+                        LauncherAssetImage(.worldsBlock).frame(width: 30, height: 30)
                         Text("W O R L D S").font(.system(size: 10, weight: .heavy)).tracking(3)
                     }
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.2), radius: 5, y: 2)
@@ -221,7 +223,7 @@ struct BedrockDashboard: View {
                                 ZStack {
                                     LinearGradient(colors: build.edition == "preview" ? [.purple, .indigo] :
                                                     [Color(red: 0.29, green: 0.44, blue: 0.26), Color(red: 0.15, green: 0.23, blue: 0.17)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                    Image(systemName: "cube.fill").font(.system(size: 25, weight: .bold)).foregroundStyle(.white.opacity(0.8))
+                                    BuildWordmark(edition: build.edition).padding(10)
                                 }.frame(height: 58)
                                 Text(build.version).font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted)
                                     .lineLimit(1).minimumScaleFactor(0.5).frame(height: 23)

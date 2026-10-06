@@ -31,7 +31,7 @@ struct LauncherView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                LauncherBackdrop(imagePath: panoramaPath ?? LauncherImages.defaultBackgroundPath)
+                LauncherBackdrop(imagePath: panoramaPath ?? LauncherImages.defaultBackgroundPath, isPanorama: panoramaPath != nil)
                 HStack(spacing: 0) {
                     navigationRail
                     VStack(spacing: 0) {
@@ -92,7 +92,7 @@ struct LauncherView: View {
     private var navigationRail: some View {
         VStack(spacing: 0) {
             Button { navigate(.play) } label: {
-                BedrockMark().frame(width: 42, height: 34).foregroundStyle(.white.opacity(0.9))
+                BedrockMark().frame(width: 34, height: 34)
             }.buttonStyle(.plain).help("Bedrock on macOS · Home").accessibilityLabel("Home")
                 .padding(.top, 52)
             Spacer(minLength: 40)

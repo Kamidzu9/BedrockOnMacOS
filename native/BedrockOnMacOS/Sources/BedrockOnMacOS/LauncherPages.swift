@@ -52,10 +52,8 @@ struct BuildsPage: View {
             ZStack(alignment: .bottomLeading) {
                 MinecraftArtwork(buildPath: build.path, violet: build.edition == "preview")
                 LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 5) {
-                    Image(systemName: "cube.fill").font(.system(size: 27, weight: .bold))
-                    Text(build.edition == "preview" ? "Minecraft Preview" : "Minecraft").font(.system(size: 18, weight: .heavy))
-                }.padding(16)
+                BuildWordmark(edition: build.edition).padding(.horizontal, 24).padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }.frame(height: 132).clipped()
             VStack(alignment: .leading, spacing: 15) {
                 HStack {

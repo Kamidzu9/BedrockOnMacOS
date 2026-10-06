@@ -86,6 +86,7 @@ struct DashboardFrame<Content: View>: View {
 // Selected build panorama over the supplied default, with a fluid crossfade.
 struct LauncherBackdrop: View {
     var imagePath: String? = nil
+    var isPanorama = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { geometry in
@@ -114,7 +115,13 @@ struct LauncherBackdrop: View {
                     context.stroke(ribbon, with: .color(.white.opacity(0.35)), lineWidth: size.width * 0.048)
                 }.blur(radius: geometry.size.width * 0.033)
                 if let imagePath, let image = LauncherImages.load(imagePath) {
-                    Image(nsImage: image).resizable().scaledToFill()
+                    Group {
+                        if isPanorama {
+                            LauncherPanoramaView(imagePath: imagePath, motionEnabled: !reduceMotion)
+                        } else {
+                            Image(nsImage: image).resizable().scaledToFill()
+                        }
+                    }
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                         .blur(radius: geometry.size.width * 0.028).opacity(0.78)
                         .id(imagePath).transition(.opacity)
@@ -133,7 +140,7 @@ struct LauncherBackdrop: View {
 
 struct BedrockMark: View {
     var body: some View {
-        Image(systemName: "cube.transparent.fill").resizable().scaledToFit()
+        LauncherAssetImage(.appLogo).clipShape(RoundedRectangle(cornerRadius: 7))
             .shadow(color: .black.opacity(0.30), radius: 2, y: 2)
     }
 }
@@ -216,8 +223,10 @@ struct LauncherStatus: View {
                     .font(.system(size: 9, weight: .heavy))
                 Text(model.status.uppercased()).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
             }
-            Image(systemName: model.busy ? "ellipsis" : "cube.fill")
-                .font(.system(size: 17, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+            Group {
+                if model.busy { Image(systemName: "ellipsis").foregroundStyle(LauncherTheme.mint) }
+                else { LauncherAssetImage(.minecraftBlock).padding(3) }
+            }.font(.system(size: 17, weight: .semibold))
                 .frame(width: 28, height: 28).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 9))
                 .padding(5).background(.black, in: RoundedRectangle(cornerRadius: 13))
         }.frame(height: 38)

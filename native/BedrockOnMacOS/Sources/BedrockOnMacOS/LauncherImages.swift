@@ -9,6 +9,15 @@ enum LauncherImages {
         value.totalCostLimit = 48 * 1024 * 1024; return value
     }()
     private static let artworkPaths = NSCache<NSString, NSString>()
+    private static let assets = NSCache<NSString, NSImage>()
+    static func asset(_ asset: LauncherAsset) -> NSImage? {
+        let key = asset.rawValue as NSString
+        if let image = assets.object(forKey: key) { return image }
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent(asset.rawValue),
+              let image = NSImage(contentsOf: url) else { return nil }
+        assets.setObject(image, forKey: key)
+        return image
+    }
     static var defaultBackgroundPath: String? {
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("launcher-default-background.png"),
               FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -27,7 +36,7 @@ enum LauncherImages {
         let url = URL(fileURLWithPath: path)
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
               attributes[.type] as? FileAttributeType == .typeRegular,
-              let bytes = attributes[.size] as? NSNumber, bytes.intValue > 0, bytes.intValue <= 4 * 1024 * 1024 else { return nil }
+              let bytes = attributes[.size] as? NSNumber, bytes.intValue > 0, bytes.intValue <= 8 * 1024 * 1024 else { return nil }
         let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
         let key = "\(path):\(modified):\(bytes):\(skin)" as NSString
         if let image = cache.object(forKey: key) { return image }
@@ -54,6 +63,33 @@ enum LauncherImages {
         let image = NSImage(cgImage: display, size: NSSize(width: display.width, height: display.height))
         cache.setObject(image, forKey: key, cost: display.width * display.height * 4)
         return image
+    }
+}
+
+enum LauncherAsset: String, CaseIterable {
+    case appLogo = "app-logo.png"
+    case minecraftLogo = "minecraft-logo.svg"
+    case previewLogo = "minecraft-preview.webp"
+    case minecraftBlock = "minecraft-block.png"
+    case worldsBlock = "worlds-block.png"
+}
+
+struct LauncherAssetImage: View {
+    let asset: LauncherAsset
+    init(_ asset: LauncherAsset) { self.asset = asset }
+    var body: some View {
+        Group {
+            if let image = LauncherImages.asset(asset) {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else { Color.clear }
+        }.accessibilityHidden(true)
+    }
+}
+
+struct BuildWordmark: View {
+    let edition: String
+    var body: some View {
+        LauncherAssetImage(edition == "preview" ? .previewLogo : .minecraftLogo)
     }
 }
 

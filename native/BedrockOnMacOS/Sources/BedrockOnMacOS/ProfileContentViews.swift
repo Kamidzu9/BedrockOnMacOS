@@ -164,7 +164,7 @@ struct WorldArtwork: View {
             } else {
                 ZStack {
                     BlockLandscape()
-                    Image(systemName: "globe.americas.fill").font(.system(size: 30, weight: .light)).foregroundStyle(.white.opacity(0.8))
+                    LauncherAssetImage(.worldsBlock).frame(width: 42, height: 42)
                 }
             }
         }.accessibilityHidden(true)

@@ -6,7 +6,9 @@ import ImageIO
 // in a Wine prefix have no reliable build provenance and may contain overrides.
 // All discovery, decoding, projection, and cache writes run off the UI thread.
 enum LauncherPanorama {
-    private static let revision = "panorama-v1"
+    // v1 cached a single camera angle. v2 retains the entire sphere so the
+    // renderer can rotate through every face without reprojecting each frame.
+    private static let revision = "panorama-v2-spherical"
     private struct Face {
         let size: Int
         let pixels: [UInt8]
@@ -61,11 +63,11 @@ enum LauncherPanorama {
     private static func validCache(_ url: URL) -> Bool {
         guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               values.isRegularFile == true, values.isSymbolicLink != true,
-              let bytes = values.fileSize, bytes > 0, bytes <= 4 * 1024 * 1024,
+              let bytes = values.fileSize, bytes > 0, bytes <= 8 * 1024 * 1024,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              info[kCGImagePropertyPixelWidth] as? Int == 1280,
-              info[kCGImagePropertyPixelHeight] as? Int == 720 else { return false }
+              info[kCGImagePropertyPixelWidth] as? Int == 2048,
+              info[kCGImagePropertyPixelHeight] as? Int == 1024 else { return false }
         return CGImageSourceCreateImageAtIndex(source, 0, nil) != nil
     }
 
@@ -112,16 +114,15 @@ enum LauncherPanorama {
     }
 
     private static func project(_ faces: [Face]) -> CGImage? {
-        let width = 1280, height = 720
+        let width = 2048, height = 1024
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
-        let field = tan(110.0 * .pi / 360), yaw = .pi / 4.0
         for row in 0..<height {
             if Task.isCancelled { return nil }
-            let y = (1 - 2 * (Double(row) + 0.5) / Double(height)) * field * Double(height) / Double(width)
+            let latitude = .pi / 2 - (Double(row) + 0.5) / Double(height) * .pi
+            let y = sin(latitude), horizon = cos(latitude)
             for column in 0..<width {
-                let horizontal = (2 * (Double(column) + 0.5) / Double(width) - 1) * field
-                let x = horizontal * cos(yaw) + sin(yaw)
-                let z = cos(yaw) - horizontal * sin(yaw)
+                let longitude = ((Double(column) + 0.5) / Double(width) * 2 - 1) * .pi
+                let x = horizon * sin(longitude), z = horizon * cos(longitude)
                 let ax = abs(x), ay = abs(y), az = abs(z)
                 let face: Int, u: Double, v: Double
                 if ay >= ax && ay >= az {
