@@ -1,0 +1,59 @@
+diff --git a/crates/xodus/src/secrets.rs b/crates/xodus/src/secrets.rs
+index dba6b2f..fffcaed 100644
+--- a/crates/xodus/src/secrets.rs
++++ b/crates/xodus/src/secrets.rs
+@@ -35,8 +35,53 @@ pub fn init_secrets() -> Result<(), keyring_core::Error> {
+     Ok(())
+ }
+ 
++// Local macOS launcher profiles use separate services without changing HOME
++// or moving the user's existing Xodus credentials.
++fn profile_service(namespace: Option<&str>) -> Result<String, keyring_core::Error> {
++    match namespace {
++        None => Ok(SERVICE_NAME.to_owned()),
++        Some(value) => {
++            let id = uuid::Uuid::parse_str(value).map_err(|_| {
++                keyring_core::Error::Invalid("BOM_XODUS_PROFILE".into(), "expected a profile UUID".into())
++            })?;
++            Ok(format!("{SERVICE_NAME} / BedrockOnMacOS / {id}"))
++        }
++    }
++}
++
+ pub fn get_entry(user: &str) -> Result<keyring_core::Entry, keyring_core::Error> {
+-    keyring_core::Entry::new(SERVICE_NAME, user)
++    let namespace = match std::env::var("BOM_XODUS_PROFILE") {
++        Ok(value) => Some(value),
++        Err(std::env::VarError::NotPresent) => None,
++        Err(std::env::VarError::NotUnicode(_)) => return Err(keyring_core::Error::Invalid(
++            "BOM_XODUS_PROFILE".into(), "expected a Unicode profile UUID".into())),
++    };
++    let service = profile_service(namespace.as_deref())?;
++    keyring_core::Entry::new(&service, user)
++}
++
++#[cfg(test)]
++mod profile_tests {
++    use super::*;
++
++    #[test]
++    fn default_service_is_preserved() {
++        assert_eq!(profile_service(None).unwrap(), "Xodus Service");
++    }
++
++    #[test]
++    fn profiles_use_distinct_services() {
++        let first = profile_service(Some("e04e9d91-e7d6-4c14-a823-1c7f14c9327a")).unwrap();
++        let second = profile_service(Some("80137422-2fb8-40d1-b451-70e7d8587494")).unwrap();
++        assert_ne!(first, second);
++        assert_ne!(first, SERVICE_NAME);
++    }
++
++    #[test]
++    fn invalid_profile_never_falls_back_to_default() {
++        assert!(profile_service(Some("")).is_err());
++        assert!(profile_service(Some("Default")).is_err());
++    }
+ }
+ 
+ pub fn destroy_secrets() {

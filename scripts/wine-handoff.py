@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Expose licensed decrypted images on Xodus's verified RAM disk to Wine."""
+import os
+from pathlib import Path, PureWindowsPath
+import plistlib
+import shutil
+import subprocess
+import struct
+import sys
+
+def plist(command):
+    return plistlib.loads(subprocess.run(command, check=True, capture_output=True).stdout)
+
+ram = Path(os.environ.get("XODUS_RAMDISK_DIR", "")).resolve()
+game = Path(os.environ["BOM_GAME_DIR"]).resolve()
+wine = Path(os.environ["BOM_WINE_EXEC"]).resolve()
+info = plist(["/usr/sbin/diskutil", "info", "-plist", str(ram)])
+device = "/dev/" + info["DeviceIdentifier"]
+images = plist(["/usr/bin/hdiutil", "info", "-plist"])["images"]
+if not any(str(image.get("image-path", "")).startswith("ram://") and
+           any(entry.get("dev-entry") == device for entry in image.get("system-entities", []))
+           for image in images):
+    raise SystemExit("Refusing to stage plaintext outside a verified RAM disk.")
+if Path(info["MountPoint"]).resolve() != ram:
+    raise SystemExit("Unexpected RAM disk mount point.")
+stage = ram / "BedrockOnMacOS"
+stage.mkdir(mode=0o700)
+ntroot = ("\\??\\Z:" + str(game).replace("/", "\\") + "\\").casefold()
+entries = {}
+for entry in os.environ.get("WINE_DLL_FILE_MAP", "").split("|"):
+    fd, _, ntname = entry.partition(":")
+    if not fd.isdigit() or not ntname.casefold().startswith(ntroot):
+        raise SystemExit("Invalid inherited image map.")
+    relative = PureWindowsPath(ntname[len(ntroot):])
+    if relative.is_absolute() or ".." in relative.parts:
+        raise SystemExit("Invalid mapped image path.")
+    destination = stage.joinpath(*relative.parts)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(os.dup(int(fd)), "rb") as source, os.fdopen(descriptor, "wb") as target:
+        source.seek(0)
+        shutil.copyfileobj(source, target, length=4 * 1024 * 1024)
+    # Same 16 MiB PE stack reserve fix used by BedrockOnLinux (MIT),
+    # applied only to the licensed plaintext image on the RAM disk.
+    with destination.open("r+b") as image:
+        header = image.read(0x400)
+        if header[:2] == b"MZ":
+            pe = struct.unpack_from("<I", header, 0x3c)[0]
+            optional = pe + 24
+            if optional + 80 <= len(header) and header[pe:pe + 4] == bytes.fromhex("50450000") and struct.unpack_from("<H", header, optional)[0] == 0x20b:
+                reserve = struct.unpack_from("<Q", header, optional + 72)[0]
+                if reserve < 0x1000000:
+                    image.seek(optional + 72)
+                    image.write(struct.pack("<Q", 0x1000000))
+    entries[ntname.casefold()] = destination
+
+# All decrypted destinations already exist. Link an entire asset directory
+# only when it has no staged encrypted descendants; otherwise recurse.
+def link_assets(source_dir, destination_dir):
+    for source in source_dir.iterdir():
+        if source.name.startswith(".xodus"):
+            continue
+        destination = destination_dir / source.name
+        if destination.exists() or destination.is_symlink():
+            if source.is_dir() and destination.is_dir() and not destination.is_symlink():
+                link_assets(source, destination)
+            continue
+        destination.symlink_to(source, target_is_directory=source.is_dir())
+link_assets(game, stage)
+extra = Path(os.environ["BOM_GDK_DLL"]).resolve()
+destination = stage / "xgameruntime.dll"
+if destination.exists() or destination.is_symlink():
+    raise SystemExit("Game already has an xgameruntime.dll; refusing to replace it.")
+destination.symlink_to(extra)
+if len(sys.argv) != 2 or sys.argv[1].casefold() not in entries:
+    raise SystemExit("No mapped main executable selected.")
+env = dict(os.environ)
+env.pop("WINE_DLL_FILE_MAP", None)
+print("Licensed main image staged on verified RAM disk.", flush=True)
+if env.get("BOM_INSPECT_RVAS"):
+    image_path = entries[sys.argv[1].casefold()]
+    with image_path.open("rb") as source:
+        header = source.read(0x400)
+    pe = struct.unpack_from("<I", header, 0x3c)[0]
+    base = struct.unpack_from("<Q", header, pe + 24 + 24)[0]
+    for value in env["BOM_INSPECT_RVAS"].split(","):
+        start, stop = (int(part) for part in value.split(":"))
+        if not 0 <= start < stop or stop - start > 0x4000:
+            raise SystemExit("Invalid inspection range.")
+        subprocess.run(["x86_64-w64-mingw32-objdump", "-d", f"--start-address={base + start}",
+                        f"--stop-address={base + stop}", str(image_path)], check=True)
+runner = env.get("BOM_WINE_DEBUGGER", str(wine))
+command = [runner]
+if env.get("BOM_WINE_DEBUGGER") and env.get("BOM_WINE_DEBUG_COMMANDS"):
+    command += ["--file", env["BOM_WINE_DEBUG_COMMANDS"]]
+if env.get("BOM_STARTUP_TRACE"):
+    command = [str(wine), env["BOM_STARTUP_TRACE"]]
+command.append(str(entries[sys.argv[1].casefold()]))
+result = subprocess.run(command,
+                        cwd=stage, env=env)
+sys.exit(result.returncode)

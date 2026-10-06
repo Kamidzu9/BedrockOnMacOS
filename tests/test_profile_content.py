@@ -1,0 +1,157 @@
+"""Profile isolation, world round-trips, and archive boundary regressions."""
+import json
+import os
+from pathlib import Path
+import plistlib
+import stat
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import launcher_content as content
+import launcher_profiles as profiles
+import launcher_shortcuts as shortcuts
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.scope = patch.object(profiles, 'DATA', Path(self.temp.name))
+        self.scope.start(); self.addCleanup(self.scope.stop)
+
+    def test_same_names_have_distinct_prefixes_and_namespaces(self):
+        a = profiles.create_profile('Player / One')
+        b = profiles.create_profile('Player / One')
+        self.assertNotEqual(a['id'], b['id'])
+        self.assertNotEqual(a['prefixes']['gamehub-x64'], b['prefixes']['gamehub-x64'])
+        self.assertNotEqual(profiles.profile_environment(a['id'])['BOM_XODUS_PROFILE'],
+                            profiles.profile_environment(b['id'])['BOM_XODUS_PROFILE'])
+        self.assertFalse(Path(a['prefixes']['gamehub-x64']).exists())
+        profiles.rename_profile(a['id'], 'Renamed')
+        self.assertEqual(profiles.find_profile(a['id'])['name'], 'Renamed')
+
+    def test_default_preserves_home_and_clears_inherited_namespace(self):
+        with patch.dict(os.environ, {'BOM_XODUS_PROFILE': 'wrong-parent-scope', 'HOME': '/example/home'}):
+            env = profiles.profile_environment('default')
+        self.assertEqual(env['HOME'], '/example/home')
+        self.assertNotIn('BOM_XODUS_PROFILE', env)
+        self.assertIn('artifacts/minecraft-probe-prefix', profiles.find_profile('default')['prefixes']['gamehub-x64'])
+
+    def test_invalid_profiles_and_names_cannot_create_paths(self):
+        with self.assertRaises(RuntimeError): profiles.find_profile('../outside')
+        for name in ('', 'bad\nname', 'a' * 41):
+            with self.assertRaises(RuntimeError): profiles.create_profile(name)
+        self.assertEqual(len(profiles.profiles()), 1)
+
+
+class ContentTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.prefix = self.root / 'prefix'
+        self.shared = self.prefix / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang'
+        (self.shared / 'minecraftpe').mkdir(parents=True)
+        (self.shared / 'minecraftpe/options.txt').write_text('gfx_vsync:0')
+        self.world = self.shared / 'minecraftWorlds/original'
+        (self.world / 'db').mkdir(parents=True)
+        (self.world / 'level.dat').write_bytes(b'level-fixture')
+        (self.world / 'levelname.txt').write_text('My Test World')
+        (self.world / 'db/data.ldb').write_bytes(b'world-fixture')
+
+    def archive(self, name, entries):
+        path = self.root / name
+        with zipfile.ZipFile(path, 'w') as archive:
+            for key, value in entries: archive.writestr(key, value)
+        return path
+
+    def test_world_export_import_roundtrip_never_replaces_original(self):
+        destination = self.root / 'backup.mcworld'
+        content.export_world(self.prefix, 'original', destination)
+        with zipfile.ZipFile(destination) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertEqual(archive.read('db/data.ldb'), b'world-fixture')
+        paths = content.import_content(self.prefix, destination)
+        self.assertEqual(len(paths), 1)
+        self.assertNotEqual(Path(paths[0]), self.world)
+        self.assertEqual((Path(paths[0]) / 'db/data.ldb').read_bytes(), b'world-fixture')
+        self.assertEqual((self.world / 'level.dat').read_bytes(), b'level-fixture')
+        with self.assertRaises(RuntimeError): content.export_world(self.prefix, 'original', destination)
+        with self.assertRaises(RuntimeError): content.export_world(self.prefix, '../outside', self.root / 'outside.mcworld')
+
+    def test_signed_in_worlds_use_latest_account_but_packs_are_shared(self):
+        account = self.shared.parents[2] / '12345/games/com.mojang'
+        (account / 'minecraftpe').mkdir(parents=True)
+        options = account / 'minecraftpe/options.txt'
+        options.write_text('gfx_vsync:0')
+        os.utime(options, ns=(2_000_000_000_000_000_000, 2_000_000_000_000_000_000))
+        self.assertEqual(content.active_content(self.prefix), account)
+        self.assertEqual(content.content_destination(self.prefix, 'minecraftWorlds'), account / 'minecraftWorlds')
+        self.assertEqual(content.content_destination(self.prefix, 'resource_packs'), self.shared / 'resource_packs')
+
+    def test_unsafe_archives_leave_no_imported_content(self):
+        for name in ('../outside', '/absolute', 'C:/drive', 'back\\slash', 'folder/../../outside'):
+            with self.subTest(name=name):
+                archive = self.archive('bad.mcworld', [(name, 'bad')])
+                with self.assertRaises(RuntimeError): content.import_content(self.prefix, archive)
+        link = zipfile.ZipInfo('link'); link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive = self.archive('link.mcworld', [(link, '/outside')])
+        with self.assertRaises(RuntimeError): content.import_content(self.prefix, archive)
+        self.assertEqual([p.name for p in (self.shared / 'minecraftWorlds').iterdir()], ['original'])
+        self.assertFalse(any(self.shared.glob('.import-*')))
+
+    def test_case_collisions_and_size_budget_rejected(self):
+        archive = self.archive('duplicate.mcworld', [('Name', 'a'), ('name', 'b')])
+        with self.assertRaises(RuntimeError): content.import_content(self.prefix, archive)
+        archive = self.archive('large.mcworld', [('level.dat', 'large')])
+        with patch.object(content, 'MAX_ARCHIVE_BYTES', 1):
+            with self.assertRaises(RuntimeError): content.import_content(self.prefix, archive)
+
+    def test_nested_addon_pack_is_classified(self):
+        manifest = {'header': {'name': 'Example'}, 'modules': [{'type': 'data'}]}
+        pack = self.archive('inside.mcpack', [('manifest.json', json.dumps(manifest)), ('functions/test.mcfunction', 'say hello')])
+        addon = self.archive('example.mcaddon', [('inside.mcpack', pack.read_bytes())])
+        output = content.import_content(self.prefix, addon)
+        self.assertEqual(Path(output[0]).parent, self.shared / 'behavior_packs')
+        self.assertTrue((Path(output[0]) / 'functions/test.mcfunction').is_file())
+
+    def test_invalid_second_pack_does_not_partially_import_addon(self):
+        manifest = {'header': {'name': 'Example'}, 'modules': [{'type': 'resources'}]}
+        addon = self.archive('mixed.mcaddon', [('good/manifest.json', json.dumps(manifest)), ('bad/manifest.json', '{}')])
+        with self.assertRaises(RuntimeError): content.import_content(self.prefix, addon)
+        self.assertFalse((self.shared / 'resource_packs').exists())
+
+    def test_export_rejects_symlinks_and_output_inside_world(self):
+        (self.world / 'linked').symlink_to(self.root / 'outside')
+        with self.assertRaises(RuntimeError): content.export_world(self.prefix, 'original', self.root / 'bad.mcworld')
+        alias = self.root / 'alias'; alias.symlink_to(self.world, target_is_directory=True)
+        with self.assertRaises(RuntimeError): content.export_world(self.prefix, 'original', alias / 'bad.mcworld')
+        self.assertFalse((self.root / 'bad.mcworld').exists())
+
+
+class ShortcutTests(unittest.TestCase):
+    def test_shortcut_uses_plist_values_not_shell_text(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            template = root / 'Template.app'
+            binary = template / 'Contents/MacOS/BedrockOnMacOS'
+            binary.parent.mkdir(parents=True); binary.write_bytes(b'executable-fixture')
+            destination = root / 'Minecraft.app'
+            workspace = root / "space ' $ (folder)"
+            with patch('launcher_shortcuts.subprocess.run') as run:
+                shortcuts.create_shortcut(template, destination, workspace, 'default', 'gamehub-x64', root / 'game', True)
+                self.assertEqual(run.call_count, 2)
+            config = plistlib.loads((destination / 'Contents/Resources/DirectLaunch.plist').read_bytes())
+            self.assertEqual(config['profile'], 'default')
+            self.assertEqual(config['gamePath'], str(root / 'game'))
+            self.assertTrue(config['metalHUD'])
+            recorded_root = plistlib.loads((destination / 'Contents/Resources/Workspace.plist').read_bytes())
+            self.assertEqual(recorded_root['Path'], str(workspace))
+            with self.assertRaises(RuntimeError):
+                shortcuts.create_shortcut(template, destination, workspace, 'default', 'gamehub-x64', root / 'game', True)
+
+
+if __name__ == '__main__': unittest.main()

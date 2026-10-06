@@ -1,0 +1,315 @@
+"""Global Xbox device sign-in, native Keychain and WineGDK handoff.
+
+The Store/Xodus credential format remains separate. Profiles resolve the saved
+account selected globally or explicitly pinned. Secrets never enter argument arrays or Activity.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from launcher_profiles import DATA, ROOT, atomic_json, find_profile
+from offline_registry import reg_delete, reg_dword, reg_sz, update_prefix_registry
+import xbox_preauth as preauth
+from threading_runtime import verify_delegate
+import launcher_accounts as accounts
+
+CLIENT = '0000000048183522'  # Exact client expected by pinned WineGDK XUser.c.
+SCOPE = 'service::user.auth.xboxlive.com::MBI_SSL'
+CONNECT = 'https://login.live.com/oauth20_connect.srf'
+TOKEN = 'https://login.live.com/oauth20_token.srf'
+GDK_KEY = r'Software\Wine\WineGDK'
+ENGINE_IDS = {'gamehub-x64': '10000073', 'gamehub-fex': '10000074', 'gamehub-10': '10000033'}
+
+
+def account_folder(profile):
+    accounts.valid_id(profile)
+    folder = DATA / 'accounts' / profile
+    if folder.is_symlink() or (folder / 'account.json').is_symlink():
+        raise RuntimeError('Account storage must be a local directory.')
+    return folder
+
+
+def credential_account(profile):
+    accounts.valid_id(profile)
+    return profile + '@' + hashlib.sha256(str(DATA).encode()).hexdigest()[:16]
+
+
+def credential(action, profile, value=None):
+    helper = Path(os.environ.get('BOM_CREDENTIAL_HELPER', ROOT / 'artifacts/BedrockOnMacOS.app/Contents/MacOS/BedrockCredentials'))
+    if not helper.is_file():
+        raise RuntimeError('Rebuild the native launcher to enable Xbox Keychain storage.')
+    request = {'action': action, 'account': credential_account(profile)}
+    if value is not None:
+        request['value'] = value
+    try:
+        result = subprocess.run([str(helper)], input=json.dumps(request), capture_output=True,
+                                text=True, timeout=90)
+    except (OSError, subprocess.TimeoutExpired):
+        raise RuntimeError('The Xbox Keychain operation did not complete. Try again.') from None
+    if result.returncode:
+        # Never surface helper input/output or arbitrary OS errors with credentials.
+        raise RuntimeError('Could not access the Xbox Keychain entry. Allow access in the Keychain prompt and try again.')
+    try:
+        payload = json.loads(result.stdout)
+        return payload.get('value') if isinstance(payload, dict) else None
+    except (ValueError, TypeError):
+        raise RuntimeError('The Xbox Keychain helper returned an invalid response.') from None
+
+
+def account_status(profile):
+    # Metadata only: polling must not read tokens or trigger Keychain prompts.
+    path = account_folder(profile) / 'account.json'
+    try:
+        record = json.loads(path.read_text())
+        linked = record.get('linked') is True
+        tag = record.get('gamertag')
+        if not isinstance(tag, str) or len(tag) > 64:
+            tag = None
+        return {'linked': linked, 'gamertag': tag, 'prepared': record.get('prepared') is True}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {'linked': False, 'gamertag': None, 'prepared': False}
+
+
+def post_form(url, values):
+    request = urllib.request.Request(url, data=urllib.parse.urlencode(values).encode(),
+                                    headers={'Content-Type': 'application/x-www-form-urlencoded',
+                                             'User-Agent': 'BedrockOnMacOS/0.3'})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            raw = response.read(1048577)
+    except urllib.error.HTTPError as error:
+        raw = error.read(1048577)
+    except OSError:
+        raise RuntimeError('Microsoft sign-in could not be reached. Check your connection and try again.') from None
+    try:
+        if len(raw) > 1048576:
+            raise ValueError
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError
+        return payload
+    except (ValueError, TypeError):
+        raise RuntimeError('Microsoft sign-in returned an unexpected response. Try again.') from None
+
+
+def token_response(payload):
+    refresh = payload.get('refresh_token')
+    access = payload.get('access_token')
+    if any(not isinstance(v, str) or not v or len(v) > 32767 or '\0' in v for v in (refresh, access)):
+        raise RuntimeError('Microsoft did not authorize this account. Sign out and try again.')
+    return refresh, access
+
+
+def device_challenge(payload, now=None):
+    device = payload.get('device_code')
+    code = payload.get('user_code')
+    url = payload.get('verification_uri') or 'https://www.microsoft.com/link'
+    try:
+        parsed = urllib.parse.urlparse(url)
+        expires = int(payload.get('expires_in', 900))
+        interval = max(1, int(payload.get('interval', 5)))
+        if (parsed.scheme != 'https' or parsed.hostname not in
+                {'microsoft.com', 'www.microsoft.com', 'login.live.com', 'account.live.com'}
+                or parsed.username or parsed.password or parsed.port not in (None, 443)
+                or not isinstance(device, str) or not device or len(device) > 32767
+                or not isinstance(code, str) or not re.fullmatch(r'[A-Za-z0-9-]{4,32}', code)
+                or not 1 <= expires <= 3600 or interval > 60):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise RuntimeError('Microsoft did not provide a valid sign-in code. Try again.') from None
+    return device, {'type': 'device', 'code': code, 'url': url,
+                    'expiresAt': (time.time() if now is None else now) + expires}, interval
+
+
+def poll_device(device, deadline, interval, cancelled, emit, post=post_form, clock=time.time):
+    while clock() < deadline:
+        if cancelled.wait(min(interval, max(0, deadline - clock()))):
+            raise InterruptedError('Sign-in cancelled.')
+        if clock() >= deadline:
+            break
+        response = post(TOKEN, {'client_id': CLIENT, 'grant_type': 'device_code', 'device_code': device})
+        if cancelled.is_set():
+            raise InterruptedError('Sign-in cancelled.')
+        error = response.get('error')
+        if error == 'authorization_pending':
+            continue
+        if error == 'slow_down':
+            interval += 5
+            continue
+        if error in ('authorization_declined', 'access_denied'):
+            raise RuntimeError('Microsoft sign-in was declined. Start again when ready.')
+        if error:
+            raise RuntimeError('Microsoft sign-in expired or was rejected. Start again.')
+        return token_response(response)
+    raise RuntimeError('The Microsoft sign-in code expired. Start again for a new code.')
+
+
+def prepare_tokens(profile, refresh, access=None, emit=lambda event: None):
+    folder = account_folder(profile)
+    folder.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.mkdir(exist_ok=True, mode=0o700)
+    folder.parent.chmod(0o700)
+    folder.chmod(0o700)
+    preauth.DATA = folder
+    preauth.logger = lambda message: emit({'type': 'progress', 'message': message})
+    if access is None:
+        response = post_form(TOKEN, {'client_id': CLIENT, 'scope': SCOPE,
+                                    'grant_type': 'refresh_token', 'refresh_token': refresh})
+        refresh, access = token_response(response)
+        credential('write', profile, refresh)
+    emit({'type': 'progress', 'message': 'Preparing Xbox profile, multiplayer and Realms credentials…'})
+    if not preauth.xbl_preauth(access):
+        record = account_status(profile)
+        atomic_json(folder / 'account.json', {**record, 'linked': True, 'prepared': False})
+        raise RuntimeError(preauth.xbl_preauth_error_message() or 'Xbox could not prepare online credentials. Retry sign-in.')
+    payload = preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
+    atomic_json(folder / 'account.json', {'linked': True, 'prepared': True,
+                                        'gamertag': payload.get('xbl_gamertag'),
+                                        'xuid': payload.get('xbl_xuid')})
+    emit({'type': 'ready', 'message': 'Xbox credentials prepared.',
+          'gamertag': payload.get('xbl_gamertag'),
+                                        'xuid': payload.get('xbl_xuid')})
+    return refresh, folder / 'winegdk-preauth/device.json'
+
+
+def sign_in(profile, emit):
+    cancelled = threading.Event()
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    for sig in previous:
+        signal.signal(sig, lambda _sig, _frame: cancelled.set())
+    original_emit = emit
+    def emit(event):
+        if cancelled.is_set():
+            raise InterruptedError('Sign-in cancelled.')
+        original_emit(event)
+    try:
+        if account_status(profile)['linked']:
+            refresh = credential('read', profile)
+            if not refresh:
+                raise RuntimeError('The Xbox Keychain entry is missing. Sign out and sign in again.')
+            prepare_tokens(profile, refresh, emit=emit)
+            return
+        device, challenge, interval = device_challenge(post_form(CONNECT, {
+            'client_id': CLIENT, 'scope': SCOPE, 'response_type': 'device_code'}))
+        emit(challenge)
+        refresh, access = poll_device(device, challenge['expiresAt'], interval, cancelled, emit)
+        if cancelled.is_set():
+            raise InterruptedError('Sign-in cancelled.')
+        # The service holds the same operation lock as logout and game launch.
+        preauth.DATA = account_folder(profile)
+        preauth._purge_account_preauth()
+        credential('write', profile, refresh)
+        atomic_json(account_folder(profile) / 'account.json', {'linked': True, 'prepared': False})
+        emit({'type': 'linked', 'message': 'Microsoft authorized Xbox sign-in. Preparing online credentials…'})
+        prepare_tokens(profile, refresh, access, emit)
+    except InterruptedError:
+        original_emit({'type': 'cancelled', 'message': 'Sign-in cancelled. Use Sign out to remove an account already authorized.'})
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def stop_prefix(prefix, engine):
+    # Scope both server commands to this exact prefix; never global killall.
+    prefix = Path(prefix).resolve()
+    if not (prefix / 'system.reg').is_file():
+        return False
+    server = Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine/containers/wine_installations' / ENGINE_IDS[engine] / 'bin/wineserver'
+    if not server.is_file():
+        raise RuntimeError('The selected runtime cannot stop its prefix for a safe credential update.')
+    env = dict(os.environ, WINEPREFIX=str(prefix), WINEDEBUG='-all')
+    try:
+        for flag in ('-k', '-w'):
+            result = subprocess.run([str(server), flag], env=env, capture_output=True, timeout=25)
+            # Wine returns 1 from -k when no server is running. Always
+            # follow with -w; only its successful exit confirms quiescence.
+            if result.returncode and not (flag == '-k' and result.returncode == 1):
+                raise RuntimeError('The selected Wine prefix did not stop; credentials were not changed.')
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('The selected Wine prefix did not stop in time; credentials were not changed.') from None
+    return True
+
+
+def clear_registry(prefix, engine):
+    if stop_prefix(prefix, engine):
+        update_prefix_registry(prefix, machine=[reg_delete(GDK_KEY, 'RefreshToken')], offline_confirmed=True)
+
+
+def sign_out(identifier):
+    accounts.find_account(identifier)
+    # Remove stale refresh tokens from every prefix that could have used this
+    # global identity. Do not touch game data or Xodus Store credentials.
+    for record in accounts.profiles():
+        for engine, path in record['prefixes'].items():
+            clear_registry(Path(path), engine)
+    accounts.save(accounts.state())  # Adopt legacy references before changing metadata.
+    preauth.DATA = account_folder(identifier)
+    preauth._purge_account_preauth()
+    credential('delete', identifier)
+    atomic_json(account_folder(identifier) / 'account.json', {'linked': False, 'prepared': False})
+    accounts.forget(identifier)
+    print('Xbox account removed from the launcher. Store credentials remain saved.', flush=True)
+
+
+def add_account(emit):
+    identifier = accounts.add()
+    try:
+        sign_in(identifier, emit)
+    finally:
+        if not account_status(identifier)['linked']:
+            accounts.forget(identifier)
+    if account_status(identifier)['linked']:
+        # Signing in twice does not create two selectable copies of one XUID.
+        identity = accounts.metadata(identifier)['xuid']
+        def same_identity(account):
+            if not identity or account['id'] == identifier: return False
+            previous = account['xuid']
+            if previous is None:  # Older account.json omitted XUID; read privately once.
+                cached = preauth._load_online_preauth(account_folder(account['id']) / 'winegdk-preauth/device.json')
+                previous = cached.get('xbl_xuid') if isinstance(cached, dict) else None
+            return previous == identity
+        existing = next((a for a in accounts.accounts() if same_identity(a)), None)
+        if existing:
+            credential('delete', identifier)
+            preauth.DATA = account_folder(identifier); preauth._purge_account_preauth()
+            atomic_json(account_folder(identifier) / 'account.json', {'linked': False, 'prepared': False})
+            accounts.forget(identifier)
+            identifier = existing['id']
+        accounts.select(identifier)
+        emit({'type': 'ready', 'message': 'Xbox account saved and selected globally.'})
+
+
+def prepare_launch(profile, prefix, engine, env):
+    env = dict(env)
+    env.pop('WINEGDK_PREAUTH_DEVICE', None)
+    identifier = accounts.resolve(profile)
+    if identifier is None:
+        # A crash can leave the previous session's registry copy behind.
+        # Offline must stop that prefix and scrub it before Wine restarts.
+        clear_registry(prefix, engine)
+        return env, False
+    if not account_status(identifier)['linked']:
+        raise RuntimeError('The selected Xbox account needs sign-in. Open Accounts to prepare it.')
+    verify_delegate()
+    refresh = credential('read', identifier)
+    if not refresh:
+        raise RuntimeError('Xbox credentials are missing. Remove and add the account again in Accounts.')
+    refresh, payload = prepare_tokens(identifier, refresh,
+        emit=lambda event: print(event.get('message', ''), flush=True))
+    if not stop_prefix(prefix, engine):
+        raise RuntimeError('Prepare the selected runtime before launching with Xbox sign-in.')
+    changes = [reg_sz(GDK_KEY, 'RefreshToken', refresh),
+        reg_dword(r'Software\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp', 'DefaultSecureProtocols', 2560),
+        reg_dword(r'Software\Microsoft\SchannelTLS\Protocols\TLS 1.3\Client', 'DisabledByDefault', 1)]
+    update_prefix_registry(prefix, machine=changes, offline_confirmed=True)
+    env['WINEGDK_PREAUTH_DEVICE'] = 'Z:' + str(payload).replace('/', '\\')
+    return env, True

@@ -1,0 +1,226 @@
+"""Launch licensed Minecraft with a selectable macOS Wine runtime."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+from prefix_setup import configure_registry, install_dll
+from threading_runtime import verify_delegate
+
+def main():
+    ROOT = Path(__file__).resolve().parent.parent
+    runtime = Path.home() / "Library/Application Support/com.gamemac.www/wine-engine"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", choices=("gamehub-x64", "gamehub-fex", "gamehub-10"), default="gamehub-x64")
+    parser.add_argument("--game-dir", type=Path, help="Launch a separately installed licensed Minecraft build")
+    parser.add_argument("--wine", type=Path, help="Use an independently installed macOS Wine executable")
+    parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
+    parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
+    parser.add_argument("--graphics", choices=("d3dmetal", "builtin"), help="Defaults to D3DMetal on x64, builtins on FEX")
+    parser.add_argument("--winegdk-gameinput", action="store_true", help="Use the standalone WineGDK input module in this disposable prefix")
+    parser.add_argument("--install-gameinput", action="store_true", help="Install the licensed bundled GameInput MSI into this prefix if missing")
+    parser.add_argument("--repair-gameinput", action="store_true", help="Reinstall the bundled GameInput runtime during prefix repair")
+    parser.add_argument("--native-gameinput", action="store_true", help="Use Microsoft GameInput already installed in this disposable prefix")
+    parser.add_argument("--gameinput-probe", action="store_true", help="Test native GameInputCreate instead of Minecraft (implies --native-gameinput)")
+    parser.add_argument("--winrt-probe", action="store_true", help="Install WinRT and run its lifecycle probe instead of Minecraft")
+    parser.add_argument("--native-threading", action="store_true", help="Use the verified upstream GDK threading delegate for Xbox async calls")
+    parser.add_argument("--winrt", action="store_true", help="Install experimental WineGDK WinRT classes in the disposable prefix")
+    parser.add_argument("--setup-only", action="store_true", help="Verify/install prefix setup without launching Minecraft")
+    parser.add_argument("--metal-hud", action="store_true", help="Enable Apple Metal Performance HUD for this launch")
+    parser.add_argument("--debugger", action="store_true", help="Launch under the selected engine's WineDbg")
+    parser.add_argument("--debugger-commands", type=Path, help="WineDbg command file (implies --debugger)")
+    parser.add_argument("--startup-trace", type=Path, help="Diagnostic Windows debugger executable")
+    parser.add_argument("--trace-log", type=Path, help="Output for the direct startup tracer")
+    parser.add_argument("--inspect-rva", action="append", default=[], help="Disassemble START:STOP RVAs from the RAM copy, up to 16 KiB per range")
+    parser.add_argument("--trace-rva", action="append", type=lambda value: int(value, 0), default=[], help="One-shot function breakpoint RVA in the licensed main image")
+    parser.add_argument("--debug-channels", default="+loaddll,+seh,+process")
+    args = parser.parse_args()
+    if args.native_gameinput and args.winegdk_gameinput:
+        raise SystemExit("Choose one GameInput implementation per launch.")
+    if args.repair_gameinput and not (args.install_gameinput and args.native_gameinput and args.setup_only):
+        raise SystemExit("GameInput repair requires --install-gameinput, --native-gameinput and --setup-only.")
+    if args.wine and not args.prefix:
+        raise SystemExit("A custom Wine executable requires --prefix to keep runtime comparisons isolated.")
+    label = args.prefix.name if args.wine else args.engine
+    fex = args.engine == "gamehub-fex" and args.wine is None
+    installation = {"gamehub-x64": "10000073", "gamehub-fex": "10000074", "gamehub-10": "10000033"}[args.engine]
+    engine = runtime / "containers/wine_installations" / installation
+    wine = args.wine.resolve() if args.wine else engine / "bin/wine"
+    graphics = args.graphics or ("builtin" if fex else "d3dmetal")
+    if fex and graphics == "d3dmetal":
+        raise SystemExit("The installed D3DMetal Unix library is x86_64; it cannot serve this native ARM64 engine.")
+    game = (args.game_dir or ROOT / "artifacts/Minecraft").expanduser().resolve()
+    gdk = ROOT / "artifacts/gdk-build/xgameruntime.dll"
+    for path in (game / "Minecraft.Windows.exe", gdk, wine):
+        if not path.is_file():
+            raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
+    delegate = verify_delegate() if args.native_threading else None
+    env = dict(os.environ)
+    env["BOM_GAME_DIR"] = str(game)
+    env["BOM_WINE_EXEC"] = str(wine)
+    env["BOM_GDK_DLL"] = str(gdk)
+    env["WINEPREFIX"] = str((args.prefix or ROOT / "artifacts" / ({"gamehub-x64": "minecraft-probe-prefix", "gamehub-fex": "minecraft-fex-probe-prefix", "gamehub-10": "minecraft-10-probe-prefix"}[args.engine])).resolve())
+    env["WINEDEBUG"] = args.debug_channels
+    if args.metal_hud:
+        env["MTL_HUD_ENABLED"] = "1"
+    if args.inspect_rva:
+        ranges = []
+        for value in args.inspect_rva:
+            start, stop = (int(part, 0) for part in value.split(":"))
+            if not 0 <= start < stop or stop - start > 0x4000:
+                raise SystemExit("Inspection ranges must be positive and at most 16 KiB.")
+            ranges.append(f"{start}:{stop}")
+        env["BOM_INSPECT_RVAS"] = ",".join(ranges)
+    else:
+        env.pop("BOM_INSPECT_RVAS", None)
+    if args.trace_rva and not args.startup_trace:
+        raise SystemExit("--trace-rva requires --startup-trace.")
+    if any(value < 0 for value in args.trace_rva):
+        raise SystemExit("Trace RVAs must be positive.")
+    env["BOM_TRACE_RVAS"] = ",".join(hex(value) for value in args.trace_rva)
+    if args.startup_trace:
+        trace = args.startup_trace.resolve()
+        if not trace.is_file():
+            raise SystemExit("Startup tracer does not exist.")
+        env["BOM_STARTUP_TRACE"] = str(trace)
+        trace_log = (args.trace_log or ROOT / "artifacts" / ("startup-" + label + ".log")).resolve()
+        env["BOM_STARTUP_TRACE_LOG"] = "Z:" + str(trace_log).replace("/", "\\")
+    else:
+        env.pop("BOM_STARTUP_TRACE", None)
+        env.pop("BOM_STARTUP_TRACE_LOG", None)
+    if args.startup_trace and (args.debugger or args.debugger_commands):
+        raise SystemExit("Choose one debugger per launch.")
+    if args.debugger or args.debugger_commands:
+        debugger = wine.parent / "winedbg"
+        if not debugger.is_file():
+            raise SystemExit("This runtime does not provide a neighboring winedbg executable.")
+        env["BOM_WINE_DEBUGGER"] = str(debugger)
+        env.pop("BOM_WINE_DEBUG_COMMANDS", None)
+        if args.debugger_commands:
+            command_file = args.debugger_commands.resolve()
+            if not command_file.is_file():
+                raise SystemExit("Debugger command file does not exist.")
+            env["BOM_WINE_DEBUG_COMMANDS"] = "Z:" + str(command_file).replace("/", "\\")
+    else:
+        env.pop("BOM_WINE_DEBUGGER", None)
+        env.pop("BOM_WINE_DEBUG_COMMANDS", None)
+    for key in ("MICROSOFT_WINDOWSAPPRUNTIME_BOOTSTRAP_INITIALIZE_SHOWUI",
+                "MICROSOFT_WINDOWSAPPRUNTIME_BOOTSTRAP_INITIALIZE_FAILFAST",
+                "MICROSOFT_WINDOWSAPPRUNTIME_DEPLOYMENT_INITIALIZE_ONERRORSHOWUI"):
+        env[key] = "0"
+    components = []
+    overrides = ["winemenubuilder.exe=d", "xgameruntime=n,b"]
+    if fex:
+        components.append(runtime / "downloads/FEX-0826/wine")
+        overrides += ["libarm64ecfex=n,b", "libwow64fex=n,b"]
+    if graphics == "d3dmetal":
+        gptk = runtime / "downloads/gptk-4.0-2"
+        components.append(gptk / "wine")
+        env["WINE_GPTK_LIBD3DSHARED_PATH"] = str(gptk / "external/libd3dshared.dylib")
+        overrides.append("d3d11,d3d12,dxgi=n,b")
+    else:
+        env.pop("WINE_GPTK_LIBD3DSHARED_PATH", None)
+    if args.wine_dllpath:
+        components.insert(0, args.wine_dllpath.resolve())
+    for component in components:
+        if not component.is_dir():
+            raise SystemExit("Missing runtime component: " + str(component))
+    if components:
+        env["WINEDLLPATH"] = ":".join(map(str, components))
+    else:
+        env.pop("WINEDLLPATH", None)
+    env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    print("Runtime:", wine, "| Graphics:", graphics, "| Prefix:", env["WINEPREFIX"], flush=True)
+    entries = {r"Software\Microsoft\Windows NT\CurrentVersion\OEM": {"ConsoleMode": 8}}
+    if fex:
+        for arch, dll in (("amd64", "libarm64ecfex.dll"), ("x86", "libwow64fex.dll")):
+            entries[r"Software\Microsoft\Wow64" + "\\" + arch] = {"": dll}
+    if args.winrt or args.winrt_probe:
+        classes = ("Windows.Security.ExchangeActiveSyncProvisioning.EasClientDeviceInformation",
+                   "Windows.System.Profile.AnalyticsInfo", "Windows.System.UserProfile.AdvertisingManager",
+                   "Windows.UI.ViewManagement.ApplicationView",
+                   "Windows.ApplicationModel.DataTransfer.DataTransferManager",
+                   "Windows.ApplicationModel.Core.CoreApplication")
+        modules = {name: "twinapi.appcore" for name in classes}
+        for name in ("Windows.Data.Json.JsonValue", "Windows.Data.Json.JsonObject", "Windows.Data.Json.JsonArray"):
+            modules[name] = "windows.web"
+        modules["Windows.Foundation.Metadata.ApiInformation"] = "wintypes"
+        modules["Windows.UI.ViewManagement.Core.CoreInputView"] = "windows.ui.core.textinput"
+        for name, module in modules.items():
+            entries[r"Software\Microsoft\WindowsRuntime\ActivatableClassId" + "\\" + name] = {
+                "DllPath": "C:\\windows\\system32\\" + module + ".dll", "ThreadingModel": "Both"}
+    configure_registry(wine, env["WINEPREFIX"], env, entries)
+    # GDK initialization searches the system runtime location, not the game directory.
+    system = Path(env["WINEPREFIX"]) / "drive_c/windows/system32"
+    if not system.is_dir():
+        raise SystemExit("Wine prefix initialization did not create system32.")
+    def install_component(source, name):
+        if install_dll(source, system / name):
+            print("Installed:", name, flush=True)
+    install_component(gdk, "xgameruntime.dll")
+    if delegate:
+        install_component(delegate, "xgameruntime.dll.threading")
+        print("Xbox threading: verified native delegate.", flush=True)
+    if args.winegdk_gameinput:
+        input_dll = ROOT / "artifacts/gameinput-build/gameinput.dll"
+        if not input_dll.is_file():
+            raise SystemExit("Build scripts/build-gameinput.py first.")
+        install_component(input_dll, "GameInput.dll")
+        env["WINEDLLOVERRIDES"] += ";gameinput=n,b"
+    elif args.native_gameinput or args.gameinput_probe:
+        redist = Path(env["WINEPREFIX"]) / "drive_c/Program Files/Microsoft GameInput/x64/GameInputRedist.dll"
+        if args.install_gameinput and (not redist.is_file() or args.repair_gameinput):
+            installer = game / "Installers/GameInputRedist.msi"
+            if not installer.is_file():
+                raise SystemExit("The selected licensed game has no bundled GameInput installer.")
+            print("Installing the bundled Microsoft GameInput runtime (timeout: 180 seconds)...", flush=True)
+            subprocess.run([str(wine), "msiexec", "/i", "Z:" + str(installer).replace("/", "\\"),
+                            "/qn", "/norestart"] + (["REINSTALL=ALL", "REINSTALLMODE=vamus"] if args.repair_gameinput else []),
+                           env=env, check=True, timeout=180)
+        if not redist.is_file():
+            raise SystemExit("Install the game's bundled Installers/GameInputRedist.msi in this experimental prefix first.")
+        # The stock engine's GameInputCreate is a stub. Use the bundled Microsoft
+        # implementation under its import name, only in this disposable prefix.
+        install_component(redist, "GameInput.dll")
+        install_component(redist, "GameInputRedist.dll")
+        env["WINEDLLOVERRIDES"] += ";gameinput,gameinputredist=n,b"
+    if args.winrt or args.winrt_probe:
+        winrt = ROOT / "artifacts/winrt-build/twinapi.appcore.dll"
+        if not winrt.is_file():
+            raise SystemExit("Build the WinRT module first with scripts/build-winrt.py.")
+        for name in ("twinapi.appcore", "wintypes", "windows.ui.core.textinput", "windows.web"):
+            install_component(ROOT / "artifacts/winrt-build" / (name + ".dll"), name + ".dll")
+        env["WINEDLLOVERRIDES"] += ";twinapi.appcore,wintypes,windows.ui.core.textinput,windows.web=n,b"
+    if args.setup_only:
+        print("Prefix setup verified; Minecraft was not launched.", flush=True)
+        return
+    print("Starting licensed Minecraft" + (" with Metal HUD enabled." if args.metal_hud else "."), flush=True)
+    if args.gameinput_probe:
+        probe = ROOT / "artifacts/gameinput_probe.exe"
+        log = ROOT / "artifacts" / ("gameinput-probe-" + label + ".log")
+        subprocess.run([str(wine), str(probe), "Z:" + str(log).replace("/", "\\")],
+                       env=env, check=True, timeout=120)
+        print(log.read_text(), end="")
+        raise SystemExit(0)
+    if args.winrt_probe:
+        probe = ROOT / "artifacts/winrt-build/winrt_probe.exe"
+        log = ROOT / "artifacts" / ("winrt-probe-" + label + ".log")
+        subprocess.run([str(wine), str(probe), "Z:" + str(log).replace("/", "\\")],
+                       env=env, check=True, timeout=120)
+        print(log.read_text(), end="")
+        raise SystemExit(0)
+    subprocess.run([str(ROOT / "upstream/xodus/target/release/xodus-cli"), "run",
+                    str(game), str(ROOT / "scripts/wine-handoff.py")],
+                   env=env, check=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nLaunch interrupted.", file=sys.stderr)
+        raise SystemExit(130)
+    except subprocess.TimeoutExpired:
+        raise SystemExit("Wine command timed out; see the last reported setup or probe stage.")
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"Child command failed (exit {error.returncode}): {error.cmd[0]}")

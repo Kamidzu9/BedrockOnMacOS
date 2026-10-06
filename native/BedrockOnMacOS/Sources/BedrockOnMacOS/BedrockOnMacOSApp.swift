@@ -1,0 +1,51 @@
+import AppKit
+import SwiftUI
+
+@main
+struct BedrockOnMacOSApp: App {
+    @NSApplicationDelegateAdaptor(LauncherDelegate.self) private var delegate
+    @StateObject private var model = LauncherModel()
+    var body: some Scene {
+        WindowGroup {
+            LauncherView().environmentObject(model)
+                .frame(minWidth: 960, minHeight: 660)
+                .onAppear { delegate.model = model; NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
+        }
+        .defaultSize(width: 1080, height: 760)
+        .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandMenu("Minecraft") {
+                Button("Play", action: model.play).keyboardShortcut("p").disabled(!model.canOperate || model.selectedBuild == nil)
+                Button("Open Game Folder") { if let build = model.selectedBuild { model.reveal(build.path) } }
+            }
+        }
+    }
+}
+
+@MainActor
+final class LauncherDelegate: NSObject, NSApplicationDelegate {
+    private var pendingURLs: [URL] = []
+    weak var model: LauncherModel? {
+        didSet {
+            if let model, !pendingURLs.isEmpty {
+                let urls = pendingURLs
+                pendingURLs = []
+                model.importFiles(urls)
+            }
+        }
+    }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let model { model.importFiles(urls) }
+        else { pendingURLs += urls }
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard model?.busy == true else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "A launcher operation is still active"
+        alert.informativeText = "Close Minecraft normally, or finish the sign-in or download, before quitting. The backend needs to finish releasing its resources."
+        alert.addButton(withTitle: "Keep launcher open")
+        alert.runModal()
+        return .terminateCancel
+    }
+}

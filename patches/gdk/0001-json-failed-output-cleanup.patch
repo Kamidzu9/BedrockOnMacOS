@@ -1,0 +1,37 @@
+--- a/dlls/xgameruntime/GDKComponent/System/User/Token.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/Token.c
+@@ -405,13 +405,16 @@
+     IJsonValueStatics *statics;
+     HSTRING_HEADER content_hdr;
+     HSTRING_HEADER class_hdr;
+-    IJsonValue *value;
++    IJsonValue *value = NULL;
+     UINT32 wstr_size;
+     HSTRING content;
+     HSTRING class;
+     LPWSTR wstr;
+     HRESULT hr;
+ 
++    if (!object) return E_POINTER;
++    *object = NULL;
++
+     if (!(wstr_size = MultiByteToWideChar( CP_UTF8, 0, str, str_size, NULL, 0 )))
+         return HRESULT_FROM_WIN32( GetLastError() );
+ 
+@@ -446,10 +449,15 @@
+     IJsonValueStatics_Release( statics );
+     free( wstr );
+     if (FAILED( hr )) return hr;
++    if (!value) return E_UNEXPECTED;
+ 
+     hr = IJsonValue_GetObject( value, object );
+     IJsonValue_Release( value );
+-    if (FAILED( hr )) IJsonObject_Release( *object );
++    if (FAILED( hr ) && *object)
++    {
++        IJsonObject_Release( *object );
++        *object = NULL;
++    }
+ 
+     return hr;
+ }

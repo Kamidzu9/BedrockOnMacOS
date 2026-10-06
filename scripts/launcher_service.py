@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""macOS launcher operations used by the native SwiftUI front end."""
+import argparse
+from datetime import datetime
+import os
+import fcntl
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+
+from launcher_profiles import DATA, ENGINES, create_profile, find_profile, profiles, rename_profile
+from launcher_content import active_content, export_world, import_content, latest_options, safe_name, worlds
+from launcher_shortcuts import create_shortcut
+import launcher_xbox as xbox
+import launcher_accounts as accounts
+import launcher_profile_lifecycle as lifecycle
+
+ROOT = Path(__file__).resolve().parent.parent
+XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
+DEFAULT_PREFIX = ROOT / 'artifacts/minecraft-probe-prefix'
+INDEX = 'https://raw.githubusercontent.com/MinecraftBedrockArchiver/GdkLinks/master/urls.json'
+PRODUCTS = {'release': ('9NBLGGH2JHXJ', '7792d9ce-355a-493c-afbd-768f4a77c3b0'),
+            'preview': ('9P5X4QVLC2XR', '98bd2335-9b01-4e4c-bd05-ccc01614078b')}
+
+
+def game_running():
+    # Matches our RAM-disk handoff executable, without querying account data.
+    result = subprocess.run(['/usr/bin/pgrep', '-f', r'/BedrockOnMacOS/Minecraft\.Windows\.exe'],
+                            capture_output=True, text=True)
+    if result.returncode not in (0, 1):
+        raise RuntimeError('Could not check whether Minecraft is running.')
+    return result.returncode == 0
+
+
+def game_record(path):
+    path = Path(path)
+    try:
+        manifest = next(p for p in (path / 'appxmanifest.xml', path / 'AppxManifest.xml') if p.is_file())
+        identity = ET.parse(manifest).getroot().find('{*}Identity')
+        if identity is None or not (path / 'Minecraft.Windows.exe').is_file():
+            return None
+        if not (path / '.xodus-streaming.msixvc').is_file():
+            return None
+        return {'path': str(path), 'version': identity.attrib['Version'],
+                'edition': 'preview' if 'beta' in identity.attrib.get('Name', '').lower() else 'release'}
+    except (OSError, StopIteration, ET.ParseError, KeyError):
+        return None
+
+
+def installed_games():
+    locations = [ROOT / 'artifacts/Minecraft']
+    locations += list((ROOT / 'artifacts/games').glob('*/*'))
+    return [record for path in locations if (record := game_record(path))]
+
+
+def options_path(prefix):
+    return latest_options(prefix)
+
+
+def read_graphics(prefix):
+    path = options_path(prefix)
+    if path is None:
+        return {'available': False}
+    values = dict(line.split(':', 1) for line in path.read_text().splitlines() if ':' in line)
+    return {'available': True, 'path': str(path), 'vsync': values.get('gfx_vsync') == '1',
+            'fps': int(values.get('gfx_max_framerate', '0')),
+            'advancedFPS': int(values.get('gfx_max_framerate_advanced', '0'))}
+
+
+def apply_graphics(prefix, vsync, fps):
+    if game_running():
+        raise RuntimeError('Close Minecraft before changing its saved video settings.')
+    path = options_path(prefix)
+    if path is None:
+        raise RuntimeError('Minecraft video settings were not found in this prefix.')
+    original = path.read_bytes()
+    newline = '\r\n' if b'\r\n' in original else '\n'
+    text = original.decode('utf-8')
+    changes = {'gfx_vsync': '1' if vsync else '0', 'gfx_max_framerate': str(fps),
+               'gfx_max_framerate_advanced': str(fps)}
+    for key, value in changes.items():
+        if not re.search(r'^' + re.escape(key) + ':', text, re.M):
+            raise RuntimeError('Missing expected video setting: ' + key)
+        text = re.sub(r'^' + re.escape(key) + r':[^\r\n]*', key + ':' + value, text, flags=re.M)
+    backup = path.with_name(f'options.before-launcher-{time.time_ns()}.txt')
+    backup.write_bytes(original)
+    temporary = path.with_name('.options-launcher.tmp')
+    try:
+        temporary.write_bytes(text.replace('\r\n', '\n').replace('\n', newline).encode('utf-8'))
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    print('Video settings saved for the next launch. Backup:', backup, flush=True)
+
+
+def indexed_versions(payload, edition):
+    # Ported from BedrockOnLinux bol.xodus (MIT): validate indexed CDN URLs.
+    channel = payload.get(edition, {})
+    output = []
+    if not isinstance(channel, dict):
+        raise RuntimeError('The version catalogue has no ' + edition + ' section.')
+    for version, urls in channel.items():
+        if not re.fullmatch(r'\d+(?:\.\d+){1,3}', str(version)) or not isinstance(urls, list):
+            continue
+        accepted = []
+        for url in urls:
+            try:
+                parsed = urllib.parse.urlparse(str(url))
+                host = parsed.hostname or ''
+                if (parsed.scheme in ('http', 'https') and
+                    (host == 'xboxlive.com' or host.endswith('.xboxlive.com')) and
+                    parsed.path.lower().endswith('.msixvc') and
+                    PRODUCTS[edition][1] in parsed.path.lower()):
+                    accepted.append(str(url))
+            except ValueError:
+                pass
+        if accepted:
+            output.append({'version': str(version), 'urls': accepted})
+    return sorted(output, key=lambda v: tuple(map(int, v['version'].split('.'))), reverse=True)
+
+
+def catalogue(edition):
+    cache = ROOT / 'artifacts/launcher/catalogue.json'
+    try:
+        request = urllib.request.Request(INDEX, headers={'User-Agent': 'BedrockOnMacOS-dev'})
+        with urllib.request.urlopen(request, timeout=20) as response:
+            payload = json.load(response)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(payload))
+    except (OSError, ValueError):
+        if not cache.is_file():
+            raise RuntimeError('Could not load the build catalogue; check your network connection.')
+        payload = json.loads(cache.read_text())
+    return indexed_versions(payload, edition)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--prefix', type=Path, help='Override the Default experimental prefix')
+    parser.add_argument('--profile', default='default')
+    parser.add_argument('--runtime', choices=ENGINES, default='gamehub-x64')
+    commands = parser.add_subparsers(dest='command', required=True)
+    for command in ('status', 'login', 'worlds', 'xbox-add'):
+        commands.add_parser(command)
+    for name in ('account-select', 'profile-account', 'xbox-login', 'xbox-logout', 'account-store-login'):
+        command = commands.add_parser(name)
+        command.add_argument('--account', required=True)
+    create = commands.add_parser('profile-create')
+    create.add_argument('--name', required=True)
+    rename = commands.add_parser('profile-rename')
+    rename.add_argument('--name', required=True)
+    archive = commands.add_parser('profile-archive')
+    archive.add_argument('--destination', type=Path, required=True)
+    restore = commands.add_parser('profile-restore')
+    restore.add_argument('--source', type=Path, required=True)
+    restore.add_argument('--name')
+    commands.add_parser('profile-remove')
+    recover = commands.add_parser('profile-recover')
+    recover.add_argument('--id', required=True)
+    versions = commands.add_parser('catalogue')
+    versions.add_argument('--edition', choices=PRODUCTS, default='release')
+    download = commands.add_parser('download')
+    download.add_argument('--edition', choices=PRODUCTS, default='release')
+    download.add_argument('--version', default='latest')
+    for name in ('play', 'setup', 'repair', 'shortcut'):
+        command = commands.add_parser(name)
+        command.add_argument('--game-dir', type=Path, default=ROOT / 'artifacts/Minecraft')
+        command.add_argument('--engine', choices=ENGINES)
+        command.add_argument('--metal-hud', action='store_true')
+        if name == 'play':
+            command.add_argument('--debug-channels', default='-all',
+                                 choices=('-all', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
+        if name == 'shortcut':
+            command.add_argument('--destination', type=Path, required=True)
+            command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
+    graphics = commands.add_parser('graphics')
+    graphics.add_argument('--vsync', choices=('on', 'off'), required=True)
+    graphics.add_argument('--fps', type=int, choices=range(0, 1001), metavar='0..1000', required=True)
+    content = commands.add_parser('import-content')
+    content.add_argument('--files', type=Path, nargs='+', required=True)
+    for name in ('export-world', 'backup-world'):
+        command = commands.add_parser(name)
+        command.add_argument('--world', required=True)
+        if name == 'export-world':
+            command.add_argument('--destination', type=Path, required=True)
+    args = parser.parse_args()
+    record = find_profile(args.profile)
+    engine = getattr(args, 'engine', None) or args.runtime
+    if args.prefix and args.profile != 'default':
+        raise RuntimeError('Managed profiles must use their own prefix.')
+    prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
+    if args.command == 'status':
+        try:
+            content_path = str(active_content(prefix))
+        except RuntimeError:
+            content_path = None
+        print(json.dumps({'installed': installed_games(), 'running': game_running(),
+                          'graphics': read_graphics(prefix), 'prefix': str(prefix),
+                          'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
+                          'removedProfiles': lifecycle.removed_profiles(),
+                          'selectedProfile': args.profile, 'contentPath': content_path,
+                          'worlds': worlds(prefix), **accounts.status(args.profile)}))
+    elif args.command == 'catalogue':
+        print(json.dumps(catalogue(args.edition)))
+    elif args.command == 'worlds':
+        print(json.dumps(worlds(prefix)))
+    else:
+        DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (DATA / 'operation.lock').open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError('Another launcher operation is already running.')
+            if game_running():
+                raise RuntimeError('Close the current Minecraft session first.')
+            if args.command in ('xbox-login', 'xbox-add'):
+                try:
+                    emit = lambda event: print(json.dumps(event), flush=True)
+                    if args.command == 'xbox-add':
+                        xbox.add_account(emit)
+                    else:
+                        accounts.find_account(args.account)
+                        xbox.sign_in(args.account, emit)
+                except Exception as error:
+                    # OAuth/service bodies and arbitrary exception text must never enter Activity.
+                    message = str(error) if isinstance(error, RuntimeError) else 'Xbox sign-in could not complete. Try again.'
+                    print(json.dumps({'type': 'error', 'message': message}), flush=True)
+                    raise SystemExit(1)
+            elif args.command == 'xbox-logout':
+                xbox.sign_out(args.account)
+            elif args.command == 'account-select':
+                accounts.select(args.account)
+                print('Global Xbox account selection saved.', flush=True)
+            elif args.command == 'profile-account':
+                accounts.assign(args.profile, args.account)
+                print('Profile account selection saved.', flush=True)
+            elif args.command == 'profile-create':
+                print(json.dumps(create_profile(args.name)))
+            elif args.command == 'profile-rename':
+                print(json.dumps(rename_profile(args.profile, args.name)))
+            elif args.command == 'profile-archive':
+                print('Profile archive:', lifecycle.archive_profile(args.profile, args.destination, prefix_override=args.prefix, engine=engine), flush=True)
+            elif args.command == 'profile-restore':
+                print(json.dumps(lifecycle.restore_profile(args.source, args.name)))
+            elif args.command == 'profile-remove':
+                print(json.dumps(lifecycle.remove_profile(args.profile)))
+            elif args.command == 'profile-recover':
+                print(json.dumps(lifecycle.recover_profile(args.id)))
+            elif args.command == 'graphics':
+                apply_graphics(prefix, args.vsync == 'on', args.fps)
+            elif args.command == 'import-content':
+                for path in args.files:
+                    for destination in import_content(prefix, path):
+                        print('Imported:', destination, flush=True)
+            elif args.command in ('export-world', 'backup-world'):
+                if args.command == 'backup-world':
+                    stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+                    destination = DATA / 'backups' / args.profile / (safe_name(args.world) + '-' + stamp + '.mcworld')
+                else:
+                    destination = args.destination
+                print('World archive:', export_world(prefix, args.world, destination), flush=True)
+            elif args.command == 'shortcut':
+                if game_record(args.game_dir.resolve()) is None:
+                    raise RuntimeError('Select an installed build for the shortcut.')
+                destination = create_shortcut(args.template_app, args.destination, ROOT, args.profile,
+                                              engine, args.game_dir.resolve(), args.metal_hud)
+                print('Direct-launch app:', destination, flush=True)
+            else:
+                scope = accounts.find_account(args.account)['storeScope'] if args.command == 'account-store-login' else accounts.store_scope(args.profile)
+                env = accounts.scope_environment(scope)
+                if scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
+                    raise RuntimeError('Rebuild native Xodus before using saved-account Store sign-in.')
+                if args.command in ('login', 'account-store-login'):
+                    subprocess.run([str(XODUS), 'login'], env=env, check=True)
+                    store = accounts.store_status(scope)
+                    if not store['available'] or not store['saved']:
+                        raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
+                    print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
+                elif args.command == 'download':
+                    source = PRODUCTS[args.edition][0]
+                    if args.version != 'latest':
+                        entry = next((e for e in catalogue(args.edition) if e['version'] == args.version), None)
+                        if not entry:
+                            raise RuntimeError('The selected build is no longer in the catalogue.')
+                        source = entry['urls'][0]
+                    destination = ROOT / 'artifacts/games' / args.edition / args.version
+                    destination.mkdir(parents=True, exist_ok=True)
+                    subprocess.run([str(XODUS), 'streaming', source, str(destination)], env=env, check=True)
+                    if game_record(destination) is None:
+                        raise RuntimeError('The download did not produce a complete licensed game. Check sign-in and available space.')
+                    print('Installed:', destination, flush=True)
+                else:
+                    if game_record(args.game_dir.resolve()) is None:
+                        raise RuntimeError('Select a complete installed build before launching.')
+                    command = [sys.executable, '-u', str(ROOT / 'scripts/launch-experiment.py'),
+                               '--game-dir', str(args.game_dir.resolve()), '--prefix', str(prefix),
+                               '--engine', engine, '--winrt', '--native-gameinput',
+                               '--debug-channels=' + getattr(args, 'debug_channels', '-all')]
+                    if args.command == 'repair':
+                        print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
+                        command.append('--repair-gameinput')
+                    if args.profile != 'default' or args.command == 'repair':
+                        command.append('--install-gameinput')
+                    if args.metal_hud:
+                        command.append('--metal-hud')
+                    if args.command in ('setup', 'repair'):
+                        command.append('--setup-only')
+                    online = False
+                    if args.command == 'play':
+                        env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
+                        if online:
+                            command.append('--native-threading')
+                    try:
+                        subprocess.run(command, env=env, check=True)
+                    finally:
+                        if online:
+                            xbox.clear_registry(prefix, engine)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (RuntimeError, ValueError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(1)
+    except KeyboardInterrupt:
+        print('Operation interrupted.', file=sys.stderr)
+        raise SystemExit(130)

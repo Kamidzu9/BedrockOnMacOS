@@ -1,0 +1,42 @@
+{
+  "BedrockOnLinux": {
+    "url": "https://github.com/Wyze3306/BedrockOnLinux.git",
+    "commit": "312b2ae297f149a3ffe6dcc75df2337ebbe32646"
+  },
+  "xodus": {
+    "url": "https://github.com/xodus-gaming/xodus.git",
+    "commit": "64d39eb87a56c7d0d7e7fde0b233654ac5477b0f"
+  },
+  "WineGDK": {
+    "url": "https://github.com/Weather-OS/WineGDK.git",
+    "commit": "75637b674e1f191e65753663c4c0c32bea05ba6e"
+  },
+  "xodus_patches": {
+    "0001-msixvc-only-count-cache-bytes-that-are-on-disk.patch": "3c912918d19bdb8b370ecbf5d78fa2cf8010676d81e2ab7d7b70ec3130d0a201",
+    "0002-licensing-accept-a-license-type-the-enum-does-not-name.patch": "3e6169de8938d4e1862ec0780eca0dfa473806b556d3a384fed03968619d59a3",
+    "0003-licensing-report-a-license-that-cannot-be-read.patch": "92ee11c7292a0772569214ced7f1599054d91dd0bcef00db2e7a10394b98b41f",
+    "0004-login-host-the-second-leg-of-a-sign-in-like-the-first.patch": "3891d267f8013e53542bb6265acf7c2b6b011ec401e31ce1844b3cd21b87e4f7",
+    "0005-licensing-ask-for-a-sign-in-instead-of-unwrapping-a-missing-token.patch": "5f490e849fccb814fc6cec48299699acdad2fa3448ca1529c5d86cf9845d0266"
+  },
+  "runtime_downloads": {
+    "gcenx_wine_devel_11_18": {
+      "url": "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.18/wine-devel-11.18-osx64.tar.xz",
+      "bytes": 190974384,
+      "sha256": "aa0ea4c82e636ae7bca2076387cb0a5affa26509ad13f119ecd0d62bd7ba6f82"
+    },
+    "gdk_proton_10_32": {
+      "url": "https://github.com/Weather-OS/GDK-Proton/releases/download/release10-32/GDK-Proton10-32.tar.gz",
+      "bytes": 524743374,
+      "sha256": "1e80f4e714f877f42101d5775bd38ca0a15a38d304e24af1f15c6deec4ebac2d",
+      "threading_member": "GDK-Proton10-32/files/lib/wine/x86_64-windows/xgameruntime.dll.threading",
+      "threading_sha256": "4c3e3faf5bcd86779e4a69677902dd8b36a16e1136a5901e616c36d8a02b68f6"
+    }
+  },
+  "local_xodus_patches": {
+    "0006-macos-ramdisk-handoff.patch": "2aece5b9d1693e270efea4c05449b5ad237c5be881bf5dd8963c956311d4eb3c",
+    "0007-native-profile-keychain-namespaces.patch": "b69f5b66a16419a4784e007119b6ed96ee483104f2b3b484d9419691fe8bfb81"
+  },
+  "local_gdk_patches": {
+    "0001-json-failed-output-cleanup.patch": "7f8a00bbcc984fe2271fdee07345af2d1b7e5dce66a256e7331f05dc7441b031"
+  }
+}

@@ -1,0 +1,46 @@
+--- a/dlls/wintypes/main.c
++++ b/dlls/wintypes/main.c
+@@ -156,27 +156,28 @@
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresent(
+         IApiInformationStatics *iface, HSTRING type_name, HSTRING method_name, BOOLEAN *value)
+ {
+-    FIXME("iface %p, type_name %s, method_name %s, value %p stub!\n", iface,
+-            debugstr_hstring(type_name), debugstr_hstring(method_name), value);
+-
+-    if (!type_name)
+-        return E_INVALIDARG;
+-
+-    return S_OK;
++    if (!value) return E_POINTER;
++    *value = FALSE;
++    if (!type_name || !method_name) return E_INVALIDARG;
++    /* Only advertise the method implemented by our companion module. */
++    if (!wcscmp(WindowsGetStringRawBuffer(type_name, NULL),
++                L"Windows.ApplicationModel.DataTransfer.DataTransferManager") &&
++        !wcscmp(WindowsGetStringRawBuffer(method_name, NULL), L"IsSupported"))
++    {
++        *value = TRUE;
++        return S_OK;
++    }
++    FIXME("metadata unavailable for %s.%s\n", debugstr_hstring(type_name), debugstr_hstring(method_name));
++    return E_NOTIMPL;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresentWithArity(
+         IApiInformationStatics *iface, HSTRING type_name, HSTRING method_name,
+         UINT32 input_parameter_count, BOOLEAN *value)
+ {
+-    FIXME("iface %p, type_name %s, method_name %s, input_parameter_count %u, value %p stub!\n",
+-            iface, debugstr_hstring(type_name), debugstr_hstring(method_name),
+-            input_parameter_count, value);
+-
+-    if (!type_name)
+-        return E_INVALIDARG;
+-
+-    return E_NOTIMPL;
++    HRESULT hr = api_information_statics_IsMethodPresent(iface, type_name, method_name, value);
++    if (SUCCEEDED(hr)) *value = *value && !input_parameter_count;
++    return hr;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsEventPresent(

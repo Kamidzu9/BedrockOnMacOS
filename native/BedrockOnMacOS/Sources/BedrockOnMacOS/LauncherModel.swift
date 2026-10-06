@@ -1,0 +1,535 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct InstalledBuild: Codable, Identifiable, Hashable {
+    let path: String
+    let version: String
+    let edition: String
+    var id: String { path }
+}
+struct CatalogueBuild: Codable, Identifiable {
+    let version: String
+    var id: String { version }
+}
+struct VideoSettings: Codable {
+    let available: Bool
+    var vsync: Bool?
+    var fps: Int?
+    var path: String?
+}
+struct GameProfile: Codable, Identifiable {
+    let id: String
+    let name: String
+    let prefixes: [String: String]
+    let managed: Bool
+}
+struct RemovedProfile: Codable, Identifiable {
+    let id: String
+    let name: String
+}
+struct SavedWorld: Codable, Identifiable {
+    let id: String
+    let name: String
+    let path: String
+    let modified: Double
+}
+struct XboxAccount: Codable {
+    let linked: Bool
+    let gamertag: String?
+    let prepared: Bool
+}
+struct StoreStatus: Codable {
+    let saved: Bool
+    let available: Bool
+    var label: String { !available ? "Store status unavailable" : saved ? "Store credentials saved" : "Store sign-in needed" }
+}
+struct SavedXboxAccount: Codable, Identifiable {
+    let id: String
+    let linked: Bool
+    let gamertag: String?
+    let prepared: Bool
+    let store: StoreStatus
+    var name: String { gamertag ?? "Microsoft account" }
+}
+struct XboxEvent: Decodable {
+    let type: String
+    let message: String?
+    let code: String?
+    let url: String?
+    let expiresAt: Double?
+}
+struct BackendStatus: Codable {
+    let installed: [InstalledBuild]
+    let running: Bool
+    let graphics: VideoSettings
+    let xodusAvailable: Bool
+    let profiles: [GameProfile]
+    let removedProfiles: [RemovedProfile]
+    let selectedProfile: String
+    let contentPath: String?
+    let worlds: [SavedWorld]
+    let xbox: XboxAccount
+    let accounts: [SavedXboxAccount]
+    let selectedAccount: String?
+    let effectiveAccount: String?
+    let profileAccount: String
+    let store: StoreStatus
+}
+
+@MainActor
+final class LauncherModel: ObservableObject {
+    @Published var workspace: String
+    @Published var installed: [InstalledBuild] = []
+    @Published var catalogue: [CatalogueBuild] = []
+    @Published var selectedPath = ""
+    @Published var profiles: [GameProfile] = []
+    @Published var removedProfiles: [RemovedProfile] = []
+    @Published var worlds: [SavedWorld] = []
+    @Published var contentPath: String?
+    @Published var selectedProfileID: String { didSet { UserDefaults.standard.set(selectedProfileID, forKey: "profile") } }
+    @Published var xbox = XboxAccount(linked: false, gamertag: nil, prepared: false)
+    @Published var accounts: [SavedXboxAccount] = []
+    @Published var globalAccountID = "offline"
+    @Published var profileAccountChoice = "inherit"
+    @Published var effectiveAccountID: String?
+    @Published var store = StoreStatus(saved: false, available: false)
+    var globalAccount: SavedXboxAccount? { accounts.first { $0.id == globalAccountID } }
+    var effectiveAccountName: String { effectiveAccountID == nil ? "Offline" : (accounts.first { $0.id == effectiveAccountID }?.name ?? xbox.gamertag ?? "Microsoft account") }
+    @Published var xboxSigningIn = false
+    @Published var xboxCode: String?
+    @Published var xboxURL: String?
+    @Published var xboxExpires: Date?
+    @Published var xboxMessage = ""
+    @Published var directLaunch = false
+    private var directConfiguration: [String: Any]?
+    private var attemptedDirectLaunch = false
+    @Published var edition = "release"
+    @Published var downloadVersion = "latest"
+    @Published var engine: String { didSet { UserDefaults.standard.set(engine, forKey: "engine") } }
+    @Published var metalHUD: Bool { didSet { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } }
+    @Published var running = false
+    @Published var busy = false
+    @Published var loadingCatalogue = false
+    @Published var status = "Checking installation…"
+    @Published var error: String?
+    @Published var log = ""
+    @Published var vsync = true
+    @Published var fps = 0
+    @Published var videoAvailable = false
+    private var process: Process?
+    private var outputPipe: Pipe?
+    private var polling: Task<Void, Never>?
+    var canOperate: Bool { !busy && !running }
+    var selectedBuild: InstalledBuild? { installed.first { $0.path == selectedPath } }
+    var selectedProfile: GameProfile? { profiles.first { $0.id == selectedProfileID } }
+    var prefix: String {
+        if let path = selectedProfile?.prefixes[engine] { return path }
+        let name = engine == "gamehub-fex" ? "minecraft-fex-probe-prefix" : engine == "gamehub-10" ? "minecraft-10-probe-prefix" : "minecraft-probe-prefix"
+        return workspace + "/artifacts/" + name
+    }
+
+    init() {
+        let saved = UserDefaults.standard.string(forKey: "workspace")
+        let bundled = Bundle.main.url(forResource: "Workspace", withExtension: "plist")
+            .flatMap { NSDictionary(contentsOf: $0) }?["Path"] as? String
+        workspace = ProcessInfo.processInfo.environment["BOM_ROOT"] ?? saved ?? bundled ?? FileManager.default.currentDirectoryPath
+        let direct = Bundle.main.url(forResource: "DirectLaunch", withExtension: "plist")
+            .flatMap { NSDictionary(contentsOf: $0) as? [String: Any] }
+        directConfiguration = direct
+        directLaunch = direct != nil
+        selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
+        engine = direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? "gamehub-x64"
+        metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
+        selectedPath = direct?["gamePath"] as? String ?? ""
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private func python() throws -> String {
+        for path in [workspace + "/artifacts/launcher-python/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] {
+            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        }
+        throw NSError(domain: "Launcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "Install Python 3 to use this development launcher."])
+    }
+
+    private func command(_ arguments: [String]) throws -> Process {
+        guard FileManager.default.fileExists(atPath: workspace + "/scripts/launcher_service.py") else {
+            throw NSError(domain: "Launcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Choose the BedrockOnMacOS source folder in Settings."])
+        }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: try python())
+        task.arguments = ["-u", "-B", workspace + "/scripts/launcher_service.py", "--profile", selectedProfileID, "--runtime", engine] + arguments
+        task.currentDirectoryURL = URL(fileURLWithPath: workspace)
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["BOM_CREDENTIAL_HELPER"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/BedrockCredentials").path
+        task.environment = env
+        return task
+    }
+
+    private func request<T: Decodable>(_ arguments: [String], as type: T.Type) async throws -> T {
+        let task = try command(arguments)
+        return try await Task.detached {
+            let pipe = Pipe(), errors = Pipe()
+            task.standardOutput = pipe
+            task.standardError = errors
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let errorData = errors.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else {
+                throw NSError(domain: "Backend", code: Int(task.terminationStatus), userInfo: [NSLocalizedDescriptionKey: String(decoding: errorData, as: UTF8.self)])
+            }
+            return try JSONDecoder().decode(T.self, from: data)
+        }.value
+    }
+
+    func refresh() async {
+        guard !busy else { return }
+        let requestedProfile = selectedProfileID
+        let requestedEngine = engine
+        do {
+            let result = try await request(["status"], as: BackendStatus.self)
+            guard requestedProfile == selectedProfileID, requestedEngine == engine, !busy else { return }
+            profiles = result.profiles
+            removedProfiles = result.removedProfiles
+            worlds = result.worlds
+            xbox = result.xbox
+            accounts = result.accounts
+            globalAccountID = result.selectedAccount ?? "offline"
+            effectiveAccountID = result.effectiveAccount
+            profileAccountChoice = result.profileAccount
+            store = result.store
+            contentPath = result.contentPath
+            installed = result.installed
+            running = result.running
+            videoAvailable = result.graphics.available
+            vsync = result.graphics.vsync ?? true
+            fps = result.graphics.fps ?? 0
+            if !installed.contains(where: { $0.path == selectedPath }) && !directLaunch { selectedPath = installed.first?.path ?? "" }
+            status = running ? "Minecraft is running" : installed.isEmpty ? "Install Minecraft to begin" : "Ready to play"
+            if directLaunch && !attemptedDirectLaunch {
+                attemptedDirectLaunch = true
+                guard selectedProfile != nil, selectedBuild != nil, !running else {
+                    error = "The shortcut's profile or build is unavailable, or Minecraft is already running."
+                    return
+                }
+                play()
+            }
+        } catch {
+            if status != "Backend unavailable" { self.error = error.localizedDescription }
+            status = "Backend unavailable"
+        }
+    }
+
+    func refreshCatalogue() {
+        guard !loadingCatalogue else { return }
+        loadingCatalogue = true
+        let channel = edition
+        Task {
+            defer { loadingCatalogue = false }
+            do {
+                let builds = try await request(["catalogue", "--edition", channel], as: [CatalogueBuild].self)
+                if channel == edition { catalogue = builds }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    func run(_ arguments: [String], label: String) {
+        guard !busy else { return }
+        do {
+            let task = try command(arguments)
+            let pipe = Pipe()
+            outputPipe = pipe
+            task.standardOutput = pipe
+            task.standardError = pipe
+            busy = true
+            status = label
+            log += "\n› " + label + "\n"
+            pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                guard !data.isEmpty else { handle.readabilityHandler = nil; return }
+                let text = String(decoding: data, as: UTF8.self)
+                Task { @MainActor in self?.appendLog(text) }
+            }
+            task.terminationHandler = { [weak self] completed in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.process = nil
+                    self.busy = false
+                    self.status = completed.terminationStatus == 0 ? "Completed" : "Operation failed"
+                    if completed.terminationStatus != 0 { self.error = "The operation failed. See Activity for details." }
+                    await self.refresh()
+                }
+            }
+            process = task
+            try task.run()
+        } catch {
+            busy = false
+            process = nil
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func appendLog(_ text: String) {
+        log += text
+        if log.count > 120_000 { log = String(log.suffix(100_000)) }
+        if text.contains("Licensed main image staged on verified RAM disk") { status = "Minecraft is running"; running = true }
+    }
+
+    func signInXbox(account: String? = nil) {
+        guard canOperate else { return }
+        do {
+            let task = try command(account.map { ["xbox-login", "--account", $0] } ?? ["xbox-add"])
+            let pipe = Pipe()
+            task.standardOutput = pipe; task.standardError = pipe
+            process = task; busy = true; xboxSigningIn = true
+            xboxCode = nil; xboxURL = nil; xboxExpires = nil
+            xboxMessage = "Contacting Microsoft…"; status = "Xbox sign-in"
+            try task.run()
+            Task {
+                await Task.detached {
+                    var buffer = Data()
+                    while true {
+                        let chunk = pipe.fileHandleForReading.availableData
+                        if chunk.isEmpty { break }
+                        buffer.append(chunk)
+                        while let newline = buffer.firstIndex(of: 10) {
+                            let line = Data(buffer[..<newline]); buffer.removeSubrange(...newline)
+                            if let event = try? JSONDecoder().decode(XboxEvent.self, from: line) {
+                                await self.receiveXbox(event)
+                            }
+                        }
+                        if buffer.count > 65536 { buffer.removeAll() }
+                    }
+                    task.waitUntilExit()
+                }.value
+                self.process = nil; self.busy = false; self.xboxSigningIn = false
+                self.xboxCode = nil; self.xboxURL = nil; self.xboxExpires = nil
+                if task.terminationStatus != 0 && self.error == nil {
+                    self.error = "Xbox sign-in could not complete. Try again."
+                }
+                await self.refresh()
+            }
+        } catch {
+            process = nil; busy = false; xboxSigningIn = false
+            self.error = error.localizedDescription
+        }
+    }
+    private func receiveXbox(_ event: XboxEvent) {
+        if let message = event.message { xboxMessage = message }
+        if event.type == "device" {
+            xboxCode = event.code; xboxURL = event.url
+            xboxExpires = event.expiresAt.map { Date(timeIntervalSince1970: $0) }
+        } else if event.type == "linked" || event.type == "ready" {
+            xboxCode = nil; xboxURL = nil; xboxExpires = nil
+        } else if event.type == "error" { error = event.message }
+        // Device codes and tokens are never copied into Activity.
+        if event.type != "device", let message = event.message { appendLog(message + "\n") }
+    }
+    func cancelXboxSignIn() { process?.interrupt(); xboxMessage = "Cancelling sign-in…" }
+    func openXboxSignIn() {
+        guard let address = xboxURL, let url = URL(string: address), url.scheme == "https" else { return }
+        NSWorkspace.shared.open(url)
+    }
+    func copyXboxCode() {
+        guard let code = xboxCode else { return }
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string)
+    }
+    func removeXboxAccount(_ identifier: String) {
+        guard canOperate else { return }
+        run(["xbox-logout", "--account", identifier], label: "Removing saved Xbox account")
+    }
+    func selectAccount(_ identifier: String) {
+        guard canOperate else { return }
+        run(["account-select", "--account", identifier], label: "Selecting global Xbox account")
+    }
+    func assignAccount(_ identifier: String) {
+        guard canOperate else { return }
+        run(["profile-account", "--account", identifier], label: "Saving profile account")
+    }
+    func signInStore(account: String) {
+        guard canOperate else { return }
+        run(["account-store-login", "--account", account], label: "Opening Microsoft Store sign-in")
+    }
+
+    func play() {
+        guard canOperate, !selectedPath.isEmpty else { return }
+        var args = ["play", "--game-dir", selectedPath, "--engine", engine]
+        if metalHUD { args.append("--metal-hud") }
+        run(args, label: "Starting Minecraft")
+    }
+    func install() {
+        guard canOperate else { return }
+        run(["download", "--edition", edition, "--version", downloadVersion], label: "Installing licensed Minecraft")
+    }
+    func applyVideo(vsync: Bool, fps: Int) {
+        guard canOperate else { return }
+        run(["graphics", "--vsync", vsync ? "on" : "off", "--fps", String(fps)], label: "Saving video settings")
+    }
+    func chooseWorkspace() {
+        guard canOperate else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.message = "Choose the BedrockOnMacOS source folder."
+        if panel.runModal() == .OK, let url = panel.url {
+            workspace = url.path
+            UserDefaults.standard.set(workspace, forKey: "workspace")
+            selectedPath = ""
+            Task { await refresh() }
+        }
+    }
+    func switchProfile(_ identifier: String) {
+        guard canOperate, profiles.contains(where: { $0.id == identifier }) else { return }
+        selectedProfileID = identifier
+        worlds = []; contentPath = nil; videoAvailable = false
+        xbox = XboxAccount(linked: false, gamertag: nil, prepared: false); xboxMessage = ""
+        Task { await refresh() }
+    }
+    func createProfile(name: String) {
+        guard canOperate else { return }
+        busy = true; status = "Creating profile"
+        Task {
+            do {
+                let profile = try await request(["profile-create", "--name", name], as: GameProfile.self)
+                selectedProfileID = profile.id
+                log += "\nCreated profile: " + profile.name + "\n"
+            } catch { self.error = error.localizedDescription }
+            busy = false
+            await refresh()
+        }
+    }
+    func renameProfile(name: String) {
+        guard canOperate, selectedProfileID != "default" else { return }
+        busy = true
+        Task {
+            do { _ = try await request(["profile-rename", "--name", name], as: GameProfile.self) }
+            catch { self.error = error.localizedDescription }
+            busy = false
+            await refresh()
+        }
+    }
+    func archiveProfile() {
+        guard canOperate else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "bomprofile") ?? .zip]
+        let name = (selectedProfile?.name ?? "Default").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        panel.nameFieldStringValue = name + ".bomprofile"
+        panel.message = "Archive all runtime worlds, packs and settings. Saved sign-in credentials stay on this Mac."
+        if panel.runModal() == .OK, let url = panel.url {
+            run(["profile-archive", "--destination", url.path], label: "Archiving profile data")
+        }
+    }
+    func restoreProfile() {
+        guard canOperate else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "bomprofile") ?? .zip]
+        panel.message = "Restore Minecraft data into a new Offline profile."
+        if panel.runModal() == .OK, let url = panel.url { restoreProfile(from: url) }
+    }
+    func restoreProfile(from url: URL) {
+        selectProfileOperation(["profile-restore", "--source", url.path], label: "Restoring profile data")
+    }
+    private func selectProfileOperation(_ arguments: [String], label: String) {
+        guard canOperate else { return }
+        busy = true; status = label
+        Task {
+            do {
+                let profile = try await request(arguments, as: GameProfile.self)
+                selectedProfileID = profile.id
+                log += "\n" + label + ": " + profile.name + "\n"
+            } catch { self.error = error.localizedDescription }
+            busy = false
+            await refresh()
+        }
+    }
+    func removeProfile() {
+        guard canOperate, selectedProfile?.managed == true else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove " + (selectedProfile?.name ?? "profile") + "?"
+        alert.informativeText = "Its data is kept in Removed profiles and can be recovered here. Saved accounts, Store sign-in and world backups are preserved."
+        alert.addButton(withTitle: "Remove profile")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        busy = true; status = "Removing profile"
+        Task {
+            do {
+                let removed = try await request(["profile-remove"], as: RemovedProfile.self)
+                log += "\nRemoved profile (recoverable): " + removed.name + "\n"
+                selectedProfileID = "default"
+            } catch { self.error = error.localizedDescription }
+            busy = false
+            await refresh()
+        }
+    }
+    func recoverProfile(_ profile: RemovedProfile) {
+        selectProfileOperation(["profile-recover", "--id", profile.id], label: "Recovering profile")
+    }
+    func repairProfile() {
+        guard canOperate, selectedBuild != nil else { return }
+        run(["repair", "--game-dir", selectedPath, "--engine", engine], label: "Backing up data and repairing runtime")
+    }
+    func prepareProfile() {
+        guard canOperate, selectedBuild != nil else { return }
+        run(["setup", "--game-dir", selectedPath, "--engine", engine], label: "Preparing profile runtime")
+    }
+    func importContent() {
+        guard canOperate else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = ["mcworld", "mcpack", "mcaddon", "mctemplate", "mcskin"].compactMap { UTType(filenameExtension: $0) }
+        panel.message = "Import content into the selected profile."
+        if panel.runModal() == .OK { importFiles(panel.urls) }
+    }
+    func importFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        guard canOperate else { error = "Close Minecraft and finish the current launcher operation before importing content."; return }
+        if urls.contains(where: { $0.pathExtension.lowercased() == "bomprofile" }) {
+            guard urls.count == 1 else { error = "Restore one profile archive at a time."; return }
+            restoreProfile(from: urls[0])
+            return
+        }
+        run(["import-content", "--files"] + urls.map(\.path), label: "Importing Minecraft content")
+    }
+    func exportWorld(_ world: SavedWorld) {
+        guard canOperate else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "mcworld") ?? .zip]
+        let safeName = world.name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        panel.nameFieldStringValue = safeName + ".mcworld"
+        if panel.runModal() == .OK, let url = panel.url {
+            run(["export-world", "--world", world.id, "--destination", url.path], label: "Exporting " + world.name)
+        }
+    }
+    func backupWorld(_ world: SavedWorld) {
+        guard canOperate else { return }
+        run(["backup-world", "--world", world.id], label: "Backing up " + world.name)
+    }
+    func openBackups() {
+        let path = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/BedrockOnMacOS/backups/" + selectedProfileID
+        do { try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true); reveal(path) }
+        catch { self.error = error.localizedDescription }
+    }
+    func createShortcut() {
+        guard canOperate, selectedBuild != nil else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.application]
+        let name = (selectedProfile?.name ?? "Default").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        panel.nameFieldStringValue = "Minecraft - " + name + ".app"
+        panel.message = "Create an app that starts this profile and build directly."
+        if panel.runModal() == .OK, let url = panel.url {
+            var arguments = ["shortcut", "--destination", url.path, "--template-app", Bundle.main.bundleURL.path,
+                             "--game-dir", selectedPath, "--engine", engine]
+            if metalHUD { arguments.append("--metal-hud") }
+            run(arguments, label: "Creating direct-launch app")
+        }
+    }
+    func reveal(_ path: String) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+    func copyLog() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(log, forType: .string) }
+}

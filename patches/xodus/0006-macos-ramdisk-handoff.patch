@@ -1,0 +1,165 @@
+diff --git a/crates/xodus-cli/src/commands/run.rs b/crates/xodus-cli/src/commands/run.rs
+index bc62549..9916c90 100644
+--- a/crates/xodus-cli/src/commands/run.rs
++++ b/crates/xodus-cli/src/commands/run.rs
+@@ -1,5 +1,5 @@
+ use std::collections::HashMap;
+-use std::os::fd::{AsFd, IntoRawFd};
++use std::os::fd::{AsFd, FromRawFd, IntoRawFd};
+ use std::path::Path;
+ use std::process::ExitCode;
+ 
+@@ -11,7 +11,7 @@ use nix::unistd::Pid;
+ use rustix::fs::{MemfdFlags, memfd_create};
+ use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
+ #[cfg(not(target_os = "linux"))]
+-use tempfile::{tempdir, tempfile, tempfile_in};
++use tempfile::{tempfile, tempfile_in};
+ use tokio::fs::{File, OpenOptions};
+ use tokio::process::Command;
+ use xodus::tokens::TokenManager;
+@@ -35,76 +35,45 @@ fn make_temp_file(folder: &str) -> std::io::Result<std::fs::File> {
+ 
+ #[cfg(target_os = "macos")]
+ async fn prepare(lfiles: &HashMap<String, SegmentFile>) -> (impl AsyncFnOnce(), String) {
+-    let disk_size: u64 = lfiles
+-        .iter()
+-        .filter(|f| f.1.keep_encrypted)
+-        .map(|f| f.1.length + 4 * PAGE_SIZE as u64)
+-        .reduce(|o, s| o + s)
+-        .unwrap();
+-
+-    let device_s = String::from_utf8(
+-        Command::new("/usr/bin/hdiutil")
+-            .arg("attach")
+-            .arg("-nomount")
+-            .arg(format!("ram://{}", disk_size.div_ceil(256)))
+-            .output()
+-            .await
+-            .unwrap()
+-            .stdout,
+-    )
+-    .unwrap();
+-
+-    let device = device_s.trim();
+-
+-    let vol = uuid::Uuid::new_v4().to_string();
+-
+-    let fmt = Command::new("/sbin/newfs_hfs")
+-        .arg("-v")
+-        .arg(vol)
+-        .arg(device)
+-        .status()
+-        .await
+-        .unwrap();
+-    assert!(fmt.success());
+-
+-    let mount_dir_obj = tempdir().unwrap();
+-    let mount_dir = mount_dir_obj.path().to_str().unwrap();
+-
+-    let mnt = Command::new("/sbin/mount")
+-        .arg("-t")
+-        .arg("hfs")
+-        .arg("-o")
+-        .arg("nobrowse")
+-        .arg("-v")
+-        .arg(device)
+-        .arg(mount_dir)
+-        .status()
+-        .await
+-        .unwrap();
+-    assert!(mnt.success());
+-    let mount_dir_cl = mount_dir.to_string();
+-    let device_cl = device.to_string();
+-    (
+-        async move || {
+-            let mnt = Command::new("/sbin/umount")
+-                .arg("-f")
+-                .arg(mount_dir_cl)
+-                .status()
+-                .await
+-                .unwrap();
+-            assert!(mnt.success());
+-
+-            let mnt = Command::new("/usr/bin/hdiutil")
+-                .arg("detach")
+-                .arg("-force")
+-                .arg(&device_cl)
+-                .status()
+-                .await
+-                .unwrap();
+-            assert!(mnt.success());
+-        },
+-        mount_dir.to_owned(),
+-    )
++    // Allow both anonymous Xodus files and the launch wrapper's named copies.
++    let encrypted: u64 = lfiles.values().filter(|f| f.keep_encrypted)
++        .map(|f| f.length + 4 * PAGE_SIZE as u64).sum();
++    let disk_size = encrypted * 2 + 64 * 1024 * 1024;
++    let attached = Command::new("/usr/bin/hdiutil")
++        .args(["attach", "-nomount"])
++        .arg(format!("ram://{}", disk_size.div_ceil(512)))
++        .output().await.expect("could not create RAM disk");
++    assert!(attached.status.success(), "RAM disk attach failed");
++    let device = String::from_utf8(attached.stdout).expect("invalid RAM disk device")
++        .trim().to_string();
++    assert!(device.starts_with("/dev/disk") && !device.chars().any(char::is_whitespace),
++            "unexpected RAM disk device");
++    let volume = format!("Xodus-{}", uuid::Uuid::new_v4());
++    // diskutil mounts the newly-created RAM device through Disk Arbitration;
++    // direct mount(8) is unsuitable for an ordinary user on macOS.
++    let formatted = Command::new("/usr/sbin/diskutil")
++        .args(["eraseVolume", "HFS+", &volume, &device])
++        .output().await;
++    if !matches!(&formatted, Ok(result) if result.status.success()) {
++        let _ = Command::new("/usr/bin/hdiutil")
++            .args(["detach", "-force", &device]).status().await;
++        panic!("could not format/mount RAM disk: {:?}", formatted);
++    }
++    let mount_dir = format!("/Volumes/{}", volume);
++    if !Path::new(&mount_dir).is_dir() {
++        let _ = Command::new("/usr/bin/hdiutil")
++            .args(["detach", "-force", &device]).status().await;
++        panic!("RAM disk mount point missing");
++    }
++    (async move || {
++        let _ = Command::new("/usr/sbin/diskutil")
++            .args(["unmount", &device]).status().await;
++        let result = Command::new("/usr/bin/hdiutil")
++            .args(["detach", "-force", &device]).status().await;
++        if !matches!(result, Ok(status) if status.success()) {
++            eprintln!("could not detach Xodus RAM disk {}", device);
++        }
++    }, mount_dir)
+ }
+ 
+ #[cfg(not(target_os = "macos"))]
+@@ -214,7 +183,7 @@ pub async fn run(
+ 
+     let mut nt_entry = None;
+ 
+-    for fd in fds {
++    for fd in &fds {
+         if !env_value.is_empty() {
+             env_value.push('|');
+         }
+@@ -240,6 +209,7 @@ pub async fn run(
+     let mut wn = Command::new(wine)
+         .arg(nt_entry)
+         .env("WINE_DLL_FILE_MAP", env_value)
++        .env("XODUS_RAMDISK_DIR", &mount_dir)
+         .spawn()
+         .unwrap();
+ 
+@@ -254,6 +224,11 @@ pub async fn run(
+ 
+     let status = wn.wait().await.unwrap();
+ 
++    for (_, fd) in fds {
++        // These descriptors were created by this runner and kept alive only
++        // until Wine finished. Close them before unmounting the RAM disk.
++        unsafe { drop(std::fs::File::from_raw_fd(fd)); }
++    }
+     cleanup().await;
+ 
+     ExitCode::from(status.code().map(|c| c as u8).unwrap_or(0))
