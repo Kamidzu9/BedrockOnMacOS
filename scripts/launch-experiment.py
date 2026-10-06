@@ -6,6 +6,7 @@ import subprocess
 import sys
 from prefix_setup import configure_registry, install_dll
 from threading_runtime import verify_delegate
+import launcher_graphics
 
 def main():
     ROOT = Path(__file__).resolve().parent.parent
@@ -16,7 +17,11 @@ def main():
     parser.add_argument("--wine", type=Path, help="Use an independently installed macOS Wine executable")
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
     parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
-    parser.add_argument("--graphics", choices=("d3dmetal", "builtin"), help="Defaults to D3DMetal on x64, builtins on FEX")
+    parser.add_argument("--graphics", choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal on x64; DXVK/DXMT are experimental")
+    api = parser.add_mutually_exclusive_group()
+    api.add_argument('--disable-d3d12', action='store_true', help='Diagnostic: disable D3D12 DLL loading to test whether this game falls back to D3D11')
+    api.add_argument('--require-d3d12', action='store_true', help='Diagnostic: disable D3D11 so a D3D12 experiment cannot silently fall back')
+    parser.add_argument('--disable-ags', action='store_true', help='Diagnostic: disable the optional AMD AGS helper')
     parser.add_argument("--winegdk-gameinput", action="store_true", help="Use the standalone WineGDK input module in this disposable prefix")
     parser.add_argument("--install-gameinput", action="store_true", help="Install the licensed bundled GameInput MSI into this prefix if missing")
     parser.add_argument("--repair-gameinput", action="store_true", help="Reinstall the bundled GameInput runtime during prefix repair")
@@ -31,6 +36,7 @@ def main():
     parser.add_argument("--debugger-commands", type=Path, help="WineDbg command file (implies --debugger)")
     parser.add_argument("--startup-trace", type=Path, help="Diagnostic Windows debugger executable")
     parser.add_argument("--trace-log", type=Path, help="Output for the direct startup tracer")
+    parser.add_argument("--trace-timeout", type=int, choices=range(1, 601), metavar='1..600', help="Stop the diagnostic game after this many seconds (requires --startup-trace)")
     parser.add_argument("--inspect-rva", action="append", default=[], help="Disassemble START:STOP RVAs from the RAM copy, up to 16 KiB per range")
     parser.add_argument("--trace-rva", action="append", type=lambda value: int(value, 0), default=[], help="One-shot function breakpoint RVA in the licensed main image")
     parser.add_argument("--debug-channels", default="+loaddll,+seh,+process")
@@ -47,6 +53,8 @@ def main():
     engine = runtime / "containers/wine_installations" / installation
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex else "d3dmetal")
+    if graphics != "builtin":
+        launcher_graphics.require_supported(graphics)
     if fex and graphics == "d3dmetal":
         raise SystemExit("The installed D3DMetal Unix library is x86_64; it cannot serve this native ARM64 engine.")
     game = (args.game_dir or ROOT / "artifacts/Minecraft").expanduser().resolve()
@@ -61,6 +69,10 @@ def main():
     env["BOM_GDK_DLL"] = str(gdk)
     env["WINEPREFIX"] = str((args.prefix or ROOT / "artifacts" / ({"gamehub-x64": "minecraft-probe-prefix", "gamehub-fex": "minecraft-fex-probe-prefix", "gamehub-10": "minecraft-10-probe-prefix"}[args.engine])).resolve())
     env["WINEDEBUG"] = args.debug_channels
+    env['BOM_GRAPHICS_BACKEND'] = graphics
+    env.pop('BOM_GRAPHICS_DISABLE_D3D12', None)
+    if args.disable_d3d12:
+        env['BOM_GRAPHICS_DISABLE_D3D12'] = '1'
     if args.metal_hud:
         env["MTL_HUD_ENABLED"] = "1"
     if args.inspect_rva:
@@ -75,6 +87,11 @@ def main():
         env.pop("BOM_INSPECT_RVAS", None)
     if args.trace_rva and not args.startup_trace:
         raise SystemExit("--trace-rva requires --startup-trace.")
+    if args.trace_timeout and not args.startup_trace:
+        raise SystemExit("--trace-timeout requires --startup-trace.")
+    env.pop('BOM_STARTUP_TRACE_TIMEOUT_SECONDS', None)
+    if args.trace_timeout:
+        env['BOM_STARTUP_TRACE_TIMEOUT_SECONDS'] = str(args.trace_timeout)
     if any(value < 0 for value in args.trace_rva):
         raise SystemExit("Trace RVAs must be positive.")
     env["BOM_TRACE_RVAS"] = ",".join(hex(value) for value in args.trace_rva)
@@ -113,11 +130,11 @@ def main():
     if fex:
         components.append(runtime / "downloads/FEX-0826/wine")
         overrides += ["libarm64ecfex=n,b", "libwow64fex=n,b"]
-    if graphics == "d3dmetal":
-        gptk = runtime / "downloads/gptk-4.0-2"
-        components.append(gptk / "wine")
-        env["WINE_GPTK_LIBD3DSHARED_PATH"] = str(gptk / "external/libd3dshared.dylib")
-        overrides.append("d3d11,d3d12,dxgi=n,b")
+    if graphics != "builtin":
+        plan = launcher_graphics.apply_environment(graphics, env, runtime, d3d11_only=args.disable_d3d12)
+        components.extend(Path(path) for path in plan['components'])
+        overrides.extend(plan['overrides'])
+        print('Graphics stack:', plan['description'], flush=True)
     else:
         env.pop("WINE_GPTK_LIBD3DSHARED_PATH", None)
     if args.wine_dllpath:
@@ -130,6 +147,12 @@ def main():
     else:
         env.pop("WINEDLLPATH", None)
     env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    if args.disable_d3d12:
+        env['WINEDLLOVERRIDES'] += ';d3d12,d3d12core=d'
+    if args.require_d3d12:
+        env['WINEDLLOVERRIDES'] += ';d3d11,d3d10core=d'
+    if args.disable_ags:
+        env['WINEDLLOVERRIDES'] += ';amd_ags_x64=d'
     print("Runtime:", wine, "| Graphics:", graphics, "| Prefix:", env["WINEPREFIX"], flush=True)
     entries = {r"Software\Microsoft\Windows NT\CurrentVersion\OEM": {"ConsoleMode": 8}}
     if fex:

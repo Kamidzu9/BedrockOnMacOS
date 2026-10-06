@@ -190,3 +190,29 @@ Restoration uses a fresh profile ID with Offline and its own Store scope;
 imported files cannot silently bind a local saved account. Recoverable local
 profile removal retains local account references while stopping prefixes and
 scrubbing registry refresh tokens before moving the directory.
+
+
+## Friends and own presence — 2026-10-06
+
+`launcher_service.py friends` reads the selected account's unexpired Xbox cache,
+then PeopleHub contract 5 social/decoration and own-presence contract 3. Only
+bounded, sanitized metadata enters Swift. Online/Away friends with verified
+Bedrock title IDs sort first; cloaked/offline entries are excluded. Windows
+Release/Preview and a live owner-tested iOS ID are covered. Other platform IDs
+need evidence. Presence alone does not prove a joinable world: join through
+Minecraft's Friends tab, validated by the owner in both Release and Preview.
+
+Wine gameplay was leaving the owner Offline. `launcher_presence.py` ports the
+pinned MIT BedrockOnLinux heartbeat: POST state active using the selected
+account's existing XSTS token, whose title claim determines Minecraft; no title
+or session is fabricated. Start follows licensed staging; heartbeat every 240
+seconds with bounded retry and a final inactive POST on exit. Errors never gate
+gameplay. Offline selection emits nothing. Accounts exposes a per-profile
+“Show me online while playing” switch saved for the next launch and retained
+through profile archives. Tokens never appear in Activity or Swift data.
+
+A real Preview session accepted the heartbeat, own presence returned Online,
+and the owner confirmed Online in-game and on an external device. Normal exit
+accepted inactive, detached the RAM disk and cleared the Wine registry refresh
+token. Xbox then reported Away as its transitional state; clearing a title
+need not make an account immediately Offline, especially with other devices.

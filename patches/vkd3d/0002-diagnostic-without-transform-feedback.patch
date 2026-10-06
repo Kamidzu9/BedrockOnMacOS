@@ -1,0 +1,19 @@
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -3170,8 +3170,13 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+ 
+     if (!physical_device_info->xfb_properties.transformFeedbackQueries)
+     {
+-        ERR("Lacking support for transform feedback.\n");
+-        return E_INVALIDARG;
++        const char *allow = getenv("BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK");
++        if (!allow || strcmp(allow, "1"))
++        {
++            ERR("Lacking support for transform feedback.\n");
++            return E_INVALIDARG;
++        }
++        WARN("Experimental device without transform feedback; stream output is unsupported.\n");
+     }
+ 
+     single_storage_texel =

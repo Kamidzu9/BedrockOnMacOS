@@ -37,6 +37,7 @@
     "0007-native-profile-keychain-namespaces.patch": "b69f5b66a16419a4784e007119b6ed96ee483104f2b3b484d9419691fe8bfb81"
   },
   "local_gdk_patches": {
-    "0001-json-failed-output-cleanup.patch": "7f8a00bbcc984fe2271fdee07345af2d1b7e5dce66a256e7331f05dc7441b031"
+    "0001-json-failed-output-cleanup.patch": "7f8a00bbcc984fe2271fdee07345af2d1b7e5dce66a256e7331f05dc7441b031",
+    "0002-preview-runtime-version-range.patch": "35389f80b16b61eb56988589e1d18e8c3c530d10f28f714da60db48d550c9295"
   }
 }

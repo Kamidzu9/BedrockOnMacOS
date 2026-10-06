@@ -164,12 +164,13 @@ class AccountTests(unittest.TestCase):
         binary = self.data / 'xodus'; binary.write_bytes(b'BOM_XODUS_PROFILE')
         with patch.object(service, 'DATA', self.data), patch.object(service, 'XODUS', binary), \
                 patch.object(service, 'game_running', return_value=False), \
-                patch.object(service, 'game_record', return_value={'path': 'fixture'}), \
+                patch.object(service, 'game_record', return_value={'path': 'fixture', 'edition': 'release'}), \
+                patch.object(accounts, 'store_status', return_value={'saved': True, 'available': True}), \
                 patch.object(xbox, 'prepare_launch', side_effect=lambda p, prefix, engine, env: (env, False)) as prepare, \
-                patch.object(service.subprocess, 'run') as run, \
+                patch.object(service.runtime_compat, 'launch') as run, \
                 patch.object(sys, 'argv', ['launcher_service', '--profile', profile['id'], 'play', '--game-dir', str(self.data)]):
             service.main()
-        self.assertEqual(run.call_args.kwargs['env']['BOM_XODUS_PROFILE'], a)
+        self.assertEqual(run.call_args.args[1]['BOM_XODUS_PROFILE'], a)
         self.assertEqual(prepare.call_args.args[0], profile['id'])
         self.assertIn('--install-gameinput', run.call_args.args[0])
         command = run.call_args.args[0]

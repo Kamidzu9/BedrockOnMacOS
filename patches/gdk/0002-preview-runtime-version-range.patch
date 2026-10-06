@@ -1,0 +1,78 @@
+--- a/dlls/xgameruntime/private.h
++++ b/dlls/xgameruntime/private.h
+@@ -49,7 +49,7 @@
+ 
+ // October 2025 Release of GDK
+ #define GDKC_VERSION 10002L
+-#define GAMING_SERVICES_VERSION 6247L
++#define GAMING_SERVICES_VERSION 7849L
+ 
+ extern IXSystemImpl *x_system_impl;
+ extern IXGameImpl *x_game_impl;
+--- a/dlls/xgameruntime/GDKComponent/InitInternalGDKC.c
++++ b/dlls/xgameruntime/GDKComponent/InitInternalGDKC.c
+@@ -22,12 +22,13 @@
+ #include "InitInternalGDKC.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
++WINE_DECLARE_DEBUG_CHANNEL(bomruntime);
+ 
+ static BOOLEAN WINAPI GDKCIgnoreVersionMismatch( void )
+ {
+     LSTATUS result;
+-    DWORD valueSize;
+-    INT32 value;
++    DWORD valueSize = sizeof(DWORD);
++    DWORD value = 0;
+ 
+     result = RegGetValueW( HKEY_LOCAL_MACHINE,
+                            L"Software\\Microsoft\\GamingServices",
+@@ -37,7 +38,7 @@
+                            &value,
+                            &valueSize );
+     
+-    if ( FAILED( result ) ) return FALSE;
++    if ( result != ERROR_SUCCESS ) return FALSE;
+     if ( value == 0 )
+         return FALSE;
+     else
+@@ -51,11 +52,29 @@
+     INITIALIZE_OPTIONS *options
+ ) {
+     HRESULT status = S_OK;
++    CHAR requested[32], *end;
++    ULONG requested_services = 0;
++    DWORD length = GetEnvironmentVariableA("BOM_GDK_PREVIEW_SERVICES", requested, sizeof(requested));
++    if (length && length < sizeof(requested))
++    {
++        requested_services = strtoul(requested, &end, 10);
++        if (*end) requested_services = 0;
++    }
++    /* One exact services revision, explicitly approved for this Preview
++     * launch by the host. Never permit a new GDK interface revision here. */
++    BOOLEAN preview_retry = gdkVer == GDKC_VERSION &&
++            gsVer > GAMING_SERVICES_VERSION && gsVer == requested_services;
++    TRACE_(bomruntime)("BOM_RUNTIME_REQUEST gdk=%lu services=%lu maximum=%lu\n",
++                       gdkVer, gsVer, GAMING_SERVICES_VERSION);
++    if (preview_retry)
++        WARN_(bomruntime)("BOM_RUNTIME_PREVIEW_RETRY services=%lu; compatibility is experimental\n", gsVer);
+ 
+     TRACE("gdkVer %ld, gsVer %ld, mode %d, options %p\n", gdkVer, gsVer, mode, options);
+ 
+-    if ( !GDKCIgnoreVersionMismatch() && ( gdkVer >= GDKC_VERSION && gsVer > GAMING_SERVICES_VERSION ) )
++    if ( gdkVer > GDKC_VERSION || ( !GDKCIgnoreVersionMismatch() && !preview_retry && gsVer > GAMING_SERVICES_VERSION ) )
+     {
++        ERR_(bomruntime)("BOM_RUNTIME_VERSION_MISMATCH gdk=%lu services=%lu maximum=%lu\n",
++                         gdkVer, gsVer, GAMING_SERVICES_VERSION);
+         ERR("GDKComponent version mismatch with the requested parameters!\n");
+         ERR("Target GDK Version: %ld, Current Version: %ld\n", gdkVer, GDKC_VERSION );
+         ERR("Target Gaming Services Version: %ld, Current Version: %ld\n", gsVer, GAMING_SERVICES_VERSION );
+@@ -87,6 +111,8 @@
+         return status;
+     }
+ 
++    TRACE_(bomruntime)("BOM_RUNTIME_INITIALIZED gdk=%lu services=%lu\n", gdkVer, gsVer);
++
+     return status;
+ 
+     // TODO: Game Specific Initialization

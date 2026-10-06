@@ -95,11 +95,15 @@ struct SettingsPage: View {
                         Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
                         Text("GRAPHICS BACKEND").font(.system(size: 8, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
                         VStack(spacing: 8) {
-                            backendRow("d3dmetal", title: "D3DMetal", subtitle: "Verified · Recommended", available: true)
-                            backendRow("dxvk", title: "DXVK", subtitle: "Unavailable · D3D12 path unvalidated", available: false)
-                            backendRow("dxmt", title: "DXMT", subtitle: "Unavailable · D3D12 path unvalidated", available: false)
+                            backendRow("d3dmetal", title: "D3DMetal", subtitle: "Verified · Recommended")
+                            backendRow("dxvk", title: "DXVK + VKD3D", subtitle: "Disabled · DX12 support pending")
+                            backendRow("dxmt", title: "DXMT", subtitle: "Experimental · DirectX 11")
                         }
-                        LauncherNote("Graphics is saved per profile. D3DMetal is the supported default; alternatives need game testing before they can be enabled.")
+                        LauncherNote("Graphics is saved per profile. DXVK is disabled. DXMT is enabled for DirectX 11 testing. D3DMetal remains the default.")
+                        Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
+                        Toggle("Preview compatibility retry", isOn: Binding(get: { model.previewRuntimeCompatibility }, set: model.setPreviewCompatibility))
+                            .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)
+                        LauncherNote("If a newer Preview requests a newer Gaming Services revision, retry once for that launch. Experimental; a new GDK interface still requires a runtime update.")
                     }
                     LauncherPanel(title: "WORKSPACE & CONTENT") {
                         LauncherMetric(title: "Source folder", value: URL(fileURLWithPath: model.workspace).lastPathComponent, symbol: "folder")
@@ -143,15 +147,17 @@ struct SettingsPage: View {
                 .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(model.engine == id ? LauncherTheme.mint.opacity(0.3) : .clear))
         }.buttonStyle(.plain).accessibilityAddTraits(model.engine == id ? .isSelected : [])
     }
-    private func backendRow(_ id: String, title: String, subtitle: String, available: Bool) -> some View {
+    private func backendRow(_ id: String, title: String, subtitle: String) -> some View {
         let selected = model.graphicsBackend == id
+        let available = model.graphicsBackends.first(where: { $0.id == id })?.available == true
+        let detail = id == "dxvk" ? "Disabled · DX12 support pending" : available ? subtitle : "Runtime components not installed"
         return Button { model.selectGraphicsBackend(id) } label: {
             HStack(spacing: 13) {
                 Image(systemName: "display").font(.system(size: 18)).foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
                     .frame(width: 38, height: 38).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-                    Text(subtitle).font(.system(size: 9)).foregroundStyle(LauncherTheme.muted)
+                    Text(detail).font(.system(size: 9)).foregroundStyle(LauncherTheme.muted)
                 }
                 Spacer()
                 Image(systemName: selected ? "checkmark.circle.fill" : available ? "circle" : "lock.circle")
@@ -159,7 +165,7 @@ struct SettingsPage: View {
             }.padding(12).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 15))
                 .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(selected ? LauncherTheme.mint.opacity(0.3) : .clear))
         }.buttonStyle(LauncherCapabilityButtonStyle()).disabled(!available || !model.canOperate || !model.supportedRuntime)
-            .accessibilityLabel(title + ". " + subtitle).accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityLabel(title + ". " + detail).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

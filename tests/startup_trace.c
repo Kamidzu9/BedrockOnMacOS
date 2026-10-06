@@ -43,7 +43,7 @@ static BOOL read_remote(uintptr_t address, void *buffer, SIZE_T size) {
     return ReadProcessMemory(process, (void *)address, buffer, size, &done) && done == size;
 }
 static void describe(uintptr_t address) {
-    for (unsigned i = 0; i < count; i++) {
+    for (unsigned i = count; i-- > 0;) {
         if (address >= modules[i].base && address - modules[i].base < modules[i].size) {
             printf("%ls+0x%llx", modules[i].name, (unsigned long long)(address - modules[i].base));
             return;
@@ -91,7 +91,10 @@ static void add_module(HANDLE file, void *base, const wchar_t *fallback) {
                 if (strcmp(name, "RtlExitUserProcess") && strcmp(name, "MddBootstrapInitialize") &&
                     strcmp(name, "MddBootstrapInitialize2") && strcmp(name, "GetCurrentPackageFullName") &&
                     strcmp(name, "GetCurrentPackageFamilyName") && strcmp(name, "XGameRuntimeInitialize") &&
-                    strcmp(name, "InitializeApiImplEx2")) continue;
+                    strcmp(name, "InitializeApiImplEx2") && strcmp(name, "D3D11CreateDevice") &&
+                    strcmp(name, "D3D11CreateDeviceAndSwapChain") && strcmp(name, "D3D12CreateDevice") &&
+                    strcmp(name, "CreateDXGIFactory") && strcmp(name, "CreateDXGIFactory1") &&
+                    strcmp(name, "CreateDXGIFactory2")) continue;
                 if (!read_remote(m->base + exports.AddressOfNameOrdinals + 2*i, &ordinal, 2) ||
                     !read_remote(m->base + exports.AddressOfFunctions + 4*ordinal, &function_rva, 4)) continue;
                 /* Forwarder strings are not executable instructions. */
@@ -138,9 +141,17 @@ int wmain(int argc, wchar_t **argv) {
     process = pi.hProcess;
     CloseHandle(pi.hThread);
     DebugSetProcessKillOnExit(TRUE);
+    char timeout_value[16];
+    unsigned long timeout = 0;
+    if (GetEnvironmentVariableA("BOM_STARTUP_TRACE_TIMEOUT_SECONDS", timeout_value, sizeof timeout_value))
+        timeout = strtoul(timeout_value, NULL, 10);
+    if (timeout > 600) timeout = 600;
+    ULONGLONG deadline = timeout ? GetTickCount64() + timeout * 1000 : 0;
     DEBUG_EVENT e;
     for (;;) {
-        if (!WaitForDebugEvent(&e, 120000)) {
+        ULONGLONG now = GetTickCount64();
+        DWORD wait = deadline ? (now < deadline ? (DWORD)(deadline - now) : 0) : 120000;
+        if (!WaitForDebugEvent(&e, wait)) {
             printf("DEBUG_TIMEOUT_OR_ERROR %lu\n", GetLastError());
             TerminateProcess(process, 124);
             CloseHandle(process); return 124;
@@ -160,6 +171,19 @@ int wmain(int argc, wchar_t **argv) {
             add_module(e.u.LoadDll.hFile, e.u.LoadDll.lpBaseOfDll, L"unknown");
             if (e.u.LoadDll.hFile) CloseHandle(e.u.LoadDll.hFile);
             break;
+        case UNLOAD_DLL_DEBUG_EVENT: {
+            uintptr_t base = (uintptr_t)e.u.UnloadDll.lpBaseOfDll;
+            for (unsigned i = 0; i < count; i++) {
+                struct module *m = &modules[i];
+                if (m->base != base || !m->size) continue;
+                printf("UNLOAD %ls base=0x%llx\n", m->name, (unsigned long long)base);
+                for (unsigned j = 0; j < break_count; j++)
+                    if (breaks[j].address >= base && breaks[j].address - base < m->size)
+                        breaks[j].address = 0;
+                m->size = 0;
+            }
+            break;
+        }
         case EXCEPTION_DEBUG_EVENT: {
             EXCEPTION_RECORD *rec = &e.u.Exception.ExceptionRecord;
             BOOL own_break = FALSE;

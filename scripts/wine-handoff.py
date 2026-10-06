@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import struct
 import sys
+import launcher_graphics
 
 def plist(command):
     return plistlib.loads(subprocess.run(command, check=True, capture_output=True).stdout)
@@ -67,6 +68,11 @@ def link_assets(source_dir, destination_dir):
             continue
         destination.symlink_to(source, target_is_directory=source.is_dir())
 link_assets(game, stage)
+backend = os.environ.get('BOM_GRAPHICS_BACKEND', 'builtin')
+if backend != 'builtin':
+    plan = launcher_graphics.runtime_plan(backend,
+        d3d11_only=os.environ.get('BOM_GRAPHICS_DISABLE_D3D12') == '1')
+    launcher_graphics.stage_native(plan, stage)
 extra = Path(os.environ["BOM_GDK_DLL"]).resolve()
 destination = stage / "xgameruntime.dll"
 if destination.exists() or destination.is_symlink():

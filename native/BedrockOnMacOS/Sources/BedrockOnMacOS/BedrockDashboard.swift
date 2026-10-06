@@ -3,6 +3,8 @@ import SwiftUI
 struct BedrockDashboard: View {
     @EnvironmentObject private var model: LauncherModel
     let navigate: (LauncherPage) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var minecraftFriends = true
     private var runtimeName: String {
         model.supportedRuntime ? "WINE 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
     }
@@ -142,40 +144,82 @@ struct BedrockDashboard: View {
 
     private var session: some View {
         DashboardFrame {
-            VStack(spacing: 8) {
-                sessionRow(symbol: "speaker.wave.2.fill", title: model.selectedProfile?.name ?? "Default", subtitle: runtimeName) {
-                    PlayerPortrait(name: model.selectedProfile?.name ?? "Default", imagePath: model.playerImagePath, skin: model.showingSkin, size: 30, online: model.running)
+            VStack(spacing: 9) {
+                HStack(spacing: 6) {
+                    friendsTab("MINECRAFT", selected: minecraftFriends) { minecraftFriends = true }
+                    friendsTab("ONLINE", selected: !minecraftFriends) { minecraftFriends = false }
+                    Spacer(minLength: 0)
+                    Button { Task { await model.refreshFriends(force: true) } } label: {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
+                    }.buttonStyle(.plain).disabled(model.friendsState == "loading")
+                        .accessibilityLabel("Refresh Xbox friends")
                 }
-                sessionRow(symbol: "person.fill", title: model.effectiveAccountName,
-                           subtitle: model.xbox.linked ? "XBOX ACCOUNT" : "OFFLINE PLAY") {
-                    Image(systemName: model.xbox.linked ? "checkmark.shield.fill" : "person.crop.circle")
-                        .foregroundStyle(LauncherTheme.mint).font(.system(size: 22))
+                let visible = model.friends.filter { !minecraftFriends || $0.bedrock }
+                if model.friendsState == "ready" && !visible.isEmpty {
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            ForEach(visible) { friend in
+                                HStack(spacing: 8) {
+                                    Image(systemName: friend.bedrock ? "gamecontroller.fill" : "person.fill")
+                                        .font(.system(size: 12)).foregroundStyle(friend.bedrock ? LauncherTheme.mint : LauncherTheme.muted)
+                                        .frame(width: 25, height: 25).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(friend.name).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                                        Text(friend.presence).font(.system(size: 8)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Circle().fill(friend.away ? LauncherTheme.sand : LauncherTheme.mint).frame(width: 5, height: 5)
+                                }.padding(8).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 11))
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityLabel(friend.name + ". " + friend.presence + (friend.away ? ". Away" : ". Online"))
+                            }
+                        }
+                    }.scrollIndicators(.hidden)
+                    Text("Join from Minecraft’s Friends tab").font(.system(size: 7)).foregroundStyle(LauncherTheme.muted)
+                } else {
+                    VStack(spacing: 8) {
+                        if model.friendsState == "loading" { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "person.2").foregroundStyle(LauncherTheme.muted) }
+                        Text(model.friendsState == "ready" ? (minecraftFriends ? "No friends playing Minecraft" : "No friends online") : model.friendsMessage)
+                            .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).multilineTextAlignment(.center)
+                        if model.friendsState == "ready" {
+                            Text("\(model.totalFriends) Xbox friends · \(model.friends.count) online")
+                                .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
+                        }
+                        if model.friendsState == "offline" {
+                            Button("SELECT ACCOUNT") { navigate(.accounts) }.font(.system(size: 8, weight: .bold)).buttonStyle(.plain)
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 8) {
+                if let presence = model.xboxPresenceState {
+                    Text("YOUR XBOX PRESENCE · " + presence.uppercased())
+                        .font(.system(size: 7, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
+                }
+                VStack(alignment: .leading, spacing: 5) {
                     Text("SELECTED PROFILE").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
                     LauncherMenu(title: "", value: model.selectedProfile?.name ?? "Default", compact: true) {
                         ForEach(model.profiles) { profile in LauncherMenuOption(profile.name, selected: model.selectedProfileID == profile.id) { model.switchProfile(profile.id) } }
                     }.disabled(!model.canOperate)
-                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 15))
+                }.padding(9).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 13))
             }
+        }.task(id: model.selectedProfileID + ":" + (model.effectiveAccountID ?? "offline")) {
+            while !Task.isCancelled {
+                if scenePhase == .active { await model.refreshFriends() }
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }.onChange(of: scenePhase) {
+            if scenePhase == .active { Task { await model.refreshFriends() } }
         }
     }
 
-    private func sessionRow<Icon: View>(symbol: String, title: String, subtitle: String, @ViewBuilder icon: () -> Icon) -> some View {
-        Button { navigate(symbol == "person.fill" ? .accounts : .profiles) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
-                icon().frame(width: 30, height: 30)
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 5) {
-                    Text(title.uppercased()).font(.system(size: 8, weight: .heavy)).foregroundStyle(.white).lineLimit(1)
-                    Text(subtitle).font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
-                }
-            }.padding(12).frame(height: 58).frame(maxWidth: .infinity)
-                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
-        }.buttonStyle(.plain).help(title)
+    private func friendsTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 8, weight: .heavy)).tracking(0.5)
+                .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
+                .padding(.horizontal, 9).padding(.vertical, 7)
+                .background(selected ? LauncherTheme.mint.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var worldActivity: some View {

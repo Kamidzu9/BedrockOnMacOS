@@ -18,6 +18,8 @@ import launcher_accounts as accounts
 from launcher_content import safe_extract
 import launcher_content as content
 import launcher_graphics as graphics
+import launcher_runtime_compat as runtime_compat
+import launcher_presence as presence
 
 EXTENSION = '.bomprofile'
 
@@ -90,6 +92,8 @@ def archive_profile(identifier, destination, *, prefix_override=None, engine=Non
         with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 1,
                 'name': record['name'], 'graphicsBackend': graphics.read_backend(identifier),
+                'previewRuntimeCompatibility': runtime_compat.enabled(identifier),
+                'xboxPresence': presence.enabled(identifier),
                 'createdAt': datetime.now(timezone.utc).isoformat()}))
             count, size = 1, 0
             for folder, relative in data_roots(record):
@@ -146,6 +150,12 @@ def restore_profile(source, name=None):
         backend = manifest.get('graphicsBackend', graphics.DEFAULT)
         if backend not in graphics.BACKENDS:
             raise RuntimeError('The archive contains an unknown graphics backend.')
+        compatibility = manifest.get('previewRuntimeCompatibility', False)
+        if not isinstance(compatibility, bool):
+            raise RuntimeError('The archive contains an invalid Preview compatibility setting.')
+        online_presence = manifest.get('xboxPresence', True)
+        if not isinstance(online_presence, bool):
+            raise RuntimeError('The archive contains an invalid Xbox presence setting.')
         # Validate every payload path before publishing a profile. Only the
         # account-aware com.mojang roots have a destination in a new prefix.
         output = staging / 'profile'
@@ -171,7 +181,8 @@ def restore_profile(source, name=None):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 path.rename(target)
         profiles.atomic_json(output / 'profile.json', {'id': identifier, 'name': restored_name})
-        profiles.atomic_json(output / 'launch-settings.json', {'graphicsBackend': backend})
+        profiles.atomic_json(output / 'launch-settings.json', {'graphicsBackend': backend,
+            'previewRuntimeCompatibility': compatibility, 'xboxPresence': online_presence})
         # Never import credential references or silently inherit the selected
         # account. Save Offline before publication; roll it back on failure.
         previous = accounts.state()

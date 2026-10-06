@@ -23,6 +23,9 @@ import launcher_accounts as accounts
 import launcher_profile_lifecycle as lifecycle
 import launcher_pictures as pictures
 import launcher_graphics as graphics_backend
+import launcher_friends
+import launcher_runtime_compat as runtime_compat
+import launcher_presence as presence
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
@@ -60,6 +63,16 @@ def installed_games():
     locations = [ROOT / 'artifacts/Minecraft']
     locations += list((ROOT / 'artifacts/games').glob('*/*'))
     return [record for path in locations if (record := game_record(path))]
+
+
+def launch_check(profile, game):
+    if game_record(Path(game).resolve()) is None:
+        raise RuntimeError('Select a complete installed Minecraft build.')
+    identifier = accounts.resolve(profile)
+    store = accounts.store_status(accounts.store_scope(profile))
+    return {'ready': store['available'] and store['saved'], 'store': store,
+            'effectiveAccount': identifier, 'storeScope': accounts.store_scope(profile),
+            'accountName': accounts.metadata(identifier).get('gamertag') if identifier else None}
 
 
 def options_path(prefix):
@@ -149,8 +162,12 @@ def main():
     parser.add_argument('--profile', default='default')
     parser.add_argument('--runtime', choices=SUPPORTED_ENGINES, default='gamehub-x64')
     commands = parser.add_subparsers(dest='command', required=True)
-    for command in ('status', 'login', 'worlds', 'xbox-add'):
-        commands.add_parser(command)
+    for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
+        parsed = commands.add_parser(command)
+        if command == 'login':
+            parsed.add_argument('--expected-store-scope')
+    check = commands.add_parser('launch-check')
+    check.add_argument('--game-dir', type=Path, required=True)
     for name in ('account-select', 'profile-account', 'xbox-login', 'xbox-logout', 'account-store-login'):
         command = commands.add_parser(name)
         command.add_argument('--account', required=True)
@@ -182,12 +199,16 @@ def main():
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
             command.add_argument('--debug-channels', default='-all',
-                                 choices=('-all', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
+                                 choices=('-all', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
         if name == 'shortcut':
             command.add_argument('--destination', type=Path, required=True)
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
     backend = commands.add_parser('graphics-backend')
     backend.add_argument('--backend', choices=graphics_backend.BACKENDS, required=True)
+    compatibility = commands.add_parser('preview-compatibility')
+    compatibility.add_argument('--enabled', choices=('on', 'off'), required=True)
+    presence_setting = commands.add_parser('presence-setting')
+    presence_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     graphics = commands.add_parser('graphics')
     graphics.add_argument('--vsync', choices=('on', 'off'), required=True)
     graphics.add_argument('--fps', type=int, choices=range(0, 1001), metavar='0..1000', required=True)
@@ -213,11 +234,18 @@ def main():
         games = installed_games()
         skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
         print(json.dumps({'installed': games, 'running': game_running(),
-                          'graphics': read_graphics(prefix), 'graphicsBackend': graphics_backend.read_backend(args.profile), 'prefix': str(prefix),
+                          'graphics': read_graphics(prefix), 'graphicsBackend': graphics_backend.read_backend(args.profile),
+                          'graphicsBackends': graphics_backend.available_backends(),
+                          'previewRuntimeCompatibility': runtime_compat.enabled(args.profile),
+                          'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
                           'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
                           'removedProfiles': lifecycle.removed_profiles(),
                           'selectedProfile': args.profile, 'contentPath': content_path,
                           'worlds': worlds(prefix), 'skinPath': skin, **account_state}))
+    elif args.command == 'launch-check':
+        print(json.dumps(launch_check(args.profile, args.game_dir)))
+    elif args.command == 'friends':
+        print(json.dumps(launcher_friends.friends(args.profile)))
     elif args.command == 'account-picture':
         accounts.find_account(args.account)
         folder = xbox.account_folder(args.account)
@@ -274,6 +302,12 @@ def main():
             elif args.command == 'graphics-backend':
                 graphics_backend.save_backend(args.profile, args.backend)
                 print('Graphics backend saved for this profile: ' + args.backend, flush=True)
+            elif args.command == 'preview-compatibility':
+                runtime_compat.save(args.profile, args.enabled == 'on')
+                print('Preview compatibility retry ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile.', flush=True)
+            elif args.command == 'presence-setting':
+                presence.save(args.profile, args.enabled == 'on')
+                print('Xbox presence ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile.', flush=True)
             elif args.command == 'import-content':
                 for path in args.files:
                     for destination in import_content(prefix, path):
@@ -294,6 +328,8 @@ def main():
                 print('Direct-launch app:', destination, flush=True)
             else:
                 scope = accounts.find_account(args.account)['storeScope'] if args.command == 'account-store-login' else accounts.store_scope(args.profile)
+                if args.command == 'login' and args.expected_store_scope and args.expected_store_scope != scope:
+                    raise RuntimeError('The selected account changed. Press Play again to sign in for the current account.')
                 env = accounts.scope_environment(scope)
                 if scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
                     raise RuntimeError('Rebuild native Xodus before using saved-account Store sign-in.')
@@ -318,12 +354,14 @@ def main():
                     print('Installed:', destination, flush=True)
                 else:
                     selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
+                    if args.command == 'play' and not launch_check(args.profile, args.game_dir)['ready']:
+                        raise RuntimeError('Microsoft Store sign-in is still required for this profile. Sign in with the account that owns Minecraft, then press Play again.')
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
                     command = [sys.executable, '-u', str(ROOT / 'scripts/launch-experiment.py'),
                                '--game-dir', str(args.game_dir.resolve()), '--prefix', str(prefix),
                                '--engine', engine, '--graphics', selected_backend, '--winrt', '--native-gameinput',
-                               '--debug-channels=' + getattr(args, 'debug_channels', '-all')]
+                               '--debug-channels=' + getattr(args, 'debug_channels', '-all') + ',+bomruntime']
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')
@@ -338,9 +376,16 @@ def main():
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
                         if online:
                             command.append('--native-threading')
+                    online_presence = presence.session(args.profile, emit=lambda message: print(message, flush=True)) if online else presence.Session()
                     try:
-                        subprocess.run(command, env=env, check=True)
+                        if args.command == 'play':
+                            runtime_compat.launch(command, env,
+                                preview=game_record(args.game_dir.resolve())['edition'] == 'preview',
+                                allow_retry=runtime_compat.enabled(args.profile), on_staged=online_presence.start)
+                        else:
+                            subprocess.run(command, env=env, check=True)
                     finally:
+                        online_presence.stop()
                         if online:
                             xbox.clear_registry(prefix, engine)
 

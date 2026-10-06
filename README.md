@@ -4,7 +4,8 @@ Experimental work toward running Minecraft Bedrock for Windows/GDK on
 Apple Silicon using a macOS Wine engine. **A singleplayer world, working inputs and Vibrant Visuals have been
 confirmed by the account owner on this Mac. Xbox sign-in and a successful
 server join are also owner-confirmed with the pinned threading delegate.**
-Sustained performance, Friends and Realms remain to test. One real-game
+Release and Preview friends lists and in-game joining are owner-confirmed.
+Sustained performance and Realms remain to test. One real-game
 shutdown exited successfully and released the RAM disk; repeat shutdown
 reliability has not been checked.
 
@@ -129,8 +130,8 @@ it does not by itself indicate a launch failure.
 The RAM disk is detached when the game exits. The installed executable
 remains encrypted. Singleplayer evidence comes from the owner's actual in-world test, not an
 exit code or DLL load. The owner also confirms Xbox sign-in and a successful
-server join. Friends/Realms and repeated graceful shutdown reliability remain
-unverified; an earlier recorded real-game run exited 0 and detached its RAM disk.
+server join. Friends lists and in-game joining work in Release and Preview;
+Realms and repeated graceful shutdown reliability remain unverified; an earlier recorded real-game run exited 0 and detached its RAM disk.
 [Validation results](docs/validation.json) and
 [the investigation](docs/runtime-investigation.md) record evidence.
 
@@ -183,7 +184,12 @@ JSON-runtime stub and unsafe WineGDK error cleanup. Corrected patch application
 now includes the upstream Store-error and threading fixes. Adding the pinned
 threading delegate cleared the earlier generic server-join failure: the owner
 confirms the game is signed in and successfully joins a server. The delegate
-also passes focused queue/async probes. Friends and Realms remain untested.
+also passes focused queue/async probes. The owner confirms Friends lists and
+in-game joining in Release and Preview. Realms remains untested. The launcher
+now publishes Xbox presence while playing; a real Preview session was read
+back as Online. Accounts can disable this per profile, and Offline selection
+never publishes presence. The dashboard reads real online friends; use the
+in-game Friends tab to join.
 Removing an Xbox account clears its Wine token copies and online caches;
 worlds and Store credentials are preserved.
 See [Xbox port and credential lifecycle](docs/xbox-auth.md).
@@ -296,8 +302,9 @@ BedrockOnLinux features, and prepare a distributable macOS app.
 
 ### 2. Finish online gameplay and shutdown checks
 
-- Test Friends, Realms, invites and Marketplace. One server join is confirmed;
-  these other Xbox services have not been validated. The current WineGDK
+- Extend Friends testing and validate Realms, invites and Marketplace. Friends
+  lists and in-game joins are owner-confirmed in Release and Preview; the
+  remaining Xbox services have not been validated. The current WineGDK
   Marketplace path is unsupported, and the native Gaming Services class is
   still unregistered, so identify which service-dependent features need code
   and which need a documented support boundary.
@@ -313,8 +320,15 @@ BedrockOnLinux features, and prepare a distributable macOS app.
   Metal HUD, using the same world and graphics mode. VSync off has reached
   124.62 FPS in an owner-provided snapshot; sustained frame pacing and the
   game's lower frame-limit controls still need measurement.
-- Test Preview and historical licensed downloads as well as the verified
-  Release catalogue path.
+- Extend Preview and test historical licensed downloads. Preview 1.26.6030.0
+  launches and joins after the WineGDK services-version update; Release
+  1.26.5203.0 remains the baseline. Settings offers one bounded, opt-in Preview
+  services compatibility retry; a newer GDK interface still needs runtime code.
+- Compare enabled experimental DXMT with D3DMetal on the same world and
+  settings. DXVK remains disabled pending DX12 support. Installed-component availability is not a
+  claim of successful game rendering or performance. The
+  [startup investigation](docs/graphics-startup-investigation.md) records the
+  DXMT helper-crash fix and the remaining DXVK/DX12 capability failures.
 - Use the built app to exercise content import/export, Finder Open With,
   backup/restore of a real world, and direct-launch/Steam shortcuts. Unit and
   scratch checks cover archive safety and byte-for-byte world round-trips;

@@ -122,17 +122,30 @@ storage and cleanup IDs remain for archive/recovery and retained saves. Settings
 requires an explicit x64 selection if an older preference still names one of
 those engines; it does not migrate data.
 
-`graphics-backend --backend d3dmetal` saves a profile preference independently of
-runtime prefixes and Minecraft VSync/FPS options. `status` exposes
-`graphicsBackend`; `play`, `setup`, `repair` and `shortcut` accept
-`--graphics-backend`. Launch and shortcut generation reject unvalidated
-alternatives before preparing Xbox credentials. Archives carry this preference;
-older archives restore the baseline. D3DMetal is the current supported default.
-The installed DXVK 1.10.3 and DXMT v0.80 packages lack a D3D12 implementation;
-[DXVK](https://github.com/doitsujin/dxvk) and
-[DXMT](https://github.com/3Shain/dxmt) document API coverage through D3D11. This is
-capability inspection, not a real-game failure verdict or a completed backend
-comparison. Settings keeps both alternatives disabled pending game testing.
+`graphics-backend --backend` saves a profile preference independently of
+runtime prefixes and Minecraft VSync/FPS options. `status` exposes the selected
+backend and installed availability. `play`, `setup`, `repair` and shortcuts use
+this preference; archives retain it. D3DMetal remains the baseline. Installed
+DXVK + VKD3D is disabled pending DX12 support. DXMT remains enabled for
+experimental D3D11 testing, with its incompatible optional AMD AGS helper
+disabled. Bedrock reached DXMT frame submission; gameplay and sustained
+performance remain unverified. Its Wine D3D12 path rejects the DXMT adapter;
+DXMT/D3DMetal and DXMT/VKD3D hybrid probes also failed. Each launch clears
+inherited graphics paths. See [startup investigation](graphics-startup-investigation.md).
+
+The Current Session panel now reads selected-account PeopleHub friends, with
+Minecraft/Online tabs, a compact profile picker and own Xbox presence. Windows
+Release/Preview and live iOS title IDs are verified; other platform IDs and a
+launcher join bridge remain open. The owner confirms in-game lists and joining
+in both editions. A real Preview heartbeat was accepted and read back Online, confirmed in-game
+and from another device by the owner. Normal exit cleared presence and detached
+the RAM disk.
+The Accounts switch controls the next launch's presence; Offline emits nothing.
+
+Play has a native Store sign-in popup and repeats its scope check in the service.
+The popup/cancellation were tested with isolated native data. Preview services
+7849 are accepted by the pinned runtime patch. Settings offers a bounded opt-in
+retry of one exact newer services revision, never a newer GDK interface.
 
 Menus now use the visible card label as the actual native menu control, with
 explicit current-choice marks and a compact dashboard profile selector. Live

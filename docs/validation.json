@@ -9,7 +9,7 @@
     "GameHub_10000073_x86_64": "passed",
     "GameHub_10000074_ARM64EC_FEX": "passed"
   },
-  "gdk_dll_sha256": "fa3b5475741ce84ac14279a7b050b001ee7bad71eb3118916a1daafa104e58e3",
+  "gdk_dll_sha256": "459f7f0c4c4c5c2effcfdc67b7375bb1b849779961c407b60e18118451c6ba7e",
   "ramdisk_handoff": "passed; decrypted main executable loaded by GameHub",
   "minecraft_launch_engine": "10000073 x86_64 macOS Wine (Rosetta), D3DMetal configured",
   "minecraft_title_screen": "main menu and singleplayer world confirmed by account owner",
@@ -43,14 +43,14 @@
     "GameHub_FEX": "native syscall fault loop after GDK/WinRT changes; terminated and RAM detached",
     "Gcenx_11_18_builtins": "requested D3D feature levels unsupported; game aborted exit 3"
   },
-  "current_work": "Launcher 0.5.0 profile lifecycle complete: data archives/restoration, recoverable removal and backed-up runtime repair. UI overhaul contract documented. In-game account switching, Friends/Realms, repeated shutdown, storage relocation, runtime management and standalone packaging remain.",
+  "current_work": "Implemented experimental graphics selection, scoped Store launch popup/gate, Preview Gaming Services range and bounded opt-in retry, real dashboard friends and own Xbox presence heartbeat. User confirms account switching and Release/Preview in-game friends/play/join; external-device Online presence confirmed. Storage relocation/full rebuild, runtime management, Realms/invites/Marketplace coverage, sustained graphics comparisons and standalone release remain.",
   "singleplayer_gameplay": {
     "status": "confirmed by account owner in the native-GameInput real-game test",
     "inputs": "working, reported by owner; individual device types not separately recorded",
     "vibrant_visuals": "owner-confirmed in-world rendering, with screenshot evidence",
     "fps": "HUD: initial VSync-on 60.00 FPS; owner-tested VSync-off screenshot 124.62 FPS. Snapshots, not a sustained benchmark."
   },
-  "real_game_shutdown": "startup-native-gameinput.log: PROCESS_EXIT code=0x0; launch-native-gameinput.log: RAM volume unmounted and ejected; repeatability unverified",
+  "real_game_shutdown": "Earlier native GameInput session and current Preview presence session exit 0 with RAM detach. Current presence session clears heartbeat and registry token; forced-crash/repeated-run matrix remains.",
   "relaunch_setup": {
     "regression_checks": "5 passed",
     "actual_prefix_setup_only": "passed in under one second; all required registrations present, no registry helpers launched and no DLL changes needed",
@@ -95,8 +95,8 @@
     "build": "0.5.0 native release build and ad-hoc signing passed; codesign --verify --deep --strict passed",
     "ui": "Live profile switching, empty/populated activity, FPS draft selection, catalogue keyboard selection and Escape dismissal checked. Profile-account, account-actions and world-actions menus opened. Lifecycle dialogs and actual direct shortcut launch remain unverified.",
     "catalogue": "real Release catalogue fetched and filtered successfully",
-    "backend_regression_checks": 88,
-    "limitations": "Xbox sign-in and one server join owner-confirmed. Friends/Realms, new managed profile play, deeper content/shortcut UI, standalone packaging and remaining upstream features pending.",
+    "backend_regression_checks": 113,
+    "limitations": "Development checkout/runtime dependencies remain. Realms/invites/Marketplace, sustained alternative-backend comparisons, new-profile play, forced-crash recovery, deeper content/shortcut UI, storage relocation/full rebuild and standalone packaging remain.",
     "ui_inspection_blocker": "Previous native-pipe failure no longer blocks this pass; periodic refresh can invalidate AX indices, handled using fresh observations.",
     "owner_validation": "Owner confirms native launcher starts Minecraft and reports all options seem to work; VSync override verified by HUD screenshot. Individual acquisition/auth options are not separately recorded.",
     "version": "0.5.0",
@@ -126,9 +126,12 @@
     "keychain_tests": "3 Rust tests passed: Default service unchanged; profiles distinct; invalid namespaces rejected. No account credentials read by tests.",
     "world_roundtrip": "Real My World backed up, restored into scratch profile, and re-exported; all 10 archive entries match byte-for-byte.",
     "shortcut": "Real Default direct-launch .app generated; ad-hoc signature verified; actual shortcut launch not yet exercised.",
-    "runtime_graphics_settings": "Launcher selection restricted to GameHub x64. Separate per-profile D3DMetal choice carried through launch, shortcuts and archives. Legacy folders retained; old runtime preference requires explicit x64 selection. Installed DXVK/DXMT inspected, neither supplies D3D12; real-game backend comparison unperformed, alternatives disabled as unvalidated.",
+    "runtime_graphics_settings": "GameHub x64 only. D3DMetal baseline; DXVK disabled in Settings, selection, launches and shortcuts pending DX12 support. DXMT enabled for D3D11 testing with incompatible AMD AGS disabled. Per-profile choice retained by archives, including disabled historical DXVK choices without allowing launch. DXMT real-game device creation and frame submission verified; gameplay and sustained performance remain open. DXMT with Wine D3D12, paired D3DMetal D3D12 and native VKD3D all failed device creation. Final DXMT D3D11 probe passed; 119 Python tests pass and native release app rebuilt.",
     "panorama": "PNG/HDR six-face discovery, HDR tone mapping, full 2048x1024 spherical texture, build/source cache and off-main-thread generation. Continuous SceneKit skybox camera turn (240 seconds), 30 FPS cap, crossfade on scene changes, inactive/hidden/minimized pause, and Reduce Motion freeze/resume. Source/caching checks cover all six directions, 360-degree seam, malformed/mismatched sources, cache reuse/invalidation/repair, and the installed build. Rendered-frame checks pass ongoing movement, full-turn continuity and Reduce Motion; installed-build views visually reviewed.",
-    "branding": "All five supplied images are copied unchanged into source and app resources. Release SVG/Preview WebP wordmarks on installed-build tiles and centered Builds cards; grass-block and world-block icons in dashboard, metrics and empty/fallback states. Green Apple logo on rail; generated ICNS plus applicationIconImage for Finder/Dock."
+    "branding": "All five supplied images are copied unchanged into source and app resources. Release SVG/Preview WebP wordmarks on installed-build tiles and centered Builds cards; grass-block and world-block icons in dashboard, metrics and empty/fallback states. Green Apple logo on rail; generated ICNS plus applicationIconImage for Finder/Dock.",
+    "store_launch_gate": "Fresh selected-account Store scope preflight; native Sign in/Cancel popup verified with isolated production-UI fixture. Service repeats gate before Xbox/Wine under lock; stale expected Store scope rejected. Credential presence is not proof of identical Xbox/Store ownership.",
+    "friends_panel": "Live PeopleHub social/decoration contract 5: seven total friends; real iOS friend irStrafes recognized as Bedrock and rendered in native Minecraft tab. Online tab and own-presence display verified. Known Windows Release/Preview and observed iOS title IDs; other platform IDs not yet verified. No launcher join action inferred from presence.",
+    "presence": "Account-scoped active POST after licensed staging; 240-second heartbeat, bounded retry, inactive on teardown, optional per-profile setting and Offline exclusion. Real Preview: accepted HTTP 200, GET Online, owner confirms Online in game and from external device. Normal exit accepted clear, Xbox afterward reported Away; no remaining Wine registry RefreshToken. Off/on preference verified and left enabled."
   },
   "xbox_auth": {
     "launcher_authorization": "owner confirms gamertag appears; non-secret status linked/prepared true",
@@ -156,7 +159,8 @@
       "real_game": "Delegate loaded, native threading interface forwarded, and server join confirmed by owner."
     },
     "initial_server_join_error": "Before native delegate: Something went wrong, Please try again later.",
-    "online_session_shutdown": "Latest account status probe reports Minecraft no longer running; successful diagnostic session graceful cleanup not independently rechecked."
+    "online_session_shutdown": "Preview presence test: launch wrapper exit 0; RAM disk unmounted/ejected; Xbox inactive accepted; registry RefreshToken absent. Repeated and forced-crash cases remain.",
+    "friends": "Owner confirms list loading and in-game joining in Release 1.26.5203.0 and Preview 1.26.6030.0."
   },
   "global_accounts": {
     "version": "0.4.0",
@@ -164,7 +168,7 @@
     "local_status_probe": "Existing Xbox gamertag, linked/prepared, global Default and Xodus saved credential presence confirmed without reading secrets.",
     "selection": "Global persisted selection; profile inherit/pin/offline; offline preserves last Store scope.",
     "store_identity": "Credential presence verified, identity equivalence between Store and Xbox not yet verified.",
-    "in_game_switching": "Not yet owner-tested across multiple saved accounts."
+    "in_game_switching": "Owner confirms account switching works; comprehensive pin/inherit/offline/restart matrix remains to document."
   },
   "profile_lifecycle": {
     "version": "0.5.0",
@@ -177,5 +181,13 @@
     "cleanup": "Scratch Wine prefixes stopped/waited and temporary integration storage removed",
     "native_interaction": "Controls compile; native Profiles click blocked by computer-use pipe failure; interactive dialogs and Finder Open With not verified",
     "limits": "In-place component repair; full prefix rebuild and storage relocation remain. All-runtime archive round-trips covered by fixtures; real Wine integration exercised x64 only."
+  },
+  "preview_runtime": {
+    "version": "1.26.6030.0",
+    "original_blocker": "GDK 10002 / Gaming Services 7849 exceeded runtime services max 6247",
+    "fix": "Checksum-pinned runtime limit 7849; registry query fixed; unsupported newer GDK interfaces always rejected, including legacy bypass",
+    "probe": "Final isolated C probe passes older/Release/Preview revisions, rejection at 7850/new GDK10003, exact experimental env revision allowance and legacy registry bypass rejection",
+    "gameplay": "Owner confirms in-game play, friends list and joining; NtQueryWnfStateData warning does not prove game termination",
+    "future_previews": "Profile opt-in: watch safe bomruntime initialization markers; retry one exact newer services revision after exit/cleanup; never new GDK interface, never restart completed session for optional-component mismatch"
   }
 }

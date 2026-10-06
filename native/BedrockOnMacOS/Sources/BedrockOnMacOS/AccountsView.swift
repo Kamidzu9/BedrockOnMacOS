@@ -29,6 +29,9 @@ struct AccountsPage: View {
                             Text(model.effectiveAccountName).font(.system(size: 20, weight: .bold))
                             LauncherNote("Profile: " + (model.selectedProfile?.name ?? "Default"))
                             LauncherMetric(title: "Global selection", value: model.globalAccount?.name ?? "Offline", symbol: "person.2")
+                            Toggle("Show me online while playing", isOn: Binding(get: { model.xboxPresence }, set: model.setXboxPresence))
+                                .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)
+                            LauncherNote("Saved for this profile’s next launch. Xbox shows Minecraft while playing; Offline account selection keeps presence off.")
                             if !model.xboxMessage.isEmpty { LauncherNote(model.xboxMessage) }
                         }
                     }

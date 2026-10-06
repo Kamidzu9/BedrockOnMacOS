@@ -34,5 +34,11 @@ if args.fex:
                         "HKLM\\Software\\Microsoft\\Wow64\\" + arch,
                         "/ve", "/d", dll, "/f"],
                        env=env, check=True, timeout=120)
+log = work / "gdk-load-probe.log"
+log.unlink(missing_ok=True)
 subprocess.run([str(engine / "bin/wine"), str(work / "gdk_load_probe.exe"),
-                "xgameruntime.dll"], cwd=work, env=env, check=True, timeout=120)
+                "xgameruntime.dll", "Z:" + str(log).replace("/", "\\")],
+               cwd=work, env=env, check=True, timeout=120)
+if not log.is_file() or "version range verified" not in log.read_text():
+    raise SystemExit("The GDK probe did not report successful execution.")
+print(log.read_text(), end="")

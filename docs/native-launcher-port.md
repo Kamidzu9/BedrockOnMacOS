@@ -46,7 +46,7 @@ the managed user profile list. Default was not replaced or migrated.
 | Content import | Account-aware world/template storage, shared packs, nested addons, bounded validated archive extraction, staged commit/rollback |
 | File associations | Alternate Open With handler for Minecraft world/pack/addon/template/skin archives; no forced default-handler changes |
 | Direct launch/Steam shortcuts | Signed .app with selected profile/build/runtime/HUD configuration; actual auto-launch still to test |
-| Online Xbox sign-in | Native sign-in, Keychain, host tokens and verified threading delegate; owner confirms in-game account and server join; Friends/Realms remain untested |
+| Online Xbox sign-in | Native sign-in, Keychain, host tokens and verified threading delegate; owner confirms in-game account and server join; Friends lists and in-game joining confirmed in Release/Preview; Realms remains untested |
 | Profile archive/restore | Data-only .bomprofile archives, new Offline restoration, recoverable managed-profile removal; Default protected |
 | Controller navigation | Still to port; native keyboard navigation uses standard controls |
 | Prefix repair/data relocation | Verified data backup before in-place DLL/registration/GameInput repair; full rebuild and relocation remain to port |
@@ -113,7 +113,7 @@ selected profile and refuses imports during a game or other operation.
 ## Next work
 
 1. Validate the new native profile/content/shortcut flows with owner sign-in.
-2. Test Friends/Realms and repeated graceful online shutdown; Xbox identity and one server join are owner-confirmed.
+2. Extend Friends testing, test Realms and repeat graceful online shutdown; lists and in-game joining in Release/Preview are owner-confirmed.
 3. Finish reversible relocation and full prefix rebuild/recovery; package
    the backend/runtime with source/license notices.
 4. Add controller navigation, direct-launch lifecycle polish and release

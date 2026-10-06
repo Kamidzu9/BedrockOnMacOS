@@ -71,6 +71,10 @@ struct LauncherView: View {
         .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
+        .alert("Microsoft Store sign-in required", isPresented: Binding(get: { model.storeLaunchPrompt != nil }, set: { if !$0 { model.storeLaunchPrompt = nil } }), presenting: model.storeLaunchPrompt) { prompt in
+            Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
+            Button("Cancel", role: .cancel) {}
+        } message: { prompt in Text(prompt.message) }
     }
 
     private func navigate(_ destination: LauncherPage) {

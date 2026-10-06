@@ -2,13 +2,75 @@
 
 Updated 2026-10-06. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
 
+## Friends, presence, Preview and launch follow-up — 2026-10-06
+
+This section supersedes the older disabled-graphics and untested-Friends notes.
+
+- D3DMetal remains the baseline. DXVK is disabled in selection, launches and
+  shortcuts pending DX12 support. DXMT stays enabled for D3D11 testing and
+  disables the optional AMD AGS helper that crashed before Bedrock's fallback.
+  Release reached DXMT device creation and frame submission; gameplay/FPS
+  remain unverified. Selection survives shortcuts and archives, including
+  preserving an older disabled choice without launching it. Attempts to combine
+  DXMT DXGI with D3DMetal D3D12 or native VKD3D did not create a DX12 device.
+  See [graphics startup investigation](graphics-startup-investigation.md).
+- Play now checks the current account's Microsoft Store scope before preparing
+  Wine/Xbox. A native popup explains that Store sign-in is still required and
+  offers Sign in or Cancel. The service repeats the check under its operation
+  lock. The production popup and cancellation were verified with an isolated
+  native fixture; both real saved accounts currently have Store credentials.
+  Credential presence does not prove Store/Xbox identity equivalence.
+- Preview 1.26.6030.0 requested GDK interface 10002 / Gaming Services 7849;
+  the previous WineGDK limit was 6247. A checksum-pinned runtime patch raises
+  that limit, fixes the registry query, and independently rejects newer GDK
+  interfaces. The owner confirms Preview gets in-game, loads friends and can
+  play/join, as does Release 1.26.5203.0.
+- Settings has an opt-in Preview compatibility retry. Safe runtime markers
+  identify an initialization mismatch; the launcher retries one exact newer
+  services revision only after the first attempt exits and RAM cleanup ends.
+  It never patches the licensed executable, accepts newer GDK interfaces, or
+  restarts a completed session because of a later optional-component warning.
+  Do not treat NtQueryWnfStateData or /etc/machine-id warnings alone as proof
+  of a fatal exit: they occur in owner-confirmed successful sessions.
+- The dashboard has Minecraft/Online friends tabs and a compact profile picker.
+  PeopleHub's measured contract-5 social/decoration request succeeds with the
+  selected account: seven friends were read. Offline friends are excluded;
+  known Windows Release/Preview and owner-verified iOS title IDs sort first.
+  Other console/mobile title IDs still need verification. No launcher Join action is
+  advertised: presence does not establish session access or a Wine join bridge.
+  The in-game Friends tab remains the validated way to join.
+- The owner reported their own account Offline in both editions. The pinned
+  Linux presence heartbeat is now ported: selected-account POST active after
+  licensed staging, every 240 seconds; POST inactive during teardown; bounded
+  backoff and failures that do not block gameplay. Accounts has a per-profile
+  “Show me online while playing” preference. Offline selection publishes nothing.
+  During a real Preview launch Xbox accepted the heartbeat and a read-only
+  GET returned Online; the native dashboard also displayed Online. The owner
+  confirmed Online in Minecraft and from another device. Normal exit returned
+  zero, detached the RAM disk, cleared Xbox presence successfully, and removed
+  the Wine registry refresh token. Xbox then reported Away, its transitional
+  service state, rather than an active playing session.
+- Validation: 113 Python tests pass, including account boundaries, credential
+  redaction, graphics-stack isolation, Store gating, bounded compatibility
+  retries and presence cleanup during an in-flight first heartbeat. Native
+  release build and strict ad-hoc signature verification pass. The final isolated
+  GDK version-range probe passes, including rejection of newer interfaces with
+  a legacy registry bypass. The real iOS Minecraft friend row and both tabs
+  were inspected in the native dashboard; presence preference off/on saved
+  successfully and was restored enabled.
+
+Still open: sustained backend comparisons, Realms/invites/Marketplace coverage,
+new-profile and crash-recovery play checks, reversible storage relocation/full
+prefix rebuild, runtime acquisition/update, controller/accessibility completion,
+and standalone signed/notarized packaging with redistribution review. Do not
+mark the whole roadmap complete based on friends/presence work.
+
 ## Latest implementation pass — 2026-10-06
 
 - Settings now offers only GameHub x64 / Wine 11 / Rosetta, followed by a
   divider and separate D3DMetal, DXVK and DXMT graphics cards. D3DMetal is the
-  supported baseline; DXVK/DXMT are disabled and explicitly unvalidated.
-  Installed-package inspection found no D3D12 implementation in either
-  alternative. No new game comparison or sustained performance test was run.
+  supported baseline; the follow-up above enables installed DXVK/VKD3D and
+  DXMT as experiments. No sustained graphics comparison has been run.
 - Graphics selection lives in per-profile `launch-settings.json`, travels
   through launch arguments and direct-shortcut configuration, and survives
   profile archive/restore. Older archives default to D3DMetal.
@@ -66,8 +128,8 @@ Both are now addressed in the working tree:
   verify continued movement, a seamless full turn, and Reduce Motion stopping
   and re-enabling movement. The installed build's rendered views were reviewed.
 
-Next substantial work remains the Xbox friends/session panel, graphics game
-comparisons, and the play/release validation below.
+The friends/session panel is now implemented as described above. Graphics game
+comparisons and the remaining play/release validation below are still open.
 The earlier instructions below are design context; the runtime/menu/activity/
 panorama implementation items above are now implemented.
 
@@ -98,10 +160,10 @@ Relevant code: `native/BedrockOnMacOS/Sources/BedrockOnMacOS/LauncherPages.swift
 
 - The native UI redesign spans Play, Builds, Worlds, Profiles, Accounts, Settings, and Activity, with shared styles, staged page entrance, artwork, and real local launcher data.
 - Xbox gamerpic resolution replaced generated fake skin faces. A readable selected classic skin is used when available; otherwise the real Xbox gamerpic is the fallback. The current selected Marketplace skin texture was not readable locally.
-- The 0.5.0 profile lifecycle includes archive/restore, recoverable profile removal, and backed-up in-place runtime repair. Xbox sign-in and one server join were confirmed; GameHub x64/Wine 11 with D3DMetal reached a singleplayer world with working input and Vibrant Visuals.
-- Latest validation: 88 Python tests pass, including shortcut resource/icon preservation. Native Release build and strict ad-hoc signature verification pass. Full-sphere/cache and rendered-motion Swift checks pass. Isolated Release/Preview Builds, dashboard and Worlds layouts were reviewed; all five packaged assets render natively. No new gameplay or online-service claim comes from this pass.
+- The 0.5.0 profile lifecycle includes archive/restore, recoverable profile removal, and backed-up in-place runtime repair. Xbox sign-in, server join, and in-game friends/joining in Release and Preview were confirmed; GameHub x64/Wine 11 with D3DMetal reached a singleplayer world with working input and Vibrant Visuals.
+- Prior branding validation: 88 Python tests passed, including shortcut resource/icon preservation. The current follow-up suite passes 113 tests. Native Release build and strict ad-hoc signature verification pass. Full-sphere/cache and rendered-motion Swift checks pass. Isolated Release/Preview Builds, dashboard and Worlds layouts were reviewed; all five packaged assets render natively. No new gameplay or online-service claim comes from this pass.
 - A local development preview is at `artifacts/BedrockOnMacOS.app`. It still depends on the checkout, prepared Python/backend modules, and installed GameHub Wine/GPTK runtime; it is not a standalone official release.
-- Baseline redesign/runtime work and the initial branding/rotation changes are committed through `9d4a3b7` (the HEAD advanced during this pass). Follow-up rendering tests, Reduce Motion improvements, shared state icons, shortcut resource packaging and updated documentation are currently uncommitted. Start the next chat by inspecting `git status`; preserve these changes and do not reset or overwrite them.
+- Inspect the actual HEAD rather than relying on historical commit numbers. The graphics, Store launch gate, Preview compatibility, friends/presence and current documentation follow-up are uncommitted in this pass. Start the next chat by inspecting `git status`; preserve these changes and do not reset or overwrite them.
 
 ## Remaining work from the project roadmap
 
@@ -124,7 +186,7 @@ Relevant code: `native/BedrockOnMacOS/Sources/BedrockOnMacOS/LauncherPages.swift
 - Fill remaining space with online friends who are not currently in Bedrock. Keep them lower priority so Bedrock sessions are always surfaced first. Define useful empty, loading, offline, and unavailable states instead of showing fabricated/sample sessions.
 - Implement the two tabs and friend data using the existing Xbox/account boundary. Verify what the current authenticated Xbox APIs can reliably provide for presence, Bedrock title detection, and joinability; document unsupported cases rather than implying they work. Respect account selection and avoid exposing tokens to Swift/UI.
 
-The attached `CURRENT SESSION` reference shows the panel proportions and oversized profile selector to tighten. Current implementation is `BedrockDashboard.swift` → `session`; the existing panel displays selected profile and Xbox/offline account status and has no friends table or tabs.
+The attached `CURRENT SESSION` reference supplied the panel proportions. `BedrockDashboard.swift` → `session` now implements the two tabs, real online friends, own presence and compact profile selector; launcher session joining remains unsupported.
 
 ### Validate accounts, profiles, and online play
 

@@ -65,6 +65,9 @@ struct BackendStatus: Codable {
     let running: Bool
     let graphics: VideoSettings
     let graphicsBackend: String
+    let graphicsBackends: [GraphicsBackend]
+    let previewRuntimeCompatibility: Bool
+    let xboxPresence: Bool
     let xodusAvailable: Bool
     let profiles: [GameProfile]
     let removedProfiles: [RemovedProfile]
@@ -80,10 +83,61 @@ struct BackendStatus: Codable {
     let store: StoreStatus
 }
 
+struct GraphicsBackend: Codable, Identifiable {
+    let id: String
+    let available: Bool
+    let experimental: Bool
+    let description: String
+}
+struct XboxFriend: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let bedrock: Bool
+    let away: Bool
+    let presence: String
+    let joinable: Bool
+}
+struct FriendsStatus: Decodable {
+    let accountID: String?
+    let state: String
+    let friends: [XboxFriend]
+    let message: String
+    let total: Int
+    let selfState: String?
+}
+struct LaunchCheck: Decodable {
+    let ready: Bool
+    let store: StoreStatus
+    let effectiveAccount: String?
+    let storeScope: String
+    let accountName: String?
+}
+struct StoreLaunchPrompt {
+    let profileID: String
+    let scope: String
+    let accountName: String?
+    var message: String {
+        if let accountName {
+            return "Xbox account \(accountName) is selected, but Microsoft Store sign-in is still required. Sign in with the same Microsoft account and Minecraft license, then press Play again."
+        }
+        return "Microsoft Store sign-in is still required to verify your Minecraft license, including for Offline play. Sign in with the account that owns Minecraft, then press Play again."
+    }
+}
+
 @MainActor
 final class LauncherModel: ObservableObject {
     private let preview: Bool
     @Published var workspace: String
+    @Published private(set) var previewRuntimeCompatibility = false
+    @Published private(set) var xboxPresence = true
+    @Published private(set) var friends: [XboxFriend] = []
+    @Published private(set) var totalFriends = 0
+    @Published private(set) var xboxPresenceState: String?
+    @Published private(set) var friendsState = "offline"
+    @Published private(set) var friendsMessage = "Select a signed-in Xbox account to see online friends."
+    private var friendsContext = ""
+    private var friendsLoading = false
+    private var friendsUpdated = Date.distantPast
     @Published var installed: [InstalledBuild] = []
     @Published var catalogue: [CatalogueBuild] = []
     @Published var selectedPath = ""
@@ -120,6 +174,8 @@ final class LauncherModel: ObservableObject {
     @Published var downloadVersion = "latest"
     @Published var engine: String { didSet { if !preview { UserDefaults.standard.set(engine, forKey: "engine") } } }
     @Published private(set) var graphicsBackend = "d3dmetal"
+    @Published private(set) var graphicsBackends: [GraphicsBackend] = []
+    @Published var storeLaunchPrompt: StoreLaunchPrompt?
     var supportedRuntime: Bool { engine == "gamehub-x64" }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
     @Published var running = false
@@ -223,6 +279,13 @@ final class LauncherModel: ObservableObject {
             accounts = result.accounts
             globalAccountID = result.selectedAccount ?? "offline"
             effectiveAccountID = result.effectiveAccount
+            let context = selectedProfileID + ":" + (effectiveAccountID ?? "offline")
+            if context != friendsContext {
+                friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = effectiveAccountID == nil ? "offline" : "loading"
+                friendsMessage = effectiveAccountID == nil ? "Select a signed-in Xbox account to see online friends." : "Loading Xbox friends…"
+                friendsUpdated = .distantPast
+                friendsContext = context
+            }
             profileAccountChoice = result.profileAccount
             store = result.store
             contentPath = result.contentPath
@@ -233,6 +296,9 @@ final class LauncherModel: ObservableObject {
             vsync = result.graphics.vsync ?? true
             fps = result.graphics.fps ?? 0
             graphicsBackend = result.graphicsBackend
+            graphicsBackends = result.graphicsBackends
+            previewRuntimeCompatibility = result.previewRuntimeCompatibility
+            xboxPresence = result.xboxPresence
             if !installed.contains(where: { $0.path == selectedPath }) && !directLaunch { selectedPath = installed.first?.path ?? "" }
             status = running ? "Minecraft is running" : installed.isEmpty ? "Install Minecraft to begin" : "Ready to play"
             if directLaunch && !attemptedDirectLaunch {
@@ -246,6 +312,32 @@ final class LauncherModel: ObservableObject {
         } catch {
             if status != "Backend unavailable" { self.error = error.localizedDescription }
             status = "Backend unavailable"
+        }
+    }
+
+    func refreshFriends(force: Bool = false) async {
+        guard !preview, !friendsLoading, supportedRuntime else { return }
+        let profile = selectedProfileID, account = effectiveAccountID
+        guard account != nil else {
+            friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = "offline"
+            friendsMessage = "Select a signed-in Xbox account to see online friends."
+            return
+        }
+        guard force || Date().timeIntervalSince(friendsUpdated) >= 60 else { return }
+        friendsLoading = true
+        if friends.isEmpty { friendsState = "loading" }
+        defer { friendsLoading = false }
+        do {
+            let result = try await request(["friends"], as: FriendsStatus.self)
+            guard profile == selectedProfileID, account == effectiveAccountID, result.accountID == account else { return }
+            friends = result.friends; totalFriends = result.total; friendsState = result.state; friendsMessage = result.message
+            xboxPresenceState = result.selfState
+            friendsUpdated = Date()
+        } catch {
+            guard profile == selectedProfileID, account == effectiveAccountID else { return }
+            friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = "unavailable"
+            friendsMessage = "Xbox presence could not be loaded. Try refreshing later."
+            friendsUpdated = Date()
         }
     }
 
@@ -404,10 +496,33 @@ final class LauncherModel: ObservableObject {
 
     func play() {
         guard canOperate, !selectedPath.isEmpty else { return }
-        var args = ["play", "--game-dir", selectedPath, "--engine", engine,
-                    "--graphics-backend", directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend]
-        if metalHUD { args.append("--metal-hud") }
-        run(args, label: "Starting Minecraft")
+        let profile = selectedProfileID, game = selectedPath, runtime = engine
+        let backend = directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend
+        busy = true; status = "Checking Microsoft Store sign-in…"
+        Task {
+            do {
+                let check = try await request(["launch-check", "--game-dir", game], as: LaunchCheck.self)
+                busy = false
+                guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
+                store = check.store
+                if !check.ready {
+                    status = "Microsoft Store sign-in required"
+                    storeLaunchPrompt = StoreLaunchPrompt(profileID: profile, scope: check.storeScope, accountName: check.accountName)
+                    return
+                }
+                var args = ["play", "--game-dir", game, "--engine", runtime, "--graphics-backend", backend]
+                if metalHUD { args.append("--metal-hud") }
+                run(args, label: "Starting Minecraft")
+            } catch {
+                busy = false
+                status = "Could not check launch requirements"
+                self.error = error.localizedDescription
+            }
+        }
+    }
+    func signInForLaunch(_ prompt: StoreLaunchPrompt) {
+        guard canOperate, selectedProfileID == prompt.profileID else { return }
+        run(["login", "--expected-store-scope", prompt.scope], label: "Opening Microsoft Store sign-in")
     }
     func install() {
         guard canOperate else { return }
@@ -448,8 +563,16 @@ final class LauncherModel: ObservableObject {
         Task { await refresh() }
     }
     func selectGraphicsBackend(_ identifier: String) {
-        guard canOperate, supportedRuntime, identifier == "d3dmetal" else { return }
+        guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
+    }
+    func setPreviewCompatibility(_ enabled: Bool) {
+        guard canOperate, supportedRuntime else { return }
+        run(["preview-compatibility", "--enabled", enabled ? "on" : "off"], label: "Saving Preview compatibility option")
+    }
+    func setXboxPresence(_ enabled: Bool) {
+        guard canOperate, supportedRuntime else { return }
+        run(["presence-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Xbox presence option")
     }
     func createProfile(name: String) {
         guard canOperate else { return }
