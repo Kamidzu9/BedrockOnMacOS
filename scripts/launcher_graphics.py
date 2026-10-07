@@ -4,8 +4,8 @@ from pathlib import Path
 
 import launcher_profiles as profiles
 
-BACKENDS = ('d3dmetal', 'dxvk', 'dxmt')
-ENABLED_BACKENDS = ('d3dmetal', 'dxmt')
+BACKENDS = ('d3dmetal', 'dxvk')
+ENABLED_BACKENDS = ('d3dmetal',)
 DEFAULT = 'd3dmetal'
 RUNTIME_ROOT = Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine'
 
@@ -13,8 +13,7 @@ RUNTIME_ROOT = Path.home() / 'Library/Application Support/com.gamemac.www/wine-e
 def runtime_plan(backend, root=None, *, d3d11_only=False):
     """Describe the selected stack without modifying any Wine prefix.
 
-    DXVK needs VKD3D for D3D12. DXMT implements D3D11 only, so its test path
-    explicitly uses the engine's built-in D3D12, never an inherited GPTK path.
+    DXVK needs VKD3D for D3D12 and remains available only to isolated probes.
     Wine builtin DLLs use WINEDLLPATH. Native PE components must also be
     exposed beside the staged executable; Wine ignores them in WINEDLLPATH.
     Never copy graphics DLLs into a player's system32.
@@ -42,17 +41,6 @@ def runtime_plan(backend, root=None, *, d3d11_only=False):
         native = {name: str(vkd3d / 'wine/x86_64-windows' / name)
                   for name in ('dxgi.dll', 'd3d12.dll', 'd3d12core.dll')}
         description = 'DXVK + VKD3D · Disabled pending DX12 support'
-    else:
-        dxmt = downloads / 'dxmt-v0.80'
-        molten = downloads / 'MoltenVK-1.4.2-USE_METAL_PRIVATE_API/external/libMoltenVK.dylib'
-        components = [dxmt / 'wine']
-        environment = {'WINE_SONAME_LIBVULKAN': str(molten)}
-        required = [dxmt / 'wine/x86_64-windows/d3d11.dll', dxmt / 'wine/x86_64-windows/dxgi.dll',
-                    dxmt / 'wine/x86_64-unix/winemetal.so', molten]
-        # Wine's AGS helper assumes a Wine DXGI adapter. DXMT returns its own
-        # adapter; AGS crashes before Minecraft can try the D3D11 fallback.
-        overrides = ['d3d11,dxgi=n,b', 'd3d12,d3d12core=b', 'amd_ags_x64=d']
-        description = 'DXMT · D3D11 · Experimental'
     if d3d11_only:
         native = {}
         if backend == 'dxvk':
@@ -120,6 +108,9 @@ def read_backend(identifier):
         raise RuntimeError('The profile launch settings are not a valid local file.')
     value = json.loads(path.read_text())
     backend = value.get('graphicsBackend') if isinstance(value, dict) else None
+    if backend == 'dxmt':
+        # Retired preferences use the baseline without changing profile data.
+        return DEFAULT
     if backend not in BACKENDS:
         raise RuntimeError('The profile has an unknown graphics backend. Select D3DMetal in Settings.')
     return backend
@@ -129,7 +120,7 @@ def require_supported(backend):
     if backend not in BACKENDS:
         raise RuntimeError('Unknown graphics backend.')
     if backend not in ENABLED_BACKENDS:
-        raise RuntimeError('DXVK is disabled pending DX12 support. Select DXMT or D3DMetal in Settings.')
+        raise RuntimeError('DXVK is disabled pending DX12 support. Select D3DMetal in Settings.')
     return backend
 
 

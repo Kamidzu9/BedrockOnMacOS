@@ -108,7 +108,7 @@ struct WorldsPage: View {
                 DashboardSection(title: "SAVED WORLDS") {
                     DashboardFrame {
                         if model.worlds.isEmpty {
-                            LauncherEmpty(title: "A world of possibilities", message: "Create a world in Minecraft, or import a .mcworld file into this profile.", symbol: "globe.americas")
+                            LauncherEmpty(title: "No saved worlds", message: "Create a world in Minecraft, or import a .mcworld file into this profile.", symbol: "globe.americas")
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
                                 ForEach(model.worlds.sorted { $0.modified > $1.modified }) { world in worldCard(world) }
@@ -139,6 +139,7 @@ struct WorldsPage: View {
             WorldArtwork(path: world.path).frame(height: 132).clipped()
             VStack(alignment: .leading, spacing: 12) {
                 Text(world.name).font(.system(size: 16, weight: .bold)).lineLimit(1)
+                Text(world.edition == "preview" ? "PREVIEW" : "RELEASE").font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.mint)
                 Text("Saved " + Date(timeIntervalSince1970: world.modified).formatted(date: .abbreviated, time: .shortened))
                     .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
                 HStack(spacing: 6) {

@@ -148,6 +148,8 @@ def restore_profile(source, name=None):
             raise RuntimeError('The profile archive has no valid name.')
         restored_name = profiles.profile_name(requested_name)
         backend = manifest.get('graphicsBackend', graphics.DEFAULT)
+        if backend == 'dxmt':
+            backend = graphics.DEFAULT
         if backend not in graphics.BACKENDS:
             raise RuntimeError('The archive contains an unknown graphics backend.')
         compatibility = manifest.get('previewRuntimeCompatibility', False)

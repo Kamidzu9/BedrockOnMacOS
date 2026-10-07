@@ -24,12 +24,9 @@ def main():
     parser.add_argument('--vkd3d-dir', type=Path, help='Use independently verified native d3d12.dll and d3d12core.dll')
     parser.add_argument('--wine', type=Path, help='Compare an independently installed x64 Wine executable')
     parser.add_argument('--builtin-dllpath', type=Path, help='Compare a dedicated Wine builtin graphics overlay')
-    parser.add_argument('--dxmt-d3d12-metal', action='store_true', help='Diagnostic: combine DXMT DXGI/D3D11 with only the D3DMetal D3D12 DLL')
     parser.add_argument('--allow-no-transform-feedback', action='store_true', help='Opt into the local VKD3D experiment; does not implement missing stream-output support')
     parser.add_argument('--output', type=Path, default=root / 'artifacts/graphics-investigation')
     args = parser.parse_args()
-    if args.dxmt_d3d12_metal and (args.backend != ['dxmt'] or args.d3d11_only or args.wine_dxgi or args.vkd3d_dir or args.builtin_dllpath):
-        parser.error('--dxmt-d3d12-metal requires --backend dxmt and cannot be combined with other DLL overlays')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     engine = graphics.RUNTIME_ROOT / 'containers/wine_installations/10000073'
@@ -67,24 +64,6 @@ def main():
                         raise SystemExit('Missing external VKD3D DLL: ' + str(source))
                     plan['native'][name] = str(source)
                 plan['overrides'].append('d3d12,d3d12core=n,b')
-            builtin_overlay_files = []
-            if args.dxmt_d3d12_metal:
-                gptk = graphics.RUNTIME_ROOT / 'downloads/gptk-4.0-2'
-                d3d12 = gptk / 'wine/x86_64-windows/d3d12.dll'
-                unix_d3d12 = gptk / 'wine/x86_64-unix/d3d12.so'
-                shared = gptk / 'external/libd3dshared.dylib'
-                if not all(path.is_file() for path in (d3d12, unix_d3d12, shared)):
-                    raise SystemExit('Missing installed D3DMetal D3D12 components.')
-                overlay = Path(tempfile.mkdtemp(prefix='dxmt-d3d12-overlay-', dir=output))
-                windows = overlay / 'x86_64-windows'
-                windows.mkdir()
-                (windows / 'd3d12.dll').symlink_to(d3d12)
-                unix = overlay / 'x86_64-unix'
-                unix.mkdir()
-                (unix / 'd3d12.so').symlink_to(unix_d3d12)
-                env['WINEDLLPATH'] = str(overlay) + ':' + env['WINEDLLPATH']
-                env['WINE_GPTK_LIBD3DSHARED_PATH'] = str(shared)
-                builtin_overlay_files = [d3d12, unix_d3d12, shared]
             if args.builtin_dllpath:
                 env['WINEDLLPATH'] = str(args.builtin_dllpath.resolve())
                 plan['native'] = {}
@@ -102,7 +81,7 @@ def main():
                 env['WINE_SONAME_LIBVULKAN'] = str(args.vulkan_library.resolve())
             env['VKD3D_DEBUG'] = 'info'
             env['WINEDLLOVERRIDES'] = ';'.join(['winemenubuilder.exe=d', *plan['overrides']])
-            component_files = [wine, *map(Path, plan['native'].values()), *builtin_overlay_files]
+            component_files = [wine, *map(Path, plan['native'].values())]
             if env.get('WINE_SONAME_LIBVULKAN'):
                 component_files.append(Path(env['WINE_SONAME_LIBVULKAN']))
             provenance = []

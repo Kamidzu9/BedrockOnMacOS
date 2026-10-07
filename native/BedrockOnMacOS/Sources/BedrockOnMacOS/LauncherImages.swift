@@ -2,7 +2,7 @@ import AppKit
 import ImageIO
 import SwiftUI
 
-// Bounded local image cache. The view never handles Xbox tokens or downloads.
+// Bounded file cache for local artwork and signed-in account pictures.
 enum LauncherImages {
     private static let cache: NSCache<NSString, NSImage> = {
         let value = NSCache<NSString, NSImage>(); value.countLimit = 64
@@ -116,6 +116,31 @@ struct PlayerPortrait: View {
                     .overlay(Circle().stroke(.black, lineWidth: 1.5)).offset(x: -size * 0.12, y: -size * 0.12)
             }
         }.frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+struct FriendPortrait: View {
+    let name: String
+    let imageURL: String?
+    var size: CGFloat = 30
+
+    var body: some View {
+        // Public Xbox CDN URL validated by the backend; no account tokens.
+        AsyncImage(url: imageURL.flatMap { URL(string: $0) }) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill()
+            } else {
+                ZStack {
+                    LauncherTheme.surface
+                    Text(String(name.prefix(1)).uppercased())
+                        .font(.system(size: size * 0.4, weight: .bold))
+                        .foregroundStyle(LauncherTheme.muted)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 

@@ -97,9 +97,8 @@ struct SettingsPage: View {
                         VStack(spacing: 8) {
                             backendRow("d3dmetal", title: "D3DMetal", subtitle: "Verified · Recommended")
                             backendRow("dxvk", title: "DXVK + VKD3D", subtitle: "Disabled · DX12 support pending")
-                            backendRow("dxmt", title: "DXMT", subtitle: "Experimental · DirectX 11")
                         }
-                        LauncherNote("Graphics is saved per profile. DXVK is disabled. DXMT is enabled for DirectX 11 testing. D3DMetal remains the default.")
+                        LauncherNote("Graphics is saved per profile. D3DMetal is the supported backend. DXVK remains disabled while DX12 support is unresolved.")
                         Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
                         Toggle("Preview compatibility retry", isOn: Binding(get: { model.previewRuntimeCompatibility }, set: model.setPreviewCompatibility))
                             .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)

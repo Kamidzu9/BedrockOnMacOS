@@ -16,7 +16,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profiles, rename_profile
-from launcher_content import active_content, export_world, import_content, latest_options, safe_name, worlds
+from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, safe_name, world_activity, worlds
+import launcher_mods
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_accounts as accounts
@@ -166,6 +167,20 @@ def main():
         parsed = commands.add_parser(command)
         if command == 'login':
             parsed.add_argument('--expected-store-scope')
+    commands.add_parser('content-status')
+    mods = commands.add_parser('mods-search')
+    mods.add_argument('--query', default='')
+    mods.add_argument('--type', choices=launcher_mods.TYPES, default='addons')
+    mods.add_argument('--sort', type=int, choices=launcher_mods.SORTS, default=2)
+    mods.add_argument('--page', type=int, default=0)
+    files = commands.add_parser('mods-files')
+    files.add_argument('--project', type=int, required=True)
+    files.add_argument('--page', type=int, default=0)
+    install = commands.add_parser('mods-install')
+    install.add_argument('--project', type=int, required=True)
+    install.add_argument('--file', type=int, required=True)
+    install.add_argument('--page', type=int, default=0)
+    install.add_argument('--edition', choices=PRODUCTS, default='release')
     check = commands.add_parser('launch-check')
     check.add_argument('--game-dir', type=Path, required=True)
     for name in ('account-select', 'profile-account', 'xbox-login', 'xbox-logout', 'account-store-login'):
@@ -214,6 +229,7 @@ def main():
     graphics.add_argument('--fps', type=int, choices=range(0, 1001), metavar='0..1000', required=True)
     content = commands.add_parser('import-content')
     content.add_argument('--files', type=Path, nargs='+', required=True)
+    content.add_argument('--edition', choices=PRODUCTS, default='release')
     for name in ('export-world', 'backup-world'):
         command = commands.add_parser(name)
         command.add_argument('--world', required=True)
@@ -232,6 +248,7 @@ def main():
             content_path = None
         account_state = accounts.status(args.profile)
         games = installed_games()
+        saves = worlds(prefix)
         skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
         print(json.dumps({'installed': games, 'running': game_running(),
                           'graphics': read_graphics(prefix), 'graphicsBackend': graphics_backend.read_backend(args.profile),
@@ -241,7 +258,15 @@ def main():
                           'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
                           'removedProfiles': lifecycle.removed_profiles(),
                           'selectedProfile': args.profile, 'contentPath': content_path,
-                          'worlds': worlds(prefix), 'skinPath': skin, **account_state}))
+                          'worlds': saves, 'worldActivity': world_activity(prefix, saves),
+                          'packs': installed_packs(prefix), 'skinPath': skin, **account_state}))
+    elif args.command == 'content-status':
+        saves = worlds(prefix)
+        print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves), 'packs': installed_packs(prefix)}))
+    elif args.command == 'mods-search':
+        print(json.dumps(launcher_mods.search(args.query, args.type, args.sort, args.page)))
+    elif args.command == 'mods-files':
+        print(json.dumps(launcher_mods.files(args.project, args.page)))
     elif args.command == 'launch-check':
         print(json.dumps(launch_check(args.profile, args.game_dir)))
     elif args.command == 'friends':
@@ -310,12 +335,15 @@ def main():
                 print('Xbox presence ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile.', flush=True)
             elif args.command == 'import-content':
                 for path in args.files:
-                    for destination in import_content(prefix, path):
+                    for destination in import_content(prefix, path, args.edition):
                         print('Imported:', destination, flush=True)
+            elif args.command == 'mods-install':
+                launcher_mods.install(prefix, args.project, args.file, args.page, args.edition)
             elif args.command in ('export-world', 'backup-world'):
                 if args.command == 'backup-world':
                     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
-                    destination = DATA / 'backups' / args.profile / (safe_name(args.world) + '-' + stamp + '.mcworld')
+                    world_name = next((world['name'] for world in worlds(prefix) if world['id'] == args.world), args.world)
+                    destination = DATA / 'backups' / args.profile / (safe_name(world_name) + '-' + stamp + '.mcworld')
                 else:
                     destination = args.destination
                 print('World archive:', export_world(prefix, args.world, destination), flush=True)

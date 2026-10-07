@@ -2,6 +2,44 @@
 
 Updated 2026-10-06. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
 
+## Mods and save discovery — 2026-10-06
+
+Home's first library card is now Mods. Both cards have matching compact footers
+with counts above the buttons, fixed 15-point padding and 12-point spacing.
+ModsPage uses Prism's existing CurseForge proxy for
+debounced searches, content/sort filters, paginated file selection and imports.
+Author-disabled distribution opens the canonical CurseForge file page; allowed
+downloads use the API URL, bounded HTTPS CDN streaming and supplied size/hash
+verification. Local .zip/.mcaddon/.mcpack/.mcworld files are inspected for actual
+Bedrock world data and manifest module types, including nested archives, rather
+than guessing BP/RP from filenames. Duplicate installed pack UUIDs are rejected
+without changing existing packs. Imports target the selected build edition.
+Installed packs are scanned from manifests within the selected Wine profile.
+
+World discovery previously picked one folder using the latest options.txt. It
+now scans GDK Release/Preview account and Shared folders plus legacy UWP saves
+within the selected prefix. IDs include relative locations, so identical folder
+names in different accounts/editions cannot collide. Save timestamps consider
+LevelDB data/log files as well as level.dat. Content polling continues every five
+seconds while Minecraft/another operation is active. A profile-scoped seven-day
+journal preserves observed save days, so a later save does not erase older chart
+bars; unseen historical sessions cannot be reconstructed. Journal files live in
+DATA/world-activity and never modify game saves. Only recompilation was requested;
+no automated tests or end-to-end Minecraft/pack import validation were run.
+
+## Current graphics and friends policy — 2026-10-06
+
+DXMT has been removed from selection, runtime planning and diagnostic options.
+Saved DXMT profile preferences and archived profiles use D3DMetal as the baseline.
+DXVK remains visible but disabled. This supersedes the earlier DXMT-enabled notes.
+The home card now contains all Xbox friends, including offline friends, sorted
+with active Bedrock players first, then other online friends, then offline friends.
+The known Windows/Preview, Xbox, Android, iOS, Switch and PlayStation title IDs
+are recognized in both PeopleHub field casings. Automatic refresh runs every
+30 seconds while Home is active and on app activation; tabs and manual refresh
+were removed. Only recompilation was requested for these changes; no tests or
+live Xbox/game validation were run.
+
 ## Friends, presence, Preview and launch follow-up — 2026-10-06
 
 This section supersedes the older disabled-graphics and untested-Friends notes.

@@ -1,9 +1,9 @@
 import SwiftUI
 
 enum LauncherPage: String, CaseIterable, Identifiable {
-    case play = "Play", builds = "Builds", profiles = "Profiles", accounts = "Accounts", worlds = "Worlds", settings = "Settings", activity = "Activity"
+    case play = "Play", builds = "Builds", mods = "Mods", profiles = "Profiles", accounts = "Accounts", worlds = "Worlds", settings = "Settings", activity = "Activity"
     var id: String { rawValue }
-    var symbol: String { switch self { case .play: "gamecontroller"; case .builds: "doc.text"; case .profiles: "square.stack.3d.up"; case .accounts: "person.2"; case .worlds: "globe.americas"; case .settings: "gearshape"; case .activity: "terminal" } }
+    var symbol: String { switch self { case .play: "gamecontroller"; case .builds: "doc.text"; case .mods: "shippingbox"; case .profiles: "square.stack.3d.up"; case .accounts: "person.2"; case .worlds: "globe.americas"; case .settings: "gearshape"; case .activity: "terminal" } }
 }
 
 private struct LauncherNavigationKey: FocusedValueKey {
@@ -85,6 +85,7 @@ struct LauncherView: View {
         switch page {
         case .play: BedrockDashboard(navigate: navigate).environmentObject(model)
         case .builds: BuildsPage(navigate: navigate).environmentObject(model)
+        case .mods: ModsPage().environmentObject(model)
         case .profiles: ProfilesPage().environmentObject(model)
         case .accounts: AccountsPage().environmentObject(model)
         case .worlds: WorldsPage().environmentObject(model)

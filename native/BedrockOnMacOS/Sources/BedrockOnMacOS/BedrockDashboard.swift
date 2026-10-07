@@ -4,7 +4,6 @@ struct BedrockDashboard: View {
     @EnvironmentObject private var model: LauncherModel
     let navigate: (LauncherPage) -> Void
     @Environment(\.scenePhase) private var scenePhase
-    @State private var minecraftFriends = true
     private var runtimeName: String {
         model.supportedRuntime ? "WINE 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
     }
@@ -21,7 +20,7 @@ struct BedrockDashboard: View {
                     hero.padding(.top, 30).launcherEntrance()
                     HStack(alignment: .top, spacing: gap) {
                         DashboardSection(title: "YOUR LIBRARY") {
-                            library.frame(height: 286)
+                            library.frame(height: 248)
                         }.frame(width: libraryWidth)
                         DashboardSection(title: "CURRENT SESSION") {
                             session.frame(height: 286)
@@ -103,87 +102,82 @@ struct BedrockDashboard: View {
     private var library: some View {
         DashboardFrame {
             HStack(spacing: 10) {
-                featureCard(violet: true, tag: "MINECRAFT", title: model.installed.isEmpty ? "Install Minecraft to start your adventure." : "Your next adventure is ready.",
-                            action: "VIEW BUILDS", destination: .builds)
-                featureCard(violet: false, tag: "YOUR WORLDS", title: model.worlds.isEmpty ? "Make room for your next world." : "\(model.worlds.count) saved worlds. Pick up where you left off.",
+                featureCard(title: "Mods", asset: .minecraftBlock,
+                            detail: "\(model.installedPacks.count) \(model.installedPacks.count == 1 ? "mod" : "mods") installed",
+                            action: "VIEW MODS", destination: .mods)
+                featureCard(title: "Worlds", asset: .worldsBlock,
+                            detail: "\(model.worlds.count) \(model.worlds.count == 1 ? "world" : "worlds") created",
                             action: "VIEW WORLDS", destination: .worlds)
             }
         }
     }
 
-    private func featureCard(violet: Bool, tag: String, title: String, action: String, destination: LauncherPage) -> some View {
+    private func featureCard(title: String, asset: LauncherAsset, detail: String, action: String, destination: LauncherPage) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                MinecraftArtwork(buildPath: model.selectedBuild?.path, violet: violet)
-                if !violet { Color.black.opacity(0.28) }
+                MinecraftArtwork(buildPath: model.selectedBuild?.path, violet: model.selectedBuild?.edition == "preview")
+                LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
                 HStack(spacing: 10) {
-                    if violet {
-                        LauncherAssetImage(.minecraftBlock).frame(width: 30, height: 30)
-                        Text("Minecraft").font(.system(size: 21, weight: .heavy)).tracking(-0.6)
-                    } else {
-                        LauncherAssetImage(.worldsBlock).frame(width: 30, height: 30)
-                        Text("W O R L D S").font(.system(size: 10, weight: .heavy)).tracking(3)
-                    }
+                    LauncherAssetImage(asset).frame(width: 32, height: 32)
+                    Text(title).font(.system(size: 21, weight: .heavy)).tracking(-0.6)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.2), radius: 5, y: 2)
-            }.frame(height: 146).clipped().accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(tag).font(.system(size: 6, weight: .heavy)).tracking(2.5)
-                    .foregroundStyle(.black).padding(.horizontal, 11).padding(.vertical, 3)
-                    .background(LauncherTheme.sand, in: Capsule())
-                Text(title).font(.system(size: 15, weight: .bold)).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 38, alignment: .top)
+            }.frame(height: 134).clipped().accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(detail).font(.system(size: 15, weight: .bold)).foregroundStyle(.primary)
+                    .lineLimit(1).minimumScaleFactor(0.85).frame(height: 20).frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
                     Spacer()
                     Button(action) { navigate(destination) }.buttonStyle(MintButtonStyle())
-                }.padding(.top, 2)
-            }.padding(10)
+                        .accessibilityLabel(action + ". " + detail)
+                }.frame(height: 32)
+            }.padding(15).frame(maxWidth: .infinity)
+                .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.06)).frame(height: 1) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 18))
             .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.07)))
     }
 
     private var session: some View {
-        DashboardFrame {
-            VStack(spacing: 9) {
+        DashboardFrame(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
-                    friendsTab("MINECRAFT", selected: minecraftFriends) { minecraftFriends = true }
-                    friendsTab("ONLINE", selected: !minecraftFriends) { minecraftFriends = false }
+                    Text("XBOX FRIENDS").font(.system(size: 8, weight: .heavy)).tracking(0.5).foregroundStyle(LauncherTheme.mint)
                     Spacer(minLength: 0)
-                    Button { Task { await model.refreshFriends(force: true) } } label: {
-                        Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
-                    }.buttonStyle(.plain).disabled(model.friendsState == "loading")
-                        .accessibilityLabel("Refresh Xbox friends")
-                }
-                let visible = model.friends.filter { !minecraftFriends || $0.bedrock }
+                    if model.friendsState == "ready" {
+                        Text("\(model.friends.filter(\.isOnline).count) ONLINE")
+                            .font(.system(size: 7, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
+                    }
+                }.padding(.horizontal, 2).padding(.top, 2)
+                let visible = model.friends
                 if model.friendsState == "ready" && !visible.isEmpty {
                     ScrollView {
                         LazyVStack(spacing: 6) {
                             ForEach(visible) { friend in
-                                HStack(spacing: 8) {
-                                    Image(systemName: friend.bedrock ? "gamecontroller.fill" : "person.fill")
-                                        .font(.system(size: 12)).foregroundStyle(friend.bedrock ? LauncherTheme.mint : LauncherTheme.muted)
-                                        .frame(width: 25, height: 25).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                                HStack(spacing: 10) {
+                                    FriendPortrait(name: friend.name, imageURL: friend.avatarURL)
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(friend.name).font(.system(size: 10, weight: .bold)).lineLimit(1)
                                         Text(friend.presence).font(.system(size: 8)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
                                     }
                                     Spacer(minLength: 0)
-                                    Circle().fill(friend.away ? LauncherTheme.sand : LauncherTheme.mint).frame(width: 5, height: 5)
-                                }.padding(8).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 11))
+                                    Circle().fill(!friend.isOnline ? LauncherTheme.muted.opacity(0.5) : friend.away ? LauncherTheme.sand : LauncherTheme.mint).frame(width: 5, height: 5)
+                                }.padding(.horizontal, 10).padding(.vertical, 9)
+                                    .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 11))
                                     .accessibilityElement(children: .combine)
-                                    .accessibilityLabel(friend.name + ". " + friend.presence + (friend.away ? ". Away" : ". Online"))
+                                    .accessibilityLabel(friend.name + ". " + friend.presence + (!friend.isOnline ? ". Offline" : friend.away ? ". Away" : ". Online"))
                             }
-                        }
-                    }.scrollIndicators(.hidden)
-                    Text("Join from Minecraft’s Friends tab").font(.system(size: 7)).foregroundStyle(LauncherTheme.muted)
+                        }.padding(.vertical, 2)
+                    }.scrollIndicators(.never)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 } else {
                     VStack(spacing: 8) {
                         if model.friendsState == "loading" { ProgressView().controlSize(.small) }
                         else { Image(systemName: "person.2").foregroundStyle(LauncherTheme.muted) }
-                        Text(model.friendsState == "ready" ? (minecraftFriends ? "No friends playing Minecraft" : "No friends online") : model.friendsMessage)
+                        Text(model.friendsState == "ready" ? "No Xbox friends yet" : model.friendsMessage)
                             .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).multilineTextAlignment(.center)
                         if model.friendsState == "ready" {
-                            Text("\(model.totalFriends) Xbox friends · \(model.friends.count) online")
+                            Text("\(model.totalFriends) Xbox friends")
                                 .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
                         }
                         if model.friendsState == "offline" {
@@ -194,32 +188,24 @@ struct BedrockDashboard: View {
                 if let presence = model.xboxPresenceState {
                     Text("YOUR XBOX PRESENCE · " + presence.uppercased())
                         .font(.system(size: 7, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
+                        .padding(.horizontal, 2)
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text("SELECTED PROFILE").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
                     LauncherMenu(title: "", value: model.selectedProfile?.name ?? "Default", compact: true) {
                         ForEach(model.profiles) { profile in LauncherMenuOption(profile.name, selected: model.selectedProfileID == profile.id) { model.switchProfile(profile.id) } }
                     }.disabled(!model.canOperate)
-                }.padding(9).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 13))
             }
         }.task(id: model.selectedProfileID + ":" + (model.effectiveAccountID ?? "offline")) {
             while !Task.isCancelled {
                 if scenePhase == .active { await model.refreshFriends() }
-                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }.onChange(of: scenePhase) {
-            if scenePhase == .active { Task { await model.refreshFriends() } }
+            if scenePhase == .active { Task { await model.refreshFriends(force: true) } }
         }
-    }
-
-    private func friendsTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 8, weight: .heavy)).tracking(0.5)
-                .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
-                .padding(.horizontal, 9).padding(.vertical, 7)
-                .background(selected ? LauncherTheme.mint.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var worldActivity: some View {
@@ -231,7 +217,9 @@ struct BedrockDashboard: View {
                         HStack(alignment: .bottom, spacing: 5) {
                             ForEach(0..<7, id: \.self) { index in
                                 let date = Calendar.current.date(byAdding: .day, value: index - 6, to: Date()) ?? Date()
-                                let count = model.worlds.filter { Calendar.current.isDate(Date(timeIntervalSince1970: $0.modified), inSameDayAs: date) }.count
+                                let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+                                let day = String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 0, components.day ?? 0)
+                                let count = model.worldActivity.first { $0.day == day }?.count ?? 0
                                 VStack(spacing: 5) {
                                     ZStack(alignment: .bottom) {
                                         RoundedRectangle(cornerRadius: 3).fill(.white.opacity(0.025))
@@ -240,7 +228,7 @@ struct BedrockDashboard: View {
                                     }.frame(height: 48)
                                     Text(date.formatted(.dateTime.weekday(.narrow))).font(.system(size: 6, weight: .bold)).foregroundStyle(LauncherTheme.muted)
                                 }.frame(width: max(5, (geometry.size.width - 30) / 7))
-                                    .accessibilityLabel("\(date.formatted(date: .abbreviated, time: .omitted)): \(count) worlds last saved")
+                                    .accessibilityLabel("\(date.formatted(date: .abbreviated, time: .omitted)): \(count) worlds saved")
                             }
                         }
                     }.frame(height: 60)
@@ -249,7 +237,7 @@ struct BedrockDashboard: View {
                 Button { navigate(.worlds) } label: {
                     VStack(spacing: 4) {
                         Text("VIEW ALL WORLDS").font(.system(size: 7, weight: .bold)).tracking(0.7)
-                        Text("Last saved · past 7 days").font(.system(size: 7))
+                        Text("Worlds saved · past 7 days").font(.system(size: 7))
                     }.foregroundStyle(LauncherTheme.muted).frame(maxWidth: .infinity).frame(height: 47)
                         .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                 }.buttonStyle(.plain)
@@ -265,10 +253,10 @@ struct BedrockDashboard: View {
                         Button { model.selectedPath = build.path } label: {
                             VStack(spacing: 0) {
                                 ZStack {
-                                    LinearGradient(colors: build.edition == "preview" ? [.purple, .indigo] :
-                                                    [Color(red: 0.29, green: 0.44, blue: 0.26), Color(red: 0.15, green: 0.23, blue: 0.17)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    MinecraftArtwork(buildPath: build.path, violet: build.edition == "preview")
+                                    LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
                                     BuildWordmark(edition: build.edition).padding(10)
-                                }.frame(height: 58)
+                                }.frame(height: 58).clipped()
                                 Text(build.version).font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted)
                                     .lineLimit(1).minimumScaleFactor(0.5).frame(height: 23)
                             }.frame(maxWidth: .infinity).background(LauncherTheme.surface)

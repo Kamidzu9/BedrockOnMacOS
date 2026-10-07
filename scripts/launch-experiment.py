@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--wine", type=Path, help="Use an independently installed macOS Wine executable")
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
     parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
-    parser.add_argument("--graphics", choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal on x64; DXVK/DXMT are experimental")
+    parser.add_argument("--graphics", choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal on x64; DXVK is disabled pending DX12 support")
     api = parser.add_mutually_exclusive_group()
     api.add_argument('--disable-d3d12', action='store_true', help='Diagnostic: disable D3D12 DLL loading to test whether this game falls back to D3D11')
     api.add_argument('--require-d3d12', action='store_true', help='Diagnostic: disable D3D11 so a D3D12 experiment cannot silently fall back')

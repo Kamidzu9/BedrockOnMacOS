@@ -33,6 +33,7 @@ struct SavedWorld: Codable, Identifiable {
     let name: String
     let path: String
     let modified: Double
+    var edition: String? = nil
 }
 struct XboxAccount: Codable {
     let linked: Bool
@@ -75,6 +76,8 @@ struct BackendStatus: Codable {
     let contentPath: String?
     let skinPath: String?
     let worlds: [SavedWorld]
+    let worldActivity: [WorldSaveDay]
+    let packs: [InstalledPack]
     let xbox: XboxAccount
     let accounts: [SavedXboxAccount]
     let selectedAccount: String?
@@ -94,7 +97,10 @@ struct XboxFriend: Decodable, Identifiable {
     let name: String
     let bedrock: Bool
     let away: Bool
+    let online: Bool?
+    var isOnline: Bool { online ?? true }
     let presence: String
+    let avatarURL: String?
     let joinable: Bool
 }
 struct FriendsStatus: Decodable {
@@ -134,7 +140,7 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var totalFriends = 0
     @Published private(set) var xboxPresenceState: String?
     @Published private(set) var friendsState = "offline"
-    @Published private(set) var friendsMessage = "Select a signed-in Xbox account to see online friends."
+    @Published private(set) var friendsMessage = "Select a signed-in Xbox account to see friends."
     private var friendsContext = ""
     private var friendsLoading = false
     private var friendsUpdated = Date.distantPast
@@ -144,6 +150,10 @@ final class LauncherModel: ObservableObject {
     @Published var profiles: [GameProfile] = []
     @Published var removedProfiles: [RemovedProfile] = []
     @Published var worlds: [SavedWorld] = []
+    @Published var worldActivity: [WorldSaveDay] = []
+    @Published var installedPacks: [InstalledPack] = []
+    private var contentLoading = false
+    private var statusLoading = false
     @Published var contentPath: String?
     @Published var skinPath: String?
     private var picturesLoading = false
@@ -216,7 +226,8 @@ final class LauncherModel: ObservableObject {
         guard !preview else { return }
         polling = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.refresh()
+                if self?.busy == true { await self?.refreshContent() }
+                else { await self?.refresh() }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -262,7 +273,9 @@ final class LauncherModel: ObservableObject {
     }
 
     func refresh() async {
-        guard !preview, !busy else { return }
+        guard !preview, !busy, !statusLoading else { return }
+        statusLoading = true
+        defer { statusLoading = false }
         guard supportedRuntime else {
             status = "Choose GameHub x64 in Settings"
             return
@@ -275,6 +288,8 @@ final class LauncherModel: ObservableObject {
             profiles = result.profiles
             removedProfiles = result.removedProfiles
             worlds = result.worlds
+            worldActivity = result.worldActivity
+            installedPacks = result.packs
             xbox = result.xbox
             accounts = result.accounts
             globalAccountID = result.selectedAccount ?? "offline"
@@ -282,7 +297,7 @@ final class LauncherModel: ObservableObject {
             let context = selectedProfileID + ":" + (effectiveAccountID ?? "offline")
             if context != friendsContext {
                 friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = effectiveAccountID == nil ? "offline" : "loading"
-                friendsMessage = effectiveAccountID == nil ? "Select a signed-in Xbox account to see online friends." : "Loading Xbox friends…"
+                friendsMessage = effectiveAccountID == nil ? "Select a signed-in Xbox account to see friends." : "Loading Xbox friends…"
                 friendsUpdated = .distantPast
                 friendsContext = context
             }
@@ -315,15 +330,45 @@ final class LauncherModel: ObservableObject {
         }
     }
 
+    func refreshContent() async {
+        guard !preview, supportedRuntime, !contentLoading else { return }
+        let profile = selectedProfileID, runtime = engine
+        contentLoading = true
+        defer { contentLoading = false }
+        do {
+            let snapshot = try await request(["content-status"], as: ContentSnapshot.self)
+            guard profile == selectedProfileID, runtime == engine else { return }
+            worlds = snapshot.worlds
+            worldActivity = snapshot.worldActivity
+            installedPacks = snapshot.packs
+        } catch {
+            // Retain the last snapshot across a transient read failure during play.
+        }
+    }
+
+    func searchMods(query: String, kind: String, sort: Int, page: Int) async throws -> ModSearchResult {
+        try await request(["mods-search", "--query", query, "--type", kind, "--sort", String(sort), "--page", String(page)], as: ModSearchResult.self)
+    }
+
+    func modFiles(project: Int, page: Int) async throws -> ModFilesResult {
+        try await request(["mods-files", "--project", String(project), "--page", String(page)], as: ModFilesResult.self)
+    }
+
+    func installMod(project: Int, file: Int, page: Int) {
+        guard canOperate else { return }
+        run(["mods-install", "--project", String(project), "--file", String(file), "--page", String(page),
+             "--edition", selectedBuild?.edition ?? "release"], label: "Installing CurseForge content")
+    }
+
     func refreshFriends(force: Bool = false) async {
         guard !preview, !friendsLoading, supportedRuntime else { return }
         let profile = selectedProfileID, account = effectiveAccountID
         guard account != nil else {
             friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = "offline"
-            friendsMessage = "Select a signed-in Xbox account to see online friends."
+            friendsMessage = "Select a signed-in Xbox account to see friends."
             return
         }
-        guard force || Date().timeIntervalSince(friendsUpdated) >= 60 else { return }
+        guard force || Date().timeIntervalSince(friendsUpdated) >= 30 else { return }
         friendsLoading = true
         if friends.isEmpty { friendsState = "loading" }
         defer { friendsLoading = false }
@@ -336,7 +381,7 @@ final class LauncherModel: ObservableObject {
         } catch {
             guard profile == selectedProfileID, account == effectiveAccountID else { return }
             friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = "unavailable"
-            friendsMessage = "Xbox presence could not be loaded. Try refreshing later."
+            friendsMessage = "Xbox friends could not be loaded. Retrying automatically."
             friendsUpdated = Date()
         }
     }
@@ -548,7 +593,7 @@ final class LauncherModel: ObservableObject {
     func switchProfile(_ identifier: String) {
         guard canOperate, profiles.contains(where: { $0.id == identifier }) else { return }
         selectedProfileID = identifier
-        worlds = []; contentPath = nil; skinPath = nil; videoAvailable = false
+        worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil; videoAvailable = false
         xbox = XboxAccount(linked: false, gamertag: nil, prepared: false); xboxMessage = ""
         effectiveAccountID = nil
         store = StoreStatus(saved: false, available: false)
@@ -558,7 +603,7 @@ final class LauncherModel: ObservableObject {
     func switchRuntime(_ identifier: String) {
         guard canOperate, identifier == "gamehub-x64", engine != identifier else { return }
         engine = identifier
-        worlds = []; contentPath = nil; skinPath = nil; videoAvailable = false
+        worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil; videoAvailable = false
         status = "Checking runtime…"
         Task { await refresh() }
     }
@@ -665,8 +710,8 @@ final class LauncherModel: ObservableObject {
         guard canOperate else { return }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = ["mcworld", "mcpack", "mcaddon", "mctemplate", "mcskin"].compactMap { UTType(filenameExtension: $0) }
-        panel.message = "Import content into the selected profile."
+        panel.allowedContentTypes = ["mcworld", "mcpack", "mcaddon", "mctemplate", "mcskin", "zip"].compactMap { UTType(filenameExtension: $0) }
+        panel.message = "Import into " + (selectedProfile?.name ?? "Default") + " · " + (selectedBuild?.edition == "preview" ? "Preview" : "Release") + ". Pack types are detected from their contents."
         if panel.runModal() == .OK { importFiles(panel.urls) }
     }
     func importFiles(_ urls: [URL]) {
@@ -677,7 +722,7 @@ final class LauncherModel: ObservableObject {
             restoreProfile(from: urls[0])
             return
         }
-        run(["import-content", "--files"] + urls.map(\.path), label: "Importing Minecraft content")
+        run(["import-content", "--edition", selectedBuild?.edition ?? "release", "--files"] + urls.map(\.path), label: "Importing Minecraft content")
     }
     func exportWorld(_ world: SavedWorld) {
         guard canOperate else { return }

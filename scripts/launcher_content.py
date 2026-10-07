@@ -4,6 +4,9 @@ Account selection and pack classification follow BedrockOnLinux bol.content
 (MIT); the archive validation and transactional staging are implemented here.
 """
 import json
+import hashlib
+import fcntl
+from datetime import datetime, timedelta
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -18,65 +21,167 @@ MAX_ARCHIVE_BYTES = 16 * 1024**3
 MAX_ARCHIVE_ENTRIES = 100_000
 
 
-def options_files(prefix):
-    return list((Path(prefix) / 'drive_c/users').glob(
-        '*/AppData/Roaming/Minecraft Bedrock/Users/*/games/com.mojang/minecraftpe/options.txt'))
+def content_roots(prefix, edition=None):
+    """All saves in this Wine profile, including GDK Preview and legacy UWP."""
+    prefix = Path(prefix).resolve()
+    users = prefix / 'drive_c/users'
+    patterns = []
+    names = ['Minecraft Bedrock', 'Minecraft Bedrock Preview']
+    if edition is not None:
+        names = ['Minecraft Bedrock Preview' if edition == 'preview' else 'Minecraft Bedrock']
+    for name in names:
+        patterns.append('*/AppData/Roaming/' + name + '/Users/*/games/com.mojang')
+    packages = ['Microsoft.MinecraftUWP_*', 'Microsoft.MinecraftWindowsBeta_*']
+    if edition is not None:
+        packages = [packages[1 if edition == 'preview' else 0]]
+    for package in packages:
+        patterns.append('*/AppData/Local/Packages/' + package + '/LocalState/games/com.mojang')
+    roots = set()
+    for pattern in patterns:
+        for path in users.glob(pattern):
+            try:
+                resolved = path.resolve()
+                if resolved.is_relative_to(prefix) and path.is_dir():
+                    roots.add(resolved)
+            except OSError:
+                continue
+    return sorted(roots)
 
 
-def latest_options(prefix):
-    paths = options_files(prefix)
+def options_files(prefix, edition=None):
+    return [root / 'minecraftpe/options.txt' for root in content_roots(prefix, edition)
+            if (root / 'minecraftpe/options.txt').is_file()]
+
+
+def latest_options(prefix, edition=None):
+    paths = options_files(prefix, edition)
     return max(paths, key=lambda p: p.stat().st_mtime_ns) if paths else None
 
 
-def shared_content(prefix):
+def shared_content(prefix, edition=None):
+    name = 'Minecraft Bedrock Preview' if edition == 'preview' else 'Minecraft Bedrock'
     paths = list((Path(prefix) / 'drive_c/users').glob(
-        '*/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang'))
+        '*/AppData/Roaming/' + name + '/Users/Shared/games/com.mojang'))
     if len(paths) == 1:
         return paths[0]
-    latest = latest_options(prefix)
-    if latest:
+    latest = latest_options(prefix, edition)
+    if latest and 'Users' in latest.parts:
         return latest.parents[4] / 'Shared/games/com.mojang'
     users = [p for p in (Path(prefix) / 'drive_c/users').glob('*')
              if p.is_dir() and p.name.lower() not in ('public', 'default', 'default user')]
     if len(users) != 1:
         raise RuntimeError('Prepare this profile before importing Minecraft content.')
-    return users[0] / 'AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang'
+    return users[0] / ('AppData/Roaming/' + name + '/Users/Shared/games/com.mojang')
 
 
-def active_content(prefix):
-    latest = latest_options(prefix)
-    return latest.parent.parent if latest else shared_content(prefix)
+def active_content(prefix, edition=None):
+    latest = latest_options(prefix, edition)
+    return latest.parent.parent if latest else shared_content(prefix, edition)
 
 
-def content_destination(prefix, subfolder):
+def content_destination(prefix, subfolder, edition=None):
     if subfolder in ('minecraftWorlds', 'world_templates', 'custom_skins'):
-        return active_content(prefix) / subfolder
-    return shared_content(prefix) / subfolder
+        return active_content(prefix, edition) / subfolder
+    return shared_content(prefix, edition) / subfolder
 
 
 def worlds(prefix):
-    try:
-        root = content_destination(prefix, 'minecraftWorlds')
-    except RuntimeError:
-        return []
+    prefix = Path(prefix).resolve()
     output = []
-    for folder in sorted(root.glob('*')):
-        if folder.is_symlink() or not folder.is_dir() or not (folder / 'level.dat').is_file():
-            continue
-        try:
-            name = (folder / 'levelname.txt').read_text(encoding='utf-8').strip()[:200]
-        except (OSError, UnicodeError):
-            name = folder.name
-        output.append({'id': folder.name, 'name': name or folder.name, 'path': str(folder),
-                       'modified': (folder / 'level.dat').stat().st_mtime})
+    for root in content_roots(prefix):
+        edition = 'preview' if any('Preview' in p or 'WindowsBeta' in p for p in root.parts) else 'release'
+        for folder in sorted((root / 'minecraftWorlds').glob('*')):
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            try:
+                if not (folder / 'level.dat').is_file():
+                    continue
+                try:
+                    name = (folder / 'levelname.txt').read_text(encoding='utf-8').strip()[:200]
+                except (OSError, UnicodeError):
+                    name = folder.name
+                # Bedrock updates LevelDB throughout play; level.dat alone can lag.
+                saved = (folder / 'level.dat').stat().st_mtime
+                for entry in (folder / 'db').glob('*'):
+                    if not entry.is_symlink() and entry.is_file() and entry.suffix.lower() in ('.ldb', '.log', '.sst'):
+                        saved = max(saved, entry.stat().st_mtime)
+                output.append({'id': folder.relative_to(prefix).as_posix(),
+                               'name': name or folder.name, 'path': str(folder),
+                               'edition': edition, 'modified': saved})
+            except OSError:
+                # A single save being moved/deleted must not hide other worlds.
+                continue
     return output
 
 
 def world_folder(prefix, identifier):
-    match = next((w for w in worlds(prefix) if w['id'] == identifier), None)
+    matches = [w for w in worlds(prefix) if w['id'] == identifier or Path(w['path']).name == identifier]
+    match = matches[0] if len(matches) == 1 else None
     if match is None:
         raise RuntimeError('The selected world was not found in this profile.')
     return Path(match['path'])
+
+
+def world_activity(prefix, saves):
+    """Preserve observed save days instead of moving a world between chart bars."""
+    from launcher_profiles import DATA, atomic_json
+    today = datetime.now().date()
+    days = [(today - timedelta(days=6 - index)).isoformat() for index in range(7)]
+    scope = hashlib.sha256(str(Path(prefix).resolve()).encode()).hexdigest()
+    path = DATA / 'world-activity' / (scope + '.json')
+    events = {}
+    def update():
+        nonlocal events
+        try:
+            previous = json.loads(path.read_text())
+        except (OSError, ValueError):
+            previous = {}
+        if not isinstance(previous, dict):
+            previous = {}
+        events = {day: set(value for value in previous.get(day, []) if isinstance(value, str))
+                  for day in days if isinstance(previous.get(day, []), list)}
+        for world in saves:
+            day = datetime.fromtimestamp(world['modified']).date().isoformat()
+            if day in days:
+                events.setdefault(day, set()).add(world['id'])
+        serialized = {day: sorted(values) for day, values in events.items() if values}
+        if serialized != previous:
+            atomic_json(path, serialized)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with path.with_suffix('.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            update()
+    except OSError:
+        # Save discovery still works when history storage is temporarily unavailable.
+        pass
+    return [{'day': day, 'count': len(events.get(day, []))} for day in days]
+
+
+def installed_packs(prefix):
+    output = []
+    for root in content_roots(prefix):
+        edition = 'preview' if any('Preview' in p or 'WindowsBeta' in p for p in root.parts) else 'release'
+        for kind in ('behavior_packs', 'resource_packs', 'skin_packs', 'world_templates',
+                     'development_behavior_packs', 'development_resource_packs'):
+            for folder in sorted((root / kind).glob('*')):
+                if folder.is_symlink() or not folder.is_dir():
+                    continue
+                try:
+                    manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf-8-sig'))
+                    header = manifest['header']
+                    if not isinstance(header, dict):
+                        continue
+                    version = header.get('version', [])
+                    version = '.'.join(map(str, version)) if isinstance(version, list) else str(version)
+                    output.append({'id': str(folder), 'path': str(folder),
+                                   'name': str(header.get('name') or folder.name)[:200],
+                                   'version': version, 'kind': kind, 'edition': edition,
+                                   'uuid': str(header.get('uuid', '')),
+                                   'iconPath': str(folder / 'pack_icon.png') if (folder / 'pack_icon.png').is_file() else None})
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+    return output
 
 
 def regular_tree(folder):
@@ -167,21 +272,23 @@ def pack_type(manifest):
         return 'behavior_packs'
     if 'world_template' in types:
         return 'world_templates'
-    return 'resource_packs'
+    if 'resources' in types:
+        return 'resource_packs'
+    raise RuntimeError('The manifest does not declare a supported Bedrock pack type.')
 
 
 def safe_name(name):
     return re.sub(r'[^\w .()-]', '_', str(name).strip())[:80] or 'Imported'
 
 
-def import_content(prefix, source):
+def import_content(prefix, source, edition=None):
     source = Path(source).expanduser().resolve()
     extension = source.suffix.lower()
-    if extension not in ('.mcworld', '.mcpack', '.mcaddon', '.mctemplate', '.mcskin'):
+    if extension not in ('.mcworld', '.mcpack', '.mcaddon', '.mctemplate', '.mcskin', '.zip'):
         raise RuntimeError('Choose a Minecraft world, pack, addon, template or skin archive.')
     if not source.is_file() or not zipfile.is_zipfile(source):
         raise RuntimeError('The selected file is not a Minecraft ZIP archive.')
-    base = active_content(prefix)
+    base = active_content(prefix, edition)
     base.mkdir(parents=True, exist_ok=True)
     budget = {'count': 0, 'bytes': 0}
     committed = []
@@ -189,27 +296,32 @@ def import_content(prefix, source):
         staging = Path(temporary) / 'payload'
         staging.mkdir()
         safe_extract(source, staging, budget)
-        if extension in ('.mcworld', '.mctemplate'):
+        # Addons may wrap BP/RP archives; ZIP is accepted only after inspection.
+        expanded = set()
+        for depth in range(5):
+            nested = [p for p in staging.rglob('*') if p.is_file() and
+                      p.suffix.lower() in ('.mcpack', '.mcaddon', '.mcworld', '.mctemplate', '.zip') and p not in expanded]
+            if not nested:
+                break
+            if depth == 4:
+                raise RuntimeError('Content archives are nested too deeply.')
+            for path in nested:
+                expanded.add(path)
+                target = path.parent / ('.unpacked-' + uuid.uuid4().hex)
+                target.mkdir()
+                safe_extract(path, target, budget)
+        if list(staging.rglob('level.dat')):
             # Support both archives rooted at the world and one enclosing folder.
             levels = list(staging.rglob('level.dat'))
             roots = [p.parent for p in levels if (p.parent / 'db').is_dir()]
             if len(roots) != 1:
                 raise RuntimeError('The archive must contain one complete Bedrock world (level.dat and db).')
-            plans = [(roots[0], 'minecraftWorlds' if extension == '.mcworld' else 'world_templates', source.stem)]
+            is_template = extension == '.mctemplate'
+            if (roots[0] / 'manifest.json').is_file():
+                manifest = json.loads((roots[0] / 'manifest.json').read_text(encoding='utf-8-sig'))
+                is_template = is_template or any(m.get('type') == 'world_template' for m in manifest.get('modules', []) if isinstance(m, dict))
+            plans = [(roots[0], 'world_templates' if is_template else 'minecraftWorlds', source.stem)]
         else:
-            # .mcaddon commonly contains nested .mcpack archives.
-            expanded = set()
-            for depth in range(5):
-                nested = [p for p in staging.rglob('*') if p.suffix.lower() in ('.mcpack', '.mcaddon') and p not in expanded]
-                if not nested:
-                    break
-                if depth == 4:
-                    raise RuntimeError('Content archives are nested too deeply.')
-                for path in nested:
-                    expanded.add(path)
-                    target = path.parent / ('.unpacked-' + uuid.uuid4().hex)
-                    target.mkdir()
-                    safe_extract(path, target, budget)
             plans = []
             claimed = []
             for path in sorted(staging.rglob('manifest.json'), key=lambda p: len(p.parts)):
@@ -217,7 +329,8 @@ def import_content(prefix, source):
                 if any(folder.is_relative_to(parent) for parent in claimed):
                     continue
                 manifest = json.loads(path.read_text(encoding='utf-8-sig'))
-                if not isinstance(manifest, dict) or not manifest.get('header') or not manifest.get('modules'):
+                if (not isinstance(manifest, dict) or not isinstance(manifest.get('header'), dict)
+                        or not isinstance(manifest.get('modules'), list) or not manifest['modules']):
                     raise RuntimeError('A pack has an invalid manifest.')
                 name = manifest['header'].get('name', source.stem)
                 plans.append((folder, pack_type(manifest), name))
@@ -228,8 +341,19 @@ def import_content(prefix, source):
         # Validate all roots before publishing any part of an addon.
         for folder, subfolder, name in plans:
             list(regular_tree(folder))
-            target_root = content_destination(prefix, subfolder)
+            target_root = content_destination(prefix, subfolder, edition)
             target_root.mkdir(parents=True, exist_ok=True)
+            if (folder / 'manifest.json').is_file():
+                header = json.loads((folder / 'manifest.json').read_text(encoding='utf-8-sig')).get('header', {})
+                pack_uuid = header.get('uuid')
+                if pack_uuid:
+                    for existing in target_root.glob('*/manifest.json'):
+                        try:
+                            current = json.loads(existing.read_text(encoding='utf-8-sig')).get('header', {})
+                        except (OSError, ValueError):
+                            continue
+                        if str(current.get('uuid', '')).casefold() == str(pack_uuid).casefold():
+                            raise RuntimeError('This pack UUID is already installed: ' + str(name) + '. Reveal the existing pack in Mods before importing another version.')
             destination = target_root / (safe_name(name) + '-' + uuid.uuid4().hex[:12])
             destinations.append((folder, destination))
         try:

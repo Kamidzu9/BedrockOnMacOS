@@ -11,11 +11,22 @@ import urllib.request
 
 import launcher_accounts as accounts
 import launcher_xbox as xbox
-from launcher_pictures import NoRedirects
+from launcher_pictures import NoRedirects, image_url
 
-# Windows IDs from licensed Release/Preview MicrosoftGame.Config files;
-# iOS ID from the owner's live Bedrock friend/device validation.
-BEDROCK_TITLES = {0x35760C07, 0x717D695F, 1810924247}
+# Windows Release/Preview IDs from licensed MicrosoftGame.Config files.
+# Mobile/Switch/PlayStation: gophertunnel's platform authentication configs:
+# https://github.com/Sandertv/gophertunnel/blob/master/minecraft/auth/xbox.go
+# Xbox One/Series: Bedrock's advertised Xbox activity gameTypes:
+# https://github.com/MCXboxBroadcast/Broadcaster/issues/216
+BEDROCK_TITLES = {
+    0x35760C07,  # Windows
+    0x717D695F,  # Preview
+    1739947436,  # Android / mobile
+    1810924247,  # iOS / iPadOS
+    1828326430,  # Xbox One / Xbox Series
+    2047319603,  # Nintendo Switch
+    2044456598,  # PlayStation
+}
 MAX_RESPONSE = 4 * 1024 * 1024
 
 
@@ -25,14 +36,13 @@ def text(value, limit=160):
     return ''.join(c for c in value if c.isprintable())[:limit].strip()
 
 
-def online_friends(payload):
+def all_friends(payload):
     people = payload.get('people') if isinstance(payload, dict) else None
     if not isinstance(people, list) or len(people) > 10000:
         raise ValueError('Invalid friends response')
     output = {}
     for person in people:
-        if (not isinstance(person, dict) or person.get('presenceState') not in ('Online', 'Away')
-                or person.get('isCloaked') is True or person.get('isQuarantined') is True):
+        if not isinstance(person, dict) or person.get('isQuarantined') is True:
             continue
         identifier = person.get('xuid')
         tag = text(person.get('uniqueModernGamertag') or person.get('modernGamertag') or person.get('gamertag'), 64)
@@ -41,29 +51,41 @@ def online_friends(payload):
         # Never classify from a display name: Java Edition and other titles
         # can have similar names. Require an active, known Xbox title ID.
         bedrock = False
+        online = person.get('presenceState') in ('Online', 'Away') and person.get('isCloaked') is not True
         details = person.get('presenceDetails')
         for detail in details if isinstance(details, list) else []:
-            if not isinstance(detail, dict) or str(detail.get('State', '')).lower() != 'active':
+            if (not online or not isinstance(detail, dict)
+                    or str(detail.get('State', detail.get('state', ''))).lower() != 'active'):
                 continue
             try:
-                bedrock |= int(detail.get('TitleId', '')) in BEDROCK_TITLES
+                value = detail.get('TitleId', detail.get('titleId', ''))
+                title_id = int(value, 16 if value.lower().startswith('0x') else 10) if isinstance(value, str) else int(value)
+                bedrock |= title_id in BEDROCK_TITLES
             except (TypeError, ValueError, OverflowError):
                 continue
+        presence = 'Offline'
+        if online:
+            fallback = 'Playing Minecraft' if bedrock else 'Away' if person.get('presenceState') == 'Away' else 'Online'
+            presence = text(person.get('presenceText')) or fallback
+        try:
+            avatar_url = image_url(person.get('displayPicRaw'))
+        except (ValueError, TypeError):
+            avatar_url = None
         output[identifier] = {'id': identifier, 'name': tag, 'bedrock': bedrock,
-            'away': person['presenceState'] == 'Away',
-            'presence': text(person.get('presenceText')) or ('Playing Minecraft' if bedrock else 'Online'),
+            'online': online, 'away': online and person.get('presenceState') == 'Away',
+            'presence': presence, 'avatarURL': avatar_url,
             'joinable': False}
-    return sorted(output.values(), key=lambda friend: (not friend['bedrock'], friend['away'], friend['name'].casefold()))
+    return sorted(output.values(), key=lambda friend: (not friend['bedrock'], not friend['online'], friend['away'], friend['name'].casefold()))
 
 
 def friends(profile, opener=None):
     identifier = accounts.resolve(profile)
     result = {'accountID': identifier, 'state': 'offline', 'friends': [], 'total': 0, 'selfState': None,
-              'message': 'Select a signed-in Xbox account to see online friends.'}
+              'message': 'Select a signed-in Xbox account to see friends.'}
     if identifier is None:
         return result
     result['state'] = 'unavailable'
-    result['message'] = 'Xbox presence is unavailable. Refresh or sign in to Xbox again.'
+    result['message'] = 'Xbox friends are unavailable. Retrying automatically; sign in to Xbox again if this persists.'
     folder = xbox.account_folder(identifier)
     payload = xbox.preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
     if not isinstance(payload, dict):
@@ -92,10 +114,10 @@ def friends(profile, opener=None):
         if len(raw) > MAX_RESPONSE:
             return result
         decoded = json.loads(raw)
-        result['friends'] = online_friends(decoded)
-        result['total'] = len(decoded['people'])
+        result['friends'] = all_friends(decoded)
+        result['total'] = len(result['friends'])
         result['state'] = 'ready'
-        result['message'] = 'Join friends from Minecraft’s Friends tab. Launcher joining is not available yet.'
+        result['message'] = 'Xbox friends update automatically.'
         try:
             own = urllib.request.Request('https://userpresence.xboxlive.com/users/me', headers={
                 'Authorization': 'XBL3.0 x=' + uhs + ';' + token, 'x-xbl-contract-version': '3',
@@ -113,7 +135,7 @@ def friends(profile, opener=None):
         if error.code == 403:
             result['message'] = 'Xbox privacy or account permissions prevent reading friends.'
         elif error.code == 429:
-            result['message'] = 'Xbox asked us to wait. Try refreshing friends later.'
+            result['message'] = 'Xbox asked us to wait. Friends will refresh automatically.'
     except (OSError, ValueError, TypeError, AttributeError) as error:
         result['reason'] = type(error).__name__
     return result
