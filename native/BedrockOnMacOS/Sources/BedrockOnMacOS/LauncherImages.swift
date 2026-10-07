@@ -72,6 +72,8 @@ enum LauncherAsset: String, CaseIterable {
     case previewLogo = "minecraft-preview.webp"
     case minecraftBlock = "minecraft-block.png"
     case worldsBlock = "worlds-block.png"
+    case modsCardBackground = "mods-card-background.png"
+    case worldsCardBackground = "worlds-card-background.png"
 }
 
 struct LauncherAssetImage: View {

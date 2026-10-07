@@ -1,6 +1,123 @@
 # Bedrock on macOS — next chat handoff
 
-Updated 2026-10-06. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
+Updated 2026-10-07. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
+
+## Current focus: KosmicKrisp implementation — 2026-10-07
+
+User explicitly requested KosmicKrisp only; MetalSharp/BedrockOnLinux are
+references. See [KosmicKrisp implementation](kosmickrisp-bedrock-investigation.md).
+The saved `patches/kosmickrisp/bedrock-texel-dgc.patch` implements single-texel
+buffer alignment and private GPU-preprocessed root-CBV DRAW/DRAW_INDEXED/DISPATCH.
+Default build/probe output is `kosmickrisp-texel-local`, compiled with Xcode clang
+on ARM64/x64. The builder applies the pinned patch and records its checksum.
+All 750 final GPU cases pass Metal/Khronos validation on Apple M1, including
+red/green indexed/non-indexed pixel readback and restored blue CBV state.
+DGC now also accepts GPU-generated VERTEX_BUFFER tokens (addresses, view sizes,
+strides), tested with zero stride and empty views. Sequence-index tokens,
+separate compute state snapshots/reset and inherited dispatch-base clearing are
+verified. GPU-selected INDEX_BUFFER tokens now work through bounds-checked
+vertex shader index fetch and non-indexed Metal indirect draws, with Vulkan
+8/16/32-bit and DXGI 16/32-bit encodings. Tests cover signed baseVertex,
+firstIndex/baseInstance, empty/truncated views, repeated indices and generated
+vertex buffers together. Primitive restart is explicitly rejected for generated
+index bindings; only triangle lists have been GPU-verified. Cache UUIDs now
+include DGC opt-in, with default-off exposure and cache isolation tests on both
+architectures. Run `scripts/probe-kosmickrisp-texel.py --suite --validate` for the full
+suite; its verification report includes current driver/test/log hashes.
+Pipeline execution sets now support 64 entries, GPU pipeline selection, host
+updates and restored compiled shader state. Tests cover changed compute local
+sizes, sparse entry population and overlapping draw order. DGC now supports
+existing tessellation control/evaluation emulation, with bound indices, generated
+vertices and execution sets; both tessellation stages verify the generated CBV.
+Generated index-buffer tokens with tessellation are explicitly rejected. Execution
+still encodes populated candidates per sequence on the CPU; native Metal ICBs and
+large-count performance are not implemented or verified.
+DGC requires `MESA_KK_EXPERIMENTAL=bedrock_dgc` and remains an incomplete subset.
+Do not advertise ALL_GRAPHICS or enable it for player launches.
+
+The fresh final-driver x64 Wine/vkd3d diagnostic passes the old texel-alignment gate and creates
+11_1/11_0 devices. 12_0/12_1 remain unavailable, and vkd3d still skips EXT DGC for
+incomplete graphics-stage coverage. Evidence is under
+`artifacts/graphics-investigation/kosmickrisp-final-dgc-x64-wine`. Next implementation requirements:
+sparse/tiled-resource support, interlock/ROVs, conservative rasterization,
+geometry/stage coverage, remaining DGC actions/shader-object sets and translator
+integration. BedrockOnLinux's restored NV DGC is a translator patch, not a
+KosmicKrisp driver patch. Full Minecraft rendering remains unverified.
+
+
+## Vulkan-to-Metal follow-up — 2026-10-07
+
+See [MetalSharp investigation](metalsharp-bedrock-investigation.md). Tested the
+checksum-verified public MetalSharp v1.0 bundle. It creates D3D12 12_1 and accepts
+root-CBV + DRAW signatures, but that signature result is a false positive for
+execution. Found and experimentally corrected a real legacy graphics PSO ABI
+defect: the runtime inserts MS/AS shader fields into the standard descriptor,
+shifting StreamOutput and later fields by 32 bytes. The new version-pinned
+repair script writes only a derived diagnostic bundle and records its edits.
+
+The new --execute-indirect GPU readback probe passes direct and indirect drawing
+on D3DMetal. Corrected MetalSharp passes direct red/green drawing but produces
+black for indirect. Original Minecraft faults in pipeline-state hashing;
+corrected Minecraft creates graphics pipelines, then loses the Metal device
+with InvalidResource error 9. No menu/world rendering was verified. Both game
+attempts used a separate prefix and the verified RAM-disk launcher. Player
+graphics stay on D3DMetal; no capability flags were spoofed by our repair.
+
+Diagnostics support --dxgi-dll, --vkd3d-debug and --execute-indirect in
+probe-graphics.py, plus --experimental-vkd3d-runtime in launch-experiment.py.
+Next: restore the legacy descriptor ABI in the runtime source, implement actual
+state-changing ExecuteIndirect, and independently diagnose the invalid Metal
+resource. Do not treat device/signature creation as renderer acceptance.
+
+Further welcome-screen diagnosis: the user confirms everything stops updating.
+Metal validation found mismatched unused depth/stencil pipeline attachments.
+The explicit native Metal compatibility dylib fixes that mismatch; all four GPU
+readback paths pass on ARM64 and Rosetta. Minecraft displays at least 60 frames
+before the separate Invalid Resource/device-loss fault. Neither MoltenVK live
+resource checks nor disabling Metal heaps prevents it. API validation additionally
+logs oversized argument-buffer reflection lengths; causality remains unproven.
+The diagnostic library is enabled only with --metal-compatibility-library and an
+explicit experimental runtime. BOM_METAL_TRACE_FRAMES=1 logs presentation.
+
+[Initial KosmicKrisp baseline, superseded by the current focus above](kosmickrisp-bedrock-investigation.md): official Mesa
+0b2fa0445c now builds for ARM64 and x64/Rosetta, with a universal signed driver
+and relative ICD manifest under artifacts/graphics-investigation/kosmickrisp-local.
+Reproduce with scripts/build-kosmickrisp.py; the source checkout is pristine.
+Both architectures enumerate M1. x64 Wine can load it, resolving the old SDK
+architecture barrier. Earlier patched vkd3d refuses single-texel alignment;
+MetalSharp's relaxed runtime creates 11_1 devices but cannot create 12_1.
+EXT DGC is still absent. The earlier conversation proposed a root-CBV/Metal ICB
+implementation; it did not supply an implemented patch. Real buffer-view
+alignment, state-changing indirect execution and feature coverage remain work.
+
+## Native window and game status — 2026-10-06
+
+Removed the root 22-point mask and decorative border from LauncherView. Window
+corners now belong to macOS; inner card radii are unchanged. Home's top-right
+status is simply Minecraft while idle/in menus, with no duplicated launcher
+operation status. Confirmed play shows a session label plus IN-GAME and elapsed
+time, updated by TimelineView. The game status keeps its artwork during launch
+operations and uses the active local world's icon when available.
+
+launcher_game_session.py reads open db/LOCK files from the actual Minecraft
+process (pgrep/lsof), scoped to discovered saves, to establish local play. A
+bounded little-endian NBT reader checks MultiplayerGame/LANBroadcast. Offline
+worlds show Singleplayer; LAN hosting also requires an open LAN UDP port.
+Multiplayer-enabled worlds otherwise show Local world with Multiplayer enabled,
+because no reliable live player count is available. Split-screen appearance and
+recently-played files are historical caches and are deliberately not live proof.
+Local observed start times persist in DATA/game-sessions, scoped by prefix/PID/
+world, and clear on world exit. Read timeouts retain the native last snapshot.
+
+The existing owner-presence request now reads level=all independently of friends
+privacy, parsing only active Windows Release/Preview title activity. Server/
+Realm names and friend, split-screen or LAN mode labels appear when advertised.
+Remote activity is account/title scoped, expires after 45 seconds and clears on
+exit/account changes. Generic Minecraft/menu presence never means IN-GAME.
+Remote duration starts when first observed; full historical playtime cannot be
+reconstructed. The Wine heartbeat itself only announces Minecraft, so detailed
+remote modes can remain unavailable. No tests or live game validation were run;
+native/Python recompilation only, per the user's standing preference.
 
 ## Mods and save discovery — 2026-10-06
 

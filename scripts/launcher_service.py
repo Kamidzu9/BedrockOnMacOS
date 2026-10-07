@@ -27,6 +27,7 @@ import launcher_graphics as graphics_backend
 import launcher_friends
 import launcher_runtime_compat as runtime_compat
 import launcher_presence as presence
+import launcher_game_session as game_session
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
@@ -249,8 +250,9 @@ def main():
         account_state = accounts.status(args.profile)
         games = installed_games()
         saves = worlds(prefix)
+        game_state = game_session.snapshot(prefix, saves)
         skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
-        print(json.dumps({'installed': games, 'running': game_running(),
+        print(json.dumps({'installed': games, 'running': game_state['running'], 'gameSession': game_state,
                           'graphics': read_graphics(prefix), 'graphicsBackend': graphics_backend.read_backend(args.profile),
                           'graphicsBackends': graphics_backend.available_backends(),
                           'previewRuntimeCompatibility': runtime_compat.enabled(args.profile),
@@ -262,7 +264,8 @@ def main():
                           'packs': installed_packs(prefix), 'skinPath': skin, **account_state}))
     elif args.command == 'content-status':
         saves = worlds(prefix)
-        print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves), 'packs': installed_packs(prefix)}))
+        print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves),
+                          'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves)}))
     elif args.command == 'mods-search':
         print(json.dumps(launcher_mods.search(args.query, args.type, args.sort, args.page)))
     elif args.command == 'mods-files':

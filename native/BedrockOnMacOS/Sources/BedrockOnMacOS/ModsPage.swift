@@ -23,6 +23,7 @@ struct ContentSnapshot: Decodable {
     let worlds: [SavedWorld]
     let worldActivity: [WorldSaveDay]
     let packs: [InstalledPack]
+    let gameSession: GameSessionStatus
 }
 struct WorldSaveDay: Codable, Identifiable {
     let day: String

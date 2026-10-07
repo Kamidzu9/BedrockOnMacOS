@@ -18,6 +18,8 @@ def main():
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
     parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
     parser.add_argument("--graphics", choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal on x64; DXVK is disabled pending DX12 support")
+    parser.add_argument('--experimental-vkd3d-runtime', type=Path, help='Matched DXGI/D3D12/MoltenVK diagnostic bundle; requires an explicit isolated prefix')
+    parser.add_argument('--metal-compatibility-library', type=Path, help='Explicit experimental Metal attachment bridge; requires --experimental-vkd3d-runtime')
     api = parser.add_mutually_exclusive_group()
     api.add_argument('--disable-d3d12', action='store_true', help='Diagnostic: disable D3D12 DLL loading to test whether this game falls back to D3D11')
     api.add_argument('--require-d3d12', action='store_true', help='Diagnostic: disable D3D11 so a D3D12 experiment cannot silently fall back')
@@ -41,6 +43,10 @@ def main():
     parser.add_argument("--trace-rva", action="append", type=lambda value: int(value, 0), default=[], help="One-shot function breakpoint RVA in the licensed main image")
     parser.add_argument("--debug-channels", default="+loaddll,+seh,+process")
     args = parser.parse_args()
+    if args.metal_compatibility_library and (not args.experimental_vkd3d_runtime or not args.metal_compatibility_library.resolve().is_file()):
+        parser.error('--metal-compatibility-library requires an existing dylib and --experimental-vkd3d-runtime')
+    if args.experimental_vkd3d_runtime and (not args.prefix or args.disable_d3d12 or args.engine != 'gamehub-x64' or args.graphics not in (None, 'builtin')):
+        parser.error('--experimental-vkd3d-runtime requires --prefix, gamehub-x64 and builtin graphics, with D3D12 enabled')
     if args.native_gameinput and args.winegdk_gameinput:
         raise SystemExit("Choose one GameInput implementation per launch.")
     if args.repair_gameinput and not (args.install_gameinput and args.native_gameinput and args.setup_only):
@@ -52,7 +58,7 @@ def main():
     installation = {"gamehub-x64": "10000073", "gamehub-fex": "10000074", "gamehub-10": "10000033"}[args.engine]
     engine = runtime / "containers/wine_installations" / installation
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
-    graphics = args.graphics or ("builtin" if fex else "d3dmetal")
+    graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else "d3dmetal")
     if graphics != "builtin":
         launcher_graphics.require_supported(graphics)
     if fex and graphics == "d3dmetal":
@@ -70,6 +76,10 @@ def main():
     env["WINEPREFIX"] = str((args.prefix or ROOT / "artifacts" / ({"gamehub-x64": "minecraft-probe-prefix", "gamehub-fex": "minecraft-fex-probe-prefix", "gamehub-10": "minecraft-10-probe-prefix"}[args.engine])).resolve())
     env["WINEDEBUG"] = args.debug_channels
     env['BOM_GRAPHICS_BACKEND'] = graphics
+    env.pop('BOM_EXPERIMENTAL_VKD3D_RUNTIME', None)
+    env.pop('BOM_METAL_COMPATIBILITY_LIBRARY', None)
+    if args.metal_compatibility_library:
+        env['BOM_METAL_COMPATIBILITY_LIBRARY'] = str(args.metal_compatibility_library.resolve())
     env.pop('BOM_GRAPHICS_DISABLE_D3D12', None)
     if args.disable_d3d12:
         env['BOM_GRAPHICS_DISABLE_D3D12'] = '1'
@@ -137,6 +147,12 @@ def main():
         print('Graphics stack:', plan['description'], flush=True)
     else:
         env.pop("WINE_GPTK_LIBD3DSHARED_PATH", None)
+    if args.experimental_vkd3d_runtime:
+        plan = launcher_graphics.experimental_d3d12_plan(args.experimental_vkd3d_runtime)
+        env['BOM_EXPERIMENTAL_VKD3D_RUNTIME'] = str(args.experimental_vkd3d_runtime.resolve())
+        env.update(plan['environment'])
+        overrides.extend(plan['overrides'])
+        print('Experimental runtime:', env['BOM_EXPERIMENTAL_VKD3D_RUNTIME'], flush=True)
     if args.wine_dllpath:
         components.insert(0, args.wine_dllpath.resolve())
     for component in components:

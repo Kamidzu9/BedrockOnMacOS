@@ -10,6 +10,19 @@ DEFAULT = 'd3dmetal'
 RUNTIME_ROOT = Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine'
 
 
+def experimental_d3d12_plan(directory):
+    """Explicit diagnostic bundle; never added to player backend selection."""
+    directory = Path(directory).resolve()
+    native = {name: str(directory / name) for name in ('dxgi.dll', 'd3d12.dll', 'd3d12core.dll')}
+    library = directory / 'libMoltenVK.dylib'
+    for source in (*native.values(), str(library)):
+        if not Path(source).is_file():
+            raise RuntimeError('Missing experimental D3D12 component: ' + source)
+    return {'native': native, 'environment': {'WINE_SONAME_LIBVULKAN': str(library)},
+            'overrides': ['d3d12,d3d12core,dxgi=n,b'], 'components': [],
+            'description': 'External VKD3D + MoltenVK diagnostic'}
+
+
 def runtime_plan(backend, root=None, *, d3d11_only=False):
     """Describe the selected stack without modifying any Wine prefix.
 
@@ -87,7 +100,8 @@ def apply_environment(backend, env, root=None, *, d3d11_only=False):
     # retain D3DMetal or a Vulkan override from a prior launch/shell.
     for key in ('WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
-                'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK'):
+                'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', 'BOM_EXPERIMENTAL_VKD3D_RUNTIME',
+                'BOM_METAL_COMPATIBILITY_LIBRARY'):
         env.pop(key, None)
     env.update(plan['environment'])
     env['WINEDLLPATH'] = ':'.join(plan['components'])

@@ -16,20 +16,43 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backend', choices=graphics.BACKENDS, action='append')
     parser.add_argument('--api', choices=('d3d11', 'd3d12'), action='append')
+    parser.add_argument('--execute-indirect', action='store_true', help='Verify root-CBV changes with direct and indirect draws and GPU pixel readback (D3D12 only)')
+    parser.add_argument('--vkd3d-debug', choices=('none', 'err', 'warn', 'fixme', 'info', 'trace'), default='info')
     parser.add_argument('--without-native-staging', action='store_true', help='Reproduce the old WINEDLLPATH-only launch')
     parser.add_argument('--d3d11-only', action='store_true', help='Exclude VKD3D and disable D3D12 for a D3D11-only experiment')
     parser.add_argument('--wine-dxgi', action='store_true', help='Test native VKD3D with the engine DXGI instead of bundled DXVK DXGI')
     parser.add_argument('--moltenvk', choices=('1.4.2', '1.4.1', '1.2.1'), default='1.4.2')
     parser.add_argument('--vulkan-library', type=Path, help='Compare an independently installed macOS Vulkan library')
+    parser.add_argument('--vulkan-icd', type=Path, help='Select one Vulkan driver manifest through the external Vulkan loader')
     parser.add_argument('--vkd3d-dir', type=Path, help='Use independently verified native d3d12.dll and d3d12core.dll')
-    parser.add_argument('--wine', type=Path, help='Compare an independently installed x64 Wine executable')
+    parser.add_argument('--dxgi-dll', type=Path, help='Stage the DXGI provider matched to an external D3D12 runtime')
+    parser.add_argument('--wine', type=Path, help='Compare an independently installed Wine executable')
+    parser.add_argument('--fex', action='store_true', help='Use the installed ARM64EC Wine/FEX engine in the new diagnostic prefix')
     parser.add_argument('--builtin-dllpath', type=Path, help='Compare a dedicated Wine builtin graphics overlay')
     parser.add_argument('--allow-no-transform-feedback', action='store_true', help='Opt into the local VKD3D experiment; does not implement missing stream-output support')
     parser.add_argument('--output', type=Path, default=root / 'artifacts/graphics-investigation')
     args = parser.parse_args()
+    if args.execute_indirect and args.api != ['d3d12']:
+        parser.error('--execute-indirect requires --api d3d12')
+    if args.dxgi_dll and (args.wine_dxgi or args.builtin_dllpath):
+        parser.error('--dxgi-dll cannot be combined with --wine-dxgi or --builtin-dllpath')
+    driver_files = []
+    if args.vulkan_icd:
+        if not args.vulkan_library:
+            parser.error('--vulkan-icd requires --vulkan-library pointing to the Vulkan loader')
+        manifest = args.vulkan_icd.resolve()
+        if not manifest.is_file():
+            parser.error('Missing Vulkan driver manifest: ' + str(manifest))
+        driver = Path(json.loads(manifest.read_text())['ICD']['library_path'])
+        if not driver.is_absolute():
+            driver = manifest.parent / driver
+        driver = driver.resolve()
+        if not driver.is_file():
+            parser.error('Missing Vulkan driver library: ' + str(driver))
+        driver_files = [manifest, driver]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    engine = graphics.RUNTIME_ROOT / 'containers/wine_installations/10000073'
+    engine = graphics.RUNTIME_ROOT / 'containers/wine_installations' / ('10000074' if args.fex else '10000073')
     wine, server = engine / 'bin/wine', engine / 'bin/wineserver'
     if args.wine:
         wine = args.wine.resolve()
@@ -48,6 +71,7 @@ def main():
     env['DXVK_LOG_LEVEL'] = 'info'
     env['DXVK_LOG_PATH'] = str(output)
     env.pop('BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', None)
+    fex_initialized = False
     try:
         for backend in args.backend or graphics.BACKENDS:
             plan = graphics.apply_environment(backend, env, d3d11_only=args.d3d11_only)
@@ -64,6 +88,12 @@ def main():
                         raise SystemExit('Missing external VKD3D DLL: ' + str(source))
                     plan['native'][name] = str(source)
                 plan['overrides'].append('d3d12,d3d12core=n,b')
+            if args.dxgi_dll:
+                source = args.dxgi_dll.resolve()
+                if not source.is_file():
+                    raise SystemExit('Missing external DXGI DLL: ' + str(source))
+                plan['native']['dxgi.dll'] = str(source)
+                plan['overrides'].append('dxgi=n,b')
             if args.builtin_dllpath:
                 env['WINEDLLPATH'] = str(args.builtin_dllpath.resolve())
                 plan['native'] = {}
@@ -79,9 +109,26 @@ def main():
                 if not args.vulkan_library.is_file():
                     raise SystemExit('Missing Vulkan library: ' + str(args.vulkan_library))
                 env['WINE_SONAME_LIBVULKAN'] = str(args.vulkan_library.resolve())
-            env['VKD3D_DEBUG'] = 'info'
+            if args.vulkan_icd:
+                env['VK_DRIVER_FILES'] = str(args.vulkan_icd.resolve())
+                env['VK_LOADER_DEBUG'] = 'error,warn,driver'
+            env['VKD3D_DEBUG'] = args.vkd3d_debug
             env['WINEDLLOVERRIDES'] = ';'.join(['winemenubuilder.exe=d', *plan['overrides']])
-            component_files = [wine, *map(Path, plan['native'].values())]
+            if args.fex:
+                fex = graphics.RUNTIME_ROOT / 'downloads/FEX-0826/wine'
+                if not fex.is_dir():
+                    raise SystemExit('Missing installed FEX component: ' + str(fex))
+                env['WINEDLLPATH'] = str(fex) + ':' + env['WINEDLLPATH']
+                env['WINEDLLOVERRIDES'] += ';libarm64ecfex=n,b;libwow64fex=n,b'
+                if not fex_initialized:
+                    with (output / 'fex-initialize.log').open('w') as diagnostics:
+                        for architecture, dll in (('amd64', 'libarm64ecfex.dll'), ('x86', 'libwow64fex.dll')):
+                            subprocess.run([str(wine), 'reg', 'add',
+                                'HKLM\\Software\\Microsoft\\Wow64\\' + architecture,
+                                '/ve', '/d', dll, '/f'], env=env, check=True,
+                                stdout=diagnostics, stderr=subprocess.STDOUT, timeout=60)
+                    fex_initialized = True
+            component_files = [wine, *map(Path, plan['native'].values()), *driver_files]
             if env.get('WINE_SONAME_LIBVULKAN'):
                 component_files.append(Path(env['WINE_SONAME_LIBVULKAN']))
             provenance = []
@@ -100,7 +147,7 @@ def main():
                 with (output / (label + '-wine.log')).open('w') as diagnostics:
                     try:
                         result = subprocess.run([str(wine), str(staged_binary), api,
-                            'Z:' + str(log).replace('/', '\\')], env=env,
+                            'Z:' + str(log).replace('/', '\\')] + (['indirect'] if args.execute_indirect else []), env=env,
                             stdout=diagnostics, stderr=subprocess.STDOUT, timeout=60)
                         code = result.returncode
                     except subprocess.TimeoutExpired:
@@ -109,6 +156,12 @@ def main():
                 record = {'backend': backend, 'api': api, 'exitCode': code,
                           'overrides': env['WINEDLLOVERRIDES'], 'report': report,
                           'wineDllPath': env['WINEDLLPATH'], 'components': provenance,
+                          'vulkanDriverManifest': env.get('VK_DRIVER_FILES'),
+                          'fex': args.fex,
+                          'executeIndirectPixelTest': args.execute_indirect,
+                          'vkd3dConfig': env.get('VKD3D_CONFIG'),
+                          'metalPresentMode': env.get('MVK_PRESENT_MODE'),
+                          'experimentalTexelAlignment': env.get('VKMT_ALLOW_NON_SINGLE_TEXEL_ALIGNMENT'),
                           'nativeStaging': not args.without_native_staging,
                           'experimentalNoTransformFeedback': args.allow_no_transform_feedback}
                 records.append(record)

@@ -69,7 +69,10 @@ def link_assets(source_dir, destination_dir):
         destination.symlink_to(source, target_is_directory=source.is_dir())
 link_assets(game, stage)
 backend = os.environ.get('BOM_GRAPHICS_BACKEND', 'builtin')
-if backend != 'builtin':
+if os.environ.get('BOM_EXPERIMENTAL_VKD3D_RUNTIME'):
+    plan = launcher_graphics.experimental_d3d12_plan(os.environ['BOM_EXPERIMENTAL_VKD3D_RUNTIME'])
+    launcher_graphics.stage_native(plan, stage)
+elif backend != 'builtin':
     plan = launcher_graphics.runtime_plan(backend,
         d3d11_only=os.environ.get('BOM_GRAPHICS_DISABLE_D3D12') == '1')
     launcher_graphics.stage_native(plan, stage)
@@ -82,6 +85,14 @@ if len(sys.argv) != 2 or sys.argv[1].casefold() not in entries:
     raise SystemExit("No mapped main executable selected.")
 env = dict(os.environ)
 env.pop("WINE_DLL_FILE_MAP", None)
+if env.get('BOM_METAL_COMPATIBILITY_LIBRARY'):
+    if not env.get('BOM_EXPERIMENTAL_VKD3D_RUNTIME'):
+        raise SystemExit('Metal compatibility injection requires the explicit experimental runtime.')
+    bridge = Path(env['BOM_METAL_COMPATIBILITY_LIBRARY']).resolve()
+    if not bridge.is_file():
+        raise SystemExit('Missing Metal compatibility library.')
+    env['DYLD_INSERT_LIBRARIES'] = ':'.join(filter(None, [env.get('DYLD_INSERT_LIBRARIES'), str(bridge)]))
+    print('Metal attachment compatibility:', bridge, flush=True)
 print("Licensed main image staged on verified RAM disk.", flush=True)
 if env.get("BOM_INSPECT_RVAS"):
     image_path = entries[sys.argv[1].casefold()]

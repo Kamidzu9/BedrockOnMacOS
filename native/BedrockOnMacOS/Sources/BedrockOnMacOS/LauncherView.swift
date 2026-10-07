@@ -44,8 +44,6 @@ struct LauncherView: View {
                     accountRail
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.09), lineWidth: 1))
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .ignoresSafeArea()

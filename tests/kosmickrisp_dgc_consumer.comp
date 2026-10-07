@@ -1,0 +1,30 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#ifdef ALTERNATIVE_PIPELINE
+layout(local_size_x = 2) in;
+#else
+layout(local_size_x = 1) in;
+#endif
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer CBV { uint index; uint value; };
+layout(push_constant, std430) uniform Push { CBV cbv;
+#ifdef SEQUENCE_INDEX
+uint sequence;
+#endif
+} constants;
+layout(set = 0, binding = 0, std430) buffer Result { uint value[]; } result;
+void main() {
+#ifdef ALTERNATIVE_PIPELINE
+if (gl_LocalInvocationIndex != 1) return;
+#endif
+#ifdef SEQUENCE_INDEX
+uint value=constants.sequence==constants.cbv.index?constants.cbv.value:0xdeadbeef;
+#else
+uint value=constants.cbv.value;
+#endif
+#ifdef DISPATCH_BASE
+if (any(notEqual(gl_WorkGroupID,uvec3(0)))) value=0xdeadbeef;
+#endif
+#ifdef ALTERNATIVE_PIPELINE
+value ^= 0x0000ffff;
+#endif
+result.value[constants.cbv.index] = value; }

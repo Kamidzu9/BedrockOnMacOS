@@ -51,20 +51,26 @@ struct BedrockDashboard: View {
     private var statusHeader: some View {
         HStack(spacing: 10) {
             Spacer()
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(model.running ? "MINECRAFT · IN GAME" : model.busy ? "LAUNCHER · WORKING" : model.selectedBuild == nil ? "MINECRAFT · NOT INSTALLED" : "MINECRAFT · READY")
-                    .font(.system(size: 9, weight: .heavy))
-                Text(model.status.uppercased()).font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(LauncherTheme.muted)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(model.gameStatusTitle).font(.system(size: 9, weight: .heavy))
+                        .lineLimit(1).truncationMode(.tail)
+                    if let subtitle = model.gameStatusSubtitle(at: context.date) {
+                        Text(subtitle).font(.system(size: 8, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                    }
+                }.frame(maxWidth: 260, alignment: .trailing)
             }
             Button { navigate(model.busy || model.running ? .activity : .builds) } label: {
                 Group {
-                    if model.busy { Image(systemName: "ellipsis").foregroundStyle(LauncherTheme.mint) }
-                    else { LauncherAssetImage(.minecraftBlock).padding(3) }
+                    if model.inWorld, let path = model.gameSession?.iconPath, let image = LauncherImages.load(path) {
+                        Image(nsImage: image).resizable().scaledToFill()
+                    } else { LauncherAssetImage(.minecraftBlock).padding(3) }
                 }.font(.system(size: 17, weight: .semibold))
-                    .frame(width: 28, height: 28).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 9))
+                    .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 9))
+                    .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 9))
                     .padding(5).background(.black, in: RoundedRectangle(cornerRadius: 13))
-            }.buttonStyle(RailButtonStyle()).accessibilityLabel("Installation status")
+            }.buttonStyle(RailButtonStyle()).accessibilityLabel(model.gameStatusTitle)
         }.frame(height: 38)
     }
 
@@ -102,20 +108,25 @@ struct BedrockDashboard: View {
     private var library: some View {
         DashboardFrame {
             HStack(spacing: 10) {
-                featureCard(title: "Mods", asset: .minecraftBlock,
+                featureCard(title: "Mods", asset: .minecraftBlock, background: .modsCardBackground,
                             detail: "\(model.installedPacks.count) \(model.installedPacks.count == 1 ? "mod" : "mods") installed",
                             action: "VIEW MODS", destination: .mods)
-                featureCard(title: "Worlds", asset: .worldsBlock,
+                featureCard(title: "Worlds", asset: .worldsBlock, background: .worldsCardBackground,
                             detail: "\(model.worlds.count) \(model.worlds.count == 1 ? "world" : "worlds") created",
                             action: "VIEW WORLDS", destination: .worlds)
             }
         }
     }
 
-    private func featureCard(title: String, asset: LauncherAsset, detail: String, action: String, destination: LauncherPage) -> some View {
+    private func featureCard(title: String, asset: LauncherAsset, background: LauncherAsset, detail: String, action: String, destination: LauncherPage) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                MinecraftArtwork(buildPath: model.selectedBuild?.path, violet: model.selectedBuild?.edition == "preview")
+                GeometryReader { geometry in
+                    if let image = LauncherImages.asset(background) {
+                        Image(nsImage: image).resizable().scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                    }
+                }
                 LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
                 HStack(spacing: 10) {
                     LauncherAssetImage(asset).frame(width: 32, height: 32)

@@ -1,0 +1,208 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Words { uint value[]; };
+layout(push_constant, std430) uniform Push {
+    Words stream;
+    uint64_t cbv0;
+    uint64_t cbv1;
+    Words count;
+    uint sequences;
+#ifdef DGC_EXECUTION_SET
+    uint selection;
+#endif
+#ifdef DRAW_VERTEX_BUFFER
+    uint64_t vb0;
+    uint64_t vb1;
+#endif
+#ifdef DRAW_INDEX_BINDING
+    uint64_t ib0;
+    uint64_t ib1;
+#endif
+} constants;
+#ifdef DRAW_VERTEX_BUFFER
+#define STRIDE_WORDS 12
+#define ACTION_WORD 6
+#elif defined(DRAW_INDEXED)
+#define STRIDE_WORDS 8
+#else
+#define STRIDE_WORDS 6
+#endif
+#ifdef DRAW_INDEX_BINDING
+#undef STRIDE_WORDS
+#undef ACTION_WORD
+#ifdef DRAW_VERTEX_BUFFER
+#define STRIDE_WORDS 16
+#define ACTION_WORD 10
+#else
+#define STRIDE_WORDS 12
+#define ACTION_WORD 6
+#endif
+#endif
+#ifndef ACTION_WORD
+#define ACTION_WORD 2
+#endif
+#ifdef DGC_EXECUTION_SET
+#undef STRIDE_WORDS
+#ifdef DRAW_INDEX_BINDING
+#ifdef DRAW_VERTEX_BUFFER
+#define STRIDE_WORDS 18
+#else
+#define STRIDE_WORDS 14
+#endif
+#elif defined(DRAW_VERTEX_BUFFER)
+#define STRIDE_WORDS 14
+#elif defined(DRAW_INDEXED)
+#define STRIDE_WORDS 10
+#else
+#define STRIDE_WORDS 8
+#endif
+#endif
+void main() {
+    constants.stream.value[0] = uint(constants.cbv0);
+    constants.stream.value[1] = uint(constants.cbv0 >> 32);
+    constants.stream.value[STRIDE_WORDS] = uint(constants.cbv1);
+    constants.stream.value[STRIDE_WORDS+1] = uint(constants.cbv1 >> 32);
+    for (uint i = 0; i < 2; i++) {
+        #ifdef DRAW
+        constants.stream.value[i * STRIDE_WORDS + ACTION_WORD] = 6;
+#else
+        constants.stream.value[i * STRIDE_WORDS + ACTION_WORD] = 1;
+#endif
+        constants.stream.value[i * STRIDE_WORDS + ACTION_WORD + 1] = 1;
+        #ifdef DRAW
+        constants.stream.value[i * STRIDE_WORDS + ACTION_WORD + 2] = 0;
+#else
+        constants.stream.value[i * STRIDE_WORDS + ACTION_WORD + 2] = 1;
+#endif
+        constants.stream.value[i * STRIDE_WORDS + ACTION_WORD + 3] = 0;
+#ifdef DRAW_INDEXED
+        constants.stream.value[i * STRIDE_WORDS + ACTION_WORD + 4] = 0;
+#endif
+    }
+#ifdef DRAW_VERTEX_BUFFER
+    vec2 positions[6]=vec2[](vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(-1,1),vec2(1,-1),vec2(1,1));
+    for (uint i=0;i<2;i++) {
+        uint64_t address=i==0?constants.vb0:constants.vb1;
+        uint stride=i==0?16:24;
+        constants.stream.value[i*STRIDE_WORDS+2]=uint(address);
+        constants.stream.value[i*STRIDE_WORDS+3]=uint(address>>32);
+        constants.stream.value[i*STRIDE_WORDS+4]=
+#ifndef DRAW_INDEX_BINDING
+(i==0 && constants.sequences==5)?0:6*stride
+#else
+(constants.sequences==6?8:6)*stride
+#endif
+;
+        constants.stream.value[i*STRIDE_WORDS+5]=
+#ifndef DRAW_INDEX_BINDING
+(i==0 && constants.sequences==4)?0:stride
+#else
+stride
+#endif
+;
+        Words vb=Words(address);
+        for (uint v=0;v<6;v++) {
+            vb.value[(v
+#ifdef DRAW_INDEX_BINDING
++ (constants.sequences==6?2:0)
+#endif
+)*stride/4+2]=floatBitsToUint(positions[v].x);
+            vb.value[(v
+#ifdef DRAW_INDEX_BINDING
++ (constants.sequences==6?2:0)
+#endif
+)*stride/4+3]=floatBitsToUint(positions[v].y);
+        }
+    }
+#endif
+#ifdef DRAW_INDEX_BINDING
+    for (uint i=0;i<2;i++) {
+        uint64_t address=i==0?constants.ib0+
+#ifdef UINT8_INDEX_MODE
+            1
+#else
+            2
+#endif
+            :constants.ib1;
+        uint word=i*STRIDE_WORDS+ACTION_WORD-4;
+        constants.stream.value[word]=uint(address);
+        constants.stream.value[word+1]=uint(address>>32);
+        constants.stream.value[word+2]=(i==0 && constants.sequences==4)?0:(i==0?
+#ifdef UINT8_INDEX_MODE
+            7
+#else
+            14
+#endif
+            :28);
+#ifdef DXGI_INDEX_MODE
+        constants.stream.value[word+3]=i==0?57:42;
+#else
+        constants.stream.value[word+3]=i==0?
+#ifdef UINT8_INDEX_MODE
+            1000265000u
+#else
+            0u
+#endif
+            :1u;
+#endif
+        constants.stream.value[i*STRIDE_WORDS+ACTION_WORD+2]=1;
+        constants.stream.value[i*STRIDE_WORDS+ACTION_WORD+3]=uint(constants.sequences==6?2:-2);
+        constants.stream.value[i*STRIDE_WORDS+ACTION_WORD+4]=3;
+        if (i==0) {
+            Words vb=Words(constants.ib0);
+            vb.value[0]=0xdeadbeef;
+            uint bias=constants.sequences==6?0:2;
+#ifdef UINT8_INDEX_MODE
+            vb.value[0]=0xbeef|(bias<<16)|((bias+1)<<24);
+            vb.value[1]=(bias+2)|((bias+3)<<8)|((bias+4)<<16)|((bias+5)<<24);
+#else
+            for (uint pair=0;pair<3;pair++) vb.value[1+pair]=(bias+pair*2)|((bias+1+pair*2)<<16);
+#endif
+            if (constants.sequences==7) {
+#ifdef UINT8_INDEX_MODE
+                vb.value[0]=0x0202beef;
+                vb.value[1]=0x02020202;
+#else
+                for (uint pair=0;pair<3;pair++) vb.value[1+pair]=0x00020002;
+#endif
+            }
+        } else {
+            Words vb=Words(constants.ib1);
+            vb.value[0]=0xdeadbeef;
+            for (uint j=0;j<6;j++) vb.value[1+j]=(constants.sequences==6?0:2)+j;
+        }
+        if (i==0 && constants.sequences==4) constants.stream.value[i*STRIDE_WORDS+ACTION_WORD+3]=0;
+        if (i==0 && constants.sequences==5) {
+            constants.stream.value[word+2]=
+#ifdef UINT8_INDEX_MODE
+            1
+#else
+            2
+#endif
+            ;
+            Words vb=Words(constants.ib0);
+            vb.value[0]=2u<<
+#ifdef UINT8_INDEX_MODE
+            8
+#else
+            16
+#endif
+            ;
+            constants.stream.value[i*STRIDE_WORDS+ACTION_WORD+2]=0;
+            constants.stream.value[i*STRIDE_WORDS+ACTION_WORD+3]=0;
+        }
+    }
+#endif
+    constants.count.value[0] = constants.sequences;
+#ifdef DGC_EXECUTION_SET
+    for (uint sequence=0;sequence<2;sequence++) {
+        for (uint word=STRIDE_WORDS-2;word>0;word--)
+            constants.stream.value[sequence*STRIDE_WORDS+word+1] = constants.stream.value[sequence*STRIDE_WORDS+word-1];
+        constants.stream.value[sequence*STRIDE_WORDS+1]=0;
+    }
+    constants.stream.value[0] = (constants.selection & 1) == 0 ? 3 : 0;
+    constants.stream.value[STRIDE_WORDS] = (constants.selection & 1) == 0 ? 0 : 3;
+#endif
+}

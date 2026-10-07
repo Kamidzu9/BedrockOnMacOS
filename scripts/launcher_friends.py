@@ -12,6 +12,7 @@ import urllib.request
 import launcher_accounts as accounts
 import launcher_xbox as xbox
 from launcher_pictures import NoRedirects, image_url
+from launcher_game_session import rich_activity
 
 # Windows Release/Preview IDs from licensed MicrosoftGame.Config files.
 # Mobile/Switch/PlayStation: gophertunnel's platform authentication configs:
@@ -80,7 +81,7 @@ def all_friends(payload):
 
 def friends(profile, opener=None):
     identifier = accounts.resolve(profile)
-    result = {'accountID': identifier, 'state': 'offline', 'friends': [], 'total': 0, 'selfState': None,
+    result = {'accountID': identifier, 'state': 'offline', 'friends': [], 'total': 0, 'selfState': None, 'selfActivity': None,
               'message': 'Select a signed-in Xbox account to see friends.'}
     if identifier is None:
         return result
@@ -90,6 +91,7 @@ def friends(profile, opener=None):
     payload = xbox.preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
     if not isinstance(payload, dict):
         return result
+    client = None
     try:
         token, uhs, xuid = (payload.get(key) for key in ('xbl_token', 'xbl_uhs', 'xbl_xuid'))
         if (not all(isinstance(value, str) and value and '\n' not in value and '\r' not in value for value in (token, uhs, xuid))
@@ -118,18 +120,6 @@ def friends(profile, opener=None):
         result['total'] = len(result['friends'])
         result['state'] = 'ready'
         result['message'] = 'Xbox friends update automatically.'
-        try:
-            own = urllib.request.Request('https://userpresence.xboxlive.com/users/me', headers={
-                'Authorization': 'XBL3.0 x=' + uhs + ';' + token, 'x-xbl-contract-version': '3',
-                'Accept': 'application/json', 'Accept-Language': 'en-US'})
-            with client.open(own, timeout=8) as response:
-                raw = response.read(65537)
-            if len(raw) <= 65536:
-                state = json.loads(raw).get('state')
-                if state in ('Online', 'Away', 'Offline'):
-                    result['selfState'] = state
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass
     except urllib.error.HTTPError as error:
         result['reason'] = 'http-' + str(error.code)
         if error.code == 403:
@@ -138,4 +128,21 @@ def friends(profile, opener=None):
             result['message'] = 'Xbox asked us to wait. Friends will refresh automatically.'
     except (OSError, ValueError, TypeError, AttributeError) as error:
         result['reason'] = type(error).__name__
+    if client is None:
+        return result
+    # Reading the owner's activity must not depend on friends privacy settings.
+    try:
+        own = urllib.request.Request('https://userpresence.xboxlive.com/users/me?level=all', headers={
+            'Authorization': 'XBL3.0 x=' + uhs + ';' + token, 'x-xbl-contract-version': '3',
+            'Accept': 'application/json', 'Accept-Language': 'en-US'})
+        with client.open(own, timeout=8) as response:
+            raw = response.read(65537)
+        if len(raw) <= 65536:
+            own_payload = json.loads(raw)
+            state = str(own_payload.get('state', '')).capitalize()
+            if state in ('Online', 'Away', 'Offline'):
+                result['selfState'] = state
+            result['selfActivity'] = rich_activity(own_payload)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
     return result

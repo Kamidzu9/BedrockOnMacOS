@@ -35,6 +35,20 @@ struct SavedWorld: Codable, Identifiable {
     let modified: Double
     var edition: String? = nil
 }
+struct GameSessionStatus: Codable {
+    let running: Bool
+    let inGame: Bool
+    let label: String
+    let detail: String?
+    let startedAt: Double?
+    let iconPath: String?
+    let inspectionAvailable: Bool?
+}
+struct RichGameActivity: Codable {
+    let label: String
+    let detail: String?
+    let titleID: Int
+}
 struct XboxAccount: Codable {
     let linked: Bool
     let gamertag: String?
@@ -64,6 +78,7 @@ struct XboxEvent: Decodable {
 struct BackendStatus: Codable {
     let installed: [InstalledBuild]
     let running: Bool
+    let gameSession: GameSessionStatus
     let graphics: VideoSettings
     let graphicsBackend: String
     let graphicsBackends: [GraphicsBackend]
@@ -110,6 +125,7 @@ struct FriendsStatus: Decodable {
     let message: String
     let total: Int
     let selfState: String?
+    let selfActivity: RichGameActivity?
 }
 struct LaunchCheck: Decodable {
     let ready: Bool
@@ -189,6 +205,33 @@ final class LauncherModel: ObservableObject {
     var supportedRuntime: Bool { engine == "gamehub-x64" }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
     @Published var running = false
+    @Published private(set) var gameSession: GameSessionStatus?
+    @Published private var richGameActivity: RichGameActivity?
+    @Published private var remoteGameStarted: Date?
+    private var richActivityUpdated = Date.distantPast
+    private var localWorldEnded = Date.distantPast
+
+    private var currentRichActivity: RichGameActivity? {
+        let title = selectedBuild?.edition == "preview" ? 0x717D695F : 0x35760C07
+        guard running, let activity = richGameActivity, activity.titleID == title,
+              Date().timeIntervalSince(richActivityUpdated) < 45, richActivityUpdated > localWorldEnded else { return nil }
+        return activity
+    }
+    var inWorld: Bool { running && (gameSession?.inGame == true || currentRichActivity != nil) }
+    var gameStatusTitle: String {
+        guard inWorld else { return "Minecraft" }
+        if gameSession?.label == "Singleplayer" { return "Singleplayer · IN-GAME" }
+        return (currentRichActivity?.label ?? gameSession?.label ?? "Minecraft") + " · IN-GAME"
+    }
+    func gameStatusSubtitle(at date: Date) -> String? {
+        guard inWorld else { return nil }
+        let started = gameSession?.inGame == true ? gameSession?.startedAt.map(Date.init(timeIntervalSince1970:)) : remoteGameStarted
+        guard let started else { return nil }
+        let minutes = max(0, Int(date.timeIntervalSince(started) / 60))
+        let elapsed = minutes >= 60 ? "\(minutes / 60)H \(minutes % 60)MIN" : minutes == 0 ? "<1MIN" : "\(minutes)MIN"
+        let detail = currentRichActivity?.detail ?? gameSession?.detail
+        return detail.map { elapsed + " · " + $0.uppercased() } ?? elapsed
+    }
     @Published var busy = false
     @Published var loadingCatalogue = false
     @Published var status = "Checking installation…"
@@ -296,6 +339,7 @@ final class LauncherModel: ObservableObject {
             effectiveAccountID = result.effectiveAccount
             let context = selectedProfileID + ":" + (effectiveAccountID ?? "offline")
             if context != friendsContext {
+                richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
                 friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = effectiveAccountID == nil ? "offline" : "loading"
                 friendsMessage = effectiveAccountID == nil ? "Select a signed-in Xbox account to see friends." : "Loading Xbox friends…"
                 friendsUpdated = .distantPast
@@ -307,6 +351,7 @@ final class LauncherModel: ObservableObject {
             skinPath = result.skinPath
             installed = result.installed
             running = result.running
+            updateGameSession(result.gameSession)
             videoAvailable = result.graphics.available
             vsync = result.graphics.vsync ?? true
             fps = result.graphics.fps ?? 0
@@ -341,8 +386,19 @@ final class LauncherModel: ObservableObject {
             worlds = snapshot.worlds
             worldActivity = snapshot.worldActivity
             installedPacks = snapshot.packs
+            updateGameSession(snapshot.gameSession)
         } catch {
             // Retain the last snapshot across a transient read failure during play.
+        }
+    }
+
+    private func updateGameSession(_ next: GameSessionStatus) {
+        if next.running && next.inspectionAvailable == false { running = true; return }
+        if gameSession?.inGame == true && !next.inGame { localWorldEnded = Date() }
+        gameSession = next
+        running = next.running
+        if !next.running {
+            richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
         }
     }
 
@@ -364,6 +420,7 @@ final class LauncherModel: ObservableObject {
         guard !preview, !friendsLoading, supportedRuntime else { return }
         let profile = selectedProfileID, account = effectiveAccountID
         guard account != nil else {
+            richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
             friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = "offline"
             friendsMessage = "Select a signed-in Xbox account to see friends."
             return
@@ -377,10 +434,19 @@ final class LauncherModel: ObservableObject {
             guard profile == selectedProfileID, account == effectiveAccountID, result.accountID == account else { return }
             friends = result.friends; totalFriends = result.total; friendsState = result.state; friendsMessage = result.message
             xboxPresenceState = result.selfState
+            if running, let activity = result.selfActivity {
+                if richGameActivity?.label != activity.label || richGameActivity?.titleID != activity.titleID {
+                    remoteGameStarted = Date()
+                }
+                richGameActivity = activity; richActivityUpdated = Date()
+            } else {
+                richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
+            }
             friendsUpdated = Date()
         } catch {
             guard profile == selectedProfileID, account == effectiveAccountID else { return }
             friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = "unavailable"
+            richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
             friendsMessage = "Xbox friends could not be loaded. Retrying automatically."
             friendsUpdated = Date()
         }
@@ -593,6 +659,7 @@ final class LauncherModel: ObservableObject {
     func switchProfile(_ identifier: String) {
         guard canOperate, profiles.contains(where: { $0.id == identifier }) else { return }
         selectedProfileID = identifier
+        gameSession = nil; richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast; localWorldEnded = .distantPast
         worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil; videoAvailable = false
         xbox = XboxAccount(linked: false, gamertag: nil, prepared: false); xboxMessage = ""
         effectiveAccountID = nil
@@ -603,6 +670,7 @@ final class LauncherModel: ObservableObject {
     func switchRuntime(_ identifier: String) {
         guard canOperate, identifier == "gamehub-x64", engine != identifier else { return }
         engine = identifier
+        gameSession = nil; richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast; localWorldEnded = .distantPast
         worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil; videoAvailable = false
         status = "Checking runtime…"
         Task { await refresh() }

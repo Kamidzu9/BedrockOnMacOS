@@ -7,12 +7,61 @@
 #include <d3d12.h>
 #include <stdio.h>
 #include <string.h>
+#include "graphics_indirect_probe.h"
+
+static int execute_indirect_test, render_success;
 
 typedef HRESULT (WINAPI *create_factory_fn)(REFIID, void **);
 typedef HRESULT (WINAPI *create_d3d11_fn)(IDXGIAdapter *, D3D_DRIVER_TYPE, HMODULE,
     UINT, const D3D_FEATURE_LEVEL *, UINT, UINT, ID3D11Device **,
     D3D_FEATURE_LEVEL *, ID3D11DeviceContext **);
 typedef HRESULT (WINAPI *create_d3d12_fn)(IUnknown *, D3D_FEATURE_LEVEL, REFIID, void **);
+typedef HRESULT (WINAPI *serialize_root_fn)(const D3D12_ROOT_SIGNATURE_DESC *,
+    D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
+
+/* Signature creation is a prerequisite, not an ExecuteIndirect rendering test. */
+static void probe_root_cbv(ID3D12Device *device, HMODULE module) {
+    serialize_root_fn serialize = (serialize_root_fn)GetProcAddress(module, "D3D12SerializeRootSignature");
+    D3D12_ROOT_PARAMETER parameter = {0};
+    parameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    parameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    D3D12_ROOT_SIGNATURE_DESC root_desc = {0};
+    root_desc.NumParameters = 1;
+    root_desc.pParameters = &parameter;
+    root_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    ID3DBlob *blob = NULL, *error = NULL;
+    ID3D12RootSignature *root = NULL;
+    ID3D12CommandSignature *signature = NULL;
+    HRESULT hr = serialize ? serialize(&root_desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error) : E_NOINTERFACE;
+    if (error) ID3D10Blob_Release(error);
+    if (SUCCEEDED(hr)) {
+        hr = ID3D12Device_CreateRootSignature(device, 0, ID3D10Blob_GetBufferPointer(blob),
+            ID3D10Blob_GetBufferSize(blob), &IID_ID3D12RootSignature, (void **)&root);
+    }
+    if (blob) ID3D10Blob_Release(blob);
+    printf("INDIRECT root_signature hr=0x%08lx\n", (unsigned long)hr);
+    if (SUCCEEDED(hr)) {
+        D3D12_INDIRECT_ARGUMENT_DESC arguments[2] = {0};
+        arguments[0].Type = D3D12_INDIRECT_ARGUMENT_TYPE_CONSTANT_BUFFER_VIEW;
+        arguments[0].ConstantBufferView.RootParameterIndex = 0;
+        arguments[1].Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+        D3D12_COMMAND_SIGNATURE_DESC desc = {0};
+        desc.ByteStride = sizeof(D3D12_GPU_VIRTUAL_ADDRESS) + sizeof(D3D12_DRAW_ARGUMENTS);
+        desc.NumArgumentDescs = 2;
+        desc.pArgumentDescs = arguments;
+        hr = ID3D12Device_CreateCommandSignature(device, &desc, root,
+            &IID_ID3D12CommandSignature, (void **)&signature);
+        printf("INDIRECT root_cbv_draw_signature hr=0x%08lx\n", (unsigned long)hr);
+        if (SUCCEEDED(hr) && execute_indirect_test) {
+            int direct_ok = probe_indirect_pixels(device, root, signature, 0);
+            int indirect_ok = probe_indirect_pixels(device, root, signature, 1);
+            render_success = direct_ok && indirect_ok;
+        }
+    }
+    printf("BEDROCK_ROOT_CBV_SIGNATURE %s\n", SUCCEEDED(hr) ? "supported" : "unsupported");
+    if (signature) ID3D12CommandSignature_Release(signature);
+    if (root) ID3D12RootSignature_Release(root);
+}
 
 static HMODULE load(const char *name) {
     HMODULE module = LoadLibraryA(name);
@@ -29,7 +78,8 @@ static HMODULE load(const char *name) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 || (strcmp(argv[1], "d3d11") && strcmp(argv[1], "d3d12"))) return 2;
+    if ((argc != 3 && argc != 4) || (strcmp(argv[1], "d3d11") && strcmp(argv[1], "d3d12"))) return 2;
+    execute_indirect_test = argc == 4 && !strcmp(argv[3], "indirect");
     if (!freopen(argv[2], "w", stdout)) return 2;
     setvbuf(stdout, NULL, _IONBF, 0);
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -76,6 +126,7 @@ int main(int argc, char **argv) {
             ID3D12Device *device = NULL;
             hr = create ? create((IUnknown *)adapter, levels[i], &IID_ID3D12Device, (void **)&device) : E_NOINTERFACE;
             printf("DEVICE d3d12 requested=0x%x hr=0x%08lx\n", levels[i], (unsigned long)hr);
+            if (device && levels[i] == D3D_FEATURE_LEVEL_12_1) probe_root_cbv(device, module);
             if (device) ID3D12Device_Release(device);
         }
         if (SUCCEEDED(hr)) success = 1;
@@ -86,5 +137,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "d3d12"))
         printf("BEDROCK_D3D12_12_1 %s\n", bedrock_level ? "supported" : "unsupported");
     printf("RESULT %s\n", success ? "device-created" : "no-device");
-    return success ? 0 : 1;
+    if (execute_indirect_test)
+        printf("BEDROCK_INDIRECT_RENDER %s\n", render_success ? "passed" : "failed");
+    return success && (!execute_indirect_test || render_success) ? 0 : 1;
 }

@@ -1,0 +1,1256 @@
+diff --git a/src/kosmickrisp/libkk/kk_draws.cl b/src/kosmickrisp/libkk/kk_draws.cl
+index af5b362..4f9128c 100644
+--- a/src/kosmickrisp/libkk/kk_draws.cl
++++ b/src/kosmickrisp/libkk/kk_draws.cl
+@@ -8,6 +8,73 @@
+ 
+ #include "poly/cl/restart.h"
+ 
++KERNEL(32)
++libkk_generate_sequences(global uint32_t *out,
++                         constant uint32_t *stream,
++                         constant uint32_t *root,
++                         constant uint32_t *tokens,
++                         constant uint32_t *vertices, uint32_t vertex_count,
++                         constant uint32_t *count,
++                         uint32_t maximum, uint32_t output_stride_el,
++                         uint32_t input_stride_el, uint32_t root_size_el,
++                         uint32_t push_offset_el, uint32_t token_count,
++                         uint32_t command_offset_el, uint32_t command_size_el,
++                         uint32_t index_offset_el, uint32_t dx_index_mode,
++                         uint32_t index_root_offset_el,
++                         uint32_t execution_set_offset_el, uint32_t pipeline_index)
++{
++   uint32_t sequence = cl_global_id.x;
++   if (sequence >= maximum)
++      return;
++   bool enabled = !count || sequence < min(*count, maximum);
++   global uint32_t *sequence_out = out + sequence * output_stride_el;
++   constant uint32_t *sequence_in = stream + sequence * input_stride_el;
++   if (execution_set_offset_el != UINT32_MAX)
++      enabled = enabled && sequence_in[execution_set_offset_el] == pipeline_index;
++   for (uint32_t i = 0; i < root_size_el; i++)
++      sequence_out[i] = root[i];
++   for (uint32_t t = 0; t < token_count; t++) {
++      uint32_t src = tokens[t * 4 + 0];
++      uint32_t dst = tokens[t * 4 + 1];
++      uint32_t size = tokens[t * 4 + 2];
++      bool index = tokens[t * 4 + 3];
++      for (uint32_t i = 0; i < size; i++)
++         sequence_out[push_offset_el + dst + i] =
++            index ? sequence : (enabled ? sequence_in[src + i] : 0);
++   }
++   for (uint32_t v = 0; v < vertex_count; v++) {
++      constant uint32_t *data = vertices + v * 8;
++      uint32_t src = data[0];
++      uint64_t address = enabled ? ((uint64_t)sequence_in[src + 1] << 32) | sequence_in[src] : 0;
++      uint32_t size = enabled ? sequence_in[src + 2] : 0;
++      uint32_t stride = enabled ? sequence_in[src + 3] : 0;
++      uint32_t offset = data[4], element_size = data[5];
++      bool valid = offset <= size && element_size <= size - offset;
++      uint64_t base = valid ? address + offset : 0;
++      uint32_t clamp = valid ? (stride ? (size - offset - element_size) / stride : UINT32_MAX) : 0;
++      sequence_out[data[1]] = stride;
++      sequence_out[data[2]] = (uint32_t)base;
++      sequence_out[data[2] + 1] = (uint32_t)(base >> 32);
++      sequence_out[data[3]] = clamp;
++   }
++   for (uint32_t i = 0; i < command_size_el; i++)
++      sequence_out[root_size_el + i] =
++         enabled ? sequence_in[command_offset_el + i] : 0;
++   if (index_offset_el != UINT32_MAX) {
++      uint32_t type = enabled ? sequence_in[index_offset_el + 3] : 0;
++      uint32_t width = dx_index_mode ? (type == 42 ? 4 : type == 57 ? 2 : 0)
++                                    : (type == 0 ? 2 : type == 1 ? 4 : type == 1000265000 ? 1 : 0);
++      for (uint32_t i = 0; i < 3; i++)
++         sequence_out[index_root_offset_el + i] = enabled ? sequence_in[index_offset_el + i] : 0;
++      sequence_out[index_root_offset_el + 3] = width;
++      sequence_out[index_root_offset_el + 4] = enabled ? sequence_in[command_offset_el + 2] : 0;
++      sequence_out[index_root_offset_el + 5] = enabled ? sequence_in[command_offset_el + 3] : 0;
++      sequence_out[index_root_offset_el + 6] = 1;
++      sequence_out[root_size_el + 2] = 0;
++      sequence_out[root_size_el + 3] = enabled ? sequence_in[command_offset_el + 4] : 0;
++   }
++}
++
+ /*
+  * To implement drawIndirectCount generically, we dispatch a kernel to
+  * clone-and-patch the indirect buffer, predicating out draws as appropriate.
+diff --git a/src/kosmickrisp/vulkan/kk_buffer_view.c b/src/kosmickrisp/vulkan/kk_buffer_view.c
+index 3a0aa03..a49b908 100644
+--- a/src/kosmickrisp/vulkan/kk_buffer_view.c
++++ b/src/kosmickrisp/vulkan/kk_buffer_view.c
+@@ -66,6 +66,14 @@ kk_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInfo,
+    enum pipe_format p_format = vk_format_to_pipe_format(view->vk.format);
+    const struct kk_va_format *supported_format = kk_get_va_format(p_format);
+ 
++   struct kk_buffer *buffer =
++      container_of(view->vk.buffer, struct kk_buffer, vk);
++   uint64_t offset_B = kk_buffer_mtl_offset(buffer, view->vk.offset);
++   uint64_t aligned_offset_B = offset_B & ~(uint64_t)(KK_MIN_TEXEL_BUFFER_ALIGNMENT - 1);
++   uint32_t texel_size_B = vk_format_get_blocksize(view->vk.format);
++   view->texel_offset_el = (offset_B - aligned_offset_B) / texel_size_B;
++   assert((offset_B - aligned_offset_B) % texel_size_B == 0);
++
+    /* If we reached here, we support reading at least */
+    enum mtl_texture_usage usage = MTL_TEXTURE_USAGE_SHADER_READ;
+    if (supported_format->texel_buffer.write)
+@@ -77,7 +85,7 @@ kk_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInfo,
+       usage |= MTL_TEXTURE_USAGE_SHADER_ATOMIC;
+ 
+    struct kk_image_layout layout = {
+-      .width_px = view->vk.elements,
++      .width_px = view->vk.elements + view->texel_offset_el,
+       .height_px = 1u,
+       .depth_px = 1u,
+       .layers = 1u,
+@@ -95,13 +103,10 @@ kk_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInfo,
+             .blue = supported_format->unswizzle.blue,
+             .alpha = supported_format->unswizzle.alpha,
+          },
+-      .linear_stride_B = view->vk.range,
++      .linear_stride_B = view->vk.range + offset_B - aligned_offset_B,
+    };
+-   struct kk_buffer *buffer =
+-      container_of(view->vk.buffer, struct kk_buffer, vk);
+    view->mtl_texel_buffer_handle = mtl_new_texture_with_descriptor_linear(
+-      buffer->metal.handle, &layout,
+-      kk_buffer_mtl_offset(buffer, view->vk.offset));
++      buffer->metal.handle, &layout, aligned_offset_B);
+    if (!view->mtl_texel_buffer_handle) {
+       vk_buffer_view_destroy(&dev->vk, pAllocator, &view->vk);
+       return vk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+diff --git a/src/kosmickrisp/vulkan/kk_buffer_view.h b/src/kosmickrisp/vulkan/kk_buffer_view.h
+index 8a995ea..fd75442 100644
+--- a/src/kosmickrisp/vulkan/kk_buffer_view.h
++++ b/src/kosmickrisp/vulkan/kk_buffer_view.h
+@@ -23,6 +23,7 @@ struct kk_buffer_view {
+    struct vk_buffer_view vk;
+    mtl_texture *mtl_texel_buffer_handle;
+    uint64_t texel_buffer_gpu_id;
++   uint32_t texel_offset_el;
+ };
+ 
+ VK_DEFINE_NONDISP_HANDLE_CASTS(kk_buffer_view, vk.base, VkBufferView,
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_buffer.h b/src/kosmickrisp/vulkan/kk_cmd_buffer.h
+index 46dfa33..bd7ef13 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_buffer.h
++++ b/src/kosmickrisp/vulkan/kk_cmd_buffer.h
+@@ -49,6 +49,16 @@ struct kk_root_descriptor_table {
+       } cs;
+    };
+ 
++   struct {
++      uint64_t address;
++      uint32_t size_B;
++      uint32_t element_size_B;
++      uint32_t first_index;
++      int32_t base_vertex;
++      uint32_t enabled;
++      uint32_t pad;
++   } generated_index;
++
+    /* Client push constants */
+    uint8_t push[KK_MAX_PUSH_SIZE];
+ 
+@@ -249,6 +259,7 @@ struct kk_cmd_buffer {
+       /* Address of the binding 0 for when compute dispatches modify it.
+        * We are trying to be nice to ourselves. */
+       uint64_t root_addr;
++      uint64_t generated_root_addr;
+       /* Only tracks graphics shaders since compute is always bound for now. */
+       uint32_t dirty_shaders;
+    } state;
+@@ -304,7 +315,13 @@ mtl_render_encoder *cs_get_render(struct kk_cmd_buffer *cmd);
+ mtl_compute_encoder *cs_get_compute(struct kk_cmd_buffer *cmd);
+ void cs_end(struct kk_cmd_buffer *cmd);
+ void kk_cmd_bind_root_to_argument_table(struct kk_cmd_buffer *cmd,
+-                                        uint64_t addr);
++                                       uint64_t addr);
++
++uint64_t kk_prepare_generated_graphics_root(struct kk_cmd_buffer *cmd);
++uint64_t kk_prepare_generated_compute_root(struct kk_cmd_buffer *cmd);
++uint32_t kk_calculate_vbo_clamp(uint64_t vbuf, uint64_t sink, enum pipe_format format,
++                               uint32_t size_B, uint32_t stride_B, uint32_t offset_B,
++                               uint64_t *vbuf_out);
+ 
+ static void
+ kk_cmd_buffer_dirty_all_gfx(struct kk_cmd_buffer *cmd)
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_dispatch.c b/src/kosmickrisp/vulkan/kk_cmd_dispatch.c
+index 4df22e7..fd6258f 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_dispatch.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_dispatch.c
+@@ -31,12 +31,24 @@ kk_flush_compute_state(struct kk_cmd_buffer *cmd)
+       kk_upload_descriptor_root(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
+ 
+    if (desc->root.addr)
+-      kk_cmd_bind_root_to_argument_table(cmd, desc->root.addr);
++      kk_cmd_bind_root_to_argument_table(cmd, cmd->state.generated_root_addr
++         ? cmd->state.generated_root_addr : desc->root.addr);
+ 
+    mtl_compute_set_pipeline_state(
+       encoder, cmd->state.shaders[MESA_SHADER_COMPUTE]->pipeline.cs);
+ }
+ 
++uint64_t
++kk_prepare_generated_compute_root(struct kk_cmd_buffer *cmd)
++{
++   struct kk_descriptor_state *desc = &cmd->state.cs.descriptors;
++   if (desc->push_dirty)
++      kk_cmd_buffer_flush_push_descriptors(cmd, desc);
++   if (desc->root_dirty)
++      kk_upload_descriptor_root(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
++   return desc->root.addr;
++}
++
+ static void
+ kk_predicate_compute(struct kk_cmd_buffer *cmd, uint64_t indirect_addr_out,
+                      uint64_t indirect_addr_in)
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_draw.c b/src/kosmickrisp/vulkan/kk_cmd_draw.c
+index 8f627aa..8728fc0 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_draw.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_draw.c
+@@ -808,7 +808,7 @@ kk_flush_vp_state(struct kk_cmd_buffer *cmd)
+    mtl_set_viewports(encoder, viewports, count);
+ }
+ 
+-static inline uint32_t
++uint32_t
+ kk_calculate_vbo_clamp(uint64_t vbuf, uint64_t sink, enum pipe_format format,
+                        uint32_t size_B, uint32_t stride_B, uint32_t offset_B,
+                        uint64_t *vbuf_out)
+@@ -1256,15 +1256,11 @@ kk_upload_tess_params(struct kk_cmd_buffer *cmd, struct poly_tess_params *out,
+ }
+ 
+ static void
+-kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
++kk_update_graphics_root(struct kk_cmd_buffer *cmd)
+ {
+-   struct kk_device *dev = kk_cmd_buffer_device(cmd);
+-   struct kk_physical_device *pdev = kk_device_physical(dev);
+-
+    struct kk_graphics_state *gfx = &cmd->state.gfx;
+    struct kk_descriptor_state *desc = &gfx->descriptors;
+    struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
+-   mtl_render_encoder *enc = cs_get_render(cmd);
+ 
+    if (IS_DIRTY(VI_BINDING_STRIDES)) {
+       u_foreach_bit(ndx, dyn->vi->bindings_valid) {
+@@ -1273,6 +1269,101 @@ kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
+       desc->root_dirty = true;
+    }
+ 
++   if (IS_DIRTY(VP_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE)) {
++      desc->root.draw.clip_z_coeff =
++         dyn->vp.depth_clip_negative_one_to_one ? 0.5f : 0.0f;
++      desc->root_dirty = true;
++   }
++
++   if (IS_DIRTY(RS_DEPTH_CLAMP_ENABLE) || IS_DIRTY(RS_DEPTH_CLIP_ENABLE) ||
++       IS_DIRTY(VP_VIEWPORT_COUNT) || IS_DIRTY(VP_VIEWPORTS)) {
++      /* Mapping of Vulkan clamp/clip combinations to Metal:
++       * - Clamp Off, Clip Off:
++       *     Use Metal's clamp mode with the viewport depth range set to [0, 1],
++       *     effectively disabling both clip and clamp. Emulate the viewport Z
++       *     transform in the vertex shader.
++       * - Clamp Off, Clip On:
++       *     Exact match to Metal's clip mode.
++       * - Clamp On, Clip Off:
++       *     Exact match to Metal's clamp mode.
++       * - Clamp On, Clip On:
++       *     Use Metal's clip mode, and emulate clamp in the fragment shader.
++       */
++      bool clamp = dyn->rs.depth_clamp_enable;
++      bool clip = vk_rasterization_state_depth_clip_enable(&dyn->rs);
++
++      desc->root.draw.emulate_depth_clamp = clamp && clip;
++      desc->root.draw.emulate_viewport_z = !clamp && !clip;
++      if (desc->root.draw.emulate_depth_clamp ||
++          desc->root.draw.emulate_viewport_z) {
++         /* Ensure viewport depth ranges are up to date now, since we are
++          * dirtying root anyway. */
++         for (uint32_t i = 0; i < dyn->vp.viewport_count; i++) {
++            const VkViewport *vp = &dyn->vp.viewports[i];
++
++            /* These are mutually exclusive. Clamp expects the actual minimum
++             * and maximum values, viewport transform supports inverted depth */
++            if (desc->root.draw.emulate_depth_clamp) {
++               desc->root.draw.viewport_z_range[i * 2] =
++                  MIN2(vp->minDepth, vp->maxDepth);
++               desc->root.draw.viewport_z_range[i * 2 + 1] =
++                  MAX2(vp->minDepth, vp->maxDepth);
++            } else {
++               desc->root.draw.viewport_z_range[i * 2] = vp->minDepth;
++               desc->root.draw.viewport_z_range[i * 2 + 1] = vp->maxDepth;
++            }
++         }
++      }
++      desc->root_dirty = true;
++   }
++
++   if (IS_DIRTY(CB_BLEND_CONSTANTS)) {
++      static_assert(sizeof(desc->root.draw.blend_constant) ==
++                       sizeof(dyn->cb.blend_constants),
++                    "common size");
++
++      memcpy(desc->root.draw.blend_constant, dyn->cb.blend_constants,
++             sizeof(dyn->cb.blend_constants));
++      desc->root_dirty = true;
++   }
++
++   if (IS_DIRTY(VI) || IS_DIRTY(VI_BINDINGS_VALID) ||
++       IS_DIRTY(VI_BINDING_STRIDES) || gfx->dirty & KK_DIRTY_VB) {
++      struct kk_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
++      unsigned slot = 0;
++      u_foreach_bit(i, vs->info.vs.attribs_read) {
++         if (dyn->vi->attributes_valid & BITFIELD_BIT(i)) {
++            struct vk_vertex_attribute_state attr = dyn->vi->attributes[i];
++            struct kk_addr_range vb = gfx->vb.addr_range[attr.binding];
++
++            desc->root.draw.attrib_clamps[slot] = kk_calculate_vbo_clamp(
++               vb.addr, 0, vk_format_to_pipe_format(attr.format), vb.range,
++               dyn->vi_binding_strides[attr.binding], attr.offset,
++               &desc->root.draw.attrib_base[slot]);
++            desc->root.draw.buffer_strides[attr.binding] =
++               dyn->vi_binding_strides[attr.binding];
++         }
++         slot++;
++      }
++      desc->root_dirty = true;
++   }
++}
++
++static void
++kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
++{
++   struct kk_device *dev = kk_cmd_buffer_device(cmd);
++   struct kk_physical_device *pdev = kk_device_physical(dev);
++
++   struct kk_graphics_state *gfx = &cmd->state.gfx;
++   struct kk_descriptor_state *desc = &gfx->descriptors;
++   struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
++   mtl_render_encoder *enc = cs_get_render(cmd);
++
++   kk_update_graphics_root(cmd);
++
++
++
+    if (IS_DIRTY(RS_RASTERIZER_DISCARD_ENABLE)) {
+       if (dyn->rs.rasterizer_discard_enable) {
+          set_empty_scissor(enc);
+@@ -1304,11 +1395,7 @@ kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
+         IS_DIRTY(RS_DEPTH_CLAMP_ENABLE) || IS_DIRTY(RS_DEPTH_CLIP_ENABLE)))
+       kk_flush_vp_state(cmd);
+ 
+-   if (IS_DIRTY(VP_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE)) {
+-      desc->root.draw.clip_z_coeff =
+-         dyn->vp.depth_clip_negative_one_to_one ? 0.5f : 0.0f;
+-      desc->root_dirty = true;
+-   }
++
+ 
+    if (IS_DIRTY(RS_FRONT_FACE) || IS_DIRTY(TS_DOMAIN_ORIGIN) ||
+        IS_SHADER_DIRTY(TESS_CTRL) || IS_SHADER_DIRTY(TESS_EVAL)) {
+@@ -1346,36 +1433,12 @@ kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
+        * - Clamp On, Clip On:
+        *     Use Metal's clip mode, and emulate clamp in the fragment shader.
+        */
+-      bool clamp = dyn->rs.depth_clamp_enable;
+       bool clip = vk_rasterization_state_depth_clip_enable(&dyn->rs);
+ 
+       enum mtl_depth_clip_mode mode =
+          clip ? MTL_DEPTH_CLIP_MODE_CLIP : MTL_DEPTH_CLIP_MODE_CLAMP;
+       mtl_set_depth_clip_mode(enc, mode);
+ 
+-      desc->root.draw.emulate_depth_clamp = clamp && clip;
+-      desc->root.draw.emulate_viewport_z = !clamp && !clip;
+-      if (desc->root.draw.emulate_depth_clamp ||
+-          desc->root.draw.emulate_viewport_z) {
+-         /* Ensure viewport depth ranges are up to date now, since we are
+-          * dirtying root anyway. */
+-         for (uint32_t i = 0; i < dyn->vp.viewport_count; i++) {
+-            const VkViewport *vp = &dyn->vp.viewports[i];
+-
+-            /* These are mutually exclusive. Clamp expects the actual minimum
+-             * and maximum values, viewport transform supports inverted depth */
+-            if (desc->root.draw.emulate_depth_clamp) {
+-               desc->root.draw.viewport_z_range[i * 2] =
+-                  MIN2(vp->minDepth, vp->maxDepth);
+-               desc->root.draw.viewport_z_range[i * 2 + 1] =
+-                  MAX2(vp->minDepth, vp->maxDepth);
+-            } else {
+-               desc->root.draw.viewport_z_range[i * 2] = vp->minDepth;
+-               desc->root.draw.viewport_z_range[i * 2 + 1] = vp->maxDepth;
+-            }
+-         }
+-      }
+-      desc->root_dirty = true;
+    }
+ 
+    if ((IS_DIRTY(DS_DEPTH_BOUNDS_TEST_ENABLE) ||
+@@ -1394,42 +1457,16 @@ kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
+          enc, cmd->vk.dynamic_graphics_state.ds.stencil.front.reference,
+          cmd->vk.dynamic_graphics_state.ds.stencil.back.reference);
+ 
+-   if (IS_DIRTY(CB_BLEND_CONSTANTS)) {
+-      static_assert(sizeof(desc->root.draw.blend_constant) ==
+-                       sizeof(dyn->cb.blend_constants),
+-                    "common size");
+ 
+-      memcpy(desc->root.draw.blend_constant, dyn->cb.blend_constants,
+-             sizeof(dyn->cb.blend_constants));
+-      desc->root_dirty = true;
+-   }
+ 
+-   if (IS_DIRTY(VI) || IS_DIRTY(VI_BINDINGS_VALID) ||
+-       IS_DIRTY(VI_BINDING_STRIDES) || gfx->dirty & KK_DIRTY_VB) {
+-      struct kk_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
+-      unsigned slot = 0;
+-      u_foreach_bit(i, vs->info.vs.attribs_read) {
+-         if (dyn->vi->attributes_valid & BITFIELD_BIT(i)) {
+-            struct vk_vertex_attribute_state attr = dyn->vi->attributes[i];
+-            struct kk_addr_range vb = gfx->vb.addr_range[attr.binding];
+ 
+-            desc->root.draw.attrib_clamps[slot] = kk_calculate_vbo_clamp(
+-               vb.addr, 0, vk_format_to_pipe_format(attr.format), vb.range,
+-               dyn->vi_binding_strides[attr.binding], attr.offset,
+-               &desc->root.draw.attrib_base[slot]);
+-            desc->root.draw.buffer_strides[attr.binding] =
+-               dyn->vi_binding_strides[attr.binding];
+-         }
+-         slot++;
+-      }
+-      desc->root_dirty = true;
+-   }
+ 
+    if (desc->root_dirty)
+       kk_upload_descriptor_root(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+ 
+    if (desc->root.addr) {
+-      kk_cmd_bind_root_to_argument_table(cmd, desc->root.addr);
++      kk_cmd_bind_root_to_argument_table(cmd, cmd->state.generated_root_addr
++         ? cmd->state.generated_root_addr : desc->root.addr);
+    }
+ 
+    if (gfx->dirty & KK_DIRTY_OCCLUSION) {
+@@ -2094,6 +2131,18 @@ kk_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
+    }
+ }
+ 
++uint64_t
++kk_prepare_generated_graphics_root(struct kk_cmd_buffer *cmd)
++{
++   struct kk_descriptor_state *desc = &cmd->state.gfx.descriptors;
++   if (desc->push_dirty)
++      kk_cmd_buffer_flush_push_descriptors(cmd, desc);
++   kk_update_graphics_root(cmd);
++   if (desc->root_dirty)
++      kk_upload_descriptor_root(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
++   return desc->root.addr;
++}
++
+ VKAPI_ATTR void VKAPI_CALL
+ kk_CmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount,
+            uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance)
+diff --git a/src/kosmickrisp/vulkan/kk_debug.c b/src/kosmickrisp/vulkan/kk_debug.c
+index 1805d66..4442fcf 100644
+--- a/src/kosmickrisp/vulkan/kk_debug.c
++++ b/src/kosmickrisp/vulkan/kk_debug.c
+@@ -19,6 +19,7 @@ DEBUG_GET_ONCE_FLAGS_OPTION(mesa_kk_debug, "MESA_KK_DEBUG", debug_flags, 0);
+ enum kk_experimental kk_mesa_experimental_flags = 0;
+ 
+ const struct debug_named_value experimental_flags[] = {
++   {"bedrock_dgc", KK_EXPERIMENTAL_BEDROCK_DGC},
+    {"all", UINT64_MAX},
+    {"custom_border", KK_EXPERIMENTAL_CUSTOM_BORDER},
+    {"image_view_min_lod", KK_EXPERIMENTAL_IMAGE_VIEW_MIN_LOD},
+diff --git a/src/kosmickrisp/vulkan/kk_debug.h b/src/kosmickrisp/vulkan/kk_debug.h
+index f454804..63dd7bc 100644
+--- a/src/kosmickrisp/vulkan/kk_debug.h
++++ b/src/kosmickrisp/vulkan/kk_debug.h
+@@ -26,6 +26,7 @@ enum kk_experimental {
+    /* Using allowGPUOptimizedContents on M5 for this format causes
+     * vkCmdCopyImage() tests in CTS to fail, but it is otherwise usable */
+    KK_EXPERIMENTAL_M5_OPTIMIZE_E5B9G9R9 = 1ull << 2,
++   KK_EXPERIMENTAL_BEDROCK_DGC = 1ull << 3,
+ };
+ 
+ extern enum kk_experimental kk_mesa_experimental_flags;
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_set.c b/src/kosmickrisp/vulkan/kk_descriptor_set.c
+index 5f56abc..7847d8c 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_set.c
++++ b/src/kosmickrisp/vulkan/kk_descriptor_set.c
+@@ -229,7 +229,7 @@ write_buffer_view_desc(struct kk_descriptor_set *set,
+                        const VkBufferView bufferView, uint32_t binding,
+                        uint32_t elem)
+ {
+-   struct kk_storage_image_descriptor desc = {};
++   struct kk_texel_buffer_descriptor desc = {};
+    if (bufferView != VK_NULL_HANDLE) {
+       VK_FROM_HANDLE(kk_buffer_view, view, bufferView);
+ 
+@@ -237,6 +237,8 @@ write_buffer_view_desc(struct kk_descriptor_set *set,
+       assert(view->texel_buffer_gpu_id);
+ 
+       desc.image_gpu_resource_id = view->texel_buffer_gpu_id;
++      desc.offset_el = view->texel_offset_el;
++      desc.size_el = view->vk.elements;
+    }
+    write_desc(set, binding, elem, &desc, sizeof(desc));
+ }
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c b/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
+index 74f9d5e..552b2d2 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
++++ b/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
+@@ -44,6 +44,9 @@ kk_descriptor_stride_align_for_type(
+ 
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
++      *stride = *alignment = sizeof(struct kk_texel_buffer_descriptor);
++      break;
++
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+       *stride = *alignment = sizeof(struct kk_storage_image_descriptor);
+       break;
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_types.h b/src/kosmickrisp/vulkan/kk_descriptor_types.h
+index 3c0f8b8..9343b88 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_types.h
++++ b/src/kosmickrisp/vulkan/kk_descriptor_types.h
+@@ -38,6 +38,15 @@ struct kk_storage_image_descriptor {
+    uint64_t image_gpu_resource_id;
+ };
+ 
++struct kk_texel_buffer_descriptor {
++   uint64_t image_gpu_resource_id;
++   uint32_t offset_el;
++   uint32_t size_el;
++};
++
++static_assert(sizeof(struct kk_texel_buffer_descriptor) == 16,
++              "kk_texel_buffer_descriptor size");
++
+ static_assert(sizeof(struct kk_storage_image_descriptor) == 8,
+               "kk_storage_image_descriptor has no holes");
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_nir_lower_descriptors.c b/src/kosmickrisp/vulkan/kk_nir_lower_descriptors.c
+index 050206a..79cc3a6 100644
+--- a/src/kosmickrisp/vulkan/kk_nir_lower_descriptors.c
++++ b/src/kosmickrisp/vulkan/kk_nir_lower_descriptors.c
+@@ -367,6 +367,33 @@ lower_image_intrin(nir_builder *b, nir_intrinsic_instr *intr,
+    b->cursor = nir_before_instr(&intr->instr);
+    nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
+ 
++   if (nir_intrinsic_image_dim(intr) == GLSL_SAMPLER_DIM_BUF) {
++      nir_def *size = load_resource_deref_desc(
++         b, 1, 32, deref, offsetof(struct kk_texel_buffer_descriptor, size_el), ctx);
++      if (intr->intrinsic == nir_intrinsic_image_deref_size) {
++         nir_def_replace(&intr->def, nir_u2uN(b, size, intr->def.bit_size));
++         return true;
++      }
++      switch (intr->intrinsic) {
++      case nir_intrinsic_image_deref_load:
++      case nir_intrinsic_image_deref_sparse_load:
++      case nir_intrinsic_image_deref_store:
++      case nir_intrinsic_image_deref_atomic:
++      case nir_intrinsic_image_deref_atomic_swap: {
++         nir_def *offset = load_resource_deref_desc(
++            b, 1, 32, deref, offsetof(struct kk_texel_buffer_descriptor, offset_el), ctx);
++         nir_def *coord = intr->src[1].ssa;
++         nir_def *index = nir_channel(b, coord, 0);
++         nir_def *physical = nir_bcsel(b, nir_ult(b, index, size),
++                                      nir_iadd(b, index, offset), nir_imm_int(b, INT32_MAX));
++         nir_src_rewrite(&intr->src[1], nir_vector_insert_imm(b, coord, physical, 0));
++         break;
++      }
++      default:
++         break;
++      }
++   }
++
+    /* Reads and queries use the texture descriptor; writes and atomics PBE. */
+    unsigned offs =
+       offsetof(struct kk_storage_image_descriptor, image_gpu_resource_id);
+@@ -481,6 +508,25 @@ lower_tex(nir_builder *b, nir_tex_instr *tex,
+       return false;
+    }
+ 
++   if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
++      nir_deref_instr *deref = nir_src_as_deref(nir_src_for_ssa(texture));
++      nir_def *size = load_resource_deref_desc(
++         b, 1, 32, deref, offsetof(struct kk_texel_buffer_descriptor, size_el), ctx);
++      if (tex->op == nir_texop_txs) {
++         nir_def_replace(&tex->def, nir_u2uN(b, size, tex->def.bit_size));
++         return true;
++      }
++      int coord_src = nir_tex_instr_src_index(tex, nir_tex_src_coord);
++      if (coord_src >= 0) {
++         nir_def *offset = load_resource_deref_desc(
++            b, 1, 32, deref, offsetof(struct kk_texel_buffer_descriptor, offset_el), ctx);
++         nir_def *coord = tex->src[coord_src].src.ssa;
++         nir_def *physical = nir_bcsel(b, nir_ult(b, coord, size),
++                                      nir_iadd(b, coord, offset), nir_imm_int(b, INT32_MAX));
++         nir_src_rewrite(&tex->src[coord_src].src, physical);
++      }
++   }
++
+    nir_def *plane_ssa = nir_steal_tex_src(tex, nir_tex_src_plane);
+    const uint32_t plane =
+       plane_ssa ? nir_src_as_uint(nir_src_for_ssa(plane_ssa)) : 0;
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index 2d5be6b..0c93561 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -142,6 +142,7 @@ kk_get_device_extensions(const struct kk_instance *instance,
+       .EXT_vertex_attribute_divisor = true,
+ 
+       /* Optional extensions */
++      .EXT_device_generated_commands = KK_EXPERIMENTAL(BEDROCK_DGC),
+       .KHR_calibrated_timestamps = true,
+       .KHR_deferred_host_operations = true,
+       .KHR_maintenance7 = true,
+@@ -264,6 +265,7 @@ kk_get_device_features(
+       .vertexPipelineStoresAndAtomics = true,
+ 
+       /* Vulkan 1.1 */
++      .deviceGeneratedCommands = supported_extensions->EXT_device_generated_commands,
+       .multiview = true,
+       .samplerYcbcrConversion = true,
+       .shaderDrawParameters = true,
+@@ -562,7 +564,20 @@ kk_get_device_properties(
+       .maxImageDimension3D = kk_image_max_dimension(pdev, VK_IMAGE_TYPE_3D),
+       .maxImageDimensionCube = kk_image_max_dimension(pdev, VK_IMAGE_TYPE_2D),
+       .maxImageArrayLayers = 2048,
+-      .maxTexelBufferElements = 16384 * 16384,
++      .maxTexelBufferElements = 16384 * 16384 - (KK_MIN_TEXEL_BUFFER_ALIGNMENT - 1),
++      .supportedIndirectCommandsInputModes = VK_INDIRECT_COMMANDS_INPUT_MODE_VULKAN_INDEX_BUFFER_EXT |
++         VK_INDIRECT_COMMANDS_INPUT_MODE_DXGI_INDEX_BUFFER_EXT,
++      .maxIndirectSequenceCount = 65535,
++      .maxIndirectPipelineCount = 64,
++      .maxIndirectCommandsTokenCount = 32,
++      .maxIndirectCommandsTokenOffset = 2047,
++      .maxIndirectCommandsIndirectStride = 2048,
++      .supportedIndirectCommandsShaderStages = VK_SHADER_STAGE_VERTEX_BIT |
++         VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT |
++         VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
++      .supportedIndirectCommandsShaderStagesPipelineBinding = VK_SHADER_STAGE_VERTEX_BIT |
++         VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT |
++         VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
+       .maxUniformBufferRange = 65536,
+       .maxStorageBufferRange = UINT32_MAX,
+       .maxPushConstantsSize = KK_MAX_PUSH_SIZE,
+@@ -769,9 +784,9 @@ kk_get_device_properties(
+       .integerDotProduct4x8BitPackedSignedAccelerated = false,
+       .integerDotProduct4x8BitPackedMixedSignednessAccelerated = false,
+       .storageTexelBufferOffsetAlignmentBytes = KK_MIN_TEXEL_BUFFER_ALIGNMENT,
+-      .storageTexelBufferOffsetSingleTexelAlignment = false,
++      .storageTexelBufferOffsetSingleTexelAlignment = true,
+       .uniformTexelBufferOffsetAlignmentBytes = KK_MIN_TEXEL_BUFFER_ALIGNMENT,
+-      .uniformTexelBufferOffsetSingleTexelAlignment = false,
++      .uniformTexelBufferOffsetSingleTexelAlignment = true,
+       .maxBufferSize = pdev->info.max_buffer_size,
+ 
+       /* VK_KHR_push_descriptor */
+@@ -976,6 +991,8 @@ kk_physical_device_init_pipeline_cache(struct kk_physical_device *pdev)
+ 
+    _mesa_blake3_update(&blake3_ctx, instance->driver_build_sha,
+                        sizeof(instance->driver_build_sha));
++   uint64_t generated_index = KK_EXPERIMENTAL(BEDROCK_DGC) != 0;
++   _mesa_blake3_update(&blake3_ctx, &generated_index, sizeof(generated_index));
+ 
+    unsigned char blake3[BLAKE3_KEY_LEN];
+    _mesa_blake3_final(&blake3_ctx, blake3);
+diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
+index cab3359..0e71475 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.c
++++ b/src/kosmickrisp/vulkan/kk_shader.c
+@@ -949,6 +949,80 @@ modify_nir_info(nir_shader *nir)
+    }
+ }
+ 
++static nir_def *
++kk_load_generated_index_field(nir_builder *b, nir_def *root, uint32_t offset,
++                              uint32_t bits)
++{
++   return nir_load_global_constant(b, 1, bits,
++                                  nir_iadd_imm(b, root, offset));
++}
++
++static bool
++kk_lower_generated_index(nir_builder *b, nir_intrinsic_instr *intr, void *data)
++{
++   if (intr->intrinsic != nir_intrinsic_load_vertex_id &&
++       intr->intrinsic != nir_intrinsic_load_first_vertex)
++      return false;
++   struct util_dynarray uses;
++   util_dynarray_init(&uses, NULL);
++   nir_foreach_use_including_if(src, &intr->def)
++      util_dynarray_append(&uses, src);
++   b->cursor = nir_after_instr(&intr->instr);
++   nir_def *root = nir_load_buffer_ptr_kk(b, 1, 64, .binding = 0);
++   nir_def *enabled = kk_load_generated_index_field(b, root,
++      offsetof(struct kk_root_descriptor_table, generated_index.enabled), 32);
++   nir_def *base = kk_load_generated_index_field(b, root,
++      offsetof(struct kk_root_descriptor_table, generated_index.base_vertex), 32);
++   nir_def *result;
++   nir_push_if(b, nir_ine_imm(b, enabled, 0));
++   if (intr->intrinsic == nir_intrinsic_load_first_vertex) {
++      result = base;
++   } else {
++      nir_def *address = kk_load_generated_index_field(b, root,
++         offsetof(struct kk_root_descriptor_table, generated_index.address), 64);
++      nir_def *size = kk_load_generated_index_field(b, root,
++         offsetof(struct kk_root_descriptor_table, generated_index.size_B), 32);
++      nir_def *width = kk_load_generated_index_field(b, root,
++         offsetof(struct kk_root_descriptor_table, generated_index.element_size_B), 32);
++      nir_def *first = kk_load_generated_index_field(b, root,
++         offsetof(struct kk_root_descriptor_table, generated_index.first_index), 32);
++      nir_def *element = nir_iadd(b, nir_u2u64(b, first),
++                                 nir_u2u64(b, &intr->def));
++      nir_def *offset = nir_imul(b, element, nir_u2u64(b, width));
++      nir_def *end = nir_iadd(b, offset, nir_u2u64(b, width));
++      nir_def *valid = nir_iand(b, nir_ine_imm(b, address, 0),
++         nir_iand(b, nir_ine_imm(b, width, 0),
++                  nir_uge(b, nir_u2u64(b, size), end)));
++      nir_def *index;
++      nir_push_if(b, valid);
++      nir_def *ptr = nir_iadd(b, address, offset);
++      nir_push_if(b, nir_ieq_imm(b, width, 4));
++      nir_def *u32 = nir_load_global_constant(b, 1, 32, ptr);
++      nir_push_else(b, NULL);
++      nir_push_if(b, nir_ieq_imm(b, width, 2));
++      nir_def *u16 = nir_u2u32(b, nir_load_global_constant(b, 1, 16, ptr));
++      nir_push_else(b, NULL);
++      nir_def *u8 = nir_u2u32(b, nir_load_global_constant(b, 1, 8, ptr));
++      nir_pop_if(b, NULL);
++      nir_def *small = nir_if_phi(b, u16, u8);
++      nir_pop_if(b, NULL);
++      index = nir_if_phi(b, u32, small);
++      nir_push_else(b, NULL);
++      nir_def *zero = nir_imm_int(b, 0);
++      nir_pop_if(b, NULL);
++      index = nir_if_phi(b, index, zero);
++      result = nir_iadd(b, index, base);
++   }
++   nir_push_else(b, NULL);
++   nir_def *original = &intr->def;
++   nir_pop_if(b, NULL);
++   result = nir_if_phi(b, result, original);
++   util_dynarray_foreach(&uses, nir_src *, src)
++      nir_src_rewrite(*src, result);
++   util_dynarray_fini(&uses);
++   return true;
++}
++
+ static bool
+ lower_vertex_id_zero_base(struct nir_builder *b, nir_intrinsic_instr *intrin,
+                           void *data)
+@@ -1050,6 +1124,10 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
+       NIR_PASS(_, nir, poly_nir_lower_tes, true);
+    }
+ 
++   if (stage == MESA_SHADER_VERTEX && nir->info.stage == MESA_SHADER_VERTEX &&
++       KK_EXPERIMENTAL(BEDROCK_DGC))
++      nir_shader_intrinsics_pass(nir, kk_lower_generated_index, nir_metadata_none, NULL);
++
+    NIR_PASS(_, nir, kk_nir_lower_poly);
+ 
+    msl_optimize_nir(nir);
+diff --git a/src/kosmickrisp/vulkan/meson.build b/src/kosmickrisp/vulkan/meson.build
+index f82e80f..923ff83 100644
+--- a/src/kosmickrisp/vulkan/meson.build
++++ b/src/kosmickrisp/vulkan/meson.build
+@@ -61,6 +61,7 @@ kk_files = files(
+   'kk_cmd_clear.c',
+   'kk_cmd_copy.c',
+   'kk_cmd_dispatch.c',
++  'kk_cmd_generated.c',
+   'kk_cmd_draw.c',
+   'kk_cmd_meta.c',
+   'kk_cmd_pool.h',
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_generated.c b/src/kosmickrisp/vulkan/kk_cmd_generated.c
+new file mode 100644
+index 0000000..5f739b3
+--- /dev/null
++++ b/src/kosmickrisp/vulkan/kk_cmd_generated.c
+@@ -0,0 +1,481 @@
++#include "vulkan/util/vk_format.h"
++#include "kk_cmd_buffer.h"
++#include "kk_device.h"
++#include "kk_entrypoints.h"
++#include "kk_physical_device.h"
++#include "kk_shader.h"
++#include "libkk.h"
++#include "vk_device_generated_commands.h"
++#include "vk_pipeline.h"
++
++#define KK_MAX_INDIRECT_PIPELINES 64
++
++struct kk_indirect_execution_set {
++   struct vk_object_base base;
++   uint32_t count;
++   VkShaderStageFlags stages;
++   struct vk_pipeline *pipelines[];
++};
++
++VK_DEFINE_NONDISP_HANDLE_CASTS(kk_indirect_execution_set, base,
++                               VkIndirectExecutionSetEXT,
++                               VK_OBJECT_TYPE_INDIRECT_EXECUTION_SET_EXT)
++
++static bool
++kk_generated_pipeline_supported(struct vk_pipeline *pipeline)
++{
++   VkShaderStageFlags supported =
++      VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
++      VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT |
++      VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
++   return pipeline &&
++          (pipeline->flags & VK_PIPELINE_CREATE_2_INDIRECT_BINDABLE_BIT_EXT) &&
++          !(pipeline->flags & VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR) &&
++          pipeline->stages && !(pipeline->stages & ~supported) &&
++          ((pipeline->bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS &&
++            (pipeline->stages & VK_SHADER_STAGE_VERTEX_BIT) &&
++            !(pipeline->stages & VK_SHADER_STAGE_COMPUTE_BIT)) ||
++           (pipeline->bind_point == VK_PIPELINE_BIND_POINT_COMPUTE &&
++            pipeline->stages == VK_SHADER_STAGE_COMPUTE_BIT));
++}
++
++VKAPI_ATTR VkResult VKAPI_CALL
++kk_CreateIndirectExecutionSetEXT(
++   VkDevice device, const VkIndirectExecutionSetCreateInfoEXT *info,
++   const VkAllocationCallbacks *allocator, VkIndirectExecutionSetEXT *out)
++{
++   VK_FROM_HANDLE(kk_device, dev, device);
++   if (info->type != VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT)
++      return VK_ERROR_FEATURE_NOT_PRESENT;
++   const VkIndirectExecutionSetPipelineInfoEXT *create =
++      info->info.pPipelineInfo;
++   VK_FROM_HANDLE(vk_pipeline, initial, create->initialPipeline);
++   if (!create->maxPipelineCount ||
++       create->maxPipelineCount > KK_MAX_INDIRECT_PIPELINES ||
++       !kk_generated_pipeline_supported(initial))
++      return VK_ERROR_FEATURE_NOT_PRESENT;
++   struct kk_indirect_execution_set *set = vk_object_zalloc(
++      &dev->vk, allocator,
++      sizeof(*set) + create->maxPipelineCount * sizeof(set->pipelines[0]),
++      VK_OBJECT_TYPE_INDIRECT_EXECUTION_SET_EXT);
++   if (!set)
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
++   set->count = create->maxPipelineCount;
++   set->stages = initial->stages;
++   set->pipelines[0] = initial;
++   *out = kk_indirect_execution_set_to_handle(set);
++   return VK_SUCCESS;
++}
++
++VKAPI_ATTR void VKAPI_CALL
++kk_DestroyIndirectExecutionSetEXT(VkDevice device,
++                                  VkIndirectExecutionSetEXT handle,
++                                  const VkAllocationCallbacks *allocator)
++{
++   VK_FROM_HANDLE(kk_device, dev, device);
++   VK_FROM_HANDLE(kk_indirect_execution_set, set, handle);
++   if (set)
++      vk_object_free(&dev->vk, allocator, set);
++}
++
++VKAPI_ATTR void VKAPI_CALL
++kk_UpdateIndirectExecutionSetPipelineEXT(
++   VkDevice device, VkIndirectExecutionSetEXT handle, uint32_t count,
++   const VkWriteIndirectExecutionSetPipelineEXT *writes)
++{
++   VK_FROM_HANDLE(kk_indirect_execution_set, set, handle);
++   for (uint32_t i = 0; i < count; i++) {
++      VK_FROM_HANDLE(vk_pipeline, pipeline, writes[i].pipeline);
++      assert(writes[i].index < set->count &&
++             kk_generated_pipeline_supported(pipeline) &&
++             pipeline->stages == set->stages);
++      set->pipelines[writes[i].index] = pipeline;
++   }
++}
++
++struct kk_indirect_command_layout {
++   struct vk_indirect_command_layout vk;
++   uint32_t command_size_B;
++   uint32_t command_offset_B;
++   bool dispatch;
++   bool indexed;
++   bool index_binding;
++   bool execution_set;
++   uint32_t pc_count;
++   uint32_t pc_tokens[32][4];
++   VkIndirectCommandsLayoutTokenEXT tokens[];
++};
++
++VK_DEFINE_NONDISP_HANDLE_CASTS(kk_indirect_command_layout, vk.base,
++                               VkIndirectCommandsLayoutEXT,
++                               VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_EXT)
++
++static uint32_t
++sequence_stride(void)
++{
++   return align(sizeof(struct kk_root_descriptor_table) + 32, 16);
++}
++
++VKAPI_ATTR VkResult VKAPI_CALL
++kk_CreateIndirectCommandsLayoutEXT(
++   VkDevice device, const VkIndirectCommandsLayoutCreateInfoEXT *info,
++   const VkAllocationCallbacks *allocator, VkIndirectCommandsLayoutEXT *out)
++{
++   VK_FROM_HANDLE(kk_device, dev, device);
++   bool dispatch = info->shaderStages == VK_SHADER_STAGE_COMPUTE_BIT;
++   VkShaderStageFlags graphics = VK_SHADER_STAGE_VERTEX_BIT |
++                                 VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
++                                 VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT |
++                                 VK_SHADER_STAGE_FRAGMENT_BIT;
++   if ((!dispatch && (info->shaderStages & ~graphics)) ||
++       info->tokenCount > 32 || info->indirectStride > 2048 ||
++       !info->indirectStride || !info->shaderStages ||
++       (info->indirectStride & 3) || !info->pipelineLayout)
++      return VK_ERROR_FEATURE_NOT_PRESENT;
++   uint32_t commands = 0, command_offset = 0;
++   bool indexed = false;
++   uint32_t vertex_bindings = 0;
++   bool index_binding = false;
++   bool execution_set = false;
++   for (uint32_t i = 0; i < info->tokenCount; i++) {
++      const VkIndirectCommandsLayoutTokenEXT *token = &info->pTokens[i];
++      if ((token->offset & 3) || token->offset > 2047 ||
++          (i && token->offset < info->pTokens[i - 1].offset))
++         return VK_ERROR_FEATURE_NOT_PRESENT;
++      uint32_t size = 0;
++      if (token->type == VK_INDIRECT_COMMANDS_TOKEN_TYPE_EXECUTION_SET_EXT) {
++         if (i != 0 || execution_set ||
++             token->data.pExecutionSet->type !=
++                VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT ||
++             token->data.pExecutionSet->shaderStages != info->shaderStages)
++            return VK_ERROR_FEATURE_NOT_PRESENT;
++         execution_set = true;
++         size = 4;
++      } else if (token->type ==
++                    VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_CONSTANT_EXT ||
++                 token->type ==
++                    VK_INDIRECT_COMMANDS_TOKEN_TYPE_SEQUENCE_INDEX_EXT) {
++         const VkPushConstantRange *range =
++            &token->data.pPushConstant->updateRange;
++         if (range->offset > KK_MAX_PUSH_SIZE ||
++             range->size > KK_MAX_PUSH_SIZE - range->offset || !range->size ||
++             (range->stageFlags & ~info->shaderStages) || (range->offset & 3) ||
++             (range->size & 3) ||
++             (token->type ==
++                 VK_INDIRECT_COMMANDS_TOKEN_TYPE_SEQUENCE_INDEX_EXT &&
++              range->size != 4))
++            return VK_ERROR_FEATURE_NOT_PRESENT;
++         size = token->type == VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_CONSTANT_EXT
++                   ? range->size
++                   : 0;
++      } else if (token->type ==
++                    VK_INDIRECT_COMMANDS_TOKEN_TYPE_INDEX_BUFFER_EXT &&
++                 !dispatch) {
++         if (index_binding ||
++             (info->shaderStages &
++              (VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
++               VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT)) ||
++             (token->data.pIndexBuffer->mode !=
++                 VK_INDIRECT_COMMANDS_INPUT_MODE_VULKAN_INDEX_BUFFER_EXT &&
++              token->data.pIndexBuffer->mode !=
++                 VK_INDIRECT_COMMANDS_INPUT_MODE_DXGI_INDEX_BUFFER_EXT))
++            return VK_ERROR_FEATURE_NOT_PRESENT;
++         index_binding = true;
++         size = sizeof(VkBindIndexBufferIndirectCommandEXT);
++      } else if (token->type ==
++                    VK_INDIRECT_COMMANDS_TOKEN_TYPE_VERTEX_BUFFER_EXT &&
++                 !dispatch) {
++         uint32_t binding = token->data.pVertexBuffer->vertexBindingUnit;
++         if (binding >= KK_MAX_VBUFS ||
++             (vertex_bindings & BITFIELD_BIT(binding)))
++            return VK_ERROR_FEATURE_NOT_PRESENT;
++         vertex_bindings |= BITFIELD_BIT(binding);
++         size = sizeof(VkBindVertexBufferIndirectCommandEXT);
++      } else if (token->type ==
++                    (dispatch ? VK_INDIRECT_COMMANDS_TOKEN_TYPE_DISPATCH_EXT
++                              : VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_EXT) ||
++                 (!dispatch &&
++                  token->type ==
++                     VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_INDEXED_EXT)) {
++         if (i + 1 != info->tokenCount)
++            return VK_ERROR_FEATURE_NOT_PRESENT;
++         commands++;
++         command_offset = token->offset;
++         indexed =
++            token->type == VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_INDEXED_EXT;
++         size = dispatch ? 12 : indexed ? 20 : 16;
++      } else {
++         return VK_ERROR_FEATURE_NOT_PRESENT;
++      }
++      if (size > info->indirectStride ||
++          token->offset > info->indirectStride - size)
++         return VK_ERROR_FEATURE_NOT_PRESENT;
++   }
++   if (commands != 1 || (index_binding && !indexed))
++      return VK_ERROR_FEATURE_NOT_PRESENT;
++   struct kk_indirect_command_layout *layout =
++      vk_indirect_command_layout_create(
++         &dev->vk, info, allocator,
++         sizeof(*layout) + info->tokenCount * sizeof(layout->tokens[0]));
++   if (!layout)
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
++   layout->dispatch = dispatch;
++   layout->indexed = indexed;
++   layout->index_binding = index_binding;
++   layout->execution_set = execution_set;
++   layout->command_size_B = dispatch ? 12 : indexed ? 20 : 16;
++   layout->command_offset_B = command_offset;
++   for (uint32_t i = 0; i < info->tokenCount; i++) {
++      const VkIndirectCommandsLayoutTokenEXT *token = &info->pTokens[i];
++      if (token->type == VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_CONSTANT_EXT ||
++          token->type == VK_INDIRECT_COMMANDS_TOKEN_TYPE_SEQUENCE_INDEX_EXT) {
++         const VkPushConstantRange *range =
++            &token->data.pPushConstant->updateRange;
++         uint32_t *data = layout->pc_tokens[layout->pc_count++];
++         data[0] = token->offset / 4;
++         data[1] = range->offset / 4;
++         data[2] = range->size / 4;
++         data[3] =
++            token->type == VK_INDIRECT_COMMANDS_TOKEN_TYPE_SEQUENCE_INDEX_EXT;
++      }
++   }
++   *out = kk_indirect_command_layout_to_handle(layout);
++   return VK_SUCCESS;
++}
++
++VKAPI_ATTR void VKAPI_CALL
++kk_DestroyIndirectCommandsLayoutEXT(VkDevice device,
++                                    VkIndirectCommandsLayoutEXT handle,
++                                    const VkAllocationCallbacks *allocator)
++{
++   VK_FROM_HANDLE(kk_device, dev, device);
++   VK_FROM_HANDLE(kk_indirect_command_layout, layout, handle);
++   if (layout)
++      vk_indirect_command_layout_destroy(&dev->vk, allocator, &layout->vk);
++}
++
++VKAPI_ATTR void VKAPI_CALL
++kk_GetGeneratedCommandsMemoryRequirementsEXT(
++   VkDevice device, const VkGeneratedCommandsMemoryRequirementsInfoEXT *info,
++   VkMemoryRequirements2 *out)
++{
++   VK_FROM_HANDLE(kk_device, dev, device);
++   VK_FROM_HANDLE(kk_indirect_execution_set, set, info->indirectExecutionSet);
++   out->memoryRequirements = (VkMemoryRequirements){
++      .size = MAX2(16, (uint64_t)info->maxSequenceCount * sequence_stride() *
++                          (set ? set->count : 1)),
++      .alignment = 16,
++      .memoryTypeBits = BITFIELD_MASK(kk_device_physical(dev)->mem_type_count),
++   };
++}
++
++VKAPI_ATTR void VKAPI_CALL
++kk_CmdPreprocessGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
++                                     const VkGeneratedCommandsInfoEXT *info,
++                                     VkCommandBuffer stateCommandBuffer)
++{
++   VK_FROM_HANDLE(kk_cmd_buffer, cmd, commandBuffer);
++   VK_FROM_HANDLE(kk_cmd_buffer, state, stateCommandBuffer);
++   VK_FROM_HANDLE(kk_indirect_command_layout, layout,
++                  info->indirectCommandsLayout);
++   VK_FROM_HANDLE(kk_indirect_execution_set, set, info->indirectExecutionSet);
++   uint32_t pipeline_count = set ? set->count : 1;
++   if (!info->maxSequenceCount)
++      return;
++   if (layout->execution_set != (set != NULL) ||
++       (set && set->stages != layout->vk.stages) ||
++       info->maxSequenceCount > 65535 ||
++       info->preprocessSize < (uint64_t)info->maxSequenceCount *
++                                 sequence_stride() * pipeline_count) {
++      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FEATURE_NOT_PRESENT);
++      return;
++   }
++   if (layout->index_binding &&
++       state->vk.dynamic_graphics_state.ia.primitive_restart_enable) {
++      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FEATURE_NOT_PRESENT);
++      return;
++   }
++   if (layout->dispatch)
++      kk_prepare_generated_compute_root(state);
++   else
++      kk_prepare_generated_graphics_root(state);
++   struct kk_descriptor_state *descriptors = kk_get_descriptors_state(
++      state, layout->dispatch ? VK_PIPELINE_BIND_POINT_COMPUTE
++                              : VK_PIPELINE_BIND_POINT_GRAPHICS);
++   for (uint32_t p = 0; p < pipeline_count; p++) {
++      if (set && !set->pipelines[p])
++         continue;
++      struct kk_root_descriptor_table root_template = descriptors->root;
++      if (layout->dispatch)
++         memset(root_template.cs.base_group, 0,
++                sizeof(root_template.cs.base_group));
++      struct kk_shader *vs = NULL;
++      if (!layout->dispatch) {
++         vs = set ? container_of(vk_pipeline_get_shader(set->pipelines[p],
++                                                        MESA_SHADER_VERTEX),
++                                 struct kk_shader, vk)
++                  : state->state.shaders[MESA_SHADER_VERTEX];
++         struct vk_dynamic_graphics_state *dyn =
++            &state->vk.dynamic_graphics_state;
++         unsigned slot = 0;
++         u_foreach_bit(i, vs->info.vs.attribs_read) {
++            if (dyn->vi->attributes_valid & BITFIELD_BIT(i)) {
++               const struct vk_vertex_attribute_state *attr =
++                  &dyn->vi->attributes[i];
++               struct kk_addr_range vb =
++                  state->state.gfx.vb.addr_range[attr->binding];
++               root_template.draw.attrib_clamps[slot] = kk_calculate_vbo_clamp(
++                  vb.addr, 0, vk_format_to_pipe_format(attr->format), vb.range,
++                  dyn->vi_binding_strides[attr->binding], attr->offset,
++                  &root_template.draw.attrib_base[slot]);
++            }
++            slot++;
++         }
++      }
++      struct kk_ptr root =
++         kk_pool_upload(cmd, &root_template, sizeof(root_template), 8);
++      struct kk_ptr token_data = kk_pool_upload(
++         cmd, layout->pc_tokens, MAX2(16, layout->pc_count * 16), 4);
++      uint32_t vertices[KK_MAX_ATTRIBS][8] = {0};
++      uint32_t vertex_count = 0;
++      if (layout->vk.n_vb_layouts) {
++         struct vk_dynamic_graphics_state *dyn =
++            &state->vk.dynamic_graphics_state;
++         for (uint32_t v = 0; v < layout->vk.n_vb_layouts; v++) {
++            const struct vk_indirect_command_vertex_layout *vb =
++               &layout->vk.vb_layouts[v];
++            unsigned slot = 0;
++            u_foreach_bit(i, vs->info.vs.attribs_read) {
++               if ((dyn->vi->attributes_valid & BITFIELD_BIT(i)) &&
++                   dyn->vi->attributes[i].binding == vb->binding) {
++                  const struct vk_vertex_attribute_state *attr =
++                     &dyn->vi->attributes[i];
++                  uint32_t *data = vertices[vertex_count++];
++                  data[0] = vb->src_offset_B / 4;
++                  data[1] = offsetof(struct kk_root_descriptor_table,
++                                     draw.buffer_strides[vb->binding]) /
++                            4;
++                  data[2] = offsetof(struct kk_root_descriptor_table,
++                                     draw.attrib_base[slot]) /
++                            4;
++                  data[3] = offsetof(struct kk_root_descriptor_table,
++                                     draw.attrib_clamps[slot]) /
++                            4;
++                  data[4] = attr->offset;
++                  data[5] = util_format_get_blocksize(
++                     vk_format_to_pipe_format(attr->format));
++               }
++               slot++;
++            }
++         }
++      }
++      struct kk_ptr vertex_data =
++         kk_pool_upload(cmd, vertices, MAX2(32, vertex_count * 32), 4);
++      if (!root.gpu || !token_data.gpu || !vertex_data.gpu) {
++         vk_command_buffer_set_error(&cmd->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
++         return;
++      }
++      libkk_generate_sequences(
++         cmd, kk_grid_1d(info->maxSequenceCount), false,
++         info->preprocessAddress + (uint64_t)p * sequence_stride(),
++         info->indirectAddress, root.gpu, token_data.gpu, vertex_data.gpu,
++         vertex_count, info->sequenceCountAddress, info->maxSequenceCount,
++         sequence_stride() * pipeline_count / 4, layout->vk.stride / 4,
++         sizeof(struct kk_root_descriptor_table) / 4,
++         offsetof(struct kk_root_descriptor_table, push) / 4, layout->pc_count,
++         layout->command_offset_B / 4, layout->command_size_B / 4,
++         layout->index_binding ? layout->vk.index_src_offset_B / 4 : UINT32_MAX,
++         layout->vk.index_mode_is_dx,
++         offsetof(struct kk_root_descriptor_table, generated_index) / 4,
++         set ? layout->vk.ies_src_offset_B / 4 : UINT32_MAX, p);
++   }
++}
++
++VKAPI_ATTR void VKAPI_CALL
++kk_CmdExecuteGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
++                                  VkBool32 preprocessed,
++                                  const VkGeneratedCommandsInfoEXT *info)
++{
++   VK_FROM_HANDLE(kk_cmd_buffer, cmd, commandBuffer);
++   VK_FROM_HANDLE(kk_indirect_command_layout, layout,
++                  info->indirectCommandsLayout);
++   VK_FROM_HANDLE(kk_indirect_execution_set, set, info->indirectExecutionSet);
++   uint32_t pipeline_count = set ? set->count : 1;
++   if (layout->execution_set != (set != NULL) ||
++       (set && set->stages != layout->vk.stages) ||
++       info->maxSequenceCount > 65535 ||
++       info->preprocessSize < (uint64_t)info->maxSequenceCount *
++                                 sequence_stride() * pipeline_count) {
++      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FEATURE_NOT_PRESENT);
++      return;
++   }
++   if (!preprocessed)
++      kk_CmdPreprocessGeneratedCommandsEXT(commandBuffer, info, commandBuffer);
++   if (vk_command_buffer_has_error(&cmd->vk))
++      return;
++   VkMemoryBarrier2 barrier = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
++      .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++      .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++      .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++      .dstAccessMask =
++         VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT,
++   };
++   VkDependencyInfo dependency = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++                                  .memoryBarrierCount = 1,
++                                  .pMemoryBarriers = &barrier};
++   kk_CmdPipelineBarrier2(commandBuffer, &dependency);
++   struct kk_device *dev = kk_cmd_buffer_device(cmd);
++   mesa_shader_stage stages[5];
++   struct vk_shader *original[5];
++   uint32_t stage_count = 0;
++   if (set) {
++      for (uint32_t s = 0; s < MESA_SHADER_STAGES; s++) {
++         if (set->stages & mesa_to_vk_shader_stage(s)) {
++            stages[stage_count] = s;
++            original[stage_count++] = &cmd->state.shaders[s]->vk;
++         }
++      }
++   }
++   for (uint32_t i = 0; i < info->maxSequenceCount; i++) {
++      for (uint32_t p = 0; p < pipeline_count; p++) {
++         if (set) {
++            if (!set->pipelines[p])
++               continue;
++            struct vk_shader *shaders[5];
++            for (uint32_t s = 0; s < stage_count; s++)
++               shaders[s] =
++                  vk_pipeline_get_shader(set->pipelines[p], stages[s]);
++            dev->vk.shader_ops->cmd_bind_shaders(&cmd->vk, stage_count, stages,
++                                                 shaders);
++         }
++         cmd->state.generated_root_addr =
++            info->preprocessAddress +
++            ((uint64_t)i * pipeline_count + p) * sequence_stride();
++         uint64_t command = cmd->state.generated_root_addr +
++                            sizeof(struct kk_root_descriptor_table);
++         if (layout->dispatch) {
++            VkDispatchIndirect2InfoKHR dispatch = {
++               .sType = VK_STRUCTURE_TYPE_DISPATCH_INDIRECT_2_INFO_KHR,
++               .addressRange = {.address = command, .size = 12}};
++            kk_CmdDispatchIndirect2KHR(commandBuffer, &dispatch);
++         } else if (layout->indexed && !layout->index_binding) {
++            VkDrawIndirect2InfoKHR draw = {
++               .sType = VK_STRUCTURE_TYPE_DRAW_INDIRECT_2_INFO_KHR,
++               .addressRange = {.address = command, .size = 20, .stride = 20},
++               .drawCount = 1};
++            kk_CmdDrawIndexedIndirect2KHR(commandBuffer, &draw);
++         } else {
++            VkDrawIndirect2InfoKHR draw = {
++               .sType = VK_STRUCTURE_TYPE_DRAW_INDIRECT_2_INFO_KHR,
++               .addressRange = {.address = command, .size = 16, .stride = 16},
++               .drawCount = 1};
++            kk_CmdDrawIndirect2KHR(commandBuffer, &draw);
++         }
++      }
++   }
++   cmd->state.generated_root_addr = 0;
++   if (set)
++      dev->vk.shader_ops->cmd_bind_shaders(&cmd->vk, stage_count, stages,
++                                           original);
++}

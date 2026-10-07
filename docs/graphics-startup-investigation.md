@@ -1,5 +1,14 @@
 # Graphics startup investigation — 2026-10-06
 
+2026-10-07 follow-up: [MetalSharp experiment](metalsharp-bedrock-investigation.md)
+confirms 12_1 device creation, repairs a legacy graphics descriptor ABI defect,
+and isolates failing root-CBV ExecuteIndirect with GPU pixel readback. The
+corrected game attempt reaches graphics pipelines but loses its Metal device.
+The diagnostic attachment bridge passes ARM64/Rosetta GPU tests; presentation
+logging confirms frames before device loss. [KosmicKrisp source builds](kosmickrisp-bedrock-investigation.md)
+now work for both architectures, but D3D12 12_1 and root-CBV execution remain
+blocked by actual driver feature gaps.
+
 Release 1.26.5203.0 was tested on Apple M1 with GameHub x64 Wine 11.
 The reported symptom is a white window immediately before Mojang, then exit.
 DXVK/DX12 has **not** launched successfully. DXMT reached real game frame
@@ -139,3 +148,78 @@ The native alternative uses `--backend dxmt --vkd3d-dir PATH --api d3d12`;
 this explicitly overrides the normal builtin D3D12 preference only inside its
 new diagnostic prefix. The probe's DXVK option remains available for isolated
 diagnostics; it cannot enable DXVK for player launches.
+
+## KosmicKrisp experiment — 2026-10-06
+
+Tested the official Vulkan SDK **1.4.363.0** on Apple M1, macOS **26.5.2**.
+The SDK was installed in copy-only mode inside
+`artifacts/graphics-investigation/kosmickrisp/sdk`, without installing system
+graphics components. Downloaded SDK archive SHA256:
+`163431e0203c8215286a17cf393643ce6b951f77d1b4f74ab30821a1f0beb09b`.
+The driver's reported build is `vulkan-sdk-1.4.363 (git-269a955c89)`.
+The Vulkan loader is universal, but the bundled KosmicKrisp dylib is ARM64-only.
+
+Native ARM64 `vulkaninfo` successfully enumerates Apple M1 with KosmicKrisp and
+Vulkan 1.4.363. Its actual capability report shows:
+
+- `geometryShader = false` and `fillModeNonSolid = false`.
+- `tessellationShader = true`; this does not establish geometry-shader support.
+- No `VK_EXT_transform_feedback` in the device extension list.
+- Storage and uniform texel-buffer offset alignment are both 16 bytes;
+  both single-texel-alignment properties are false.
+
+| Isolated device test | Result |
+| --- | --- |
+| GameHub x64 Wine + bundled DXVK DXGI + KosmicKrisp loader/ICD | Driver load fails: dylib has ARM64, process needs x86_64. Factory returns `E_FAIL`. |
+| GameHub ARM64EC/FEX Wine + bundled DXVK DXGI + KosmicKrisp | DXVK identifies `Apple M1 (KosmicKrisp 26.2.99)`, then skips it because `fillModeNonSolid` is missing. Factory returns `E_FAIL`. |
+| GameHub ARM64EC/FEX Wine + Wine DXGI + source-built VKD3D 3.0.1 + KosmicKrisp | Factory and adapter enumeration succeed. Native D3D12 loads, but device creation rejects missing transform feedback. Every tested feature level, including 12_1, returns `E_INVALIDARG`. |
+
+The third test uses the preserved source build with its optional-procedure
+correction. The no-transform-feedback diagnostic opt-in was **not** enabled;
+no capability checks were bypassed. Wine DXGI reports its fallback NVIDIA adapter
+name, so that name is not evidence of the physical GPU. The forced driver
+manifest and native capability report identify the KosmicKrisp path.
+
+Each Wine test created a new diagnostic prefix without player data and stopped
+only that prefix's server. No DX12 device was created, so the experiment did not
+proceed to a real-game launch, rendered-frame test, or benchmark. D3DMetal remains
+the baseline, and DXVK remains disabled for player launches.
+
+Full native capability reports, Wine logs, component hashes and device summaries
+are in `artifacts/graphics-investigation/kosmickrisp`. The probe now supports
+`--vulkan-icd` to force and record a driver through an external loader, and
+`--fex` to initialize the installed ARM64EC/FEX runtime in a new prefix.
+Reproduce the FEX/DXVK test from the repository root:
+
+```sh
+KOSMIC_SDK="$PWD/artifacts/graphics-investigation/kosmickrisp/sdk/macOS"
+python3 scripts/probe-graphics.py --backend dxvk --api d3d12 --fex \
+  --vulkan-library "$KOSMIC_SDK/lib/libvulkan.1.4.363.dylib" \
+  --vulkan-icd "$KOSMIC_SDK/share/vulkan/icd.d/libkosmickrisp_icd.json" \
+  --output artifacts/graphics-investigation/kosmickrisp/fex-repeat
+```
+
+For the VKD3D comparison, add `--wine-dxgi --vkd3d-dir
+artifacts/graphics-investigation/patched-vkd3d-dlls` and use a separate output
+directory. Omit `--fex` to reproduce the x64 architecture rejection.
+
+
+## KosmicKrisp source implementation — 2026-10-07
+
+The current private universal driver adds real single-texel view addressing and
+experimental GPU-generated root-CBV draw/indexed-draw/dispatch execution.
+All 750 native GPU cases pass Metal and Khronos validation on ARM64/x64,
+including GPU-generated vertex/index bindings, sequence indices and state snapshots.
+Generated index bindings use GPU shader fetch with Vulkan 8/16/32-bit and DXGI
+16/32-bit formats, verified bounds/base-vertex handling and cache isolation.
+Pipeline execution sets now verify GPU pipeline selection, host updates, draw
+order and shader restoration. Generated tessellation draws verify root CBVs in
+control/evaluation shaders, with bound indices and generated vertex buffers.
+Primitive restart for generated index bindings and generated index tokens with
+tessellation remain unsupported. Geometry and native Metal ICB execution remain
+unimplemented.
+The old texel-alignment Wine rejection is gone; 11_1/11_0 device creation now
+succeeds, while Bedrock's required 12_1 device remains unavailable.
+See [implementation and remaining gates](kosmickrisp-bedrock-investigation.md)
+for the saved patch, reproduction commands, validation evidence and limits.
+The older SDK/architecture findings above describe the pre-patch baseline.

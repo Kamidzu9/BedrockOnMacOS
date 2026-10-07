@@ -1,0 +1,33 @@
+#version 450
+#ifndef OUTPUT_FORMAT
+#define OUTPUT_FORMAT r32ui
+#endif
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0) uniform usamplerBuffer inputView;
+layout(set = 0, binding = 1, OUTPUT_FORMAT) uniform uimageBuffer outputView;
+layout(set = 0, binding = 2, std430) buffer Results { uint value[]; } results;
+
+void main() {
+    results.value[0] = textureSize(inputView);
+    results.value[1] = imageSize(outputView);
+    results.value[2] = texelFetch(inputView, 0).r;
+    results.value[3] = texelFetch(inputView, 1).r;
+    results.value[4] = imageLoad(outputView, 0).r;
+    imageStore(outputView, 1, uvec4(77));
+#ifdef HAS_ATOMICS
+    results.value[5] = imageAtomicAdd(outputView, 0, 5);
+#else
+    results.value[5] = imageLoad(outputView, 0).r;
+    imageStore(outputView, 0, uvec4(results.value[5] + 5));
+#endif
+    results.value[6] = imageLoad(outputView, 0).r;
+    results.value[7] = texelFetch(inputView, 2).r;
+    results.value[8] = imageLoad(outputView, -1).r;
+    imageStore(outputView, -1, uvec4(999));
+#ifdef HAS_ATOMICS
+    results.value[9] = imageAtomicAdd(outputView, 2, 6);
+#else
+    results.value[9] = imageLoad(outputView, 2).r;
+    imageStore(outputView, 2, uvec4(999));
+#endif
+}
