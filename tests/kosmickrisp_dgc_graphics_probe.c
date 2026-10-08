@@ -70,9 +70,22 @@
 #define DGC_BASE_GRAPHICS_STAGES (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
 #endif
 #ifdef DGC_GEOMETRY
-#define DGC_GRAPHICS_STAGES (DGC_BASE_GRAPHICS_STAGES | VK_SHADER_STAGE_GEOMETRY_BIT)
+#define DGC_PIPELINE_STAGES (DGC_BASE_GRAPHICS_STAGES | VK_SHADER_STAGE_GEOMETRY_BIT)
 #else
-#define DGC_GRAPHICS_STAGES DGC_BASE_GRAPHICS_STAGES
+#define DGC_PIPELINE_STAGES DGC_BASE_GRAPHICS_STAGES
+#endif
+#ifdef DGC_ALL_GRAPHICS
+#define DGC_GRAPHICS_STAGES VK_SHADER_STAGE_ALL_GRAPHICS
+#else
+#define DGC_GRAPHICS_STAGES DGC_PIPELINE_STAGES
+#endif
+
+#ifdef DGC_GEOMETRY_LAYERS
+#define PROBE_LAYERS 2
+#define PROBE_VIEW_TYPE VK_IMAGE_VIEW_TYPE_2D_ARRAY
+#else
+#define PROBE_LAYERS 1
+#define PROBE_VIEW_TYPE VK_IMAGE_VIEW_TYPE_2D
 #endif
 
 static uint64_t buffer_address(VkDevice device, VkBuffer buffer) {
@@ -147,7 +160,17 @@ static VkPipeline graphics_pipeline(VkDevice device, VkPipelineLayout layout, co
         .sType=VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR,.flags=VK_PIPELINE_CREATE_2_INDIRECT_BINDABLE_BIT_EXT};
     rendering.pNext=&indirect_flags;
 #endif
-    VkPipeline pipeline; CHECK(vkCreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&info,NULL,&pipeline));
+    VkPipeline pipeline;
+    VkResult result=vkCreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&info,NULL,&pipeline);
+#ifndef DGC_GEOMETRY_STORE
+    CHECK(result);
+#else
+    if (result!=VK_ERROR_FEATURE_NOT_PRESENT) {
+        fprintf(stderr,"Side-effecting geometry shader returned %d\n",result);
+        exit(1);
+    }
+    pipeline=VK_NULL_HANDLE;
+#endif
     vkDestroyShaderModule(device,vertex,NULL); vkDestroyShaderModule(device,fragment,NULL);
 #ifdef DGC_TESSELLATION
     vkDestroyShaderModule(device,control,NULL); vkDestroyShaderModule(device,evaluation,NULL);
@@ -185,7 +208,7 @@ int main(int argc, char **argv) {
     VkPhysicalDeviceVulkan13Features features13 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext = &features12, .synchronization2 = VK_TRUE, .dynamicRendering = VK_TRUE};
     VkPhysicalDeviceFeatures features = {.shaderInt64 = VK_TRUE,.robustBufferAccess=VK_TRUE};
-#ifdef DGC_TESSELLATION
+#if defined(DGC_TESSELLATION) || defined(DGC_ALL_GRAPHICS)
     features.tessellationShader=VK_TRUE;
 #endif
     const char *extensions[] = {VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME, VK_KHR_MAINTENANCE_5_EXTENSION_NAME,VK_EXT_ROBUSTNESS_2_EXTENSION_NAME
@@ -199,8 +222,14 @@ int main(int argc, char **argv) {
     VkPhysicalDeviceIndexTypeUint8FeaturesKHR index8={.sType=VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_KHR,.indexTypeUint8=VK_TRUE};
     robust.pNext=&index8;
 #endif
-#ifdef DGC_GEOMETRY
+#if defined(DGC_GEOMETRY) || defined(DGC_ALL_GRAPHICS)
     features.geometryShader=VK_TRUE;
+#ifdef DGC_GEOMETRY_POINTS
+    features.shaderTessellationAndGeometryPointSize=VK_TRUE;
+#endif
+#ifdef DGC_GEOMETRY_STORE
+    features.vertexPipelineStoresAndAtomics=VK_TRUE;
+#endif
 #endif
     VkDeviceCreateInfo device_info = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &features13,
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue_info, .pEnabledFeatures = &features,
@@ -233,6 +262,15 @@ int main(int argc, char **argv) {
     CHECK(vkCreatePipelineLayout(device, &layout_info, NULL, &layout));
     VkPipeline producer = make_pipeline(device, layout, argv[1], "dgc-producer");
     VkPipeline consumer = graphics_pipeline(device, layout, argv[1], "dgc-fragment");
+#ifdef DGC_GEOMETRY_STORE
+    vkDestroyPipeline(device,producer,NULL);
+    vkDestroyDescriptorSetLayout(device,set_layout,NULL);
+    vkDestroyPipelineLayout(device,layout,NULL);
+    vkDestroyDevice(device,NULL);
+    vkDestroyInstance(instance,NULL);
+    printf("Side-effecting geometry shader rejected PASS\n");
+    return 0;
+#endif
     VkIndirectExecutionSetEXT execution_set=VK_NULL_HANDLE;
 #ifdef DGC_EXECUTION_SET
     VkPipeline alternative = graphics_pipeline(device,layout,argv[1],"dgc-fragment-alternative");
@@ -247,7 +285,7 @@ int main(int argc, char **argv) {
         .sType=VK_STRUCTURE_TYPE_WRITE_INDIRECT_EXECUTION_SET_PIPELINE_EXT,.index=3,.pipeline=alternative};
     UpdateIndirectExecutionSetPipelineEXT(device,execution_set,1,&set_write);
     VkIndirectCommandsExecutionSetTokenEXT execution_token={
-        .type=VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT,.shaderStages=DGC_GRAPHICS_STAGES};
+        .type=VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT,.shaderStages=DGC_PIPELINE_STAGES};
 #endif
     VkIndirectCommandsPushConstantTokenEXT pc_token = {.updateRange = {.stageFlags = DGC_GRAPHICS_STAGES, .offset = 0, .size = 8}};
 #ifdef DRAW_VERTEX_BUFFER
@@ -299,17 +337,17 @@ int main(int argc, char **argv) {
     struct allocation cbv = make_buffer(gpu, device, address_usage);
     struct allocation sequences = make_buffer(gpu, device, address_usage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
     struct allocation preprocess = make_buffer_size(gpu, device, address_usage | 0x80000000u, memory.memoryRequirements.size);
-    struct allocation output = make_buffer_size(gpu, device, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 32*16*4);
+    struct allocation output = make_buffer_size(gpu, device, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 32*16*4*PROBE_LAYERS);
     VkImageCreateInfo image_info = {.sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,.imageType=VK_IMAGE_TYPE_2D,
-        .format=VK_FORMAT_R8G8B8A8_UNORM,.extent={32,16,1},.mipLevels=1,.arrayLayers=1,.samples=VK_SAMPLE_COUNT_1_BIT,
+        .format=VK_FORMAT_R8G8B8A8_UNORM,.extent={32,16,1},.mipLevels=1,.arrayLayers=PROBE_LAYERS,.samples=VK_SAMPLE_COUNT_1_BIT,
         .tiling=VK_IMAGE_TILING_OPTIMAL,.usage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
     VkImage image; CHECK(vkCreateImage(device,&image_info,NULL,&image));
     VkMemoryRequirements image_req; vkGetImageMemoryRequirements(device,image,&image_req);
     uint32_t type=0; while (!(image_req.memoryTypeBits & (1u<<type))) type++;
     VkMemoryAllocateInfo image_alloc={.sType=VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,.allocationSize=image_req.size,.memoryTypeIndex=type};
     VkDeviceMemory image_memory; CHECK(vkAllocateMemory(device,&image_alloc,NULL,&image_memory)); CHECK(vkBindImageMemory(device,image,image_memory,0));
-    VkImageViewCreateInfo view_info={.sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,.image=image,.viewType=VK_IMAGE_VIEW_TYPE_2D,.format=image_info.format,
-        .subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1}};
+    VkImageViewCreateInfo view_info={.sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,.image=image,.viewType=PROBE_VIEW_TYPE,.format=image_info.format,
+        .subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,PROBE_LAYERS}};
     VkImageView view; CHECK(vkCreateImageView(device,&view_info,NULL,&view));
 #ifdef DRAW_INDEXED
     struct allocation indices=make_buffer(gpu,device,VK_BUFFER_USAGE_INDEX_BUFFER_BIT|address_usage);
@@ -403,12 +441,12 @@ int main(int argc, char **argv) {
         VkImageMemoryBarrier2 image_barrier={.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,.srcStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
             .dstStageMask=VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,.dstAccessMask=VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
             .oldLayout=VK_IMAGE_LAYOUT_UNDEFINED,.newLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,.image=image,
-            .srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1}};
+            .srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,PROBE_LAYERS}};
         VkDependencyInfo image_dependency={.sType=VK_STRUCTURE_TYPE_DEPENDENCY_INFO,.imageMemoryBarrierCount=1,.pImageMemoryBarriers=&image_barrier};
         vkCmdPipelineBarrier2(command,&image_dependency);
         VkRenderingAttachmentInfo attachment={.sType=VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,.imageView=view,
             .imageLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR,.storeOp=VK_ATTACHMENT_STORE_OP_STORE};
-        VkRenderingInfo rendering={.sType=VK_STRUCTURE_TYPE_RENDERING_INFO,.renderArea={{0,0},{32,16}},.layerCount=1,.colorAttachmentCount=1,.pColorAttachments=&attachment};
+        VkRenderingInfo rendering={.sType=VK_STRUCTURE_TYPE_RENDERING_INFO,.renderArea={{0,0},{32,16}},.layerCount=PROBE_LAYERS,.colorAttachmentCount=1,.pColorAttachments=&attachment};
         vkCmdBeginRendering(command,&rendering);
 #ifdef DRAW_INDEXED
         vkCmdBindIndexBuffer(command,indices.buffer,0,VK_INDEX_TYPE_UINT16);
@@ -420,7 +458,7 @@ int main(int argc, char **argv) {
         image_barrier.dstStageMask=VK_PIPELINE_STAGE_2_TRANSFER_BIT; image_barrier.dstAccessMask=VK_ACCESS_2_TRANSFER_READ_BIT;
         image_barrier.oldLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; image_barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         vkCmdPipelineBarrier2(command,&image_dependency);
-        VkBufferImageCopy copy={.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},.imageExtent={32,16,1}};
+        VkBufferImageCopy copy={.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,PROBE_LAYERS},.imageExtent={32,16,1}};
         vkCmdCopyImageToBuffer(command,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,output.buffer,1,&copy);
         barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         barrier.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -431,7 +469,7 @@ int main(int argc, char **argv) {
         VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &command};
         CHECK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
         CHECK(vkQueueWaitIdle(queue));
-        uint32_t left=output.data[8*32+4],right=output.data[8*32+28],center=output.data[8*32+16];
+        uint32_t left=output.data[8*32+4],right=output.data[(PROBE_LAYERS-1)*32*16+8*32+28],center=output.data[8*32+16];
         uint32_t expected_left=number ? 0xff0000ff : 0;
         uint32_t expected_right=number>1 ? 0xff00ff00 : 0;
 #if defined(DRAW_VERTEX_BUFFER) || defined(DRAW_INDEX_BINDING)
@@ -449,7 +487,14 @@ int main(int argc, char **argv) {
 #ifdef DGC_EXECUTION_ORDER
         expected_left=expected_right=number>1 ? expected_right : expected_left;
 #endif
+#ifdef DGC_GEOMETRY_EMPTY
+        expected_left=0;
+#endif
         int passed=left==expected_left && right==expected_right && center==0xffff0000;
+#ifdef DGC_GEOMETRY_LAYERS
+        printf("layer cross=%08x/%08x/%08x\n",output.data[8*32+28],output.data[32*16+8*32+4],output.data[32*16+8*32+16]);
+        passed=passed && output.data[8*32+28]==0 && output.data[32*16+8*32+4]==0 && output.data[32*16+8*32+16]==expected_right;
+#endif
         printf("DGC DRAW explicit=%u gpu-count=%u pixels=%08x/%08x restored=%08x %s\n",
                explicit_preprocess,number,left,right,center,passed?"PASS":"FAIL");
         failures += !passed;

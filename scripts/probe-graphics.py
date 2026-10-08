@@ -17,6 +17,7 @@ def main():
     parser.add_argument('--backend', choices=graphics.BACKENDS, action='append')
     parser.add_argument('--api', choices=('d3d11', 'd3d12'), action='append')
     parser.add_argument('--execute-indirect', action='store_true', help='Verify root-CBV changes with direct and indirect draws and GPU pixel readback (D3D12 only)')
+    parser.add_argument('--indirect-feature-level', choices=('12_1','11_1','11_0'), default='12_1', help='Feature level for the diagnostic pixel test; Bedrock still requires 12_1')
     parser.add_argument('--vkd3d-debug', choices=('none', 'err', 'warn', 'fixme', 'info', 'trace'), default='info')
     parser.add_argument('--without-native-staging', action='store_true', help='Reproduce the old WINEDLLPATH-only launch')
     parser.add_argument('--d3d11-only', action='store_true', help='Exclude VKD3D and disable D3D12 for a D3D11-only experiment')
@@ -34,6 +35,8 @@ def main():
     args = parser.parse_args()
     if args.execute_indirect and args.api != ['d3d12']:
         parser.error('--execute-indirect requires --api d3d12')
+    if args.indirect_feature_level != '12_1' and not args.execute_indirect:
+        parser.error('--indirect-feature-level requires --execute-indirect')
     if args.dxgi_dll and (args.wine_dxgi or args.builtin_dllpath):
         parser.error('--dxgi-dll cannot be combined with --wine-dxgi or --builtin-dllpath')
     driver_files = []
@@ -62,6 +65,7 @@ def main():
         raise SystemExit('Install the diagnostic compiler and GameHub x64 runtime first.')
     binary = output / 'graphics_probe.exe'
     subprocess.run([compiler, str(root / 'tests/graphics_probe.c'), '-o', str(binary),
+                    '-DINDIRECT_TEST_FEATURE_LEVEL=D3D_FEATURE_LEVEL_' + args.indirect_feature_level,
                     '-Wall', '-Wextra', '-Wno-cast-function-type', '-luuid'], check=True)
     prefix = Path(tempfile.mkdtemp(prefix='device-probe-prefix-', dir=output))
     records = []
@@ -128,7 +132,7 @@ def main():
                                 '/ve', '/d', dll, '/f'], env=env, check=True,
                                 stdout=diagnostics, stderr=subprocess.STDOUT, timeout=60)
                     fex_initialized = True
-            component_files = [wine, *map(Path, plan['native'].values()), *driver_files]
+            component_files = [wine, binary, *map(Path, plan['native'].values()), *driver_files]
             if env.get('WINE_SONAME_LIBVULKAN'):
                 component_files.append(Path(env['WINE_SONAME_LIBVULKAN']))
             provenance = []
@@ -158,7 +162,10 @@ def main():
                           'wineDllPath': env['WINEDLLPATH'], 'components': provenance,
                           'vulkanDriverManifest': env.get('VK_DRIVER_FILES'),
                           'fex': args.fex,
+                          'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/graphics_indirect_probe.h')},
+                          'runnerSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                           'executeIndirectPixelTest': args.execute_indirect,
+                          'indirectTestFeatureLevel': args.indirect_feature_level,
                           'vkd3dConfig': env.get('VKD3D_CONFIG'),
                           'metalPresentMode': env.get('MVK_PRESENT_MODE'),
                           'experimentalTexelAlignment': env.get('VKMT_ALLOW_NON_SINGLE_TEXEL_ALIGNMENT'),

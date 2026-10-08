@@ -9,6 +9,10 @@
 #include <string.h>
 #include "graphics_indirect_probe.h"
 
+#ifndef INDIRECT_TEST_FEATURE_LEVEL
+#define INDIRECT_TEST_FEATURE_LEVEL D3D_FEATURE_LEVEL_12_1
+#endif
+
 static int execute_indirect_test, render_success;
 
 typedef HRESULT (WINAPI *create_factory_fn)(REFIID, void **);
@@ -126,7 +130,13 @@ int main(int argc, char **argv) {
             ID3D12Device *device = NULL;
             hr = create ? create((IUnknown *)adapter, levels[i], &IID_ID3D12Device, (void **)&device) : E_NOINTERFACE;
             printf("DEVICE d3d12 requested=0x%x hr=0x%08lx\n", levels[i], (unsigned long)hr);
-            if (device && levels[i] == D3D_FEATURE_LEVEL_12_1) probe_root_cbv(device, module);
+            if (device && levels[i] == INDIRECT_TEST_FEATURE_LEVEL) {
+                D3D12_FEATURE_DATA_D3D12_OPTIONS options = {0};
+                HRESULT feature_hr=ID3D12Device_CheckFeatureSupport(device,D3D12_FEATURE_D3D12_OPTIONS,&options,sizeof(options));
+                printf("CAPS hr=0x%08lx tiled_resources=%u rovs=%u conservative_rasterization=%u resource_binding=%u typed_uav_loads=%u\n",(unsigned long)feature_hr,options.TiledResourcesTier,options.ROVsSupported,options.ConservativeRasterizationTier,options.ResourceBindingTier,options.TypedUAVLoadAdditionalFormats);
+                printf("INDIRECT test_feature_level=0x%x\n",levels[i]);
+                probe_root_cbv(device, module);
+            }
             if (device) ID3D12Device_Release(device);
         }
         if (SUCCEEDED(hr)) success = 1;
@@ -138,6 +148,6 @@ int main(int argc, char **argv) {
         printf("BEDROCK_D3D12_12_1 %s\n", bedrock_level ? "supported" : "unsupported");
     printf("RESULT %s\n", success ? "device-created" : "no-device");
     if (execute_indirect_test)
-        printf("BEDROCK_INDIRECT_RENDER %s\n", render_success ? "passed" : "failed");
+        printf("%s %s\n", INDIRECT_TEST_FEATURE_LEVEL == D3D_FEATURE_LEVEL_12_1 ? "BEDROCK_INDIRECT_RENDER" : "DIAGNOSTIC_INDIRECT_RENDER", render_success ? "passed" : "failed");
     return success && (!execute_indirect_test || render_success) ? 0 : 1;
 }

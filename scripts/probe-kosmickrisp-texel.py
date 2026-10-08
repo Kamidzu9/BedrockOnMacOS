@@ -16,11 +16,13 @@ def main():
     parser.add_argument('--dgc', action='store_true', help='Test the experimental GPU-generated root-CBV dispatch path')
     parser.add_argument('--graphics-dgc', action='store_true', help='Test GPU-generated root-CBV draws and pixel readback')
     parser.add_argument('--validate', action='store_true', help='Enable Khronos Vulkan validation and fail on validation errors')
+    parser.add_argument('--debug-msl', action='store_true', help='Include generated Metal shader source in probe logs')
     parser.add_argument('--indexed-dgc', action='store_true', help='Test indexed GPU-generated root-CBV draws')
     parser.add_argument('--vertex-dgc', action='store_true', help='Test GPU-generated vertex buffer addresses, sizes and strides')
     parser.add_argument('--sequence-dgc', action='store_true', help='Verify sequence-index tokens and preserved push constant ranges')
     parser.add_argument('--state-dgc', action='store_true', help='Snapshot a separate state command buffer and reset it before execution')
     parser.add_argument('--suite', action='store_true', help='Run all texel and DGC GPU regressions and save a checksum-linked report')
+    parser.add_argument('--geometry-suite', action='store_true', help='Run geometry and ALL_GRAPHICS layout regressions with a checksum-linked report')
     parser.add_argument('--base-dgc', action='store_true', help='Verify generated dispatches clear a previous nonzero dispatch base')
     parser.add_argument('--index-binding-dgc', action='store_true', help='Test GPU-selected index-buffer addresses, widths and view bounds')
     parser.add_argument('--dxgi-index', action='store_true', help='Use D3D12/DXGI index format encodings in the index token')
@@ -30,10 +32,18 @@ def main():
     parser.add_argument('--tessellation-dgc', action='store_true', help='Verify generated draws through tessellation control/evaluation stages')
     parser.add_argument('--geometry-dgc', action='store_true', help='Verify generated draws through geometry shader emulation')
     parser.add_argument('--geometry-dynamic', action='store_true', help='Verify data-dependent geometry output counts')
+    parser.add_argument('--geometry-points', action='store_true', help='Verify geometry output changes input triangles into points')
+    parser.add_argument('--geometry-lines', action='store_true', help='Verify geometry output changes input triangles into lines')
+    parser.add_argument('--geometry-store', action='store_true', help='Verify side-effecting geometry shaders are explicitly rejected')
+    parser.add_argument('--geometry-instanced', action='store_true', help='Verify two geometry shader invocations per input primitive')
+    parser.add_argument('--geometry-empty', action='store_true', help='Verify data-dependent geometry shaders emitting zero vertices')
+    parser.add_argument('--geometry-layers', action='store_true', help='Verify geometry shader array-layer routing')
+    parser.add_argument('--all-graphics-dgc', action='store_true', help='Use the ALL_GRAPHICS layout stage mask requested by vkd3d')
     args = parser.parse_args()
+    args.suite = args.suite or args.geometry_suite
     args.execution_set_dgc = args.execution_set_dgc or args.execution_order_dgc
-    args.geometry_dgc = args.geometry_dgc or args.geometry_dynamic
-    args.graphics_dgc = args.graphics_dgc or args.execution_order_dgc or args.tessellation_dgc or args.geometry_dgc
+    args.geometry_dgc = args.geometry_dgc or args.geometry_dynamic or args.geometry_instanced or args.geometry_empty or args.geometry_layers or args.geometry_store or args.geometry_points or args.geometry_lines
+    args.graphics_dgc = args.graphics_dgc or args.execution_order_dgc or args.tessellation_dgc or args.geometry_dgc or args.all_graphics_dgc
     if (args.tessellation_dgc or args.geometry_dgc) and args.index_binding_dgc:
         parser.error('GPU-selected index bindings are not implemented for emulated vertex stages')
     if args.uint8_index and args.dxgi_index:
@@ -66,6 +76,33 @@ def main():
                  ('execution-tessellation', ['--execution-set-dgc', '--tessellation-dgc']),
                  ('execution-tessellation-order', ['--execution-order-dgc', '--tessellation-dgc']),
                  ('execution-tessellation-vertex-indexed', ['--execution-set-dgc', '--tessellation-dgc', '--vertex-dgc', '--indexed-dgc'])]
+        geometry_cases = [
+            ('geometry', ['--geometry-dgc']),
+            ('geometry-dynamic', ['--geometry-dynamic']),
+            ('geometry-points', ['--geometry-points']),
+            ('geometry-lines', ['--geometry-lines']),
+            ('geometry-store-rejected', ['--geometry-store']),
+            ('geometry-instanced', ['--geometry-instanced']),
+            ('geometry-instanced-indexed', ['--geometry-instanced', '--indexed-dgc']),
+            ('geometry-empty', ['--geometry-empty']),
+            ('geometry-layers', ['--geometry-layers']),
+            ('geometry-layers-indexed', ['--geometry-layers', '--indexed-dgc']),
+            ('geometry-indexed', ['--geometry-dgc', '--indexed-dgc']),
+            ('geometry-vertex', ['--geometry-dgc', '--vertex-dgc']),
+            ('geometry-vertex-indexed', ['--geometry-dgc', '--vertex-dgc', '--indexed-dgc']),
+            ('execution-geometry', ['--geometry-dgc', '--execution-set-dgc']),
+            ('execution-geometry-order', ['--geometry-dgc', '--execution-order-dgc']),
+            ('execution-geometry-vertex-indexed', ['--geometry-dgc', '--execution-set-dgc', '--vertex-dgc', '--indexed-dgc']),
+            ('geometry-tessellation', ['--geometry-dgc', '--tessellation-dgc']),
+            ('geometry-tessellation-dynamic', ['--geometry-dynamic', '--tessellation-dgc']),
+            ('execution-geometry-tessellation', ['--geometry-dgc', '--tessellation-dgc', '--execution-set-dgc']),
+            ('execution-geometry-tessellation-order', ['--geometry-dgc', '--tessellation-dgc', '--execution-order-dgc']),
+            ('geometry-tessellation-vertex-indexed', ['--geometry-dgc', '--tessellation-dgc', '--vertex-dgc', '--indexed-dgc']),
+            ('all-graphics', ['--all-graphics-dgc']),
+            ('all-graphics-index-binding', ['--all-graphics-dgc', '--index-binding-dgc']),
+            ('execution-all-graphics', ['--all-graphics-dgc', '--execution-set-dgc']),
+            ('execution-all-graphics-index-binding', ['--all-graphics-dgc', '--execution-set-dgc', '--index-binding-dgc'])]
+        cases = ([('texel', [])] if args.geometry_suite else cases) + geometry_cases
         import hashlib
         import datetime
         import sys
@@ -76,11 +113,12 @@ def main():
             for arch in ('arm64', 'x86_64'):
                 log = output / name / (arch + '.log')
                 data = log.read_bytes()
-                expected = 31 if name == 'texel' else 16 if name.startswith(('index-binding', 'execution-')) else 12 if name in ('vertex', 'vertex-indexed', 'tessellation-vertex', 'tessellation-vertex-indexed') else 8
+                expected = 1 if '--geometry-store' in options else 31 if name == 'texel' else 16 if any(flag in options for flag in ('--index-binding-dgc', '--execution-set-dgc', '--execution-order-dgc')) else 12 if '--vertex-dgc' in options else 8
                 passed = data.count(b' PASS\n')
                 if passed != expected:
                     raise RuntimeError('Incomplete GPU test: ' + str(log))
                 results.append({'test': name, 'architecture': arch, 'passed': passed,
+                                'kind': 'shader_rejection' if '--geometry-store' in options else 'gpu_readback',
                                 'log': str(log), 'sha256': hashlib.sha256(data).hexdigest()})
         driver_info = json.loads(icd.read_text())
         driver_path = (icd.parent / driver_info['ICD']['library_path']).resolve()
@@ -115,7 +153,9 @@ def main():
             cache_checks.append({'architecture': arch, 'modes': modes, 'passed': True})
             print(arch + ' DGC opt-in and shader cache isolation PASS')
         report = {'driver_sha256': hashlib.sha256(driver_path.read_bytes()).hexdigest(),
-                  'passed': sum(r['passed'] for r in results), 'vulkan_validation': args.validate,
+                  'passed': sum(r['passed'] for r in results),
+                  'gpu_readback_cases': sum(r['passed'] for r in results if r['kind']=='gpu_readback'),
+                  'shader_rejection_cases': sum(r['passed'] for r in results if r['kind']=='shader_rejection'), 'vulkan_validation': args.validate,
                   'metal_validation': True, 'minecraft_verified': False, 'results': results,
                   'cache_checks': cache_checks}
         provenance = icd.parent / 'build-provenance.json'
@@ -126,7 +166,7 @@ def main():
                                         for p in (root / 'tests').glob('kosmickrisp_*')}
         report['runner_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         (output / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
-        print('Suite passed: ' + str(report['passed']) + ' GPU cases')
+        print('Suite passed: ' + str(report['gpu_readback_cases']) + ' GPU readbacks and ' + str(report['shader_rejection_cases']) + ' shader rejection cases')
         return
     manifest = json.loads(icd.read_text())
     driver = (icd.parent / manifest['ICD']['library_path']).resolve()
@@ -180,6 +220,12 @@ def main():
         if args.geometry_dgc:
             subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.2',
                 *(['-DDGC_GEOMETRY_DYNAMIC=1'] if args.geometry_dynamic else []),
+                *(['-DDGC_GEOMETRY_INSTANCED=1'] if args.geometry_instanced else []),
+                *(['-DDGC_GEOMETRY_EMPTY=1'] if args.geometry_empty else []),
+                *(['-DDGC_GEOMETRY_STORE=1'] if args.geometry_store else []),
+                *(['-DDGC_GEOMETRY_POINTS=1'] if args.geometry_points else []),
+                *(['-DDGC_GEOMETRY_LINES=1'] if args.geometry_lines else []),
+                *(['-DDGC_GEOMETRY_LAYERS=1'] if args.geometry_layers else []),
                 str(root / 'tests/kosmickrisp_dgc_geometry.geom'),
                 '-o', str(output / 'dgc-geometry.spv')], check=True)
     subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Wextra', '-Werror',
@@ -196,6 +242,11 @@ def main():
                     *(['-DDGC_EXECUTION_ORDER=1'] if args.execution_order_dgc else []),
                     *(['-DDGC_TESSELLATION=1'] if args.tessellation_dgc else []),
                     *(['-DDGC_GEOMETRY=1'] if args.geometry_dgc else []),
+                    *(['-DDGC_GEOMETRY_EMPTY=1'] if args.geometry_empty else []),
+                    *(['-DDGC_GEOMETRY_STORE=1'] if args.geometry_store else []),
+                    *(['-DDGC_GEOMETRY_POINTS=1'] if args.geometry_points else []),
+                    *(['-DDGC_GEOMETRY_LAYERS=1'] if args.geometry_layers else []),
+                    *(['-DDGC_ALL_GRAPHICS=1'] if args.all_graphics_dgc else []),
                     '-I' + str(sdk / 'include'), str(root / ('tests/kosmickrisp_dgc_graphics_probe.c' if args.graphics_dgc else 'tests/kosmickrisp_dgc_probe.c' if args.dgc else 'tests/kosmickrisp_texel_probe.c')),
                     '-L' + str(sdk / 'lib'), '-lvulkan', '-Wl,-rpath,' + str(sdk / 'lib'),
                     '-o', str(probe)], check=True)
@@ -204,6 +255,8 @@ def main():
     env['VK_ICD_FILENAMES'] = str(icd)
     env['DYLD_LIBRARY_PATH'] = str(driver.parent)
     env['MTL_DEBUG_LAYER'] = '1'
+    if args.debug_msl:
+        env['MESA_KK_DEBUG'] = 'msl'
     if args.dgc:
         env['MESA_KK_EXPERIMENTAL'] = 'bedrock_dgc'
     if args.validate:
@@ -216,6 +269,8 @@ def main():
                        for argument in ('-e', key + '=' + env[key])]
         if args.dgc:
             environment += ['-e', 'MESA_KK_EXPERIMENTAL=bedrock_dgc']
+        if args.debug_msl:
+            environment += ['-e', 'MESA_KK_DEBUG=msl']
         if args.validate:
             environment += [argument for key in ('VK_LAYER_PATH', 'VK_INSTANCE_LAYERS') for argument in ('-e', key + '=' + env[key])]
         with log.open('w') as stream:

@@ -208,7 +208,7 @@ directory. Omit `--fex` to reproduce the x64 architecture rejection.
 
 The current private universal driver adds real single-texel view addressing and
 experimental GPU-generated root-CBV draw/indexed-draw/dispatch execution.
-All 750 native GPU cases pass Metal and Khronos validation on ARM64/x64,
+All 1,286 native GPU readbacks and two shader-rejection checks pass Metal and Khronos validation on ARM64/x64,
 including GPU-generated vertex/index bindings, sequence indices and state snapshots.
 Generated index bindings use GPU shader fetch with Vulkan 8/16/32-bit and DXGI
 16/32-bit formats, verified bounds/base-vertex handling and cache isolation.
@@ -216,10 +216,17 @@ Pipeline execution sets now verify GPU pipeline selection, host updates, draw
 order and shader restoration. Generated tessellation draws verify root CBVs in
 control/evaluation shaders, with bound indices and generated vertex buffers.
 Primitive restart for generated index bindings and generated index tokens with
-tessellation remain unsupported. Geometry and native Metal ICB execution remain
-unimplemented.
-The old texel-alignment Wine rejection is gone; 11_1/11_0 device creation now
-succeeds, while Bedrock's required 12_1 device remains unavailable.
+tessellation/geometry remain unsupported. Geometry emulation now handles
+static/dynamic output, empty output, invocations, points/lines, array layers and
+tessellation input. Storage-memory side effects are explicitly rejected; transform
+feedback and native Metal ICB execution remain unimplemented. ALL_GRAPHICS DGC
+layouts work with narrower actual graphics pipelines.
+The old texel-alignment and DGC graphics-stage Wine rejections are gone;
+vkd3d now enables EXT DGC. Direct and root-CBV ExecuteIndirect red/green GPU
+readback pass at explicitly requested diagnostic feature level 11_1. Both
+11_1/11_0 device creation succeeds, while Bedrock's required 12_1 remains
+unavailable. Sparse resources, ROVs and conservative rasterization are still
+missing; this diagnostic retains the explicit no-transform-feedback experiment.
 See [implementation and remaining gates](kosmickrisp-bedrock-investigation.md)
 for the saved patch, reproduction commands, validation evidence and limits.
 The older SDK/architecture findings above describe the pre-patch baseline.

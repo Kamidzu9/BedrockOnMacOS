@@ -9,7 +9,7 @@ The source is official Mesa pinned to `0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af`
 The reproducible changes live in
 [`../patches/kosmickrisp/bedrock-texel-dgc.patch`](../patches/kosmickrisp/bedrock-texel-dgc.patch),
 including the new `kk_cmd_generated.c`. The patch applies cleanly to copies of
-the pinned originals, and all 16 patched files match the tested checkout.
+the pinned originals, and all 23 patched files match the tested checkout.
 It has not been submitted upstream.
 
 ## Implemented behavior
@@ -58,13 +58,37 @@ Generated draws also run through KosmicKrisp's existing tessellation emulation,
 including bound indices, generated vertex buffers and pipeline execution sets.
 The control and evaluation shaders independently check the generated root-CBV
 address, and the final ordinary draw verifies restored state. Generated
-INDEX_BUFFER tokens with tessellation remain explicitly rejected because their
+INDEX_BUFFER tokens with tessellation or geometry remain explicitly rejected because their
 vertex-fetch lowering does not support the emulated compute vertex stage.
+
+Geometry shaders now use Mesa's shared `src/poly` lowering with new KosmicKrisp
+integration. Input vertex shaders run as compute, geometry setup allocates output
+storage on the GPU, and a hardware vertex variant reconstructs geometry output
+for rasterization. Tessellation evaluation can feed this geometry path. Pipeline
+compilation, serialization, descriptors and draw scheduling carry the added
+variants. Geometry output selects the final Metal primitive type. Emulated stages now use
+Metal 4's indirect thread-dispatch API with six-word thread/grid arguments. The
+previous threadgroup call multiplied the intended grid and could corrupt output
+memory; the tessellation grid storage and workgroup sizes now match the actual
+shader stages. Dynamic output
+counts, empty output, invocations, bound indices, generated vertices and array
+layers have native GPU tests. Shaders with memory side effects return
+`VK_ERROR_FEATURE_NOT_PRESENT`: rerunning those operations in the raster variant
+would be incorrect. Transform feedback and general geometry conformance remain
+unimplemented.
+
+ALL_GRAPHICS layouts now work with narrower actual graphics pipelines. Execution-
+set token stages are validated independently against the initial pipeline, rather
+than requiring them to equal the layout's stage mask. Generated index bindings
+are checked against actual bound stages at execution, so a VF pipeline can use
+an ALL_GRAPHICS layout while tessellation/geometry pipelines remain rejected for
+that index-binding path.
 
 DGC is disabled by default. Explicit opt-in is
 `MESA_KK_EXPERIMENTAL=bedrock_dgc`. Supported stages are vertex, tessellation
-control/evaluation, fragment and compute; geometry is unsupported, so the patch
-does not advertise ALL_GRAPHICS. Remaining action tokens are not implemented.
+control/evaluation, geometry, fragment and compute; the private stage mask now
+includes ALL_GRAPHICS. Geometry exposure also requires the private opt-in.
+Remaining action tokens are not implemented.
 Primitive restart is
 explicitly rejected for generated index bindings, and their GPU verification
 currently covers triangle lists. Sequence indices and separately recorded compute state
@@ -92,7 +116,7 @@ further verification.
 ```sh
 python3 scripts/build-kosmickrisp.py
 python3 scripts/probe-kosmickrisp-texel.py --suite --validate \
-  --output artifacts/graphics-investigation/kosmickrisp-dgc-expanded-suite
+  --output artifacts/graphics-investigation/kosmickrisp-dgc-geometry-final-suite
 ```
 
 The builder requires the pinned source checkout, local Vulkan SDK, LLVM 23.1.2,
@@ -115,9 +139,9 @@ dyld from substituting the SDK driver with the same basename.
 ## Verification
 
 All final tests use the same universal driver with patch SHA256
-`ddc16c3ac1817033d829ff1bed17aa66662aaf18f32e94b66e6767c9479aca6f`.
+`e2c02d716134f9578ff3515748b0767d5615d25876ec828e0eed61c7abe426e4`.
 Its driver SHA256 is
-`58bfc7bf9318bd40f52b01d8f6dfd2044045a04c0aee1a3eb3cefa7bee0d7da8`.
+`d1e47c6455183dab277582fda94d6071d9b04a75f4cf399d38126bc927232374`.
 
 | GPU test | Cases across both architectures | Result |
 | --- | ---: | --- |
@@ -137,14 +161,24 @@ Its driver SHA256 is
 | Pipeline execution sets: compute, compute state snapshot, graphics, ordering, indexed, generated vertex/index variants (7 variants) | 224 | PASS |
 | Tessellation: draw, bound indices, generated vertices and both together (4 variants) | 80 | PASS |
 | Tessellation execution sets: draw, ordering and generated vertices with bound indices (3 variants) | 96 | PASS |
+| Geometry: static/dynamic output, bound indices, generated vertices, execution sets and sequence order | 192 | PASS |
+| Tessellation followed by geometry, including dynamic counts, execution sets and vertices/indices | 120 | PASS |
+| Geometry points, lines, instancing, empty output and array layers, including bound indices | 112 | PASS |
+| ALL_GRAPHICS layouts with VF pipelines, generated index bindings and execution sets | 112 | PASS |
+| Unsupported geometry memory writes: pipeline compilation explicitly rejects them (not GPU readback) | 2 | PASS |
+
+Geometry logs use `geometry-*` and `execution-geometry-*`; broad layout tests use
+`all-graphics*` and `execution-all-graphics*`. The point/line cases verify the final
+output topology. Instancing checks multiple invocations, empty-output checks
+redraw absence, and layer tests check both target pixels and cross-layer isolation.
 
 The GPU producer writes stream addresses and sequence counts; CPU-side streams
 start empty. Count 3 is clamped to the maximum of 2. A subsequent ordinary draw
 or dispatch checks restoration using a separate blue CBV. Graphics explicit
 preprocessing occurs before dynamic rendering begins. Final logs contain no
 Khronos validation errors. Logs are `{arm64,x86_64}.log` under each output path
-above. `kosmickrisp-dgc-expanded-suite/verification.json` and
-`kosmickrisp-verification.json` record the final 750-case result, linked to the
+above. `kosmickrisp-dgc-geometry-final-suite/verification.json` and
+`kosmickrisp-verification.json` record 1,286 GPU readbacks and two shader-rejection checks, linked to the
 driver, patch, test source and log checksums. The expanded suite logs live under
 `{texel,compute,graphics,indexed,vertex,vertex-indexed,sequence-state,dispatch-base,index-binding,index-binding-dxgi,index-binding-vertex,index-binding-uint8,index-binding-uint8-vertex}`.
 Additional pipeline logs use the `execution-*` directories; tessellation logs
@@ -161,13 +195,17 @@ checksums in the report verify default-off exposure and cache isolation.
 
 ## Remaining Bedrock gates
 
-A fresh dedicated x64 Wine probe of the final driver with the earlier local vkd3d experiment creates
-11_1 and 11_0 D3D12 devices. The previous “Lacking support for single texel
-alignment” rejection is removed. Both 12_0 and 12_1 still return E_INVALIDARG;
-the D3D12 root-CBV acceptance test therefore cannot execute. Evidence:
-`artifacts/graphics-investigation/kosmickrisp-final-dgc-x64-wine/summary.json` and
-`dxvk-d3d12-wine.log`. This diagnostic uses the earlier explicit no-transform-
-feedback experiment and does not establish complete 11_1 compliance.
+A fresh dedicated x64 Wine/vkd3d probe enables the EXT DGC fast path and passes
+both direct and root-CBV indirect red/green GPU pixel readback at feature level
+11_1. The probe's explicit `--indirect-feature-level 11_1` selects the diagnostic
+requested device level; it does not change vkd3d's reported capabilities or
+Minecraft's requirement. The old texel-alignment and DGC graphics-stage
+rejections are removed, and unsupported SPIR-V Geometry warnings no longer
+appear. Both 12_0 and 12_1 still return E_INVALIDARG. Evidence:
+`artifacts/graphics-investigation/kosmickrisp-geometry-dgc-x64-wine/summary.json`
+and `dxvk-d3d12-wine.log`. This uses the earlier explicit no-transform-feedback
+experiment and does not establish complete 11_1 compliance. Player graphics and
+prefixes were not changed.
 
 vkd3d's feature-level checks require tiled resources tier 2 for 12_0, then
 rasterizer-ordered views and conservative rasterization tier 1 for 12_1.
@@ -175,13 +213,13 @@ KosmicKrisp currently rejects sparse-resident image creation, returns no sparse
 image formats or memory requirements, and has no Vulkan sparse buffer/image
 mapping implementation. Shape properties alone cannot fix the tiled-resource
 check. Apple M1 lacks the Apple8 placement-sparse path; any M1 solution needs an
-implementation compatible with its hardware, potentially software address mapping. Fragment interlock/ROVs and conservative rasterization also need real
-implementation. Unsupported SPIR-V Geometry warnings remain in the Wine probe.
-These requirements were not bypassed.
+implementation compatible with its hardware, potentially software address
+mapping. Fragment interlock/ROVs and conservative rasterization also need real
+implementation. These requirements were not bypassed.
 
-The local vkd3d source requires ALL_GRAPHICS plus COMPUTE for EXT DGC. The fresh
-Wine log confirms it skips this narrower stage set and still emits unsupported
-SPIR-V Geometry warnings. The BedrockOnLinux
+The local vkd3d source requires ALL_GRAPHICS plus COMPUTE for EXT DGC. The new
+private geometry stage integration satisfies that stage-mask check, and the Wine
+log confirms EXT DGC is enabled. The BedrockOnLinux
 `restore-nv-dgc.patch` restores NV DGC in vkd3d-proton 3.0.1; it does not provide
 a Metal driver implementation and cannot directly activate this EXT-only subset.
 The earlier referenced chat likewise contained an implementation proposal.
@@ -225,7 +263,21 @@ GPU selection, host updates, workgroup sizes, ordering and state restoration.
 [Apple's Metal feature tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf)
 distinguish classic sparse textures from placement-sparse buffers/textures.
 These hardware capabilities are references, not evidence of an implemented
-Vulkan sparse backend. Geometry lowering exists in Mesa's shared `src/poly`, but
-KosmicKrisp still needs shader variants, geometry parameter lowering, allocation,
-compute scheduling and raster output integration. No geometry capability was
-advertised by this patch.
+Vulkan sparse backend. The geometry implementation now reuses Mesa's shared
+`src/poly` lowering unchanged, with shader variants, parameter lowering, GPU
+allocation and compute/raster scheduling implemented in KosmicKrisp. The private
+geometry subset has local GPU verification; storage-memory side effects and
+transform feedback remain unsupported.
+
+[Khronos geometry processing](https://docs.vulkan.org/spec/latest/chapters/geometry.html)
+defines invocation order and the input/output primitive relationship. The
+[generated-command requirements](https://docs.vulkan.org/refpages/latest/refpages/source/VkGeneratedCommandsInfoEXT.html)
+separate layout stages from execution-set token stages; the tests cover vkd3d's
+ALL_GRAPHICS layouts with narrower pipelines and enable Khronos validation.
+
+[Apple's indirect thread-dispatch API](https://developer.apple.com/documentation/metal/mtl4computecommandencoder/dispatchthreads(indirectbuffer:))
+uses `MTLDispatchThreadsIndirectArguments`, containing three grid dimensions and
+three workgroup dimensions. The implementation matches the installed SDK layout.
+A targeted development stress run passed 160 additional tessellation/geometry
+execution-set GPU readbacks; its driver and log checksums are recorded separately
+under `kosmickrisp-geometry-thread-dispatch-stress/verification.json`.

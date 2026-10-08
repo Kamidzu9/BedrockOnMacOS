@@ -10,7 +10,8 @@ The saved `patches/kosmickrisp/bedrock-texel-dgc.patch` implements single-texel
 buffer alignment and private GPU-preprocessed root-CBV DRAW/DRAW_INDEXED/DISPATCH.
 Default build/probe output is `kosmickrisp-texel-local`, compiled with Xcode clang
 on ARM64/x64. The builder applies the pinned patch and records its checksum.
-All 750 final GPU cases pass Metal/Khronos validation on Apple M1, including
+All 1,286 final GPU readbacks and two shader-rejection checks pass Metal/Khronos
+validation on Apple M1, including
 red/green indexed/non-indexed pixel readback and restored blue CBV state.
 DGC now also accepts GPU-generated VERTEX_BUFFER tokens (addresses, view sizes,
 strides), tested with zero stride and empty views. Sequence-index tokens,
@@ -29,20 +30,41 @@ updates and restored compiled shader state. Tests cover changed compute local
 sizes, sparse entry population and overlapping draw order. DGC now supports
 existing tessellation control/evaluation emulation, with bound indices, generated
 vertices and execution sets; both tessellation stages verify the generated CBV.
-Generated index-buffer tokens with tessellation are explicitly rejected. Execution
+Generated index-buffer tokens with tessellation or geometry are explicitly
+rejected. Execution
 still encodes populated candidates per sequence on the CPU; native Metal ICBs and
 large-count performance are not implemented or verified.
 DGC requires `MESA_KK_EXPERIMENTAL=bedrock_dgc` and remains an incomplete subset.
-Do not advertise ALL_GRAPHICS or enable it for player launches.
+Geometry now uses shared poly lowering with KosmicKrisp GPU allocation, compute
+vertex/geometry scheduling and a raster vertex variant, including tessellation
+input, dynamic output counts, empty output, invocations, points/lines and array
+layers. Fixed an intermittent emulation buffer overrun: thread-count grids were
+being sent to a threadgroup-count dispatch. Emulated vertex/TCS/TES/GS now use
+Metal 4 indirect thread dispatch with matching six-word arguments; tessellation
+grid allocation/stride and local sizes were corrected. Five targeted repeats
+passed 160 extra GPU readbacks. ALL_GRAPHICS layouts now accept narrower actual pipelines, including VF
+with generated index bindings. Execution-set token stages match the initial
+pipeline independently of the layout mask. Geometry shaders with storage-memory
+side effects are explicitly rejected; transform feedback remains unsupported.
+Do not enable this private subset for player launches.
 
-The fresh final-driver x64 Wine/vkd3d diagnostic passes the old texel-alignment gate and creates
-11_1/11_0 devices. 12_0/12_1 remain unavailable, and vkd3d still skips EXT DGC for
-incomplete graphics-stage coverage. Evidence is under
-`artifacts/graphics-investigation/kosmickrisp-final-dgc-x64-wine`. Next implementation requirements:
-sparse/tiled-resource support, interlock/ROVs, conservative rasterization,
-geometry/stage coverage, remaining DGC actions/shader-object sets and translator
-integration. BedrockOnLinux's restored NV DGC is a translator patch, not a
-KosmicKrisp driver patch. Full Minecraft rendering remains unverified.
+The fresh final-driver x64 Wine/vkd3d diagnostic now enables EXT DGC and passes
+direct and root-CBV ExecuteIndirect red/green GPU readback at 11_1. Use explicit
+`--execute-indirect --indirect-feature-level 11_1` for this diagnostic; Bedrock's
+12_1 requirement and vkd3d's reported capabilities remain unchanged. The old
+texel-alignment and stage-mask rejections, and unsupported SPIR-V Geometry
+warnings, are gone. This still uses the explicit no-transform-feedback vkd3d
+experiment and does not establish full 11_1 compliance. Both 12_0/12_1 remain
+unavailable. Evidence is under
+`artifacts/graphics-investigation/kosmickrisp-geometry-dgc-x64-wine`.
+The full checksum-linked native report is
+`artifacts/graphics-investigation/kosmickrisp-dgc-geometry-final-suite/verification.json`
+and the root `kosmickrisp-verification.json`. Next requirements: sparse/tiled
+resources, fragment interlock/ROVs, conservative rasterization, geometry memory
+side effects/transform feedback, remaining DGC actions/shader-object sets,
+generated index bindings with emulated vertices and native Metal ICB execution.
+BedrockOnLinux's restored NV DGC is a translator patch. Full Minecraft rendering
+remains unverified.
 
 
 ## Vulkan-to-Metal follow-up — 2026-10-07
