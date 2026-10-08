@@ -22,6 +22,9 @@ typedef HRESULT (WINAPI *create_d3d11_fn)(IDXGIAdapter *, D3D_DRIVER_TYPE, HMODU
 typedef HRESULT (WINAPI *create_d3d12_fn)(IUnknown *, D3D_FEATURE_LEVEL, REFIID, void **);
 typedef HRESULT (WINAPI *serialize_root_fn)(const D3D12_ROOT_SIGNATURE_DESC *,
     D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
+#ifdef TEST_ROV_PIXELS
+#include "graphics_rov_probe.h"
+#endif
 
 /* Signature creation is a prerequisite, not an ExecuteIndirect rendering test. */
 static void probe_root_cbv(ID3D12Device *device, HMODULE module) {
@@ -136,6 +139,10 @@ int main(int argc, char **argv) {
                 printf("CAPS hr=0x%08lx tiled_resources=%u rovs=%u conservative_rasterization=%u resource_binding=%u typed_uav_loads=%u\n",(unsigned long)feature_hr,options.TiledResourcesTier,options.ROVsSupported,options.ConservativeRasterizationTier,options.ResourceBindingTier,options.TypedUAVLoadAdditionalFormats);
                 printf("INDIRECT test_feature_level=0x%x\n",levels[i]);
                 probe_root_cbv(device, module);
+#ifdef TEST_ROV_PIXELS
+                render_success=probe_rov_pixels(device,module,1) && render_success;
+                render_success=probe_rov_pixels(device,module,4) && render_success;
+#endif
             }
             if (device) ID3D12Device_Release(device);
         }

@@ -21,6 +21,15 @@ def valid_id(value):
     raise RuntimeError('Invalid account identifier.')
 
 
+def online_ready(folder):
+    """Check game-token expiry locally without accessing Keychain or the network."""
+    from xbox_preauth import _load_online_preauth, _online_preauth_problems
+    cache = folder / 'winegdk-preauth/device.json'
+    if cache.is_symlink() or cache.parent.is_symlink():
+        return False
+    return not _online_preauth_problems(_load_online_preauth(cache))
+
+
 def metadata(identifier):
     valid_id(identifier)
     path = DATA / 'accounts' / identifier / 'account.json'
@@ -31,7 +40,7 @@ def metadata(identifier):
         tag = record.get('gamertag')
         xuid = record.get('xuid')
         return {'linked': record.get('linked') is True,
-                'prepared': record.get('prepared') is True,
+                'prepared': record.get('prepared') is True and online_ready(path.parent),
                 'gamertag': tag if isinstance(tag, str) and len(tag) <= 64 else None,
                 'xuid': xuid if isinstance(xuid, str) and xuid.isdigit() and len(xuid) <= 20 else None,
                 'avatarPath': cached_gamerpic(path.parent, record.get('linked') is True, xuid)}

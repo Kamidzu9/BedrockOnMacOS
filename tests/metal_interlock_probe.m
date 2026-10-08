@@ -33,7 +33,7 @@ int main(void) {
             "struct Desc {device uint* p [[id(0),raster_order_group(0)]];};\n"
             "struct Root {constant Desc* d [[id(0)]]; device uint* p [[id(1)]];};\n"
             "struct ImageDesc {texture2d<uint,access::read_write> t [[id(0),raster_order_group(0)]];};\n"
-            "struct ImageRoot {ulong pad[2]; constant ImageDesc* images [[id(0)]];};\n";
+            "struct ImageRoot {ulong pad[2]; constant ImageDesc* images [[id(2)]];};\n";
         const char *names[] = {"direct-rog", "raw-address-root-rog", "nested-descriptor-rog", "cast-descriptor-rog", "nested-roundtrip-rog", "raw-address-unordered", "device-root-roundtrip-rog", "constant-root-roundtrip-rog", "device-root-chain-rog", "device-root-constant-chain-rog", "device-root-image-rog", "root-roundtrip-image-rog", "typed-root-image-rog", "cast-typed-root-image-rog"};
         NSString *fragments[] = {
             @"fragment float4 fragment_main(V in [[stage_in]], device uint* data [[buffer(0),raster_order_group(0)]]) { uint n=uint(in.p.y)*32+uint(in.p.x); data[n]=data[n]*33+in.id+1; return float4(0); }\n",
@@ -80,7 +80,12 @@ int main(void) {
                 [encoder useResource:descriptors usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
                 [encoder useResource:imageDescriptor usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
                 [encoder useResource:storageImage usage:MTLResourceUsageRead | MTLResourceUsageWrite stages:MTLRenderStageFragment];
-                [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:256];
+                if (repeat & 1) {
+                    for (unsigned draw = 0; draw < 16; ++draw)
+                        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:16 baseInstance:draw * 16];
+                } else {
+                    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:256];
+                }
                 [encoder endEncoding];
                 [command commit];
                 [command waitUntilCompleted];
@@ -89,8 +94,9 @@ int main(void) {
                 if (mode >= 10) [storageImage getBytes:output bytesPerRow:32 * sizeof(uint32_t) fromRegion:MTLRegionMake2D(0,0,32,32) mipmapLevel:0];
                 for (unsigned pixel = 0; pixel < 1024; ++pixel) if (output[pixel] != expected) bad++;
             }
-            printf("ORDER %s expected=%08x mismatches=%u samples=32768 %s\n",names[mode],expected,bad,bad?"FAIL":"PASS");
-            if ((mode == 0 || mode == 1 || mode == 2 || mode == 4 || mode == 8 || mode == 9 || mode >= 12) && bad) failed++;
+            bool ordered = mode == 0 || mode == 1 || mode == 2 || mode == 4 || mode == 8 || mode == 9 || mode == 12;
+            printf("ORDER %s expected=%08x mismatches=%u samples=32768 %s\n",names[mode],expected,bad,ordered?(bad?"FAIL":"PASS"):(bad?"UNORDERED_CONTROL":"CONTROL_INCONCLUSIVE"));
+            if (ordered ? bad != 0 : bad == 0) failed++;
         }
         return failed ? 1 : 0;
     }

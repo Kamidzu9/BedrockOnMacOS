@@ -353,7 +353,7 @@ def import_content(prefix, source, edition=None):
                         except (OSError, ValueError):
                             continue
                         if str(current.get('uuid', '')).casefold() == str(pack_uuid).casefold():
-                            raise RuntimeError('This pack UUID is already installed: ' + str(name) + '. Reveal the existing pack in Mods before importing another version.')
+                            raise RuntimeError('This pack UUID is already installed: ' + str(name) + '. Reveal the existing pack in Add-ons before importing another version.')
             destination = target_root / (safe_name(name) + '-' + uuid.uuid4().hex[:12])
             destinations.append((folder, destination))
         try:

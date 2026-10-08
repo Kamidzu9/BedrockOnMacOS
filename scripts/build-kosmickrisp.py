@@ -94,7 +94,9 @@ def main():
         'architectures': ['arm64', 'x86_64'], 'sha256': hashlib.sha256(library.read_bytes()).hexdigest(),
         'sdk': str(sdk), 'bedrock_patch_sha256': None if args.no_patch else hashlib.sha256(patch.read_bytes()).hexdigest(),
         'experimental_dgc': not args.no_patch, 'dgc_opt_in': 'MESA_KK_EXPERIMENTAL=bedrock_dgc',
-        'c_objc_compiler': 'Xcode clang (xcrun)', 'dgc_conformance': False}
+        'c_objc_compiler': 'Xcode clang (xcrun)', 'dgc_conformance': False,
+        'interlock_opt_in': 'MESA_KK_EXPERIMENTAL=bedrock_interlock',
+        'interlock_conformance': False}
     (output / 'build-provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
     print(output / 'kosmickrisp-local.json')
 

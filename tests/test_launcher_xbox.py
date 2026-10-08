@@ -59,6 +59,66 @@ class XboxTests(unittest.TestCase):
                 self.assertNotEqual(first, xbox.credential_account('default'))
             keychain.assert_not_called()
 
+    def test_launch_preparation_refreshes_day_old_tokens_and_hands_off_oauth(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(xbox, 'DATA', Path(td)), \
+                patch.object(preauth, 'DATA', Path(td)), patch.object(preauth, 'logger', None):
+            folder = xbox.account_folder('default')
+            cache = folder / 'winegdk-preauth'
+            cache.mkdir(parents=True)
+            epoch = preauth._account_cache_epoch(cache)
+            stale = {name: 'synthetic' for name in preauth._ONLINE_PREAUTH_REQUIREMENTS}
+            for field in preauth._ONLINE_PREAUTH_REQUIREMENTS.values():
+                if field: stale[field] = '2000-01-01T00:00:00Z'
+            stale['_account_epoch'] = epoch
+            (cache / 'device.json').write_text(json.dumps(stale))
+            def mint(access):
+                self.assertEqual(access, 'fresh-access')
+                self.assertTrue(preauth._online_preauth_problems(preauth._load_online_preauth(cache / 'device.json')))
+                fresh = dict(stale)
+                for field in preauth._ONLINE_PREAUTH_REQUIREMENTS.values():
+                    if field: fresh[field] = '2999-01-01T00:00:00Z'
+                return preauth._store_online_preauth(cache / 'device.json', fresh, expected_epoch=epoch)
+            events = []
+            with patch.object(xbox, 'post_form', return_value={'refresh_token': 'rotated-refresh', 'access_token': 'fresh-access', 'expires_in': 3600}), \
+                    patch.object(xbox, 'credential') as keychain, patch.object(preauth, 'xbl_preauth', side_effect=mint), \
+                    patch.object(xbox.pictures, 'fetch_gamerpic'), patch.object(xbox.time, 'time', return_value=1791400000):
+                refresh, path = xbox.prepare_tokens('default', 'old-refresh', emit=events.append)
+            payload = preauth._load_online_preauth(path)
+            self.assertEqual(refresh, 'rotated-refresh')
+            self.assertEqual(payload['msa_access_token'], 'fresh-access')
+            self.assertNotIn('msa_refresh_token', payload)
+            self.assertEqual(payload['msa_expiry_epoch'], '1791403600')
+            keychain.assert_called_once_with('write', 'default', 'rotated-refresh')
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertNotIn('fresh-access', json.dumps(events))
+            self.assertNotIn('rotated-refresh', json.dumps(events))
+
+    def test_missing_oauth_expiry_drops_previous_handoff(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(xbox, 'DATA', Path(td)), \
+                patch.object(preauth, 'DATA', Path(td)), patch.object(preauth, 'logger', None):
+            folder = xbox.account_folder('default')
+            cache = folder / 'winegdk-preauth'; cache.mkdir(parents=True)
+            epoch = preauth._account_cache_epoch(cache)
+            fresh = {name: 'synthetic' for name in preauth._ONLINE_PREAUTH_REQUIREMENTS}
+            for field in preauth._ONLINE_PREAUTH_REQUIREMENTS.values():
+                if field: fresh[field] = '2999-01-01T00:00:00Z'
+            fresh.update(_account_epoch=epoch, msa_access_token='old-access',
+                         msa_refresh_token='old-refresh', msa_expiry_epoch='1')
+            self.assertTrue(preauth._store_online_preauth(cache / 'device.json', fresh, expected_epoch=epoch))
+            with patch.object(xbox, 'post_form', return_value={'refresh_token': 'new-refresh', 'access_token': 'new-access'}), \
+                    patch.object(xbox, 'credential'), patch.object(preauth, 'xbl_preauth', return_value=True), \
+                    patch.object(xbox.pictures, 'fetch_gamerpic'):
+                _, path = xbox.prepare_tokens('default', 'old-refresh')
+            payload = preauth._load_online_preauth(path)
+            self.assertFalse(any(field.startswith('msa_') for field in payload))
+
+    def test_expired_online_tokens_do_not_report_account_prepared(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(xbox, 'DATA', Path(td)):
+            folder = xbox.account_folder('default'); folder.mkdir(parents=True)
+            (folder / 'account.json').write_text(json.dumps({'linked': True, 'prepared': True}))
+            self.assertTrue(xbox.account_status('default')['linked'])
+            self.assertFalse(xbox.account_status('default')['prepared'])
+
     def test_unlinked_launch_drops_inherited_account_cache(self):
         with patch.object(xbox.accounts, 'resolve', return_value=None), patch.object(xbox, 'credential') as keychain:
             env, online = xbox.prepare_launch('default', Path('/unused'), 'gamehub-x64', {'WINEGDK_PREAUTH_DEVICE': 'other-account', 'HOME': 'keep'})

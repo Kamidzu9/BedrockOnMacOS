@@ -18,6 +18,7 @@ def main():
     parser.add_argument('--api', choices=('d3d11', 'd3d12'), action='append')
     parser.add_argument('--execute-indirect', action='store_true', help='Verify root-CBV changes with direct and indirect draws and GPU pixel readback (D3D12 only)')
     parser.add_argument('--indirect-feature-level', choices=('12_1','11_1','11_0'), default='12_1', help='Feature level for the diagnostic pixel test; Bedrock still requires 12_1')
+    parser.add_argument('--rov-pixels', action='store_true', help='Verify rasterizer-ordered texture writes at one and four samples through D3D12')
     parser.add_argument('--vkd3d-debug', choices=('none', 'err', 'warn', 'fixme', 'info', 'trace'), default='info')
     parser.add_argument('--without-native-staging', action='store_true', help='Reproduce the old WINEDLLPATH-only launch')
     parser.add_argument('--d3d11-only', action='store_true', help='Exclude VKD3D and disable D3D12 for a D3D11-only experiment')
@@ -37,6 +38,8 @@ def main():
         parser.error('--execute-indirect requires --api d3d12')
     if args.indirect_feature_level != '12_1' and not args.execute_indirect:
         parser.error('--indirect-feature-level requires --execute-indirect')
+    if args.rov_pixels and not args.execute_indirect:
+        parser.error('--rov-pixels requires --execute-indirect')
     if args.dxgi_dll and (args.wine_dxgi or args.builtin_dllpath):
         parser.error('--dxgi-dll cannot be combined with --wine-dxgi or --builtin-dllpath')
     driver_files = []
@@ -66,6 +69,7 @@ def main():
     binary = output / 'graphics_probe.exe'
     subprocess.run([compiler, str(root / 'tests/graphics_probe.c'), '-o', str(binary),
                     '-DINDIRECT_TEST_FEATURE_LEVEL=D3D_FEATURE_LEVEL_' + args.indirect_feature_level,
+                    *(['-DTEST_ROV_PIXELS=1'] if args.rov_pixels else []),
                     '-Wall', '-Wextra', '-Wno-cast-function-type', '-luuid'], check=True)
     prefix = Path(tempfile.mkdtemp(prefix='device-probe-prefix-', dir=output))
     records = []
@@ -74,6 +78,7 @@ def main():
     env['WINEDEBUG'] = '+loaddll,+seh,+dxvk,+d3d11'
     env['DXVK_LOG_LEVEL'] = 'info'
     env['DXVK_LOG_PATH'] = str(output)
+    env['VKD3D_SHADER_CACHE_PATH'] = str(output)
     env.pop('BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', None)
     fex_initialized = False
     try:
@@ -162,9 +167,12 @@ def main():
                           'wineDllPath': env['WINEDLLPATH'], 'components': provenance,
                           'vulkanDriverManifest': env.get('VK_DRIVER_FILES'),
                           'fex': args.fex,
-                          'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/graphics_indirect_probe.h')},
+                          'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/graphics_indirect_probe.h', root / 'tests/graphics_rov_probe.h', root / 'tests/graphics_rov_shaders.h', root / 'tests/graphics_rov_shaders.LICENSE')},
                           'runnerSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                           'executeIndirectPixelTest': args.execute_indirect,
+                          'rovPixelTest': args.rov_pixels,
+                          'experimentalKosmicKrisp': env.get('MESA_KK_EXPERIMENTAL'),
+                          'metalValidation': env.get('MTL_DEBUG_LAYER'),
                           'indirectTestFeatureLevel': args.indirect_feature_level,
                           'vkd3dConfig': env.get('VKD3D_CONFIG'),
                           'metalPresentMode': env.get('MVK_PRESENT_MODE'),

@@ -59,7 +59,7 @@ struct AccountsPage: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).accessibilityLabel("Actions for " + account.name)
             }
             Text(account.name).font(.system(size: 18, weight: .bold)).lineLimit(1)
-            Text(account.linked ? "XBOX ACCOUNT SAVED" : "SIGN-IN NEEDED").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+            Text(account.linked ? (account.prepared ? "READY FOR ONLINE PLAY" : "SAVED · REFRESHES ON PLAY") : "SIGN-IN NEEDED").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
             HStack {
                 Button(account.id == model.globalAccountID ? "SELECTED" : "SELECT ACCOUNT") { model.selectAccount(account.id) }
                     .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)

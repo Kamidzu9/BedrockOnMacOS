@@ -216,3 +216,25 @@ and the owner confirmed Online in-game and on an external device. Normal exit
 accepted inactive, detached the RAM disk and cleared the Wine registry refresh
 token. Xbox then reported Away as its transitional state; clearing a title
 need not make an account immediately Offline, especially with other devices.
+
+## Mixed-version Xbox services initialization — 2026-10-08
+
+The account appeared saved in the launcher while Minecraft 1.26.5203.0 showed
+Sign In. The live Activity log confirmed fresh host credentials, followed by
+repeated `BOM_RUNTIME_VERSION_MISMATCH gdk=10006 services=4429`. The game's title
+bootstrap uses 10002/4084, but its bundled Xbox services client initializes in
+mode 3 with 10006/4429. The earlier successful online trace shows that same
+client requesting the existing threading, user and networking COM interfaces.
+The strict interface ceiling introduced by local GDK patch 0002 rejected it.
+
+Local patch 0004 admits only that exact Xbox services tuple and mode; unknown
+interface revisions and higher Gaming Services requirements remain rejected.
+The Wine load probe checks the accepted tuple, rejects neighboring revisions
+and wrong modes, and queries the three required COM interfaces. Credential-free
+`bomruntime` diagnostics now record host OAuth loading and XUserAddResult's
+HRESULT and whether a user was returned.
+
+The corrected live launch initialized the Xbox services component successfully
+and returned `BOM_XBOX_SIGN_IN_RESULT hr=0x00000000 user_present=1`. The owner
+confirmed that the main menu no longer shows Sign In and the account is signed
+in. Server joins, Realms and Marketplace were not exercised in this check.

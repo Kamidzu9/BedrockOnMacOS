@@ -6,8 +6,10 @@ and isolates failing root-CBV ExecuteIndirect with GPU pixel readback. The
 corrected game attempt reaches graphics pipelines but loses its Metal device.
 The diagnostic attachment bridge passes ARM64/Rosetta GPU tests; presentation
 logging confirms frames before device loss. [KosmicKrisp source builds](kosmickrisp-bedrock-investigation.md)
-now work for both architectures, but D3D12 12_1 and root-CBV execution remain
-blocked by actual driver feature gaps.
+now work for both architectures, and the current KosmicKrisp driver passes real
+root-CBV ExecuteIndirect pixel readback through Wine/vkd3d at diagnostic feature
+level 11_1. D3D12 12_1 remains blocked by tiled resources, rasterizer-ordered
+views and conservative rasterization.
 
 Release 1.26.5203.0 was tested on Apple M1 with GameHub x64 Wine 11.
 The reported symptom is a white window immediately before Mojang, then exit.
@@ -225,8 +227,16 @@ The old texel-alignment and DGC graphics-stage Wine rejections are gone;
 vkd3d now enables EXT DGC. Direct and root-CBV ExecuteIndirect red/green GPU
 readback pass at explicitly requested diagnostic feature level 11_1. Both
 11_1/11_0 device creation succeeds, while Bedrock's required 12_1 remains
-unavailable. Sparse resources, ROVs and conservative rasterization are still
+unavailable. Sparse resources and conservative rasterization are still
 missing; this diagnostic retains the explicit no-transform-feedback experiment.
 See [implementation and remaining gates](kosmickrisp-bedrock-investigation.md)
 for the saved patch, reproduction commands, validation evidence and limits.
-The older SDK/architecture findings above describe the pre-patch baseline.
+The private fragment-interlock integration now also passes pixel/sample Vulkan
+readbacks and single/four-sample D3D12 ROV shader execution. vkd3d reports ROV
+support when `bedrock_interlock` is enabled. Typed MSL descriptor aliases preserve
+image ordering through pipeline caches and generated execution sets. Pixel and
+sample probes cover 163,840 memory comparisons across ARM64/x64; D3D12 checks
+2,560 float values from vkd3d's unchanged ROV DXBC shaders. The feature remains
+experimental and off by default. See the implementation document for the final
+checksum-linked reports. The older SDK/architecture findings above describe the
+pre-patch baseline.

@@ -69,7 +69,7 @@ def credential(action, profile, value=None):
 
 
 def account_status(profile):
-    # Metadata only: polling must not read tokens or trigger Keychain prompts.
+    # Polling checks local cache expiry and never accesses Keychain or the network.
     path = account_folder(profile) / 'account.json'
     try:
         record = json.loads(path.read_text())
@@ -77,7 +77,7 @@ def account_status(profile):
         tag = record.get('gamertag')
         if not isinstance(tag, str) or len(tag) > 64:
             tag = None
-        return {'linked': linked, 'gamertag': tag, 'prepared': record.get('prepared') is True}
+        return {'linked': linked, 'gamertag': tag, 'prepared': record.get('prepared') is True and accounts.online_ready(path.parent)}
     except (OSError, ValueError, TypeError, AttributeError):
         return {'linked': False, 'gamertag': None, 'prepared': False}
 
@@ -164,17 +164,33 @@ def prepare_tokens(profile, refresh, access=None, emit=lambda event: None):
     folder.chmod(0o700)
     preauth.DATA = folder
     preauth.logger = lambda message: emit({'type': 'progress', 'message': message})
+    microsoft_expiry = None
     if access is None:
         response = post_form(TOKEN, {'client_id': CLIENT, 'scope': SCOPE,
                                     'grant_type': 'refresh_token', 'refresh_token': refresh})
         refresh, access = token_response(response)
         credential('write', profile, refresh)
+        try:
+            lifetime = int(response.get('expires_in', 0))
+            if 60 < lifetime <= 86400:
+                microsoft_expiry = str(int(time.time()) + lifetime)
+        except (ValueError, TypeError, OverflowError):
+            pass
     emit({'type': 'progress', 'message': 'Preparing Xbox profile, multiplayer and Realms credentials…'})
     if not preauth.xbl_preauth(access):
         record = account_status(profile)
         atomic_json(folder / 'account.json', {**record, 'linked': True, 'prepared': False})
         raise RuntimeError(preauth.xbl_preauth_error_message() or 'Xbox could not prepare online credentials. Retry sign-in.')
     payload = preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
+    # Pass the short-lived host OAuth token through the private account cache.
+    # The rotated refresh token stays in Keychain and the registry handoff.
+    for field in ('msa_access_token', 'msa_refresh_token', 'msa_expiry_epoch'):
+        payload.pop(field, None)
+    if microsoft_expiry is not None:
+        payload.update(msa_access_token=access, msa_expiry_epoch=microsoft_expiry)
+    if not preauth._store_online_preauth(folder / 'winegdk-preauth/device.json',
+            payload, expected_epoch=payload.get('_account_epoch')):
+        raise RuntimeError('Xbox credentials changed during preparation. Press Play again.')
     atomic_json(folder / 'account.json', {'linked': True, 'prepared': True,
                                         'gamertag': payload.get('xbl_gamertag'),
                                         'xuid': payload.get('xbl_xuid')})

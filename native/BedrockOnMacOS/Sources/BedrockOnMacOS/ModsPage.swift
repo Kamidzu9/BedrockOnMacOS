@@ -82,7 +82,7 @@ struct ModsPage: View {
     private var searchKey: String { "\(query)|\(kind)|\(sort)|\(page)|\(installedTab)" }
 
     var body: some View {
-        LauncherPageShell(title: "Mods", subtitle: (model.selectedProfile?.name ?? "Default") + " · " + (model.selectedBuild?.edition == "preview" ? "Preview" : "Release")) {
+        LauncherPageShell(title: "Add-ons", subtitle: (model.selectedProfile?.name ?? "Default") + " · " + (model.selectedBuild?.edition == "preview" ? "Preview" : "Release")) {
             Button(action: model.importContent) { Label("IMPORT FILE", systemImage: "square.and.arrow.down") }
                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
         } content: {

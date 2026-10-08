@@ -108,9 +108,9 @@ struct BedrockDashboard: View {
     private var library: some View {
         DashboardFrame {
             HStack(spacing: 10) {
-                featureCard(title: "Mods", asset: .minecraftBlock, background: .modsCardBackground,
-                            detail: "\(model.installedPacks.count) \(model.installedPacks.count == 1 ? "mod" : "mods") installed",
-                            action: "VIEW MODS", destination: .mods)
+                featureCard(title: "Add-ons", asset: .minecraftBlock, background: .modsCardBackground,
+                            detail: "\(model.installedPacks.count) \(model.installedPacks.count == 1 ? "add-on" : "add-ons") installed",
+                            action: "VIEW ADD-ONS", destination: .mods)
                 featureCard(title: "Worlds", asset: .worldsBlock, background: .worldsCardBackground,
                             detail: "\(model.worlds.count) \(model.worlds.count == 1 ? "world" : "worlds") created",
                             action: "VIEW WORLDS", destination: .worlds)

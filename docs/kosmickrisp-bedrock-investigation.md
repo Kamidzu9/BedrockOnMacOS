@@ -1,15 +1,15 @@
-# KosmicKrisp Bedrock implementation — 2026-10-07
+# KosmicKrisp Bedrock implementation — 2026-10-08
 
 The private KosmicKrisp patch now implements single-texel buffer-view alignment
-and an experimental GPU-preprocessed DGC subset. Native GPU readback passes on
-Apple M1 in ARM64 and x86_64/Rosetta, with Metal API and Khronos Vulkan validation.
+and experimental GPU-preprocessed DGC and fragment interlock subsets. Native GPU
+readback passes on Apple M1 in ARM64 and x86_64/Rosetta, with Metal API and Khronos Vulkan validation.
 This is driver implementation progress; Minecraft compatibility is not established.
 
 The source is official Mesa pinned to `0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af`.
 The reproducible changes live in
 [`../patches/kosmickrisp/bedrock-texel-dgc.patch`](../patches/kosmickrisp/bedrock-texel-dgc.patch),
 including the new `kk_cmd_generated.c`. The patch applies cleanly to copies of
-the pinned originals, and all 23 patched files match the tested checkout.
+the pinned originals, and all 29 patched files match the tested checkout.
 It has not been submitted upstream.
 
 ## Implemented behavior
@@ -116,7 +116,20 @@ further verification.
 ```sh
 python3 scripts/build-kosmickrisp.py
 python3 scripts/probe-kosmickrisp-texel.py --suite --validate \
-  --output artifacts/graphics-investigation/kosmickrisp-dgc-geometry-final-suite
+  --output artifacts/graphics-investigation/kosmickrisp-dgc-interlock-final-suite
+python3 scripts/probe-kosmickrisp-interlock.py
+python3 scripts/probe-kosmickrisp-interlock.py --samples 4 \
+  --output artifacts/graphics-investigation/kosmickrisp-interlock-sample-final
+
+env MESA_KK_EXPERIMENTAL=bedrock_dgc,bedrock_interlock MTL_DEBUG_LAYER=1 \
+  DYLD_LIBRARY_PATH="$PWD/artifacts/graphics-investigation/kosmickrisp-texel-local" \
+  python3 scripts/probe-graphics.py --backend dxvk --api d3d12 --wine-dxgi \
+  --vkd3d-dir artifacts/graphics-investigation/patched-vkd3d-dlls \
+  --vulkan-library artifacts/graphics-investigation/kosmickrisp/sdk/macOS/lib/libvulkan.1.4.363.dylib \
+  --vulkan-icd artifacts/graphics-investigation/kosmickrisp-texel-local/kosmickrisp-local.json \
+  --allow-no-transform-feedback --execute-indirect --indirect-feature-level 11_1 \
+  --rov-pixels --output artifacts/graphics-investigation/kosmickrisp-interlock-dgc-x64-wine-final
+python3 scripts/verify-kosmickrisp-integration.py
 ```
 
 The builder requires the pinned source checkout, local Vulkan SDK, LLVM 23.1.2,
@@ -139,9 +152,9 @@ dyld from substituting the SDK driver with the same basename.
 ## Verification
 
 All final tests use the same universal driver with patch SHA256
-`e2c02d716134f9578ff3515748b0767d5615d25876ec828e0eed61c7abe426e4`.
+`b8cb173bd13875fe2185b13fe5feab3debec6e310699984671229763d85eb265`.
 Its driver SHA256 is
-`d1e47c6455183dab277582fda94d6071d9b04a75f4cf399d38126bc927232374`.
+`cdf863471b48f7f49ddf041678fa17f0f7e6d7627795ee4cf72ed20ad4d935c6`.
 
 | GPU test | Cases across both architectures | Result |
 | --- | ---: | --- |
@@ -177,7 +190,7 @@ start empty. Count 3 is clamped to the maximum of 2. A subsequent ordinary draw
 or dispatch checks restoration using a separate blue CBV. Graphics explicit
 preprocessing occurs before dynamic rendering begins. Final logs contain no
 Khronos validation errors. Logs are `{arm64,x86_64}.log` under each output path
-above. `kosmickrisp-dgc-geometry-final-suite/verification.json` and
+above. `kosmickrisp-dgc-interlock-final-suite/verification.json` and
 `kosmickrisp-verification.json` record 1,286 GPU readbacks and two shader-rejection checks, linked to the
 driver, patch, test source and log checksums. The expanded suite logs live under
 `{texel,compute,graphics,indexed,vertex,vertex-indexed,sequence-state,dispatch-base,index-binding,index-binding-dxgi,index-binding-vertex,index-binding-uint8,index-binding-uint8-vertex}`.
@@ -202,10 +215,14 @@ requested device level; it does not change vkd3d's reported capabilities or
 Minecraft's requirement. The old texel-alignment and DGC graphics-stage
 rejections are removed, and unsupported SPIR-V Geometry warnings no longer
 appear. Both 12_0 and 12_1 still return E_INVALIDARG. Evidence:
-`artifacts/graphics-investigation/kosmickrisp-geometry-dgc-x64-wine/summary.json`
+`artifacts/graphics-investigation/kosmickrisp-interlock-dgc-x64-wine-final/summary.json`
 and `dxvk-d3d12-wine.log`. This uses the earlier explicit no-transform-feedback
 experiment and does not establish complete 11_1 compliance. Player graphics and
-prefixes were not changed.
+prefixes were not changed. The combined private DGC/interlock capability query reports
+`tiled_resources=0 rovs=1 conservative_rasterization=0 resource_binding=3
+typed_uav_loads=1`. Resource binding and additional typed UAV loads therefore
+already satisfy their 12_0 gates. The checksum-linked Wine audit is saved as
+`kosmickrisp-interlock-dgc-x64-wine-final/verification.json`.
 
 vkd3d's feature-level checks require tiled resources tier 2 for 12_0, then
 rasterizer-ordered views and conservative rasterization tier 1 for 12_1.
@@ -214,8 +231,85 @@ image formats or memory requirements, and has no Vulkan sparse buffer/image
 mapping implementation. Shape properties alone cannot fix the tiled-resource
 check. Apple M1 lacks the Apple8 placement-sparse path; any M1 solution needs an
 implementation compatible with its hardware, potentially software address
-mapping. Fragment interlock/ROVs and conservative rasterization also need real
-implementation. These requirements were not bypassed.
+mapping. Conservative rasterization still needs implementation. The private
+interlock path below now passes ROV execution tests. The feature-level
+requirements were not bypassed.
+
+### Native Metal interlock implementation evidence
+
+`scripts/probe-metal-interlock.py` now tests the M1's real raster order groups,
+following the descriptor annotations used by SPIRV-Cross/MoltenVK. On ARM64 and
+x64, seven ordered variants each pass 32,768 noncommutative buffer/image memory
+readbacks; seven unordered controls each demonstrate lost ordering. Half the
+runs use 256 overlapping instances within one draw, and half use 16 successive
+draws within the same render encoder. Metal API validation is enabled. The
+source, runner, binary and log hashes are recorded in
+`artifacts/graphics-investigation/metal-interlock-ordering/verification.json`.
+
+Typed nested buffer descriptors and integer conversion of their target address
+preserve ordering. A directly accessed `device` root buffer annotated with a
+raster order group also orders one/two-hop buffer address chains. Converting the
+root argument to an integer before reading it loses ordering. Storage images
+require an annotated typed image descriptor reached through a typed root;
+annotating the root buffer alone, or casting an untyped root into a typed root,
+does not order image accesses. These failed controls model current KosmicKrisp
+descriptor paths. The private implementation now uses these findings in the MSL
+compiler and draw command setup, including descriptors used by generated draws.
+The native Metal controls remain separate evidence from the Vulkan and D3D12
+integration tests below.
+
+### Private fragment interlock integration
+
+`MESA_KK_EXPERIMENTAL=bedrock_dgc,bedrock_interlock` enables the combined path.
+Interlock alone uses `bedrock_interlock`; both features remain off by default.
+The interlock extension is gated on Apple GPU family 4 or newer, with pixel and
+sample interlock enabled and shading-rate interlock disabled. Only Apple M1 was
+GPU-tested. This is a private experimental implementation, not conformance.
+
+Interlocked fragment shaders access the root argument directly through a
+`device` pointer annotated with Metal raster order group 0. Storage images use a
+second typed argument table that aliases the original descriptor sets; image
+descriptor members carry the same raster order group. Descriptor strides are
+preserved, including vkd3d's 64-byte mutable descriptors. The original GPU
+address remains available for null-descriptor checks. Ordering covers the entire
+fragment invocation, including ordered and unordered Vulkan interlock modes.
+
+Shader metadata records the set and byte offset for each typed image alias.
+Draws bind the current fragment shader's aliases at Metal buffer slot 3, so
+pipeline switches, generated execution sets, push indices and restored ordinary
+draws use the correct descriptors. The table supports at most 64 surviving image
+handle instructions per shader; larger shaders return FEATURE_NOT_PRESENT.
+Cache UUIDs include both experimental flags and the changed shader ABI. Cached
+pipeline restoration is verified with memory readback.
+
+`python3 scripts/probe-kosmickrisp-interlock.py` verifies eight scenarios on ARM64
+and x64: overlapping instances, successive draws, descriptor rebinding, dynamic
+image indices, pipeline switches, generated push constants, generated execution
+sets and explicit preprocessing. The `--samples 4` command above checks per-sample
+ordering. Buffers and unsigned 2D/array images are checked independently. Pixel
+and sample runs cover 32,768 and 131,072 memory values respectively across both
+architectures, with Vulkan/Metal validation, robust access, serialized cache
+restoration and all four feature/cache combinations. Reports are under
+`kosmickrisp-interlock-{pixel,sample}-final/verification.json`.
+
+The D3D12 probe's `--rov-pixels` option uses unchanged DXBC shader arrays from
+[vkd3d's ROV test at commit 3b10bd7](https://github.com/HansKristian-Work/vkd3d-proton/blob/3b10bd7a7ec6a7347e616cf8bea59333afec2255/tests/d3d12_rov.c).
+`tests/graphics_rov_shaders.h` preserves its copyright/LGPL header; the license is
+saved alongside it. Source-byte matching and license hashes are recorded in the
+integration audit. An independent fixture verifies float 2D/array image writes
+through two overlapping instanced draws with no UAV barrier between them. All
+512 single-sample values and 2,048 four-sample values equal 247. This uses a
+framebufferless render pass, mutable descriptors and vkd3d null-image checks.
+The capability query reports ROV support, and the direct/root-CBV indirect tests
+still pass. The diagnostic requests 11_1 and retains the explicit
+no-transform-feedback experiment; 12_0/12_1 still fail.
+
+Interlock atomics, additional image dimensions/formats, independently supplied
+physical-storage-buffer addresses, unusual control flow and broader CTS coverage
+remain unverified. Full extension conformance and Minecraft rendering are not
+claimed. The audit command above checks the driver, patch, reports and pinned
+shader bytes. The overall audit is
+`artifacts/graphics-investigation/kosmickrisp-interlock-integration-verification.json`.
 
 The local vkd3d source requires ALL_GRAPHICS plus COMPUTE for EXT DGC. The new
 private geometry stage integration satisfies that stage-mask check, and the Wine

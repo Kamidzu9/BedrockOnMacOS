@@ -1,8 +1,8 @@
 # Bedrock on macOS — next chat handoff
 
-Updated 2026-10-07. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
+Updated 2026-10-08. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
 
-## Current focus: KosmicKrisp implementation — 2026-10-07
+## Current focus: KosmicKrisp implementation — 2026-10-08
 
 User explicitly requested KosmicKrisp only; MetalSharp/BedrockOnLinux are
 references. See [KosmicKrisp implementation](kosmickrisp-bedrock-investigation.md).
@@ -55,16 +55,47 @@ direct and root-CBV ExecuteIndirect red/green GPU readback at 11_1. Use explicit
 texel-alignment and stage-mask rejections, and unsupported SPIR-V Geometry
 warnings, are gone. This still uses the explicit no-transform-feedback vkd3d
 experiment and does not establish full 11_1 compliance. Both 12_0/12_1 remain
-unavailable. Evidence is under
-`artifacts/graphics-investigation/kosmickrisp-geometry-dgc-x64-wine`.
+unavailable. The current-driver capability query reports tiled resources 0,
+ROVs 1 with private interlock enabled, conservative rasterization 0, resource binding tier 3 and additional
+typed UAV loads supported. Evidence is under
+`artifacts/graphics-investigation/kosmickrisp-interlock-dgc-x64-wine-final`.
 The full checksum-linked native report is
-`artifacts/graphics-investigation/kosmickrisp-dgc-geometry-final-suite/verification.json`
+`artifacts/graphics-investigation/kosmickrisp-dgc-interlock-final-suite/verification.json`
 and the root `kosmickrisp-verification.json`. Next requirements: sparse/tiled
-resources, fragment interlock/ROVs, conservative rasterization, geometry memory
+resources, conservative rasterization, broader interlock coverage, geometry memory
 side effects/transform feedback, remaining DGC actions/shader-object sets,
 generated index bindings with emulated vertices and native Metal ICB execution.
 BedrockOnLinux's restored NV DGC is a translator patch. Full Minecraft rendering
 remains unverified.
+
+The next interlock implementation now has native M1 evidence:
+`python3 scripts/probe-metal-interlock.py` passes seven ordered variants on both
+architectures with seven failing unordered controls (each variant covers 32,768
+memory samples, including multiple draws). Evidence lives under
+`artifacts/graphics-investigation/metal-interlock-ordering`. Buffer address
+chains order when their root is directly accessed as a `device` resource with
+a raster order group; turning the root into an integer before loading loses
+ordering. Images require typed nested image descriptors annotated with a
+raster order group. Root-only annotations and untyped root casts fail the image
+controls. KosmicKrisp now implements typed MSL image descriptor aliases and direct ordered
+root-buffer access, selected by `MESA_KK_EXPERIMENTAL=bedrock_interlock`. Use
+`bedrock_dgc,bedrock_interlock` for both private features. Pixel/sample interlock
+runs each pass eight scenarios on both architectures, including generated push
+indices, execution-set switches, explicit preprocessing and restored ordinary
+draws. The tests restore pipelines from serialized cache data and check default,
+DGC-only, interlock-only and combined feature exposure/cache isolation. Storage
+buffers and unsigned 2D/array images pass 163,840 total memory comparisons.
+D3D12 now reports ROVsSupported and passes vkd3d's unchanged ROV DXBC shaders:
+512 single-sample plus 2,048 four-sample float values all equal 247. The descriptor
+lowering preserves the original resource address for null-image checks, avoiding
+the initial zero-output failure. Reports: `kosmickrisp-interlock-pixel-final`,
+`kosmickrisp-interlock-sample-final`, and
+`kosmickrisp-interlock-integration-verification.json`. The reproducible patch has
+29 files. Interlock remains default-off, M1-tested, non-conformant and limited to
+64 surviving typed image aliases per shader. Atomics, more image formats/dimensions
+and independently supplied physical-storage-buffer addresses need more tests.
+Tiled tier 2 and conservative rasterization tier 1 remain the feature-level gates;
+Minecraft still cannot create its required 12_1 device.
 
 
 ## Vulkan-to-Metal follow-up — 2026-10-07
@@ -141,9 +172,9 @@ reconstructed. The Wine heartbeat itself only announces Minecraft, so detailed
 remote modes can remain unavailable. No tests or live game validation were run;
 native/Python recompilation only, per the user's standing preference.
 
-## Mods and save discovery — 2026-10-06
+## Add-ons and save discovery — 2026-10-06
 
-Home's first library card is now Mods. Both cards have matching compact footers
+Home's first library card is now Add-ons. Both cards have matching compact footers
 with counts above the buttons, fixed 15-point padding and 12-point spacing.
 ModsPage uses Prism's existing CurseForge proxy for
 debounced searches, content/sort filters, paginated file selection and imports.

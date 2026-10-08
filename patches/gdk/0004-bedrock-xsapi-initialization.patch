@@ -1,0 +1,54 @@
+--- a/dlls/xgameruntime/GDKComponent/InitInternalGDKC.c
++++ b/dlls/xgameruntime/GDKComponent/InitInternalGDKC.c
+@@ -62,16 +62,23 @@
+     }
+     /* One exact services revision, explicitly approved for this Preview
+      * launch by the host. Never permit a new GDK interface revision here. */
++    /* Bedrock's bundled XSAPI initializes in mode 3 with this exact pair.
++     * The known client uses the existing IXUserImpl, IXThreadingImpl and
++     * IXNetworkingImpl contracts (verified in the successful online trace).
++     * Its revision is not ordered against the title's 10002/4084 bootstrap. */
++    BOOLEAN xsapi_client = gdkVer == 10006 && gsVer == 4429 && mode == 3;
+     BOOLEAN preview_retry = gdkVer == GDKC_VERSION &&
+             gsVer > GAMING_SERVICES_VERSION && gsVer == requested_services;
+     TRACE_(bomruntime)("BOM_RUNTIME_REQUEST gdk=%lu services=%lu maximum=%lu\n",
+                        gdkVer, gsVer, GAMING_SERVICES_VERSION);
++    if (xsapi_client)
++        TRACE_(bomruntime)("BOM_RUNTIME_XSAPI_COMPATIBLE gdk=%lu services=%lu mode=%d\n", gdkVer, gsVer, mode);
+     if (preview_retry)
+         WARN_(bomruntime)("BOM_RUNTIME_PREVIEW_RETRY services=%lu; compatibility is experimental\n", gsVer);
+ 
+     TRACE("gdkVer %ld, gsVer %ld, mode %d, options %p\n", gdkVer, gsVer, mode, options);
+ 
+-    if ( gdkVer > GDKC_VERSION || ( !GDKCIgnoreVersionMismatch() && !preview_retry && gsVer > GAMING_SERVICES_VERSION ) )
++    if ( (gdkVer > GDKC_VERSION && !xsapi_client) || ( !GDKCIgnoreVersionMismatch() && !preview_retry && gsVer > GAMING_SERVICES_VERSION ) )
+     {
+         ERR_(bomruntime)("BOM_RUNTIME_VERSION_MISMATCH gdk=%lu services=%lu maximum=%lu\n",
+                          gdkVer, gsVer, GAMING_SERVICES_VERSION);
+--- a/dlls/xgameruntime/GDKComponent/System/User/XUser.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+@@ -27,6 +27,7 @@
+ #include <ctype.h>
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
++WINE_DECLARE_DEBUG_CHANNEL(bomruntime);
+ 
+ /* Same shape as the DeviceAuth.c local helper — the macro isn't exported. */
+ static inline HRESULT GetJsonStringValue( IJsonObject *object, LPCWSTR key, HSTRING *value )
+@@ -231,7 +232,7 @@
+                 impl->oauth_token_expiry = expiry;
+                 access = refresh = NULL;
+                 hr = S_OK;
+-                TRACE( "using host-refreshed Microsoft credentials\n" );
++                TRACE_(bomruntime)("BOM_XBOX_HOST_OAUTH_LOADED\n" );
+             }
+         }
+     }
+@@ -770,6 +771,7 @@
+     hr = impl->lpVtbl->XAsyncGetResult( impl, asyncBlock, x_user_XUserAddAsync, sizeof( XUserHandle ), user, NULL );
+     impl->lpVtbl->Release( impl );
+     TRACE( "XUserAddResult returning hr=0x%08lx, user=%p\n", hr, user ? *user : NULL );
++    TRACE_(bomruntime)("BOM_XBOX_SIGN_IN_RESULT hr=0x%08lx user_present=%u\n", hr, SUCCEEDED(hr) && *user != NULL);
+ 
+     if (SUCCEEDED( hr ) && *user)
+     {
