@@ -22,8 +22,8 @@ vertex shader index fetch and non-indexed Metal indirect draws, with Vulkan
 firstIndex/baseInstance, empty/truncated views, repeated indices and generated
 vertex buffers together. Primitive restart is explicitly rejected for generated
 index bindings; only triangle lists have been GPU-verified. Cache UUIDs now
-include DGC opt-in, with default-off exposure and cache isolation tests on both
-architectures. Run `scripts/probe-kosmickrisp-texel.py --suite --validate` for the full
+include all three private flags, with default-off exposure and cache isolation tests on both
+architectures. Run `scripts/probe-kosmickrisp-texel.py --suite --validate --sparse-addresses` for the full
 suite; its verification report includes current driver/test/log hashes.
 Pipeline execution sets now support 64 entries, GPU pipeline selection, host
 updates and restored compiled shader state. Tests cover changed compute local
@@ -79,7 +79,7 @@ ordering. Images require typed nested image descriptors annotated with a
 raster order group. Root-only annotations and untyped root casts fail the image
 controls. KosmicKrisp now implements typed MSL image descriptor aliases and direct ordered
 root-buffer access, selected by `MESA_KK_EXPERIMENTAL=bedrock_interlock`. Use
-`bedrock_dgc,bedrock_interlock` for both private features. Pixel/sample interlock
+`bedrock_dgc,bedrock_interlock,bedrock_sparse_buffer` for the current combined probes. Pixel/sample interlock
 runs each pass eight scenarios on both architectures, including generated push
 indices, execution-set switches, explicit preprocessing and restored ordinary
 draws. The tests restore pipelines from serialized cache data and check default,
@@ -91,12 +91,29 @@ lowering preserves the original resource address for null-image checks, avoiding
 the initial zero-output failure. Reports: `kosmickrisp-interlock-pixel-final`,
 `kosmickrisp-interlock-sample-final`, and
 `kosmickrisp-interlock-integration-verification.json`. The reproducible patch has
-29 files. Interlock remains default-off, M1-tested, non-conformant and limited to
+31 files. Interlock remains default-off, M1-tested, non-conformant and limited to
 64 surviving typed image aliases per shader. Atomics, more image formats/dimensions
 and independently supplied physical-storage-buffer addresses need more tests.
 Tiled tier 2 and conservative rasterization tier 1 remain the feature-level gates;
 Minecraft still cannot create its required 12_1 device.
 
+
+## Paged-buffer foundation — 2026-10-08
+
+Implemented `kk_nir_lower_sparse_buffer.c` plus private tagged-address ABI in
+`kk_sparse.h`, behind `MESA_KK_EXPERIMENTAL=bedrock_sparse_buffer`. Read
+[kosmickrisp-sparse-buffer.md](kosmickrisp-sparse-buffer.md) for reproduction and
+limits. Twelve paged GPU scenarios pass with the flag alone and all three private
+flags on both architectures, plus dense controls: 50 cases, 7,307,312 memory
+comparisons. This verifies aliases, rebinding, unmapped zero/discard/atomic
+behavior, cross-page vectors, nested pointers and bounds. Eight cache modes per
+architecture remain distinct, with all Vulkan sparse features still false.
+Vulkan buffer creation and QueueBindSparse do not yet use the tagged address ABI.
+Next implement buffer/page-table ownership and sparse queue synchronization, then
+translated native copy/fetch helpers and sparse images. Tagged fragment/GS/tess
+addresses remain unverified. Ordinary interlock/DGC tests run with lowering on.
+The pinned patch has 31 files. Full Minecraft/12_1 remains blocked by tiled
+resources and conservative rasterization; no feature-level override was added.
 
 ## Vulkan-to-Metal follow-up — 2026-10-07
 

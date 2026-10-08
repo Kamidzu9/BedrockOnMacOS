@@ -7,6 +7,7 @@ import sys
 from prefix_setup import configure_registry, install_dll
 from threading_runtime import verify_delegate
 import launcher_graphics
+import launcher_game_host
 
 def main():
     ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +34,7 @@ def main():
     parser.add_argument("--native-threading", action="store_true", help="Use the verified upstream GDK threading delegate for Xbox async calls")
     parser.add_argument("--winrt", action="store_true", help="Install experimental WineGDK WinRT classes in the disposable prefix")
     parser.add_argument("--setup-only", action="store_true", help="Verify/install prefix setup without launching Minecraft")
+    parser.add_argument("--game-mode", action="store_true", help="Run Minecraft inside the native macOS Game Mode app host")
     parser.add_argument("--metal-hud", action="store_true", help="Enable Apple Metal Performance HUD for this launch")
     parser.add_argument("--debugger", action="store_true", help="Launch under the selected engine's WineDbg")
     parser.add_argument("--debugger-commands", type=Path, help="WineDbg command file (implies --debugger)")
@@ -73,6 +75,12 @@ def main():
     env["BOM_GAME_DIR"] = str(game)
     env["BOM_WINE_EXEC"] = str(wine)
     env["BOM_GDK_DLL"] = str(gdk)
+    env.pop('BOM_GAME_HOST_EXEC', None)
+    if args.game_mode:
+        if args.wine or args.engine != 'gamehub-x64' or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
+            parser.error('--game-mode requires a normal GameHub x64 Minecraft launch')
+        env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine))
+
     env["WINEPREFIX"] = str((args.prefix or ROOT / "artifacts" / ({"gamehub-x64": "minecraft-probe-prefix", "gamehub-fex": "minecraft-fex-probe-prefix", "gamehub-10": "minecraft-10-probe-prefix"}[args.engine])).resolve())
     env["WINEDEBUG"] = args.debug_channels
     env['BOM_GRAPHICS_BACKEND'] = graphics

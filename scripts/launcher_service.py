@@ -214,6 +214,7 @@ def main():
         command.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
+            command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
             command.add_argument('--debug-channels', default='-all',
                                  choices=('-all', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
         if name == 'shortcut':
@@ -404,6 +405,8 @@ def main():
                         command.append('--setup-only')
                     online = False
                     if args.command == 'play':
+                        if not args.no_game_mode:
+                            command.append('--game-mode')
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
                         if online:
                             command.append('--native-threading')

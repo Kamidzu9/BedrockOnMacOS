@@ -16,6 +16,7 @@ def main():
     parser.add_argument('--dgc', action='store_true', help='Test the experimental GPU-generated root-CBV dispatch path')
     parser.add_argument('--graphics-dgc', action='store_true', help='Test GPU-generated root-CBV draws and pixel readback')
     parser.add_argument('--validate', action='store_true', help='Enable Khronos Vulkan validation and fail on validation errors')
+    parser.add_argument('--sparse-addresses', action='store_true', help='Run regressions with private paged-buffer address lowering enabled')
     parser.add_argument('--debug-msl', action='store_true', help='Include generated Metal shader source in probe logs')
     parser.add_argument('--indexed-dgc', action='store_true', help='Test indexed GPU-generated root-CBV draws')
     parser.add_argument('--vertex-dgc', action='store_true', help='Test GPU-generated vertex buffer addresses, sizes and strides')
@@ -109,7 +110,7 @@ def main():
         results = []
         for name, options in cases:
             subprocess.run([sys.executable, __file__, '--icd', str(icd), '--sdk', str(sdk),
-                            '--output', str(output / name), *(['--validate'] if args.validate else []), *options], check=True)
+                            '--output', str(output / name), *(['--validate'] if args.validate else []), *(['--sparse-addresses'] if args.sparse_addresses else []), *options], check=True)
             for arch in ('arm64', 'x86_64'):
                 log = output / name / (arch + '.log')
                 data = log.read_bytes()
@@ -156,7 +157,7 @@ def main():
                   'passed': sum(r['passed'] for r in results),
                   'gpu_readback_cases': sum(r['passed'] for r in results if r['kind']=='gpu_readback'),
                   'shader_rejection_cases': sum(r['passed'] for r in results if r['kind']=='shader_rejection'), 'vulkan_validation': args.validate,
-                  'metal_validation': True, 'minecraft_verified': False, 'results': results,
+                  'metal_validation': True, 'sparse_address_lowering': args.sparse_addresses, 'minecraft_verified': False, 'results': results,
                   'cache_checks': cache_checks}
         provenance = icd.parent / 'build-provenance.json'
         if provenance.is_file():
@@ -257,8 +258,7 @@ def main():
     env['MTL_DEBUG_LAYER'] = '1'
     if args.debug_msl:
         env['MESA_KK_DEBUG'] = 'msl'
-    if args.dgc:
-        env['MESA_KK_EXPERIMENTAL'] = 'bedrock_dgc'
+    env['MESA_KK_EXPERIMENTAL'] = ','.join(name for enabled, name in ((args.dgc, 'bedrock_dgc'), (args.sparse_addresses, 'bedrock_sparse_buffer')) if enabled)
     if args.validate:
         env['VK_LAYER_PATH'] = str(sdk / 'share/vulkan/explicit_layer.d')
         env['VK_INSTANCE_LAYERS'] = 'VK_LAYER_KHRONOS_validation'
@@ -267,8 +267,7 @@ def main():
         log = output / (arch + '.log')
         environment = [argument for key in ('VK_DRIVER_FILES', 'VK_ICD_FILENAMES', 'DYLD_LIBRARY_PATH', 'MTL_DEBUG_LAYER')
                        for argument in ('-e', key + '=' + env[key])]
-        if args.dgc:
-            environment += ['-e', 'MESA_KK_EXPERIMENTAL=bedrock_dgc']
+        environment += ['-e', 'MESA_KK_EXPERIMENTAL=' + env['MESA_KK_EXPERIMENTAL']]
         if args.debug_msl:
             environment += ['-e', 'MESA_KK_DEBUG=msl']
         if args.validate:

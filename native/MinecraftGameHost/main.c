@@ -1,0 +1,75 @@
+/* Native app identity for the existing Wine runtime; no Windows image changes. */
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <CommonCrypto/CommonDigest.h>
+#include <string.h>
+
+/* Match the installed x64 Wine loader's reserved address ranges before dyld
+ * loads frameworks. ntdll reads this exported list during virtual_init. */
+__asm__(".zerofill WINE_RESERVE,WINE_RESERVE,_bom_low_reserve,0x1fffff000");
+__asm__(".zerofill WINE_TOP_DOWN,WINE_TOP_DOWN,_bom_high_reserve,0x1ff0000");
+struct reservation { void *address; size_t size; };
+static const struct reservation ranges[] = {
+    {(void *)0x1000, 0x1fffff000},
+    {(void *)0x7ff000000000, 0x1ff0000},
+    {NULL, 0}
+};
+__attribute__((visibility("default"))) const struct reservation *wine_main_preload_info = ranges;
+
+static int runtime_matches(void)
+{
+    FILE *file = fopen(BOM_NTDLL_PATH, "rb");
+    if (!file) return 0;
+    CC_SHA256_CTX context;
+    unsigned char buffer[65536], digest[CC_SHA256_DIGEST_LENGTH];
+    char hex[65];
+    size_t count;
+    CC_SHA256_Init(&context);
+    while ((count = fread(buffer, 1, sizeof(buffer), file)))
+        CC_SHA256_Update(&context, buffer, (CC_LONG)count);
+    int failed = ferror(file);
+    fclose(file);
+    CC_SHA256_Final(digest, &context);
+    for (unsigned i = 0; i < sizeof(digest); ++i) sprintf(hex + i * 2, "%02x", digest[i]);
+    return !failed && !strcmp(hex, BOM_NTDLL_SHA256);
+}
+
+int main(int argc, char **argv)
+{
+    if (!runtime_matches()) {
+        fputs("Minecraft Game Mode host: Wine runtime changed or is missing. Rebuild the game host.\n", stderr);
+        return 1;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--verify")) {
+        printf("Minecraft game host verified; architecture=x86_64 pid=%d\n", getpid());
+        return 0;
+    }
+    if (argc < 2 || !getenv("WINEPREFIX")) {
+        fputs("Launch Minecraft through the BedrockOnMacOS launcher.\n", stderr);
+        return 1;
+    }
+    for (unsigned i = 0; ranges[i].size; ++i) {
+        if (mmap(ranges[i].address, ranges[i].size, PROT_NONE,
+                 MAP_FIXED | MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0) == MAP_FAILED) {
+            fputs("Minecraft Game Mode host: could not reserve Wine address space.\n", stderr);
+            return 1;
+        }
+    }
+    /* This process is already the x64 loader, so Wine must not replace it with
+     * the unbundled command-line loader during its command-line bootstrap. */
+    setenv("WINELOADERNOEXEC", "1", 1);
+    void *runtime = dlopen(BOM_NTDLL_PATH, RTLD_NOW | RTLD_LOCAL);
+    void (*start)(int, char **) = runtime ? dlsym(runtime, "__wine_main") : NULL;
+    if (!start) {
+        fputs("Minecraft Game Mode host: Wine entry point could not be loaded.\n", stderr);
+        return 1;
+    }
+    printf("BOM_GAME_HOST_STARTED pid=%d; macOS controls Game Mode activation\n", getpid());
+    fflush(stdout);
+    start(argc, argv);
+    return 1;
+}

@@ -9,7 +9,7 @@ The source is official Mesa pinned to `0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af`
 The reproducible changes live in
 [`../patches/kosmickrisp/bedrock-texel-dgc.patch`](../patches/kosmickrisp/bedrock-texel-dgc.patch),
 including the new `kk_cmd_generated.c`. The patch applies cleanly to copies of
-the pinned originals, and all 29 patched files match the tested checkout.
+the pinned originals, and all 31 patched files match the tested checkout.
 It has not been submitted upstream.
 
 ## Implemented behavior
@@ -115,13 +115,13 @@ further verification.
 
 ```sh
 python3 scripts/build-kosmickrisp.py
-python3 scripts/probe-kosmickrisp-texel.py --suite --validate \
+python3 scripts/probe-kosmickrisp-texel.py --suite --validate --sparse-addresses \
   --output artifacts/graphics-investigation/kosmickrisp-dgc-interlock-final-suite
-python3 scripts/probe-kosmickrisp-interlock.py
-python3 scripts/probe-kosmickrisp-interlock.py --samples 4 \
+python3 scripts/probe-kosmickrisp-interlock.py --sparse-addresses
+python3 scripts/probe-kosmickrisp-interlock.py --sparse-addresses --samples 4 \
   --output artifacts/graphics-investigation/kosmickrisp-interlock-sample-final
 
-env MESA_KK_EXPERIMENTAL=bedrock_dgc,bedrock_interlock MTL_DEBUG_LAYER=1 \
+env MESA_KK_EXPERIMENTAL=bedrock_dgc,bedrock_interlock,bedrock_sparse_buffer MTL_DEBUG_LAYER=1 \
   DYLD_LIBRARY_PATH="$PWD/artifacts/graphics-investigation/kosmickrisp-texel-local" \
   python3 scripts/probe-graphics.py --backend dxvk --api d3d12 --wine-dxgi \
   --vkd3d-dir artifacts/graphics-investigation/patched-vkd3d-dlls \
@@ -129,6 +129,7 @@ env MESA_KK_EXPERIMENTAL=bedrock_dgc,bedrock_interlock MTL_DEBUG_LAYER=1 \
   --vulkan-icd artifacts/graphics-investigation/kosmickrisp-texel-local/kosmickrisp-local.json \
   --allow-no-transform-feedback --execute-indirect --indirect-feature-level 11_1 \
   --rov-pixels --output artifacts/graphics-investigation/kosmickrisp-interlock-dgc-x64-wine-final
+python3 scripts/probe-kosmickrisp-sparse-buffer.py
 python3 scripts/verify-kosmickrisp-integration.py
 ```
 
@@ -152,9 +153,9 @@ dyld from substituting the SDK driver with the same basename.
 ## Verification
 
 All final tests use the same universal driver with patch SHA256
-`b8cb173bd13875fe2185b13fe5feab3debec6e310699984671229763d85eb265`.
+`443b0fff622c3fea16be759ab3498ae0e3237cdfa2f3176f322208b2f54ce1b7`.
 Its driver SHA256 is
-`cdf863471b48f7f49ddf041678fa17f0f7e6d7627795ee4cf72ed20ad4d935c6`.
+`122001d04cc01d48919d5d3a545b1565fe21d55eeb3e50340770910b219457a3`.
 
 | GPU test | Cases across both architectures | Result |
 | --- | ---: | --- |
@@ -205,6 +206,16 @@ Index-binding cases 4/5 test empty/truncated views; case 6 uses positive baseVer
 and case 7 repeats the same valid index to produce degenerate triangles. Other
 index cases use negative baseVertex and baseInstance 3. Cache-mode logs and
 checksums in the report verify default-off exposure and cache isolation.
+
+## Paged-buffer foundation
+
+The driver now includes private software page-table address lowering for M1.
+Mapped/aliased/rebound pages, unmapped reads/writes/atomics, vector page crossings
+and nested pointers pass 50 cases with 7,307,312 memory comparisons. All eight
+private flag/cache combinations keep Vulkan sparse features disabled. This is a
+shader access foundation; sparse queue binding, image residency and native fetch/
+copy integration remain missing. See [implementation and limits](kosmickrisp-sparse-buffer.md).
+The suites below now also enable the address-lowering flag.
 
 ## Remaining Bedrock gates
 
@@ -279,7 +290,7 @@ Draws bind the current fragment shader's aliases at Metal buffer slot 3, so
 pipeline switches, generated execution sets, push indices and restored ordinary
 draws use the correct descriptors. The table supports at most 64 surviving image
 handle instructions per shader; larger shaders return FEATURE_NOT_PRESENT.
-Cache UUIDs include both experimental flags and the changed shader ABI. Cached
+Cache UUIDs include all three experimental flags and the changed shader ABI. Cached
 pipeline restoration is verified with memory readback.
 
 `python3 scripts/probe-kosmickrisp-interlock.py` verifies eight scenarios on ARM64

@@ -55,4 +55,5 @@ info['UTImportedTypeDeclarations'] = [
 (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
 (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle.parent)], check=True)
+subprocess.run(['python3', str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
 print(bundle.parent)

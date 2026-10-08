@@ -107,6 +107,13 @@ if env.get("BOM_INSPECT_RVAS"):
         subprocess.run(["x86_64-w64-mingw32-objdump", "-d", f"--start-address={base + start}",
                         f"--stop-address={base + stop}", str(image_path)], check=True)
 runner = env.get("BOM_WINE_DEBUGGER", str(wine))
+if env.get('BOM_GAME_HOST_EXEC'):
+    import launcher_game_host
+    host = launcher_game_host.executable(wine)
+    if str(host) != env['BOM_GAME_HOST_EXEC'] or env.get('BOM_WINE_DEBUGGER') or env.get('BOM_STARTUP_TRACE'):
+        raise SystemExit('Invalid Game Mode host launch configuration.')
+    runner = str(host)
+    print('Native Minecraft game host: Game Mode support declared; use macOS fullscreen.', flush=True)
 command = [runner]
 if env.get("BOM_WINE_DEBUGGER") and env.get("BOM_WINE_DEBUG_COMMANDS"):
     command += ["--file", env["BOM_WINE_DEBUG_COMMANDS"]]

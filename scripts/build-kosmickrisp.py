@@ -96,7 +96,9 @@ def main():
         'experimental_dgc': not args.no_patch, 'dgc_opt_in': 'MESA_KK_EXPERIMENTAL=bedrock_dgc',
         'c_objc_compiler': 'Xcode clang (xcrun)', 'dgc_conformance': False,
         'interlock_opt_in': 'MESA_KK_EXPERIMENTAL=bedrock_interlock',
-        'interlock_conformance': False}
+        'interlock_conformance': False,
+        'sparse_buffer_opt_in': 'MESA_KK_EXPERIMENTAL=bedrock_sparse_buffer',
+        'sparse_api_implemented': False}
     (output / 'build-provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
     print(output / 'kosmickrisp-local.json')
 

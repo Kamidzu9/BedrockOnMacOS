@@ -1326,28 +1326,30 @@ index 8f627aa..ebd5e3a 100644
  kk_CmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount,
             uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance)
 diff --git a/src/kosmickrisp/vulkan/kk_debug.c b/src/kosmickrisp/vulkan/kk_debug.c
-index 1805d66..6dd15a4 100644
+index 1805d66..4ca72ac 100644
 --- a/src/kosmickrisp/vulkan/kk_debug.c
 +++ b/src/kosmickrisp/vulkan/kk_debug.c
-@@ -19,6 +19,8 @@ DEBUG_GET_ONCE_FLAGS_OPTION(mesa_kk_debug, "MESA_KK_DEBUG", debug_flags, 0);
+@@ -19,6 +19,9 @@ DEBUG_GET_ONCE_FLAGS_OPTION(mesa_kk_debug, "MESA_KK_DEBUG", debug_flags, 0);
  enum kk_experimental kk_mesa_experimental_flags = 0;
 
  const struct debug_named_value experimental_flags[] = {
 +   {"bedrock_dgc", KK_EXPERIMENTAL_BEDROCK_DGC},
 +   {"bedrock_interlock", KK_EXPERIMENTAL_BEDROCK_INTERLOCK},
++   {"bedrock_sparse_buffer", KK_EXPERIMENTAL_BEDROCK_SPARSE_BUFFER},
     {"all", UINT64_MAX},
     {"custom_border", KK_EXPERIMENTAL_CUSTOM_BORDER},
     {"image_view_min_lod", KK_EXPERIMENTAL_IMAGE_VIEW_MIN_LOD},
 diff --git a/src/kosmickrisp/vulkan/kk_debug.h b/src/kosmickrisp/vulkan/kk_debug.h
-index f454804..235ce07 100644
+index f454804..395be31 100644
 --- a/src/kosmickrisp/vulkan/kk_debug.h
 +++ b/src/kosmickrisp/vulkan/kk_debug.h
-@@ -26,6 +26,8 @@ enum kk_experimental {
+@@ -26,6 +26,9 @@ enum kk_experimental {
     /* Using allowGPUOptimizedContents on M5 for this format causes
      * vkCmdCopyImage() tests in CTS to fail, but it is otherwise usable */
     KK_EXPERIMENTAL_M5_OPTIMIZE_E5B9G9R9 = 1ull << 2,
 +   KK_EXPERIMENTAL_BEDROCK_DGC = 1ull << 3,
 +   KK_EXPERIMENTAL_BEDROCK_INTERLOCK = 1ull << 4,
++   KK_EXPERIMENTAL_BEDROCK_SPARSE_BUFFER = 1ull << 5,
  };
 
  extern enum kk_experimental kk_mesa_experimental_flags;
@@ -1556,7 +1558,7 @@ index c314baf..d53ba48 100644
        case GLSL_SAMPLER_DIM_1D:
           nir_intrinsic_set_image_dim(intrin, GLSL_SAMPLER_DIM_2D);
 diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
-index 2d5be6b..963223c 100644
+index 2d5be6b..281e018 100644
 --- a/src/kosmickrisp/vulkan/kk_physical_device.c
 +++ b/src/kosmickrisp/vulkan/kk_physical_device.c
 @@ -142,6 +142,9 @@ kk_get_device_extensions(const struct kk_instance *instance,
@@ -1630,18 +1632,20 @@ index 2d5be6b..963223c 100644
        .maxBufferSize = pdev->info.max_buffer_size,
 
        /* VK_KHR_push_descriptor */
-@@ -976,6 +1005,9 @@ kk_physical_device_init_pipeline_cache(struct kk_physical_device *pdev)
+@@ -976,6 +1005,11 @@ kk_physical_device_init_pipeline_cache(struct kk_physical_device *pdev)
 
     _mesa_blake3_update(&blake3_ctx, instance->driver_build_sha,
                         sizeof(instance->driver_build_sha));
-+   uint64_t generated_index = (KK_EXPERIMENTAL(BEDROCK_DGC) != 0) | 20 |
-+                              ((KK_EXPERIMENTAL(BEDROCK_INTERLOCK) != 0) << 1);
++   uint64_t generated_index =
++      (KK_EXPERIMENTAL(BEDROCK_DGC) != 0) | 32 |
++      ((KK_EXPERIMENTAL(BEDROCK_INTERLOCK) != 0) << 1) |
++      ((KK_EXPERIMENTAL(BEDROCK_SPARSE_BUFFER) != 0) << 2);
 +   _mesa_blake3_update(&blake3_ctx, &generated_index, sizeof(generated_index));
 
     unsigned char blake3[BLAKE3_KEY_LEN];
     _mesa_blake3_final(&blake3_ctx, blake3);
 diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
-index cab3359..e5f6d05 100644
+index cab3359..432690e 100644
 --- a/src/kosmickrisp/vulkan/kk_shader.c
 +++ b/src/kosmickrisp/vulkan/kk_shader.c
 @@ -386,12 +386,14 @@ kk_lower_vs_vbo(nir_shader *nir, const struct vk_graphics_pipeline_state *state,
@@ -1672,7 +1676,17 @@ index cab3359..e5f6d05 100644
     } else if (nir->info.stage == MESA_SHADER_FRAGMENT) {
        kk_lower_fs(dev, nir, state);
     }
-@@ -859,6 +861,10 @@ kk_shader_destroy(struct vk_device *vk_dev, struct kk_shader *shader,
+@@ -817,6 +819,9 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
+    if (features & KK_FEAT_NULL_DESCRIPTOR)
+       NIR_PASS(_, nir, kk_nir_lower_null_images);
+
++   if (KK_EXPERIMENTAL(BEDROCK_SPARSE_BUFFER))
++      NIR_PASS(_, nir, kk_nir_lower_sparse_buffer);
++
+    NIR_PASS(_, nir, nir_lower_global_vars_to_local);
+ }
+
+@@ -859,6 +864,10 @@ kk_shader_destroy(struct vk_device *vk_dev, struct kk_shader *shader,
        }
     }
 
@@ -1683,7 +1697,7 @@ index cab3359..e5f6d05 100644
     struct msl_compile_data *data = &shader->msl_data[shader->info.stage];
     ralloc_free((void *)data->entrypoint_name);
     ralloc_free((void *)data->code);
-@@ -949,6 +955,90 @@ modify_nir_info(nir_shader *nir)
+@@ -949,6 +958,90 @@ modify_nir_info(nir_shader *nir)
     }
  }
 
@@ -1774,7 +1788,7 @@ index cab3359..e5f6d05 100644
  static bool
  lower_vertex_id_zero_base(struct nir_builder *b, nir_intrinsic_instr *intrin,
                            void *data)
-@@ -994,6 +1084,10 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
+@@ -994,6 +1087,10 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
     VkResult result = VK_SUCCESS;
 
     mesa_shader_stage stage = nir->info.stage;
@@ -1785,7 +1799,7 @@ index cab3359..e5f6d05 100644
     shader = vk_shader_zalloc(&dev->vk, &kk_shader_ops, stage, pAllocator,
                               sizeof(*shader));
     if (shader == NULL) {
-@@ -1014,7 +1108,8 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
+@@ -1014,7 +1111,8 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
        /* VBO lowering needs to go here otherwise, the linking step removes all
         * inputs since we read vertex attributes from UBOs. */
        kk_lower_vs_vbo(nir, state, robustness);
@@ -1795,7 +1809,7 @@ index cab3359..e5f6d05 100644
           NIR_PASS(_, nir, poly_nir_lower_vs_before_gs);
           NIR_PASS(_, nir, kk_nir_lower_vertex_id_zero_base);
           nir->info.stage = MESA_SHADER_COMPUTE;
-@@ -1046,15 +1141,87 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
+@@ -1046,15 +1144,87 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
        shader->info.tess.info.spacing = nir->info.tess.spacing;
        shader->info.tess.info.mode = nir->info.tess._primitive_mode;
 
@@ -1885,7 +1899,7 @@ index cab3359..e5f6d05 100644
     struct nir_to_msl_options translate_options = {
        .mem_ctx = NULL,
        .disabled_workarounds = pdev->settings.disabled_workarounds,
-@@ -1390,6 +1557,15 @@ gather_graphics_pipeline_create_info(
+@@ -1390,6 +1560,15 @@ gather_graphics_pipeline_create_info(
 
        if (s->info.stage == MESA_SHADER_TESS_CTRL)
           info->vs.tess_local_thread_size = s->info.tess.tcs_output_patch_size;
@@ -1901,7 +1915,7 @@ index cab3359..e5f6d05 100644
     }
 
     uint8_t topology = state->ia->primitive_topology;
-@@ -1411,6 +1587,15 @@ gather_graphics_pipeline_create_info(
+@@ -1411,6 +1590,15 @@ gather_graphics_pipeline_create_info(
        }
     }
 
@@ -1917,7 +1931,7 @@ index cab3359..e5f6d05 100644
     info->vs.topology =
        vk_primitive_topology_to_mtl_primitive_topology_class(topology);
  }
-@@ -1428,11 +1613,13 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
+@@ -1428,11 +1616,13 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
      * used for the Metal render pipeline will be the fragment shader and the
      * previous stage. This means that any shader before that needs to be a
      * compute pipeline to be launched before the render pipeline. */
@@ -1935,7 +1949,7 @@ index cab3359..e5f6d05 100644
        result = kk_compile_compute_pipeline(device, &vs->msl_data[vs_stage],
                                             local_thread_size,
                                             &pipe->gfx.pre_render[i]);
-@@ -1536,14 +1723,14 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
+@@ -1536,14 +1726,14 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
     struct kk_shader *shaders[shader_count + 1u];
 
     /* Determine if the pipeline contains tessellation stages */
@@ -1952,7 +1966,7 @@ index cab3359..e5f6d05 100644
     }
 
     /* Lower shaders, notably lowering IO. This is a prerequisite for intershader
-@@ -1554,8 +1741,11 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
+@@ -1554,8 +1744,11 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
        nir_shader *nir = info->nir;
 
        /* For tessellation pipelines, some stages may be emulated in compute */
@@ -1966,7 +1980,7 @@ index cab3359..e5f6d05 100644
 
        msl_preprocess_nir_workarounds(nir, pdev->settings.disabled_workarounds);
        kk_lower_nir(dev, nir, emulated_stage, info->robustness,
-@@ -1664,6 +1854,8 @@ kk_shader_serialize(struct vk_device *vk_dev, const struct vk_shader *vk_shader,
+@@ -1664,6 +1857,8 @@ kk_shader_serialize(struct vk_device *vk_dev, const struct vk_shader *vk_shader,
 
     blob_write_bytes(blob, &shader->info, sizeof(shader->info));
     kk_msl_serialize(shader, shader->info.stage, blob);
@@ -1975,7 +1989,7 @@ index cab3359..e5f6d05 100644
     if (shader->info.stage == MESA_SHADER_VERTEX) {
        u_foreach_bit(stage, shader->info.vs.additional_stages_bits) {
           kk_msl_serialize(shader, stage, blob);
-@@ -1720,6 +1912,11 @@ kk_deserialize_shader(struct vk_device *vk_dev, struct blob_reader *blob,
+@@ -1720,6 +1915,11 @@ kk_deserialize_shader(struct vk_device *vk_dev, struct blob_reader *blob,
        goto fail;
 
     shader->info = info;
@@ -1988,7 +2002,7 @@ index cab3359..e5f6d05 100644
     if (shader->info.stage == MESA_SHADER_VERTEX) {
        u_foreach_bit(stage, shader->info.vs.additional_stages_bits) {
 diff --git a/src/kosmickrisp/vulkan/kk_shader.h b/src/kosmickrisp/vulkan/kk_shader.h
-index dc5e060..5ffd494 100644
+index dc5e060..d120dbc 100644
 --- a/src/kosmickrisp/vulkan/kk_shader.h
 +++ b/src/kosmickrisp/vulkan/kk_shader.h
 @@ -15,13 +15,17 @@
@@ -2054,8 +2068,16 @@ index dc5e060..5ffd494 100644
  };
 
  VK_DEFINE_NONDISP_HANDLE_CASTS(kk_shader, vk.base, VkShaderEXT,
+@@ -153,6 +167,7 @@ kk_buffer_addr_format(VkPipelineRobustnessBufferBehaviorEXT robustness)
+    }
+ }
+
++bool kk_nir_lower_sparse_buffer(nir_shader *nir);
+ bool
+ kk_nir_lower_descriptors(nir_shader *nir,
+                          const struct vk_pipeline_robustness_state *rs,
 diff --git a/src/kosmickrisp/vulkan/meson.build b/src/kosmickrisp/vulkan/meson.build
-index f82e80f..923ff83 100644
+index f82e80f..f9f2924 100644
 --- a/src/kosmickrisp/vulkan/meson.build
 +++ b/src/kosmickrisp/vulkan/meson.build
 @@ -61,6 +61,7 @@ kk_files = files(
@@ -2066,6 +2088,15 @@ index f82e80f..923ff83 100644
    'kk_cmd_draw.c',
    'kk_cmd_meta.c',
    'kk_cmd_pool.h',
+@@ -90,6 +91,8 @@ kk_files = files(
+   'kk_instance.c',
+   'kk_nir_lower_custom_border.c',
+   'kk_nir_lower_descriptors.c',
++  'kk_nir_lower_sparse_buffer.c',
++  'kk_sparse.h',
+   'kk_nir_lower_image_view_min_lod.c',
+   'kk_nir_lower_multiview.c',
+   'kk_nir_lower_null_images.c',
 diff --git a/src/kosmickrisp/vulkan/kk_cmd_generated.c b/src/kosmickrisp/vulkan/kk_cmd_generated.c
 new file mode 100644
 index 0000000..f0a4739
@@ -2564,4 +2595,170 @@ index 0000000..f0a4739
 +   if (set)
 +      dev->vk.shader_ops->cmd_bind_shaders(&cmd->vk, stage_count, stages,
 +                                           original);
++}
+diff --git a/src/kosmickrisp/vulkan/kk_sparse.h b/src/kosmickrisp/vulkan/kk_sparse.h
+new file mode 100644
+index 0000000..3080f4c
+--- /dev/null
++++ b/src/kosmickrisp/vulkan/kk_sparse.h
+@@ -0,0 +1,29 @@
++#ifndef KK_SPARSE_H
++#define KK_SPARSE_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#define KK_SPARSE_BUFFER_TAG        (UINT64_C(1) << 63)
++#define KK_SPARSE_BUFFER_PAGE_SHIFT 16
++#define KK_SPARSE_BUFFER_PAGE_SIZE  (UINT64_C(1) << KK_SPARSE_BUFFER_PAGE_SHIFT)
++#define KK_SPARSE_BUFFER_TABLE_ALIGNMENT 256
++#define KK_SPARSE_BUFFER_TABLE_LIMIT     (UINT64_C(1) << 39)
++
++struct kk_sparse_buffer_table {
++   uint64_t size_B;
++   uint64_t reserved;
++   uint64_t pages[];
++};
++
++static inline bool
++kk_sparse_buffer_address(uint64_t table, uint64_t size_B, uint64_t *address)
++{
++   if (!table || table >= KK_SPARSE_BUFFER_TABLE_LIMIT ||
++       table % KK_SPARSE_BUFFER_TABLE_ALIGNMENT || size_B > UINT32_MAX)
++      return false;
++   *address = KK_SPARSE_BUFFER_TAG | ((table >> 8) << 32);
++   return true;
++}
++
++#endif
+diff --git a/src/kosmickrisp/vulkan/kk_nir_lower_sparse_buffer.c b/src/kosmickrisp/vulkan/kk_nir_lower_sparse_buffer.c
+new file mode 100644
+index 0000000..641dbf0
+--- /dev/null
++++ b/src/kosmickrisp/vulkan/kk_nir_lower_sparse_buffer.c
+@@ -0,0 +1,125 @@
++#include "kk_shader.h"
++#include "kk_sparse.h"
++#include "nir_builder.h"
++
++static nir_def *
++resolve_address(nir_builder *b, nir_def *address, unsigned bytes)
++{
++   nir_def *tagged =
++      nir_ine_imm(b, nir_iand_imm(b, address, KK_SPARSE_BUFFER_TAG), 0);
++   nir_if *tag_if = nir_push_if(b, tagged);
++   nir_def *table = nir_ishl_imm(
++      b, nir_ushr_imm(b, nir_iand_imm(b, address, ~KK_SPARSE_BUFFER_TAG), 32),
++      8);
++   nir_def *offset = nir_u2u64(b, nir_u2u32(b, address));
++   nir_def *size = nir_load_global_constant(b, 1, 64, table, .align_mul = 8);
++   nir_def *end = nir_iadd_imm(b, offset, bytes);
++   nir_def *in_bounds = nir_uge(b, size, end);
++   nir_if *bounds_if = nir_push_if(b, in_bounds);
++   nir_def *page_index = nir_ushr_imm(b, offset, KK_SPARSE_BUFFER_PAGE_SHIFT);
++   nir_def *page_offset =
++      nir_iand_imm(b, offset, KK_SPARSE_BUFFER_PAGE_SIZE - 1);
++   nir_def *entry =
++      nir_iadd(b, table, nir_iadd_imm(b, nir_ishl_imm(b, page_index, 3), 16));
++   nir_def *page = nir_load_global_constant(b, 1, 64, entry, .align_mul = 8);
++   nir_def *physical =
++      nir_bcsel(b, nir_ine_imm(b, page, 0), nir_iadd(b, page, page_offset),
++                nir_imm_int64(b, 0));
++   nir_push_else(b, bounds_if);
++   nir_def *zero = nir_imm_int64(b, 0);
++   nir_pop_if(b, bounds_if);
++   nir_def *mapped = nir_if_phi(b, physical, zero);
++   nir_push_else(b, tag_if);
++   nir_pop_if(b, tag_if);
++   return nir_if_phi(b, mapped, address);
++}
++
++static bool
++lower_access(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *data)
++{
++   unsigned address_src;
++   bool store = false;
++   switch (intr->intrinsic) {
++   case nir_intrinsic_load_global:
++   case nir_intrinsic_load_global_constant:
++   case nir_intrinsic_global_atomic:
++   case nir_intrinsic_global_atomic_swap:
++      address_src = 0;
++      break;
++   case nir_intrinsic_store_global:
++      address_src = 1;
++      store = true;
++      break;
++   default:
++      return false;
++   }
++   const bool has_dest = nir_intrinsic_infos[intr->intrinsic].has_dest;
++   unsigned bit_size = store ? intr->src[0].ssa->bit_size : intr->def.bit_size;
++   unsigned count = store ? intr->num_components : intr->def.num_components;
++   unsigned bytes = bit_size / 8;
++   nir_def *results[NIR_MAX_VEC_COMPONENTS];
++   b->cursor = nir_before_instr(&intr->instr);
++   unsigned chunk_bits = bit_size;
++   if (nir_intrinsic_has_align_mul(intr))
++      chunk_bits = MIN2(bit_size, 8 * nir_intrinsic_align(intr));
++   const unsigned chunk_bytes = chunk_bits / 8;
++   for (unsigned c = 0; c < count; ++c) {
++      if (store && !(nir_intrinsic_write_mask(intr) & BITFIELD_BIT(c)))
++         continue;
++      nir_def *assembled = has_dest ? nir_imm_intN_t(b, 0, bit_size) : NULL;
++      for (unsigned part = 0; part < bytes; part += chunk_bytes) {
++         unsigned offset = c * bytes + part;
++         nir_def *logical = nir_iadd_imm(b, intr->src[address_src].ssa, offset);
++         nir_def *physical = resolve_address(b, logical, chunk_bytes);
++         nir_if *mapped_if = nir_push_if(b, nir_ine_imm(b, physical, 0));
++         nir_intrinsic_instr *access =
++            nir_intrinsic_instr_create(b->shader, intr->intrinsic);
++         nir_intrinsic_copy_const_indices(access, intr);
++         access->num_components = 1;
++         for (unsigned i = 0; i < nir_intrinsic_infos[intr->intrinsic].num_srcs;
++              ++i)
++            access->src[i] = nir_src_for_ssa(intr->src[i].ssa);
++         access->src[address_src] = nir_src_for_ssa(physical);
++         if (store) {
++            nir_def *value = nir_channel(b, intr->src[0].ssa, c);
++            access->src[0] = nir_src_for_ssa(
++               nir_u2uN(b, nir_ushr_imm(b, value, part * 8), chunk_bits));
++            nir_intrinsic_set_write_mask(access, 1);
++         }
++         if (nir_intrinsic_has_access(access))
++            nir_intrinsic_set_access(
++               access, nir_intrinsic_access(access) & ~ACCESS_CAN_SPECULATE);
++         if (nir_intrinsic_has_align_mul(access))
++            nir_intrinsic_set_align_offset(
++               access, (nir_intrinsic_align_offset(intr) + offset) %
++                          nir_intrinsic_align_mul(intr));
++         if (has_dest)
++            nir_def_init(&access->instr, &access->def, 1, chunk_bits);
++         nir_builder_instr_insert(b, &access->instr);
++         nir_def *zero = NULL;
++         if (has_dest) {
++            nir_push_else(b, mapped_if);
++            zero = nir_imm_intN_t(b, 0, chunk_bits);
++         }
++         nir_pop_if(b, mapped_if);
++         if (has_dest) {
++            nir_def *value =
++               nir_u2uN(b, nir_if_phi(b, &access->def, zero), bit_size);
++            assembled = nir_ior(b, assembled, nir_ishl_imm(b, value, part * 8));
++         }
++      }
++      if (has_dest)
++         results[c] = assembled;
++   }
++   if (has_dest)
++      nir_def_rewrite_uses(&intr->def, nir_vec(b, results, count));
++   nir_instr_remove(&intr->instr);
++   return true;
++}
++
++bool
++kk_nir_lower_sparse_buffer(nir_shader *nir)
++{
++   return nir_shader_intrinsics_pass(nir, lower_access, nir_metadata_none,
++                                     NULL);
 +}

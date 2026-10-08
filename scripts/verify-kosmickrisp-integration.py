@@ -39,7 +39,7 @@ def main():
     patch_report = json.loads(patch_path.read_text())
     if build['sha256'] != driver_sha or build['bedrock_patch_sha256'] != sha(patch) or patch_report['patch_sha256'] != sha(patch):
         raise RuntimeError('Driver/patch provenance mismatch')
-    if patch_report['mesa_commit'] != build['commit'] or build['commit'] != '0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af' or len(patch_report['files']) != 29:
+    if patch_report['mesa_commit'] != build['commit'] or build['commit'] != '0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af' or len(patch_report['files']) != 31:
         raise RuntimeError('Unexpected Mesa source revision/files')
     for name, digest in patch_report['files'].items():
         if sha(Path(build['source']) / name) != digest:
@@ -51,7 +51,7 @@ def main():
         raise RuntimeError('Missing driver architecture')
     suite_path = base / 'kosmickrisp-dgc-interlock-final-suite/verification.json'
     suite = json.loads(suite_path.read_text())
-    if suite['driver_sha256'] != driver_sha or suite['gpu_readback_cases'] != 1286 or suite['shader_rejection_cases'] != 2:
+    if suite['driver_sha256'] != driver_sha or suite['gpu_readback_cases'] != 1286 or suite['shader_rejection_cases'] != 2 or not suite['sparse_address_lowering']:
         raise RuntimeError('Incomplete regression suite')
     if suite['build'] != build or suite['runner_sha256'] != sha(root / 'scripts/probe-kosmickrisp-texel.py'):
         raise RuntimeError('Regression provenance mismatch')
@@ -63,7 +63,7 @@ def main():
     for mode, samples in (('pixel', 1), ('sample', 4)):
         report_path = base / ('kosmickrisp-interlock-' + mode + '-final/verification.json')
         report = json.loads(report_path.read_text())
-        if report['driver_sha256'] != driver_sha or report['samples'] != samples or len(report['results']) != 2 or any(r['cases'] != 8 for r in report['results']):
+        if report['driver_sha256'] != driver_sha or report['samples'] != samples or len(report['results']) != 2 or any(r['cases'] != 8 for r in report['results']) or not report['sparse_address_lowering']:
             raise RuntimeError('Incomplete interlock report: ' + str(report_path))
         if report['runner_sha256'] != sha(root / 'scripts/probe-kosmickrisp-interlock.py') or not report['pipeline_cache_round_trip'] or len(report['feature_queries']) != 8:
             raise RuntimeError('Interlock runner/cache mismatch')
@@ -73,13 +73,24 @@ def main():
         audit_logs(report['results'])
         audit_logs(report['feature_queries'])
         interlock_reports.append({'path': str(report_path), 'sha256': sha(report_path), 'cases': sum(r['cases'] for r in report['results']), 'memory_samples': sum(r['memory_samples'] for r in report['results']), 'samples': samples})
+    paging_path = base / 'kosmickrisp-sparse-buffer-final/verification.json'
+    paging = json.loads(paging_path.read_text())
+    if paging['driver_sha256'] != driver_sha or paging['sparse_features_advertised'] or paging['sparse_api_implemented'] or paging['tiled_resources_tier_2'] or len(paging['results']) != 6:
+        raise RuntimeError('Paging provenance/capability mismatch')
+    if paging['runner_sha256'] != sha(root / 'scripts/probe-kosmickrisp-sparse-buffer.py') or paging['binary_sha256'] != sha(paging_path.parent / 'sparse-buffer-probe') or paging['shader_sha256'] != sha(paging_path.parent / 'sparse-buffer.spv'):
+        raise RuntimeError('Paging test changed')
+    audit_sources(paging, 'source_sha256')
+    audit_logs(paging['results'])
+    audit_logs(paging['feature_queries'])
+    if sum(r['cases'] for r in paging['results']) != 50 or sum(r['memory_values'] for r in paging['results']) != 7307312 or len(paging['feature_queries']) != 16:
+        raise RuntimeError('Incomplete paging cases/cache tests')
     wine_path = base / 'kosmickrisp-interlock-dgc-x64-wine-final/summary.json'
     wine = json.loads(wine_path.read_text())
     if len(wine['results']) != 1:
         raise RuntimeError('Unexpected Wine results')
     result = wine['results'][0]
     required = ('tiled_resources=0 rovs=1 conservative_rasterization=0', 'PIXELS direct left=255,0,0 right=0,255,0 PASS', 'PIXELS indirect left=255,0,0 right=0,255,0 PASS', 'ROV samples=1 checked=512 expected=247 mismatches=0 PASS', 'ROV samples=4 checked=2048 expected=247 mismatches=0 PASS', 'BEDROCK_D3D12_12_1 unsupported', 'DIAGNOSTIC_INDIRECT_RENDER passed')
-    if result['exitCode'] != 0 or not result['rovPixelTest'] or result['experimentalKosmicKrisp'] != 'bedrock_dgc,bedrock_interlock' or any(text not in result['report'] for text in required):
+    if result['exitCode'] != 0 or not result['rovPixelTest'] or result['experimentalKosmicKrisp'] != 'bedrock_dgc,bedrock_interlock,bedrock_sparse_buffer' or any(text not in result['report'] for text in required):
         raise RuntimeError('D3D12 ROV execution failed')
     if result['runnerSha256'] != sha(root / 'scripts/probe-graphics.py'):
         raise RuntimeError('Wine runner changed')
@@ -118,11 +129,11 @@ def main():
     wine_verification_path = wine_path.parent / 'verification.json'
     wine_verification = {'driver_sha256': driver_sha, 'summary_sha256': sha(wine_path), 'diagnostics_sha256': sha(wine_log), 'rov_readback_values': 2560, 'direct_and_indirect_pixels': True, 'rovs_supported': True, 'feature_level_12_1': False, 'metal_validation': True, 'source_sha256': result['probeSourceSha256'], 'components': result['components'], 'runner_sha256': result['runnerSha256'], 'minecraft_verified': False, 'verified_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
     wine_verification_path.write_text(json.dumps(wine_verification, indent=2) + '\n')
-    report = {'driver_sha256': driver_sha, 'build': {'path': str(build_path), 'sha256': sha(build_path)}, 'patch_sha256': sha(patch), 'patched_source_files': len(patch_report['files']), 'architectures': architectures, 'codesign_verified': True, 'regressions': {'path': str(suite_path), 'sha256': sha(suite_path), 'gpu_readback_cases': suite['gpu_readback_cases'], 'shader_rejection_cases': suite['shader_rejection_cases']}, 'interlock': interlock_reports, 'd3d12': {'path': str(wine_path), 'sha256': sha(wine_path), 'diagnostics_sha256': sha(wine_log), 'rov_readback_values': 2560, 'rovs_supported': True, 'feature_level_12_1': False, 'verification_path': str(wine_verification_path), 'verification_sha256': sha(wine_verification_path)}, 'reused_shaders': {'repository': 'https://github.com/HansKristian-Work/vkd3d-proton', 'commit': upstream_commit, 'source_sha256': sha(original_path), 'copied_header_sha256': sha(copied_path), 'license_sha256': sha(license_path), 'unchanged_bytecode': shader_bytes}, 'default_off': True, 'minecraft_verified': False, 'interlock_conformance': False, 'dgc_conformance': False, 'remaining_feature_level_gates': ['tiled_resources_tier_2', 'conservative_rasterization_tier_1'], 'verified_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'audit_script_sha256': sha(Path(__file__))}
+    report = {'driver_sha256': driver_sha, 'build': {'path': str(build_path), 'sha256': sha(build_path)}, 'patch_sha256': sha(patch), 'patched_source_files': len(patch_report['files']), 'architectures': architectures, 'codesign_verified': True, 'regressions': {'path': str(suite_path), 'sha256': sha(suite_path), 'gpu_readback_cases': suite['gpu_readback_cases'], 'shader_rejection_cases': suite['shader_rejection_cases']}, 'interlock': interlock_reports, 'd3d12': {'path': str(wine_path), 'sha256': sha(wine_path), 'diagnostics_sha256': sha(wine_log), 'rov_readback_values': 2560, 'rovs_supported': True, 'feature_level_12_1': False, 'verification_path': str(wine_verification_path), 'verification_sha256': sha(wine_verification_path)}, 'reused_shaders': {'repository': 'https://github.com/HansKristian-Work/vkd3d-proton', 'commit': upstream_commit, 'source_sha256': sha(original_path), 'copied_header_sha256': sha(copied_path), 'license_sha256': sha(license_path), 'unchanged_bytecode': shader_bytes}, 'paged_buffer_foundation': {'path': str(paging_path), 'sha256': sha(paging_path), 'cases': sum(r['cases'] for r in paging['results']), 'memory_values': sum(r['memory_values'] for r in paging['results']), 'sparse_api_implemented': False}, 'default_off': True, 'minecraft_verified': False, 'interlock_conformance': False, 'dgc_conformance': False, 'remaining_feature_level_gates': ['tiled_resources_tier_2', 'conservative_rasterization_tier_1'], 'verified_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'audit_script_sha256': sha(Path(__file__))}
     args.output.resolve().write_text(json.dumps(report, indent=2) + '\n')
     root_report = dict(suite, integration_verification={'path': str(args.output.resolve()), 'sha256': sha(args.output.resolve())})
     (base / 'kosmickrisp-verification.json').write_text(json.dumps(root_report, indent=2) + '\n')
-    print('Verified driver, 29 patch files, 1286 GPU regressions, 2 rejection checks, 32 interlock scenarios, 163840 Vulkan memory values and 2560 D3D12 ROV values.')
+    print('Verified driver, 31 patch files, 1286 GPU regressions, 2 rejection checks, 32 interlock scenarios, 163840 Vulkan memory values and 2560 D3D12 ROV values; 50 paging cases audited without exposing sparse capabilities.')
 
 
 if __name__ == '__main__':
