@@ -67,7 +67,7 @@ enum LauncherImages {
 }
 
 enum LauncherAsset: String, CaseIterable {
-    case appLogo = "app-logo.png"
+    case navigationLogo = "bedrock-icon.svg"
     case minecraftLogo = "minecraft-logo.svg"
     case previewLogo = "minecraft-preview.webp"
     case minecraftBlock = "minecraft-block.png"

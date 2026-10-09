@@ -142,11 +142,12 @@ class ShortcutTests(unittest.TestCase):
             binary.write_bytes(b'executable-fixture')
             resources = template / 'Contents/Resources'
             resources.mkdir()
-            names = ('app-logo.png', 'minecraft-logo.svg', 'minecraft-preview.webp',
+            names = ('bedrock-icon.svg', 'Assets.car', 'minecraft-logo.svg', 'minecraft-preview.webp',
                      'minecraft-block.png', 'worlds-block.png', 'launcher-default-background.png',
                      'BedrockOnMacOS.icns')
             for name in names:
                 (resources / name).write_bytes(name.encode())
+            (template / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'blockintosh'}))
             (resources / 'Workspace.plist').write_bytes(plistlib.dumps({'Path': 'old workspace'}))
             (resources / 'DirectLaunch.plist').write_bytes(plistlib.dumps({'profile': 'old profile'}))
             destination = root / 'Minecraft.app'
@@ -156,6 +157,7 @@ class ShortcutTests(unittest.TestCase):
                 self.assertEqual((destination / 'Contents/Resources' / name).read_bytes(), (resources / name).read_bytes())
             info = plistlib.loads((destination / 'Contents/Info.plist').read_bytes())
             self.assertEqual(info['CFBundleIconFile'], 'BedrockOnMacOS.icns')
+            self.assertEqual(info['CFBundleIconName'], 'blockintosh')
             self.assertEqual(plistlib.loads((destination / 'Contents/Resources/Workspace.plist').read_bytes())['Path'], str(root / 'workspace'))
             self.assertEqual(plistlib.loads((destination / 'Contents/Resources/DirectLaunch.plist').read_bytes())['profile'], 'default')
 

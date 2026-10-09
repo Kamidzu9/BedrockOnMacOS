@@ -34,12 +34,14 @@ def main():
     driver_sha = sha(driver)
     build_path = driver.parent / 'build-provenance.json'
     build = json.loads(build_path.read_text())
+    if build.get('shader_cache_abi') != 56 or not build.get('sparse_buffer_transfers') or not build.get('sparse_vertex_fetch'):
+        raise RuntimeError('Missing current paging/transfer/vertex build metadata')
     patch = root / 'patches/kosmickrisp/bedrock-texel-dgc.patch'
     patch_path = base / 'kosmickrisp-interlock-patch-verification.json'
     patch_report = json.loads(patch_path.read_text())
     if build['sha256'] != driver_sha or build['bedrock_patch_sha256'] != sha(patch) or patch_report['patch_sha256'] != sha(patch):
         raise RuntimeError('Driver/patch provenance mismatch')
-    if patch_report['mesa_commit'] != build['commit'] or build['commit'] != '0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af' or len(patch_report['files']) != 31:
+    if patch_report['mesa_commit'] != build['commit'] or build['commit'] != '0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af' or len(patch_report['files']) != 39:
         raise RuntimeError('Unexpected Mesa source revision/files')
     for name, digest in patch_report['files'].items():
         if sha(Path(build['source']) / name) != digest:
@@ -84,6 +86,40 @@ def main():
     audit_logs(paging['feature_queries'])
     if sum(r['cases'] for r in paging['results']) != 50 or sum(r['memory_values'] for r in paging['results']) != 7307312 or len(paging['feature_queries']) != 16:
         raise RuntimeError('Incomplete paging cases/cache tests')
+    binding_path = base / 'kosmickrisp-sparse-binding-final/verification.json'
+    binding = json.loads(binding_path.read_text())
+    if binding['driver_sha256'] != driver_sha or not binding['sparse_buffer_queue_subset'] or binding['sparse_features_advertised'] or binding['vulkan_validation'] or not binding['metal_validation']:
+        raise RuntimeError('Sparse binding provenance/capability mismatch')
+    if binding['runner_sha256'] != sha(root / 'scripts/probe-kosmickrisp-sparse-binding.py') or binding['binary_sha256'] != sha(binding_path.parent / 'sparse-binding-probe') or binding['shader_sha256'] != sha(binding_path.parent / 'sparse-binding.spv'):
+        raise RuntimeError('Sparse binding test changed')
+    if len(binding['results']) != 10 or sum(r['cases'] for r in binding['results']) != 102 or binding['gpu_readback_cases'] != 92 or binding['negative_test_groups'] != 10 or binding['delayed_mapping_checks'] != 92 or binding['robust_buffer_modes'] != [False, True] or not binding['overflow_descriptor_guard']:
+        raise RuntimeError('Incomplete sparse binding tests')
+    if sum(r['memory_values'] for r in binding['results']) != 11862544:
+        raise RuntimeError('Incomplete sparse binding readbacks')
+    audit_sources(binding, 'source_sha256')
+    audit_logs(binding['results'])
+    transfer_path = base / 'kosmickrisp-sparse-transfer-final/verification.json'
+    transfer = json.loads(transfer_path.read_text())
+    if transfer['driver_sha256'] != driver_sha or transfer['gpu_readback_cases'] != 72 or not transfer['metal_validation'] or transfer['vulkan_validation'] or transfer['sparse_features_advertised']:
+        raise RuntimeError('Sparse transfer provenance/capability mismatch')
+    if transfer['runner_sha256'] != sha(root / 'scripts/probe-kosmickrisp-sparse-transfer.py') or transfer['binary_sha256'] != sha(transfer_path.parent / 'sparse-transfer-probe') or transfer['shader_sha256'] != sha(transfer_path.parent / 'sparse-transfer.spv'):
+        raise RuntimeError('Sparse transfer test changed')
+    if len(transfer['results']) != 4 or sum(r['cases'] for r in transfer['results']) != 72 or sum(r['memory_values'] for r in transfer['results']) != 56641536 or not transfer['recorded_before_binding'] or not transfer['compute_state_restoration']:
+        raise RuntimeError('Incomplete sparse transfer tests')
+    audit_sources(transfer, 'source_sha256')
+    audit_logs(transfer['results'])
+    vertex_path = base / 'kosmickrisp-sparse-vertex-final/verification.json'
+    vertex = json.loads(vertex_path.read_text())
+    if vertex['driver_sha256'] != driver_sha or vertex['gpu_readback_cases'] != 288 or not vertex['metal_validation'] or vertex['vulkan_validation'] or vertex['sparse_features_advertised'] or vertex['tagged_storage_references'] != ['vertex', 'fragment', 'tessellation_control', 'tessellation_evaluation', 'geometry']:
+        raise RuntimeError('Sparse vertex provenance/capability mismatch')
+    if vertex['runner_sha256'] != sha(root / 'scripts/probe-kosmickrisp-sparse-vertex.py') or not vertex['large_vertex_offset_guard'] or len(vertex['results']) != 24 or sum(r['cases'] for r in vertex['results']) != 288:
+        raise RuntimeError('Incomplete sparse vertex tests')
+    audit_sources(vertex, 'source_sha256')
+    audit_logs(vertex['results'])
+    for r in vertex['results']:
+        if sha(Path(r['log']).parent / 'texel-probe') != r['binary_sha256']:
+            raise RuntimeError('Sparse vertex binary changed')
+        audit_sources(r, 'shader_sha256')
     wine_path = base / 'kosmickrisp-interlock-dgc-x64-wine-final/summary.json'
     wine = json.loads(wine_path.read_text())
     if len(wine['results']) != 1:
@@ -130,10 +166,13 @@ def main():
     wine_verification = {'driver_sha256': driver_sha, 'summary_sha256': sha(wine_path), 'diagnostics_sha256': sha(wine_log), 'rov_readback_values': 2560, 'direct_and_indirect_pixels': True, 'rovs_supported': True, 'feature_level_12_1': False, 'metal_validation': True, 'source_sha256': result['probeSourceSha256'], 'components': result['components'], 'runner_sha256': result['runnerSha256'], 'minecraft_verified': False, 'verified_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
     wine_verification_path.write_text(json.dumps(wine_verification, indent=2) + '\n')
     report = {'driver_sha256': driver_sha, 'build': {'path': str(build_path), 'sha256': sha(build_path)}, 'patch_sha256': sha(patch), 'patched_source_files': len(patch_report['files']), 'architectures': architectures, 'codesign_verified': True, 'regressions': {'path': str(suite_path), 'sha256': sha(suite_path), 'gpu_readback_cases': suite['gpu_readback_cases'], 'shader_rejection_cases': suite['shader_rejection_cases']}, 'interlock': interlock_reports, 'd3d12': {'path': str(wine_path), 'sha256': sha(wine_path), 'diagnostics_sha256': sha(wine_log), 'rov_readback_values': 2560, 'rovs_supported': True, 'feature_level_12_1': False, 'verification_path': str(wine_verification_path), 'verification_sha256': sha(wine_verification_path)}, 'reused_shaders': {'repository': 'https://github.com/HansKristian-Work/vkd3d-proton', 'commit': upstream_commit, 'source_sha256': sha(original_path), 'copied_header_sha256': sha(copied_path), 'license_sha256': sha(license_path), 'unchanged_bytecode': shader_bytes}, 'paged_buffer_foundation': {'path': str(paging_path), 'sha256': sha(paging_path), 'cases': sum(r['cases'] for r in paging['results']), 'memory_values': sum(r['memory_values'] for r in paging['results']), 'sparse_api_implemented': False}, 'default_off': True, 'minecraft_verified': False, 'interlock_conformance': False, 'dgc_conformance': False, 'remaining_feature_level_gates': ['tiled_resources_tier_2', 'conservative_rasterization_tier_1'], 'verified_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'audit_script_sha256': sha(Path(__file__))}
+    report['sparse_buffer_queue_subset'] = {'path': str(binding_path), 'sha256': sha(binding_path), 'gpu_readback_cases': binding['gpu_readback_cases'], 'negative_test_groups': binding['negative_test_groups'], 'memory_values': sum(r['memory_values'] for r in binding['results']), 'overflow_descriptor_guard': True, 'cross_queue_semaphore_ordering': True, 'vulkan_validation': False, 'metal_validation': True}
+    report['sparse_buffer_transfers'] = {'path': str(transfer_path), 'sha256': sha(transfer_path), 'gpu_readback_cases': 72, 'memory_values': 56641536, 'vulkan_validation': False, 'metal_validation': True}
+    report['sparse_vertex_fetch'] = {'path': str(vertex_path), 'sha256': sha(vertex_path), 'gpu_readback_cases': 288, 'vulkan_validation': False, 'metal_validation': True}
     args.output.resolve().write_text(json.dumps(report, indent=2) + '\n')
     root_report = dict(suite, integration_verification={'path': str(args.output.resolve()), 'sha256': sha(args.output.resolve())})
     (base / 'kosmickrisp-verification.json').write_text(json.dumps(root_report, indent=2) + '\n')
-    print('Verified driver, 31 patch files, 1286 GPU regressions, 2 rejection checks, 32 interlock scenarios, 163840 Vulkan memory values and 2560 D3D12 ROV values; 50 paging cases audited without exposing sparse capabilities.')
+    print('Verified driver, 39 patch files, 1286 GPU regressions, 2 rejection checks, 32 interlock scenarios, 163840 Vulkan memory values and 2560 D3D12 ROV values; 50 paging cases and 92 private sparse-binding, 72 transfer, and 288 sparse vertex GPU cases audited without exposing sparse capabilities.')
 
 
 if __name__ == '__main__':

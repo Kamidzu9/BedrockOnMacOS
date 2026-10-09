@@ -1,0 +1,26 @@
+#version 460
+layout(local_size_x=64) in;
+#if VALUE_KIND == 0
+#define IMAGE uimage2DArray
+#define VALUE uvec4
+const VALUE payload=VALUE(11,17,31,1);
+#elif VALUE_KIND == 1
+#define IMAGE iimage2DArray
+#define VALUE ivec4
+const VALUE payload=VALUE(-11,17,-31,1);
+#else
+#define IMAGE image2DArray
+#define VALUE vec4
+const VALUE payload=VALUE(0.125,0.375,0.625,0.875);
+#endif
+layout(set=0,binding=3) writeonly uniform IMAGE sparseOutput;
+layout(set=0,binding=4) writeonly uniform IMAGE denseOutput;
+layout(push_constant) uniform Params { uint width,height; } pc;
+void main() {
+  uint index=gl_GlobalInvocationID.x;
+  if(index>=pc.width*pc.height*2) return;
+  ivec3 xy=ivec3(index%pc.width,(index/pc.width)%pc.height,index/(pc.width*pc.height));
+  bool alias=xy.z==0 && xy.y>=128 && xy.x>=128 && xy.x<256;
+  if(!alias) imageStore(sparseOutput,xy,payload);
+  imageStore(denseOutput,xy,payload);
+}

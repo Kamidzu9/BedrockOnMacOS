@@ -140,8 +140,8 @@ struct LauncherBackdrop: View {
 
 struct BedrockMark: View {
     var body: some View {
-        LauncherAssetImage(.appLogo).clipShape(RoundedRectangle(cornerRadius: 7))
-            .shadow(color: .black.opacity(0.30), radius: 2, y: 2)
+        LauncherAssetImage(.navigationLogo)
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 1)
     }
 }
 
@@ -185,31 +185,58 @@ struct LauncherPageShell<Actions: View, Content: View>: View {
     @EnvironmentObject private var model: LauncherModel
     let title: String
     let subtitle: String
+    var artwork: LauncherAsset? = nil
+    var titleLines = 1
+    var scrollResetID: String? = nil
     @ViewBuilder var actions: Actions
     @ViewBuilder var content: Content
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                LauncherStatus().padding(.top, 26)
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(title).font(.system(size: 42, weight: .bold)).tracking(-0.9)
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                    HStack(spacing: 16) {
-                        actions
-                        Text(subtitle).font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(LauncherTheme.muted).lineLimit(2)
-                        Spacer(minLength: 0)
-                    }.frame(minHeight: 38)
-                }.padding(.top, 30).launcherEntrance(delay: 0)
-                content.padding(.top, 38).launcherEntrance(delay: 0.07)
-                HStack {
-                    Text("BEDROCK ON MACOS").tracking(1.8)
-                    Spacer()
-                    Text("DEVELOPMENT PREVIEW · 0.5.0")
-                }.font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted.opacity(0.65))
-                    .padding(.top, 24)
-            }.padding(.horizontal, 40).padding(.bottom, 24)
-        }.scrollIndicators(.hidden)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(height: 0).id("page-top")
+                    LauncherStatus().padding(.top, 26)
+                    Group {
+                        if let artwork {
+                            header.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+                                .background {
+                                    GeometryReader { geometry in
+                                        if let image = LauncherImages.asset(artwork) {
+                                            Image(nsImage: image).resizable().scaledToFill()
+                                                .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                                        }
+                                        LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.4), .black.opacity(0.08)], startPoint: .leading, endPoint: .trailing)
+                                    }.allowsHitTesting(false)
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 20))
+                                .padding(8).background(.black, in: RoundedRectangle(cornerRadius: 28))
+                                .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.08)))
+                        } else { header }
+                    }.padding(.top, 30).launcherEntrance(delay: 0)
+                    content.padding(.top, artwork == nil ? 38 : 24).launcherEntrance(delay: 0.07)
+                    HStack {
+                        Text("BEDROCK ON MACOS").tracking(1.8)
+                        Spacer()
+                        Text("DEVELOPMENT PREVIEW · 0.5.0")
+                    }.font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted.opacity(0.65))
+                        .padding(.top, 24)
+                }.padding(.horizontal, 40).padding(.bottom, 24)
+            }.scrollIndicators(.hidden)
+            .onChange(of: scrollResetID) { scroll.scrollTo("page-top", anchor: .top) }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 42, weight: .bold)).tracking(-0.9)
+                .lineLimit(titleLines).minimumScaleFactor(0.75)
+            HStack(spacing: 16) {
+                actions
+                Text(subtitle).font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(artwork == nil ? LauncherTheme.muted : .white.opacity(0.8)).lineLimit(2)
+                Spacer(minLength: 0)
+            }.frame(minHeight: 38)
+        }
     }
 }
 

@@ -1,0 +1,162 @@
+import SwiftUI
+
+struct NewsBlock: Codable {
+    let kind: String
+    let text: String
+}
+
+struct NewsArticle: Codable, Identifiable {
+    let id: String
+    let title: String
+    let summary: String
+    let publishedAt: String
+    let source: String
+    let sourceUrl: String?
+    let blocks: [NewsBlock]
+    var dateLabel: String {
+        guard let date = ISO8601DateFormatter().date(from: publishedAt) else { return "" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+}
+
+struct LauncherNews: Decodable {
+    let minecraft: NewsArticle?
+    let launcher: NewsArticle
+    let stale: Bool
+    let message: String?
+}
+
+struct DashboardNews: View {
+    @EnvironmentObject private var model: LauncherModel
+    let open: (NewsArticle) -> Void
+    @State var news: LauncherNews? = nil
+    @State private var message: String?
+    @State private var loading = true
+    @State private var retry = 0
+    @State private var loadedEdition: String?
+    @State private var launcherArticle: NewsArticle?
+    private var edition: String { model.selectedBuild?.edition ?? "release" }
+
+    var body: some View {
+        DashboardFrame {
+            HStack(spacing: 10) {
+                card(article: news?.minecraft, minecraft: true)
+                card(article: news?.launcher ?? launcherArticle, minecraft: false)
+            }
+        }
+        .task(id: "\(edition):\(retry)") {
+            let local = Bundle.main.url(forResource: "launcher-news", withExtension: "json")
+                ?? URL(fileURLWithPath: model.workspace).appendingPathComponent("news/launcher.json")
+            if let data = try? Data(contentsOf: local) { launcherArticle = try? JSONDecoder().decode(NewsArticle.self, from: data) }
+            while !Task.isCancelled {
+                await load()
+                do { try await Task.sleep(for: .seconds(15 * 60)) } catch { return }
+            }
+        }
+    }
+
+    private func load() async {
+        if loadedEdition != edition { news = nil }
+        loading = true; message = nil
+        do {
+            let response = try await model.news(edition: edition, force: retry > 0)
+            try Task.checkCancellation()
+            news = response; loadedEdition = edition; message = response.message; loading = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            message = "Could not load news. Try again."; loading = false
+        }
+    }
+
+    private func card(article: NewsArticle?, minecraft: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                if minecraft {
+                    GeometryReader { geometry in
+                        if !model.selectedPath.isEmpty, LauncherImages.gameArtworkPath(model.selectedPath) != nil {
+                            MinecraftArtwork(buildPath: model.selectedPath, violet: edition == "preview")
+                        } else if let image = LauncherImages.asset(.worldsCardBackground) {
+                            Image(nsImage: image).resizable().scaledToFill()
+                                .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                        }
+                    }
+                    Color.black.opacity(0.2)
+                    BuildWordmark(edition: edition).padding(.horizontal, 24).padding(.vertical, 26)
+                } else {
+                    Color(red: 0.075, green: 0.095, blue: 0.095)
+                    VStack(spacing: 10) {
+                        BedrockMark().frame(width: 34, height: 34)
+                        VStack(spacing: 6) {
+                            Text("BLOCKINTOSH").font(.system(size: 13, weight: .heavy)).tracking(1.2)
+                            Text("DEVELOPMENT NOTES").font(.system(size: 7, weight: .bold)).tracking(1.8)
+                                .foregroundStyle(LauncherTheme.mint)
+                        }
+                    }.padding(16)
+                }
+            }.frame(height: 116).clipped().accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) {
+                    Text(minecraft ? edition.uppercased() : "LAUNCHER")
+                        .font(.system(size: 7, weight: .heavy)).tracking(1.1)
+                        .foregroundStyle(.black).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(LauncherTheme.sand, in: Capsule())
+                    Spacer(minLength: 0)
+                    Text(article?.dateLabel ?? "").font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
+                }
+                Text(article?.title ?? (loading ? "Loading the latest news…" : "News unavailable"))
+                    .font(.system(size: 13, weight: .bold)).lineLimit(2)
+                    .frame(height: 34, alignment: .topLeading).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .center, spacing: 8) {
+                    if minecraft && message != nil {
+                        Button { retry += 1 } label: {
+                            Label(news?.stale == true ? "SAVED · RETRY" : "RETRY", systemImage: "arrow.clockwise")
+                                .font(.system(size: 7, weight: .bold))
+                        }.buttonStyle(.plain).foregroundStyle(LauncherTheme.muted).disabled(loading)
+                            .help(message ?? "").accessibilityLabel(message ?? "Retry news")
+                    } else if loading && article == nil { ProgressView().controlSize(.mini) }
+                    Spacer(minLength: 0)
+                    Button("READ MORE") { if let article { open(article) } }
+                        .buttonStyle(MintButtonStyle()).disabled(article == nil)
+                        .accessibilityLabel("Read more: " + (article?.title ?? "news unavailable"))
+                }.frame(height: 28)
+            }.padding(12)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(LauncherTheme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+struct NewsReader: View {
+    let article: NewsArticle
+    let back: () -> Void
+
+    var body: some View {
+        LauncherPageShell(title: "News", subtitle: article.source + " · " + article.dateLabel) {
+            Button(action: back) { Label("BACK TO NEWS", systemImage: "arrow.left") }
+                .keyboardShortcut(.escape, modifiers: [])
+        } content: {
+            VStack(alignment: .leading, spacing: 26) {
+                Text(article.title).font(.system(size: 30, weight: .bold)).tracking(-0.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 15) {
+                    ForEach(Array(article.blocks.enumerated()), id: \.offset) { _, block in
+                        HStack(alignment: .top, spacing: 10) {
+                            if block.kind == "bullet" { Text("•").foregroundStyle(LauncherTheme.mint) }
+                            Text(block.text)
+                                .font(.system(size: block.kind == "heading" ? 19 : 13, weight: block.kind == "heading" ? .bold : .regular))
+                                .foregroundStyle(block.kind == "heading" ? Color.white : Color.white.opacity(0.84))
+                                .lineSpacing(6).fixedSize(horizontal: false, vertical: true)
+                        }.padding(.top, block.kind == "heading" ? 13 : 0)
+                    }
+                }.textSelection(.enabled)
+                if let value = article.sourceUrl, let url = URL(string: value), url.scheme == "https", url.host == "feedback.minecraft.net" {
+                    Link(destination: url) { Label("Source · Mojang Studios", systemImage: "arrow.up.right") }
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                }
+            }.padding(28).frame(maxWidth: 820, alignment: .leading)
+                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                .padding(10).background(.black, in: RoundedRectangle(cornerRadius: 28))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }.onExitCommand(perform: back)
+    }
+}

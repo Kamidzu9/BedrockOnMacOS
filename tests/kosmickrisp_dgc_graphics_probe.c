@@ -104,6 +104,22 @@ static VkShaderModule shader_module(VkDevice device, const char *directory, cons
         .codeSize = (size_t)size, .pCode = code};
     VkShaderModule module; CHECK(vkCreateShaderModule(device, &info, NULL, &module)); free(code); return module;
 }
+#ifdef DRAW_VERTEX_BUFFER
+static void write_position(uint8_t *dst, const float position[2]) {
+#if defined(VERTEX_HALF)
+    uint16_t values[2]={position[0]<0?0xbc00:0x3c00,position[1]<0?0xbc00:0x3c00};
+    memcpy(dst,values,sizeof(values));
+#elif defined(VERTEX_SNORM16)
+    int16_t values[2]={position[0]<0?-32767:32767,position[1]<0?-32767:32767};
+    memcpy(dst,values,sizeof(values));
+#elif defined(VERTEX_SNORM8)
+    int8_t values[2]={position[0]<0?-127:127,position[1]<0?-127:127};
+    memcpy(dst,values,sizeof(values));
+#else
+    memcpy(dst,position,8);
+#endif
+}
+#endif
 static VkPipeline graphics_pipeline(VkDevice device, VkPipelineLayout layout, const char *directory, const char *fragment_name) {
     VkShaderModule vertex = shader_module(device, directory, "dgc-vertex");
     VkShaderModule fragment = shader_module(device, directory, fragment_name);
@@ -128,7 +144,17 @@ static VkPipeline graphics_pipeline(VkDevice device, VkPipelineLayout layout, co
     VkPipelineVertexInputStateCreateInfo vi = {.sType=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
 #ifdef DRAW_VERTEX_BUFFER
     VkVertexInputBindingDescription vb_binding={.binding=0,.stride=16,.inputRate=VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription vb_attribute={.location=0,.binding=0,.format=VK_FORMAT_R32G32_SFLOAT,.offset=8};
+    VkVertexInputAttributeDescription vb_attribute={.location=0,.binding=0,.format=
+#if defined(VERTEX_HALF)
+    VK_FORMAT_R16G16_SFLOAT
+#elif defined(VERTEX_SNORM16)
+    VK_FORMAT_R16G16_SNORM
+#elif defined(VERTEX_SNORM8)
+    VK_FORMAT_R8G8_SNORM
+#else
+    VK_FORMAT_R32G32_SFLOAT
+#endif
+    ,.offset=8};
     vi.vertexBindingDescriptionCount=1; vi.pVertexBindingDescriptions=&vb_binding;
     vi.vertexAttributeDescriptionCount=1; vi.pVertexAttributeDescriptions=&vb_attribute;
 #endif
@@ -334,7 +360,13 @@ int main(int argc, char **argv) {
            (unsigned long long)memory.memoryRequirements.alignment);
     VkBufferUsageFlags address_usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     struct allocation stream = make_buffer(gpu, device, address_usage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
-    struct allocation cbv = make_buffer(gpu, device, address_usage);
+    struct allocation cbv = make_buffer_size(gpu, device, address_usage,
+#ifdef SPARSE_STAGE_BUFFERS
+    3*65536
+#else
+    256
+#endif
+    );
     struct allocation sequences = make_buffer(gpu, device, address_usage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
     struct allocation preprocess = make_buffer_size(gpu, device, address_usage | 0x80000000u, memory.memoryRequirements.size);
     struct allocation output = make_buffer_size(gpu, device, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 32*16*4*PROBE_LAYERS);
@@ -354,11 +386,36 @@ int main(int argc, char **argv) {
     uint16_t index_data[]={0,1,2,3,4,5}; memcpy(indices.data,index_data,sizeof(index_data));
 #endif
 #ifdef DRAW_VERTEX_BUFFER
-    struct allocation vertices=make_buffer_size(gpu,device,address_usage|VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,1024);
+    struct allocation vertices=make_buffer_size(gpu,device,address_usage|VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+#ifdef SPARSE_VERTEX_BUFFER
+    3*65536
+#else
+    1024
+#endif
+    );
     const float positions[][2]={{-1,-1},{1,-1},{-1,1},{-1,1},{1,-1},{1,1}};
-    for (unsigned v=0;v<6;v++) memcpy(vertices.data+160+v*4+2,positions[v],8);
+    for (unsigned v=0;v<6;v++) write_position((uint8_t *)vertices.data+640+v*16+8,positions[v]);
+    VkBuffer vertex_buffer=vertices.buffer;
+    uint64_t vertex_address=buffer_address(device,vertex_buffer);
+    VkDeviceSize vertex_offset=0;
+#ifdef SPARSE_VERTEX_BUFFER
+    VkBufferCreateInfo sparse_create={.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .flags=VK_BUFFER_CREATE_SPARSE_BINDING_BIT|VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT|VK_BUFFER_CREATE_SPARSE_ALIASED_BIT,
+        .size=3*65536,.usage=address_usage|VK_BUFFER_USAGE_VERTEX_BUFFER_BIT};
+    CHECK(vkCreateBuffer(device,&sparse_create,NULL,&vertex_buffer));
+    vertex_offset=65536-12;
+    vertex_address=buffer_address(device,vertex_buffer)+vertex_offset;
+#endif
 #endif
     uint64_t cbv_address = buffer_address(device, cbv.buffer);
+#ifdef SPARSE_STAGE_BUFFERS
+    VkBuffer cbv_buffer;
+    VkBufferCreateInfo cbv_create={.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .flags=VK_BUFFER_CREATE_SPARSE_BINDING_BIT|VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT|VK_BUFFER_CREATE_SPARSE_ALIASED_BIT,
+        .size=3*65536,.usage=address_usage};
+    CHECK(vkCreateBuffer(device,&cbv_create,NULL,&cbv_buffer));
+    cbv_address=buffer_address(device,cbv_buffer)+65536-16;
+#endif
     float cbv_data[] = {1,0,0,1, .5f,1,-.5f,0, 0,1,0,1, .5f,1,.5f,0, 0,0,1,1, .125f,.25f,0,0};
     memcpy(cbv.data,cbv_data,sizeof(cbv_data));
 #ifdef DGC_EXECUTION_ORDER
@@ -411,7 +468,7 @@ int main(int argc, char **argv) {
             buffer_address(device, stream.buffer), cbv_address, cbv_address + 32,
             buffer_address(device, sequences.buffer), number, number
 #ifdef DRAW_VERTEX_BUFFER
-            ,buffer_address(device,vertices.buffer),buffer_address(device,vertices.buffer)+256
+            ,vertex_address,vertex_address+256
 #endif
 #ifdef DRAW_INDEX_BINDING
             ,buffer_address(device,indices.buffer),buffer_address(device,indices.buffer)+128
@@ -434,8 +491,8 @@ int main(int argc, char **argv) {
             .preprocessAddress = buffer_address(device, preprocess.buffer), .preprocessSize = memory.memoryRequirements.size,
             .maxSequenceCount = 2, .sequenceCountAddress = producer_constants.count, .maxDrawCount = 1};
 #ifdef DRAW_VERTEX_BUFFER
-        VkDeviceSize vb_offset=640,vb_size=96,vb_stride=16;
-        vkCmdBindVertexBuffers2(command,0,1,&vertices.buffer,&vb_offset,&vb_size,&vb_stride);
+        VkDeviceSize vb_offset=vertex_offset+640,vb_size=96,vb_stride=16;
+        vkCmdBindVertexBuffers2(command,0,1,&vertex_buffer,&vb_offset,&vb_size,&vb_stride);
 #endif
         if (explicit_preprocess) CmdPreprocessGeneratedCommandsEXT(command, &generated, command);
         VkImageMemoryBarrier2 image_barrier={.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,.srcStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -452,6 +509,9 @@ int main(int argc, char **argv) {
         vkCmdBindIndexBuffer(command,indices.buffer,0,VK_INDEX_TYPE_UINT16);
 #endif
         CmdExecuteGeneratedCommandsEXT(command, explicit_preprocess, &generated);
+#ifdef SPARSE_VERTEX_BUFFER
+        vkCmdDraw(command,6,1,0x10000000u,0);
+#endif
         vkCmdDraw(command,6,1,0,0);
         vkCmdEndRendering(command);
         image_barrier.srcStageMask=VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT; image_barrier.srcAccessMask=VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
@@ -466,10 +526,46 @@ int main(int argc, char **argv) {
         barrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
         vkCmdPipelineBarrier2(command, &dependency);
         CHECK(vkEndCommandBuffer(command));
+#ifdef SPARSE_VERTEX_BUFFER
+        unsigned physical[2]={number%3,(number+1)%3};
+        memset(vertices.data,0,3*65536);
+        for (unsigned v=0;v<6;v++) {
+            unsigned logical=(unsigned)vertex_offset+640+v*16+8;
+            write_position((uint8_t *)vertices.data+physical[logical/65536]*65536+logical%65536,positions[v]);
+        }
+        VkSparseMemoryBind binds[3];
+        for (unsigned page=0;page<3;page++) binds[page]=(VkSparseMemoryBind){
+            .resourceOffset=page*65536,.size=65536,.memory=page<2 && !(page==0 && number==3)?vertices.memory:VK_NULL_HANDLE,
+            .memoryOffset=page<2?physical[page]*65536:0};
+        VkSparseBufferMemoryBindInfo buffer_bind={.buffer=vertex_buffer,.bindCount=3,.pBinds=binds};
+        VkBindSparseInfo sparse_bind={.sType=VK_STRUCTURE_TYPE_BIND_SPARSE_INFO,.bufferBindCount=1,.pBufferBinds=&buffer_bind};
+#ifdef SPARSE_STAGE_BUFFERS
+        VkSparseMemoryBind cbv_binds[3];
+        for (unsigned page=0;page<3;page++) cbv_binds[page]=(VkSparseMemoryBind){
+            .resourceOffset=page*65536,.size=65536,.memory=page<2?cbv.memory:VK_NULL_HANDLE,
+            .memoryOffset=page<2?physical[page]*65536:0};
+        memset(cbv.data,0,3*65536);
+        for (unsigned byte=0;byte<sizeof(cbv_data);byte++) {
+            unsigned logical=65536-16+byte;
+            ((uint8_t *)cbv.data)[physical[logical/65536]*65536+logical%65536]=((uint8_t *)cbv_data)[byte];
+        }
+        VkSparseBufferMemoryBindInfo bindings[2]={buffer_bind,
+            {.buffer=cbv_buffer,.bindCount=3,.pBinds=cbv_binds}};
+        sparse_bind.bufferBindCount=2;
+        sparse_bind.pBufferBinds=bindings;
+#endif
+        CHECK(vkQueueBindSparse(queue,1,&sparse_bind,VK_NULL_HANDLE));
+#endif
         VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &command};
         CHECK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
         CHECK(vkQueueWaitIdle(queue));
-        uint32_t left=output.data[8*32+4],right=output.data[(PROBE_LAYERS-1)*32*16+8*32+28],center=output.data[8*32+16];
+        uint32_t left=output.data[8*32+
+#ifdef SPARSE_VERTEX_BUFFER
+        1
+#else
+        4
+#endif
+        ],right=output.data[(PROBE_LAYERS-1)*32*16+8*32+28],center=output.data[8*32+16];
         uint32_t expected_left=number ? 0xff0000ff : 0;
         uint32_t expected_right=number>1 ? 0xff00ff00 : 0;
 #if defined(DRAW_VERTEX_BUFFER) || defined(DRAW_INDEX_BINDING)
@@ -490,6 +586,9 @@ int main(int argc, char **argv) {
 #ifdef DGC_GEOMETRY_EMPTY
         expected_left=0;
 #endif
+#ifdef SPARSE_VERTEX_BUFFER
+        if (number==3) expected_left=0;
+#endif
         int passed=left==expected_left && right==expected_right && center==0xffff0000;
 #ifdef DGC_GEOMETRY_LAYERS
         printf("layer cross=%08x/%08x/%08x\n",output.data[8*32+28],output.data[32*16+8*32+4],output.data[32*16+8*32+16]);
@@ -507,7 +606,13 @@ int main(int argc, char **argv) {
     free_buffer(device,indices);
 #endif
 #ifdef DRAW_VERTEX_BUFFER
+#ifdef SPARSE_VERTEX_BUFFER
+    vkDestroyBuffer(device,vertex_buffer,NULL);
+#endif
     free_buffer(device,vertices);
+#endif
+#ifdef SPARSE_STAGE_BUFFERS
+    vkDestroyBuffer(device,cbv_buffer,NULL);
 #endif
     free_buffer(device, stream); free_buffer(device, cbv); free_buffer(device, sequences);
     free_buffer(device, preprocess); free_buffer(device, output);

@@ -3,13 +3,28 @@ import hashlib
 from pathlib import Path
 import plistlib
 import subprocess
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
+PREVIEW_BUNDLE = ROOT / 'artifacts/MinecraftPreviewGameHost.app'
 
 
-def executable(wine, bundle=BUNDLE):
-    bundle = Path(bundle)
+def bundle_for_game(game):
+    """Use the installed package identity, rather than its folder name."""
+    game = Path(game)
+    try:
+        manifest = next(path for path in (game / 'appxmanifest.xml', game / 'AppxManifest.xml') if path.is_file())
+        identity = ET.parse(manifest).getroot().find('{*}Identity')
+        if identity is None or not identity.get('Name'):
+            raise ValueError
+        return PREVIEW_BUNDLE if 'beta' in identity.get('Name').lower() else BUNDLE
+    except (OSError, StopIteration, ET.ParseError, ValueError):
+        raise RuntimeError('Could not identify the Minecraft edition from its app manifest.') from None
+
+
+def executable(wine, bundle=None, *, game=None):
+    bundle = Path(bundle) if bundle is not None else (bundle_for_game(game) if game is not None else BUNDLE)
     binary = bundle / 'Contents/MacOS/MinecraftGameHost'
     try:
         config = plistlib.loads((bundle / 'Contents/Resources/WineRuntime.plist').read_bytes())

@@ -1,0 +1,51 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x=64) in;
+layout(buffer_reference,std430,buffer_reference_align=4) coherent buffer Words {uint value[];};
+layout(buffer_reference,std430,buffer_reference_align=4) coherent buffer Vector {uvec4 value;};
+layout(buffer_reference,std430,buffer_reference_align=8) readonly buffer Wide {uint64_t value;};
+layout(binding=0,std430) buffer Results {uvec4 value[];} results;
+layout(binding=1,std430) readonly buffer SparseStorage {uint value[];} sparseStorage;
+layout(binding=2,std140) uniform SparseUniform {uint first; uvec4 farValue[16];} sparseUniform;
+layout(push_constant) uniform Push {uint64_t a;uint64_t b;uint64_t dense;uint mode;uint count;} push;
+void main() {
+    uint i=gl_GlobalInvocationID.x;
+    if(i>=push.count) return;
+    Words a=Words(push.a),b=Words(push.b),dense=Words(push.dense);
+    uvec4 value=uvec4(0);
+    if(push.mode==0) value=uvec4((i%2==0?a.value[i]:sparseStorage.value[i]),b.value[i],dense.value[i],sparseUniform.first);
+    if(push.mode==1) {
+        a.value[i]=0xab000000u^i;
+        memoryBarrierBuffer();
+        value=uvec4(a.value[i],a.value[i+16384],dense.value[i],0);
+    }
+    if(push.mode==2) {
+        a.value[i]=0xcd000000u^i;
+        memoryBarrierBuffer();
+        value=uvec4(a.value[i],b.value[i],dense.value[i],0);
+    }
+    if(push.mode==3) {
+        uint old=atomicAdd(a.value[i],1);
+        uint next=atomicAdd(a.value[i+16384],2);
+        uint swapped=atomicCompSwap(a.value[i],next+2,0xef000000u^i);
+        memoryBarrierBuffer();
+        value=uvec4(old,next,swapped,a.value[i+16384]);
+    }
+    if(push.mode==4) {
+        Vector cross=Vector(push.a+65528ul);
+        value=cross.value;
+        cross.value=uvec4(0x12340001u,0x12340002u,0x12340003u,0x12340004u);
+    }
+    if(push.mode==5) {
+        uint64_t wide=Wide(push.a+65528ul).value;
+        value=uvec4(uint(wide),uint(wide>>32),a.value[32770],a.value[32771]);
+    }
+    if(push.mode==6) {
+        uint64_t pointer=Wide(push.a).value;
+        Words nested=Words(pointer);
+        value=uvec4(nested.value[i],b.value[i],dense.value[i],0);
+    }
+    if(push.mode==7) value=sparseUniform.farValue[0x0ffffffeu-i];
+    results.value[i]=value;
+}

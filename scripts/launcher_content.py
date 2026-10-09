@@ -174,10 +174,22 @@ def installed_packs(prefix):
                         continue
                     version = header.get('version', [])
                     version = '.'.join(map(str, version)) if isinstance(version, list) else str(version)
+                    minimum = header.get('min_engine_version')
+                    minimum = '.'.join(map(str, minimum)) if isinstance(minimum, list) else ''
+                    try:
+                        source = json.loads((folder / '.bom-source.json').read_text())
+                        if not isinstance(source, dict):
+                            source = {}
+                    except (OSError, ValueError):
+                        source = {}
                     output.append({'id': str(folder), 'path': str(folder),
                                    'name': str(header.get('name') or folder.name)[:200],
                                    'version': version, 'kind': kind, 'edition': edition,
                                    'uuid': str(header.get('uuid', '')),
+                                   'description': str(header.get('description', ''))[:10000],
+                                   'minimumGameVersion': minimum,
+                                   'sourceProject': source.get('project') if type(source.get('project')) is int else None,
+                                   'sourceFile': source.get('file') if type(source.get('file')) is int else None,
                                    'iconPath': str(folder / 'pack_icon.png') if (folder / 'pack_icon.png').is_file() else None})
                 except (OSError, ValueError, KeyError, TypeError):
                     continue

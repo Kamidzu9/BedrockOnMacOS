@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600" viewBox="0 0 1600 1600" shape-rendering="crispEdges">
+  <!-- Extracted directly from pixel.ase, zero-based frame 3, Layer 1.
+       Original 16 x 16 pixel geometry and #52A535 color; black background omitted. -->
+  <!-- One outline removes antialiasing seams between adjacent pixel rows. -->
+  <path fill="#52A535" d="M900 300h100v100H900z M800 400h100v100H800z
+    M500 500H700V600H900V500H1100V600H1200V700H1100V900H1200V1000H1100
+    V1100H1000V1200H900V1100H700V1200H600V1100H500V1000H400V600H500z"/>
+</svg>

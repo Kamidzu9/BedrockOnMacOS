@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600" viewBox="0 0 1600 1600" shape-rendering="crispEdges">
+  <!-- Extracted directly from pixel.ase, zero-based frame 3, Layer 1.
+       Original 16 x 16 pixel geometry; white navigation mark with transparent background. -->
+  <g fill="#FFFFFF">
+    <rect x="900" y="300" width="100" height="100"/>
+    <rect x="800" y="400" width="100" height="100"/>
+    <rect x="500" y="500" width="200" height="100"/>
+    <rect x="900" y="500" width="200" height="100"/>
+    <rect x="400" y="600" width="800" height="100"/>
+    <rect x="400" y="700" width="700" height="100"/>
+    <rect x="400" y="800" width="700" height="100"/>
+    <rect x="400" y="900" width="800" height="100"/>
+    <rect x="500" y="1000" width="600" height="100"/>
+    <rect x="600" y="1100" width="100" height="100"/>
+    <rect x="900" y="1100" width="100" height="100"/>
+  </g>
+</svg>

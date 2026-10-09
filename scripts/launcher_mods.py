@@ -4,7 +4,9 @@ Uses the existing Prism proxy, not an embedded CurseForge API key. Files are
 classified by launcher_content using level.dat/db and manifest modules.
 """
 import hashlib
+from html.parser import HTMLParser
 import json
+import re
 from pathlib import Path
 import tempfile
 import urllib.error
@@ -18,6 +20,95 @@ BASE = 'https://cf-proxy.djkiid-mason.workers.dev'
 TYPES = ('addons', 'maps', 'texturepacks', 'scripts', 'skins')
 SORTS = (1, 2, 3, 6)
 MAX_DOWNLOAD = 512 * 1024 * 1024
+
+
+def website_url(value):
+    try:
+        parsed = urllib.parse.urlsplit(value or '')
+        return value if (parsed.scheme == 'https' and not parsed.username and not parsed.password
+                         and parsed.port in (None, 443)
+                         and parsed.hostname in ('www.curseforge.com', 'curseforge.com')) else None
+    except ValueError:
+        return None
+
+
+class DescriptionText(HTMLParser):
+    """Render author HTML as native text, without executing or loading embeds."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.hidden = 0
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('script', 'style', 'iframe'):
+            self.hidden += 1
+        if self.hidden:
+            return
+        if tag in ('p', 'div', 'br', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'blockquote'):
+            self.parts.append('\n')
+        if tag == 'li':
+            self.parts.append('• ')
+        if tag in ('td', 'th'):
+            self.parts.append('  ')
+        if tag == 'a':
+            url = dict(attrs).get('href', '')
+            self.links.append(url if url.startswith(('https://', 'http://')) else '')
+
+    def handle_endtag(self, tag):
+        if tag in ('script', 'style', 'iframe'):
+            self.hidden = max(0, self.hidden - 1)
+        elif not self.hidden and tag in ('p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'blockquote'):
+            self.parts.append('\n')
+        elif not self.hidden and tag == 'a' and self.links:
+            url = self.links.pop()
+            if url:
+                self.parts.append(' (' + url + ')')
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+    def text(self):
+        return re.sub(r'\n[ \t\r\n]*\n', '\n\n', ''.join(self.parts)).strip()[:100000]
+
+
+def project_detail(project):
+    if project <= 0:
+        raise RuntimeError('Invalid CurseForge project.')
+    payload = api('project/' + str(project))
+    detail = payload.get('data') if isinstance(payload, dict) else None
+    if not isinstance(detail, dict) or detail.get('gameId') != 78022 or detail.get('id') != project:
+        raise RuntimeError('This project is not Minecraft Bedrock content.')
+    return detail
+
+
+def details(project):
+    detail = project_detail(project)
+    description = ''
+    description_error = None
+    try:
+        payload = api(f'project/{project}/description')
+        html = payload.get('data', '') if isinstance(payload, dict) else payload
+        if isinstance(html, dict):
+            html = html.get('description', '')
+        if isinstance(html, str):
+            parser = DescriptionText()
+            parser.feed(html)
+            description = parser.text()
+    except RuntimeError as error:
+        # Metadata and screenshots remain useful if the description endpoint fails.
+        description_error = str(error)
+    return {'id': project, 'name': detail.get('name', ''), 'summary': detail.get('summary', ''),
+            'authors': [author.get('name', '') for author in detail.get('authors') or []],
+            'description': description, 'descriptionError': description_error,
+            'logoUrl': (detail.get('logo') or {}).get('url'),
+            'screenshots': [{'id': item['id'], 'url': item.get('url'),
+                             'title': item.get('title', '')} for item in detail.get('screenshots') or [] if 'id' in item],
+            'categories': [item.get('name', '') for item in detail.get('categories') or []],
+            'downloadCount': detail.get('downloadCount', 0), 'dateModified': detail.get('dateModified'),
+            'distributionAllowed': detail.get('allowModDistribution') is not False,
+            'websiteUrl': website_url((detail.get('links') or {}).get('websiteUrl'))}
 
 
 def api(path, **query):
@@ -55,13 +146,9 @@ def files(project, page=0):
     payload = api('project/' + str(project) + '/files', page=page, pageSize=50)
     if not isinstance(payload, dict) or not isinstance(payload.get('data'), list):
         raise RuntimeError('CurseForge returned an invalid file list.')
-    detail = api('project/' + str(project)).get('data', {})
-    if detail.get('gameId') != 78022:
-        raise RuntimeError('This project is not Minecraft Bedrock content.')
+    detail = project_detail(project)
     payload['distributionAllowed'] = detail.get('allowModDistribution') is not False
-    website = detail.get('links', {}).get('websiteUrl')
-    parsed = urllib.parse.urlsplit(website or '')
-    payload['websiteUrl'] = website if parsed.scheme == 'https' and parsed.hostname in ('www.curseforge.com', 'curseforge.com') else None
+    payload['websiteUrl'] = website_url((detail.get('links') or {}).get('websiteUrl'))
     return payload
 
 

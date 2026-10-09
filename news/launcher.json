@@ -1,0 +1,19 @@
+{
+  "id": "launcher-0.5.0-news",
+  "title": "A new home for updates",
+  "summary": "Minecraft changelogs, launcher news, and a reader that keeps you here.",
+  "publishedAt": "2026-10-09T12:00:00Z",
+  "source": "Launcher development",
+  "sourceUrl": null,
+  "blocks": [
+    {"kind": "paragraph", "text": "News is back on the home screen. Find the latest Minecraft changelog alongside updates from the launcher."},
+    {"kind": "heading", "text": "The right Minecraft changelog"},
+    {"kind": "paragraph", "text": "Select a Release build to see the latest Bedrock release notes, or a Preview build for the latest beta and preview notes. Before you install a build, the launcher shows Release news."},
+    {"kind": "heading", "text": "Read without leaving"},
+    {"kind": "paragraph", "text": "Read More opens the full article inside the launcher. Use Back to News or Escape to return home. Previously loaded Minecraft notes stay available when the news service cannot be reached."},
+    {"kind": "heading", "text": "Add-ons"},
+    {"kind": "paragraph", "text": "Catalog and file pagination now keep navigation available during loading and errors, and return to the start of the results when you change pages."},
+    {"kind": "heading", "text": "About the name"},
+    {"kind": "paragraph", "text": "Blockintosh is a working name. The launcher’s final name is still being decided."}
+  ]
+}

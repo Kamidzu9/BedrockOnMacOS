@@ -104,6 +104,31 @@ stride
 ;
         Words vb=Words(address);
         for (uint v=0;v<6;v++) {
+#if defined(VERTEX_HALF) || defined(VERTEX_SNORM16) || defined(VERTEX_SNORM8)
+            uint x=positions[v].x<0?
+#ifdef VERTEX_HALF
+            0xbc00u:0x3c00u;
+#elif defined(VERTEX_SNORM16)
+            0x8001u:0x7fffu;
+#else
+            0x81u:0x7fu;
+#endif
+            uint y=positions[v].y<0?
+#ifdef VERTEX_HALF
+            0xbc00u:0x3c00u;
+#elif defined(VERTEX_SNORM16)
+            0x8001u:0x7fffu;
+#else
+            0x81u:0x7fu;
+#endif
+            vb.value[v*stride/4+2]=x|(y<<
+#ifdef VERTEX_SNORM8
+            8
+#else
+            16
+#endif
+            );
+#else
             vb.value[(v
 #ifdef DRAW_INDEX_BINDING
 + (constants.sequences==6?2:0)
@@ -114,6 +139,7 @@ stride
 + (constants.sequences==6?2:0)
 #endif
 )*stride/4+3]=floatBitsToUint(positions[v].y);
+#endif
         }
     }
 #endif

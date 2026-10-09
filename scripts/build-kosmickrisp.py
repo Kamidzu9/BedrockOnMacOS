@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -30,6 +31,7 @@ def main():
     parser.add_argument('--source', type=Path, default=investigation / 'mesa-kosmickrisp-source')
     parser.add_argument('--sdk', type=Path, default=investigation / 'kosmickrisp/sdk/macOS')
     parser.add_argument('--output', type=Path, default=investigation / 'kosmickrisp-texel-local')
+    parser.add_argument('--patch', type=Path, default=root / 'patches/kosmickrisp/bedrock-texel-dgc.patch')
     parser.add_argument('--jobs', type=int, default=6)
     parser.add_argument('--no-patch', action='store_true', help='Build the supplied source without applying the private Bedrock patch')
     args = parser.parse_args()
@@ -40,7 +42,7 @@ def main():
         parser.error('Missing Mesa source checkout')
     if not (sdk / 'lib/pkgconfig/SPIRV-Tools.pc').is_file():
         parser.error('Missing Vulkan SDK static SPIRV-Tools')
-    patch = root / 'patches/kosmickrisp/bedrock-texel-dgc.patch'
+    patch = args.patch.resolve()
     commit = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     if not args.no_patch:
         if commit != '0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af':
@@ -88,6 +90,10 @@ def main():
     manifest = json.loads(generated.read_text())
     manifest['ICD']['library_path'] = './libvulkan_kosmickrisp.dylib'
     (output / 'kosmickrisp-local.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    identity_source = (source / 'src/kosmickrisp/vulkan/kk_physical_device.c').read_text()
+    identity = re.search(r'\(KK_EXPERIMENTAL\(BEDROCK_DGC\) != 0\) \| (\d+) \|', identity_source)
+    cache_abi = int(identity.group(1)) if identity else None
+    native_fetch = 'kk_materialize_sparse_address' in (source / 'src/kosmickrisp/vulkan/kk_cmd_draw.c').read_text()
     provenance = {'source': str(source), 'commit': subprocess.check_output(
         ['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip(),
         'source_changes': subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain'], text=True),
@@ -98,7 +104,9 @@ def main():
         'interlock_opt_in': 'MESA_KK_EXPERIMENTAL=bedrock_interlock',
         'interlock_conformance': False,
         'sparse_buffer_opt_in': 'MESA_KK_EXPERIMENTAL=bedrock_sparse_buffer',
-        'sparse_api_implemented': False}
+        'sparse_api_implemented': False, 'sparse_buffer_queue_subset': True,
+        'sparse_buffer_transfers': True, 'sparse_vertex_fetch': True,
+        'sparse_native_fetch': native_fetch, 'shader_cache_abi': cache_abi}
     (output / 'build-provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
     print(output / 'kosmickrisp-local.json')
 

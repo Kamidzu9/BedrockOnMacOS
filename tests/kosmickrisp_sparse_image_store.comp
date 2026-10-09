@@ -1,0 +1,26 @@
+#version 460
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 2, r32ui) uniform volatile uimage2DArray image_data;
+layout(set = 0, binding = 1, std430) buffer Output { uint words[]; } output_data;
+layout(push_constant) uniform Push { uint width; uint height; uint lod; uint layer; uint offset; uint mode; } pc;
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= 128 * 128) return;
+    ivec3 p = ivec3(i % 128, i / 128, 0);
+    uint value = 0x60000000 + i;
+    ivec3 missing = ivec3(256, i % 128, 0);
+    if (pc.mode == 0) {
+        imageStore(image_data, p, uvec4(value, 0, 0, 1));
+        imageStore(image_data, missing, uvec4(0xdeadbeef));
+    } else {
+        uint old = imageAtomicAdd(image_data, p, 7);
+        uint swapped = imageAtomicCompSwap(image_data, p, value + 7, value + 11);
+        memoryBarrierImage();
+        output_data.words[i * 6 + 0] = old;
+        output_data.words[i * 6 + 1] = swapped;
+        output_data.words[i * 6 + 2] = imageLoad(image_data, p + ivec3(128, 0, 0)).x;
+        output_data.words[i * 6 + 3] = imageLoad(image_data, missing).x;
+        output_data.words[i * 6 + 4] = imageAtomicAdd(image_data, missing, 3);
+        output_data.words[i * 6 + 5] = imageAtomicCompSwap(image_data, missing, 0, 9);
+    }
+}

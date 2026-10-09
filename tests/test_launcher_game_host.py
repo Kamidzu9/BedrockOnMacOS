@@ -2,6 +2,7 @@
 import hashlib
 from pathlib import Path
 import plistlib
+import shutil
 import sys
 import tempfile
 import unittest
@@ -46,3 +47,36 @@ class GameHostTests(unittest.TestCase):
     def test_missing_bundle_has_actionable_recovery(self):
         with self.assertRaisesRegex(RuntimeError, 'build-game-host.py'):
             host.executable(self.wine, self.root / 'missing.app')
+
+    def test_container_selection_uses_manifest_identity_not_directory_name(self):
+        game = self.root / 'preview-folder'; game.mkdir()
+        for filename, name, expected in (
+                ('appxmanifest.xml', 'Microsoft.MinecraftUWP', host.BUNDLE),
+                ('AppxManifest.xml', 'Microsoft.MinecraftWindowsBeta', host.PREVIEW_BUNDLE)):
+            with self.subTest(name=name):
+                manifest = game / filename
+                manifest.write_text(f'<Package xmlns="urn:appx"><Identity Name="{name}" /></Package>')
+                self.assertEqual(host.bundle_for_game(game), expected)
+                manifest.unlink()
+
+    def test_unknown_edition_does_not_silently_select_release(self):
+        game = self.root / 'game'; game.mkdir()
+        for manifest in (None, '<broken', '<Package />', '<Package><Identity /></Package>'):
+            with self.subTest(manifest=manifest):
+                if manifest is not None:
+                    (game / 'appxmanifest.xml').write_text(manifest)
+                with self.assertRaisesRegex(RuntimeError, 'app manifest'):
+                    host.bundle_for_game(game)
+
+    def test_preview_launch_validates_preview_container_and_never_falls_back(self):
+        preview = self.root / 'Preview.app'
+        shutil.copytree(self.bundle, preview)
+        game = self.root / 'game'; game.mkdir()
+        (game / 'appxmanifest.xml').write_text('<Package><Identity Name="Microsoft.MinecraftWindowsBeta" /></Package>')
+        with patch.object(host, 'BUNDLE', self.bundle), patch.object(host, 'PREVIEW_BUNDLE', preview), \
+                patch.object(host.subprocess, 'run') as verify:
+            self.assertEqual(host.executable(self.wine, game=game), preview / 'Contents/MacOS/MinecraftGameHost')
+            self.assertEqual(verify.call_args.args[0][-1], str(preview))
+            (preview / 'Contents/MacOS/MinecraftGameHost').unlink()
+            with self.assertRaisesRegex(RuntimeError, 'build-game-host.py'):
+                host.executable(self.wine, game=game)

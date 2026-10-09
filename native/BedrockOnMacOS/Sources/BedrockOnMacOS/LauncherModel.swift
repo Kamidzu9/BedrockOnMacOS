@@ -406,8 +406,16 @@ final class LauncherModel: ObservableObject {
         try await request(["mods-search", "--query", query, "--type", kind, "--sort", String(sort), "--page", String(page)], as: ModSearchResult.self)
     }
 
+    func news(edition: String, force: Bool = false) async throws -> LauncherNews {
+        try await request(["news", "--edition", edition] + (force ? ["--force"] : []), as: LauncherNews.self)
+    }
+
     func modFiles(project: Int, page: Int) async throws -> ModFilesResult {
         try await request(["mods-files", "--project", String(project), "--page", String(page)], as: ModFilesResult.self)
+    }
+
+    func modDetail(project: Int) async throws -> ModDetail {
+        try await request(["mods-detail", "--project", String(project)], as: ModDetail.self)
     }
 
     func installMod(project: Int, file: Int, page: Int) {

@@ -1,8 +1,132 @@
 # Bedrock on macOS — next chat handoff
 
-Updated 2026-10-08. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
+Updated 2026-10-09. Workspace: `/Users/multision/Desktop/GitHub Desktop/BedrockOnMacOS`.
 
-## Current focus: KosmicKrisp implementation — 2026-10-08
+## Latest KosmicKrisp filtered sampling work — 2026-10-09
+
+Continue from `artifacts/graphics-investigation/mesa-kosmickrisp-reduction-source`
+and `kosmickrisp-sparse-reduction-local`, using the complete 45-file
+`patches/kosmickrisp/bedrock-sparse-reduction.patch`. Cache ABI is 144. Read
+[private filtered sampling](kosmickrisp-sparse-reduction.md) for reproduction,
+precision rules and limits. The ABI-112/96/64/56 packages remain preserved.
+
+Sparse 2D/array sampling now implements bilinear/trilinear filtering, per-tap
+residency, component-wise MIN/MAX reduction, sampler LOD bounds/bias, fractional
+image-view minimum LOD and SPIR-V MinLod. Dense 2D/array MIN/MAX and fractional
+view minimum LOD use native texel reads with software filtering. Border component
+replacement and double-applied sampler bias were corrected. Public sparse and
+sampler-min/max capabilities remain false; both private sparse flags are required.
+
+The exact signed universal driver passes 3,870 native GPU scenarios: 2,108 new
+filter scenarios (207,224,832 comparison flags), 240 original color scenarios,
+236 image cases and the full 1,286-case rendering regression. Both shader
+rejections and both default-off rejections pass. The new matrix covers 13 sparse
+and 18 dense formats, 17 scenarios, ARM64/x86_64 and image-only/combined flags;
+1,244 software scenarios retain strict 0.000002 tolerance, while 864 native
+weighted-control scenarios use the documented hardware precision bound. The
+aggregate auditor `scripts/verify-kosmickrisp-sparse-reduction.py` passes and
+writes `kosmickrisp-sparse-reduction-integration-verification.json`.
+
+Wine exits zero with direct/ExecuteIndirect red/green and 2,560 ROV values passing.
+It still rejects 12_0/12_1: tiled resources 0, ROVs 1, conservative rasterization
+0. Minecraft gameplay is not verified. Next driver work remains additional sparse
+texel sizes/compression, gather/shadow/cube/aniso, other views and attachments,
+alias/coherency and sparse texel buffers, broader dense MIN/MAX, and conservative
+rasterization tier 1. Implicit fragment derivatives and float16 texture outputs
+need dedicated tests. Do not expose full tiled-resource tier 2 from this subset.
+
+Patch SHA256 `53ccc69e6c6cfff9a729815a540af082399eb41595cb2272522d3b2f3bcfe1b8`;
+driver SHA256 `2faa5f33d59ceb77317d0f4510f9023e328a7a74bf6058159436438cad49db70`.
+The patch applies cleanly and byte-matches all 45 tested source files.
+The intermediate ABI-128 filter package is diagnostic, not an accepted baseline.
+
+## Preserved KosmicKrisp sparse color work — 2026-10-09
+
+Continue from `artifacts/graphics-investigation/mesa-kosmickrisp-color-source`
+and `kosmickrisp-sparse-color-local`, using the complete 45-file
+`patches/kosmickrisp/bedrock-sparse-color.patch`. Cache ABI is 112. Read
+[private sparse color images](kosmickrisp-sparse-color.md). The ABI-96 image
+package below is preserved with its successful full rendering audit.
+
+Twenty 32-bit color formats now use Mesa NIR pack/unpack helpers. Integer,
+normalized, float, sRGB, packed RGB10A2/R11G11B10/RGB9E5, BGRA and RG16 formats
+pass 240 native-texture comparisons across fetch/nearest-sample, clear and
+unformatted storage-write phases on both architectures and private flag modes.
+All 84,625,920 comparison flags match. Native sRGB decoding differs slightly
+from the mathematical formula; tests compare the same 8-bit re-encoding for
+RGB while retaining strict alpha/other-float checks. Initial precision evidence
+is saved under `kosmickrisp-sparse-color-srgb-diagnostic`.
+
+The new driver also passes all 236 original image cases, 134,448,808 values and
+two default-off rejections, plus Wine direct/ExecuteIndirect and 2,560 ROV values.
+`scripts/verify-kosmickrisp-sparse-color.py` audits all 476 native cases against
+the signed universal driver and 45 patched source files. The full ordinary
+1,286-case rendering suite is accepted against ABI-96; it has not been repeated
+against ABI-112 and must not be counted in the ABI-112 aggregate.
+
+Patch SHA256 `af2af0e5b823dde2cc9030eb6d8257a15ac8d8bf7730905ce487befb646be6c1`;
+driver SHA256 `534d05c67694ba2671e415f6b5e6b24bd29cca1926bdcdb1c5fba64636416d89`.
+Keep public sparse features and queue flags false. Minecraft 12_1 remains
+unsupported: tiled resources 0, conservative rasterization 0. Next work: other
+texel sizes, compressed formats, filtering/per-tap residency/minLOD/minmax,
+other views and attachments, then conservative rasterization tier 1. Nearest
+sampling and same-format views are the current contract.
+
+## Preserved KosmicKrisp sparse-image work — 2026-10-08
+
+Continue from `artifacts/graphics-investigation/mesa-kosmickrisp-image-source`
+and `kosmickrisp-sparse-image-local`, using the complete 45-file
+`patches/kosmickrisp/bedrock-sparse-image.patch`. Cache ABI is 96. Read
+[private sparse images](kosmickrisp-sparse-image.md). The ABI-56 and ABI-64
+packages below remain preserved. The new flag `bedrock_sparse_image` requires
+`bedrock_sparse_buffer`; add DGC/interlock for combined probes. Public sparse
+features and sparse queue flags remain false.
+
+R32_UINT 2D/array images now use software 64 KiB tiles and per-layer mip tails,
+queued rectangular/opaque page binds, shader residency, physical aliases,
+point sampling, storage operations/atomics, copies and clears. Acceptance passes
+236 GPU readbacks in 136 groups, two default-off rejections and 134,448,808 values
+on both architectures. The final correction pads texture offsets with zero
+for the array layer; a subset-view/swizzle/offset case verifies it. The same
+driver passes Wine direct/ExecuteIndirect and 2,560 ROV values. The full ordinary
+regression passes 1,286 rendering cases plus two shader rejections under
+`kosmickrisp-sparse-image-regression-final`. The aggregate auditor
+`scripts/verify-kosmickrisp-sparse-image.py` succeeds for all 1,522 native GPU
+cases, 45 source files, signatures, test/log hashes and the Wine readbacks.
+Its report is `kosmickrisp-sparse-image-integration-verification.json`.
+
+Patch SHA256 `21d00399487f86d4b4515de3be10dbf613eae34798f394e94c2594bda33a5c2c`;
+driver SHA256 `6edca8f03406d20c85805baa502ae89a2c7793755bc1f2384e956b4ebcc8e5ed`.
+The patch proof cleanly applies all 45 files and byte-matches the build source.
+Keep this accepted build/source fixed when extending image support.
+
+Minecraft 12_1 remains unavailable: Wine reports tiled resources 0 and conservative
+rasterization 0. Next work is broader sparse formats, filtered sampling/per-tap
+residency, minimum-LOD operands, M1 software min/max filtering, other views and
+attachment/alias behavior, then conservative rasterization tier 1. Explicit LOD
+nearest sampling is tested; implicit derivatives/gradients/bias are not yet
+equivalently tested. Do not expose full tier 2 from the R32 subset.
+
+## Preserved KosmicKrisp fetch work — 2026-10-08
+
+Continue from `artifacts/graphics-investigation/mesa-kosmickrisp-fetch-source`
+and `kosmickrisp-sparse-fetch-local`, using the complete
+`patches/kosmickrisp/bedrock-sparse-fetch.patch`. Cache ABI is 64. The previous
+ABI-56 source/driver remains frozen with its accepted audit. The fetch package
+has also passed its final aggregate audit. Read
+[private native fetching](kosmickrisp-sparse-fetch.md) for commands and limits.
+Index, indirect and conditional buffer usage now work through execution-time GPU
+gathering. DGC streams/counts, native index promotion, tessellation/geometry
+helpers and conditional/count paths are covered by 672 fetch cases. The new
+driver also passes all 1,286 ordinary regressions, the binding/transfer/paging
+and interlock suites, and Wine direct/ExecuteIndirect/ROV diagnostics. Its
+paged-vertex rerun passes 288 cases. `scripts/verify-kosmickrisp-sparse-fetch.py`
+audits 2,492 native GPU cases, two shader-rejection checks and 2,560 Wine ROV values
+against the same driver and 39 patch files. Keep sparse capabilities false. Minecraft 12_1 remains
+blocked by tiled resources tier 2 and conservative rasterization tier 1.
+
+
+## Preserved ABI-56 baseline — 2026-10-08
 
 User explicitly requested KosmicKrisp only; MetalSharp/BedrockOnLinux are
 references. See [KosmicKrisp implementation](kosmickrisp-bedrock-investigation.md).
@@ -91,7 +215,7 @@ lowering preserves the original resource address for null-image checks, avoiding
 the initial zero-output failure. Reports: `kosmickrisp-interlock-pixel-final`,
 `kosmickrisp-interlock-sample-final`, and
 `kosmickrisp-interlock-integration-verification.json`. The reproducible patch has
-31 files. Interlock remains default-off, M1-tested, non-conformant and limited to
+39 files. Interlock remains default-off, M1-tested, non-conformant and limited to
 64 surviving typed image aliases per shader. Atomics, more image formats/dimensions
 and independently supplied physical-storage-buffer addresses need more tests.
 Tiled tier 2 and conservative rasterization tier 1 remain the feature-level gates;
@@ -108,12 +232,52 @@ flags on both architectures, plus dense controls: 50 cases, 7,307,312 memory
 comparisons. This verifies aliases, rebinding, unmapped zero/discard/atomic
 behavior, cross-page vectors, nested pointers and bounds. Eight cache modes per
 architecture remain distinct, with all Vulkan sparse features still false.
-Vulkan buffer creation and QueueBindSparse do not yet use the tagged address ABI.
-Next implement buffer/page-table ownership and sparse queue synchronization, then
-translated native copy/fetch helpers and sparse images. Tagged fragment/GS/tess
-addresses remain unverified. Ordinary interlock/DGC tests run with lowering on.
-The pinned patch has 31 files. Full Minecraft/12_1 remains blocked by tiled
+Private buffer creation and QueueBindSparse now use the tagged address ABI.
+Page tables are owned by buffers; immutable uploads update only bound entries
+on the GPU after semaphore waits. Paging mode creates two ordinary queues.
+Cross-queue delayed remaps, mapping/compute fences, timeline-to-binary chains,
+contiguous/partial binds, SSBO/UBO descriptors and robust/non-robust accesses pass
+92 GPU cases and 11,862,544 comparisons, plus ten rejection groups. The private
+API test disables Khronos validation because sparse capabilities stay false;
+Metal validation remains enabled. Transfer and vertex usage are now accepted;
+index/indirect/texel usage and image binds remain rejected. Cache ABI is now 56. See
+[binding integration](kosmickrisp-sparse-binding.md) and the
+`kosmickrisp-sparse-binding-final` report. Next implement
+native index/indirect/texel fetch, precompiled helpers and sparse images. Tagged
+vertex attributes through native, tessellation and geometry rendering now pass;
+tagged storage reads also pass in all five graphics stages. Graphics-stage
+storage writes and ordered sparse-buffer access still need tests. Ordinary interlock/DGC tests run with lowering on.
+The pinned patch has 39 files. Full Minecraft/12_1 remains blocked by tiled
 resources and conservative rasterization; no feature-level override was added.
+
+Transfer integration now routes sparse copies through Mesa's address-based meta
+kernels with saved/restored compute state. Dense-image staging gathers/scatters
+active rows and preserves padding, with explicit Metal compute/blit barriers.
+All 72 transfer cases and 56,641,536 comparisons pass. The image cases cover
+arrays, 3D, mips, BC1, depth and stencil; sparse image residency is still absent.
+Typed vertex loads now become checked global loads, and paging translation runs
+after VBO/poly lowering. Native, tessellated and geometry draws pass 288 cases
+across float32/half/snorm16/snorm8, including remapping after recording,
+GPU-written attributes, a missing page and restored ordinary draws. Paged CBV
+data spans two physical pages and verifies storage reads through VS/FS/TCS/TES/GS. These raw
+API tests deliberately disable Khronos sparse validation and retain Metal
+validation. Run `scripts/probe-kosmickrisp-sparse-transfer.py` and
+`scripts/probe-kosmickrisp-sparse-vertex.py`; see
+[kosmickrisp-sparse-transfer.md](kosmickrisp-sparse-transfer.md).
+The 39-file patch cleanly applies and byte-matches the pinned checkout. Driver
+cache ABI is 56. The integration auditor links these reports to the accepted
+universal driver plus the full ordinary Vulkan and Wine regressions.
+
+The fetch phase above now gathers `kk_draw_command.index_buffer`,
+`indirect_command`, and predicate addresses into resident command-pool scratch.
+This supersedes the earlier design candidate. It runs after prior GPU writes,
+preserves state, and covers direct/indirect, DGC, tessellation, geometry and
+count/predicate paths. Whole-view index gathering still needs performance work.
+Sparse images must also implement
+sampling/residency/minimum LOD/min-max filtering/aliasing and standard tile/mip-tail layout before
+vkd3d can report tier 2. M1 already exposes shader minimum LOD, but residency feedback and min/max
+filtering remain false in every private mode. Conservative rasterization remains
+separate.
 
 ## Vulkan-to-Metal follow-up — 2026-10-07
 

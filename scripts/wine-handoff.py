@@ -109,7 +109,7 @@ if env.get("BOM_INSPECT_RVAS"):
 runner = env.get("BOM_WINE_DEBUGGER", str(wine))
 if env.get('BOM_GAME_HOST_EXEC'):
     import launcher_game_host
-    host = launcher_game_host.executable(wine)
+    host = launcher_game_host.executable(wine, game=game)
     if str(host) != env['BOM_GAME_HOST_EXEC'] or env.get('BOM_WINE_DEBUGGER') or env.get('BOM_STARTUP_TRACE'):
         raise SystemExit('Invalid Game Mode host launch configuration.')
     runner = str(host)

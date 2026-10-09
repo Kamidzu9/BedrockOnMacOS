@@ -20,6 +20,9 @@ def main():
     parser.add_argument('--debug-msl', action='store_true', help='Include generated Metal shader source in probe logs')
     parser.add_argument('--indexed-dgc', action='store_true', help='Test indexed GPU-generated root-CBV draws')
     parser.add_argument('--vertex-dgc', action='store_true', help='Test GPU-generated vertex buffer addresses, sizes and strides')
+    parser.add_argument('--sparse-vertex', action='store_true', help='Test private sparse vertex buffers recorded before GPU remapping')
+    parser.add_argument('--sparse-stage-buffers', action='store_true', help='Verify tagged physical storage references in all active graphics stages')
+    parser.add_argument('--vertex-format', choices=('float32', 'half', 'snorm16', 'snorm8'), default='float32')
     parser.add_argument('--sequence-dgc', action='store_true', help='Verify sequence-index tokens and preserved push constant ranges')
     parser.add_argument('--state-dgc', action='store_true', help='Snapshot a separate state command buffer and reset it before execution')
     parser.add_argument('--suite', action='store_true', help='Run all texel and DGC GPU regressions and save a checksum-linked report')
@@ -41,6 +44,13 @@ def main():
     parser.add_argument('--geometry-layers', action='store_true', help='Verify geometry shader array-layer routing')
     parser.add_argument('--all-graphics-dgc', action='store_true', help='Use the ALL_GRAPHICS layout stage mask requested by vkd3d')
     args = parser.parse_args()
+    args.sparse_vertex = args.sparse_vertex or args.sparse_stage_buffers
+    stage_macros = ['-DSPARSE_STAGE_BUFFERS=1'] if args.sparse_stage_buffers else []
+    if args.sparse_vertex and (args.validate or args.index_binding_dgc or args.suite or args.geometry_suite):
+        parser.error('Private sparse vertex tests require standalone mode without Vulkan sparse feature validation')
+    args.vertex_dgc = args.vertex_dgc or args.sparse_vertex
+    args.sparse_addresses = args.sparse_addresses or args.sparse_vertex
+    vertex_macros = [] if args.vertex_format == 'float32' else ['-DVERTEX_' + args.vertex_format.upper() + '=1']
     args.suite = args.suite or args.geometry_suite
     args.execution_set_dgc = args.execution_set_dgc or args.execution_order_dgc
     args.geometry_dgc = args.geometry_dgc or args.geometry_dynamic or args.geometry_instanced or args.geometry_empty or args.geometry_layers or args.geometry_store or args.geometry_points or args.geometry_lines
@@ -186,7 +196,7 @@ def main():
             subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.2',
                             *(['-DDRAW=1'] if args.graphics_dgc and stage == 'producer' else []),
                             *(['-DDRAW_INDEXED=1'] if args.indexed_dgc and stage == 'producer' else []),
-                            *(['-DDRAW_VERTEX_BUFFER=1'] if args.vertex_dgc and stage == 'producer' else []),
+                            *(['-DDRAW_VERTEX_BUFFER=1', *vertex_macros] if args.vertex_dgc and stage == 'producer' else []),
                             *(['-DDRAW_INDEX_BINDING=1'] if args.index_binding_dgc and stage == 'producer' else []),
                             *(['-DDXGI_INDEX_MODE=1'] if args.dxgi_index and stage == 'producer' else []),
                             *(['-DUINT8_INDEX_MODE=1'] if args.uint8_index and stage == 'producer' else []),
@@ -204,7 +214,7 @@ def main():
                 '-o', str(output / 'dgc-consumer-alternative.spv')], check=True)
     if args.graphics_dgc:
         for stage, suffix in (('vertex', 'vert'), ('fragment', 'frag')):
-            subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.2',
+            subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.2', *stage_macros,
                 *(['-DDRAW_VERTEX_BUFFER=1'] if args.vertex_dgc and stage == 'vertex' else []),
                 *(['-DDRAW_INDEX_BINDING=1'] if args.index_binding_dgc and stage == 'vertex' else []),
                 str(root / ('tests/kosmickrisp_dgc_' + stage + '.' + suffix)),
@@ -232,7 +242,9 @@ def main():
     subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Wextra', '-Werror',
                     '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=26.0',
                     *(['-DDRAW_INDEXED=1'] if args.indexed_dgc else []),
-                    *(['-DDRAW_VERTEX_BUFFER=1'] if args.vertex_dgc else []),
+                    *(['-DDRAW_VERTEX_BUFFER=1', *vertex_macros] if args.vertex_dgc else []),
+                    *(['-DSPARSE_VERTEX_BUFFER=1'] if args.sparse_vertex else []),
+                    *stage_macros,
                     *(['-DSEQUENCE_INDEX=1'] if args.sequence_dgc else []),
                     *(['-DSEPARATE_STATE=1'] if args.state_dgc else []),
                     *(['-DDISPATCH_BASE=1'] if args.base_dgc else []),
@@ -274,7 +286,7 @@ def main():
             environment += [argument for key in ('VK_LAYER_PATH', 'VK_INSTANCE_LAYERS') for argument in ('-e', key + '=' + env[key])]
         with log.open('w') as stream:
             result = subprocess.run(['arch', '-' + arch, *environment, str(probe), str(output)],
-                                    env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=60)
+                                    env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=300 if args.sparse_addresses else 60)
         print(log.read_text(), end='')
         print(arch + ' exit=' + str(result.returncode))
         if result.returncode or (args.validate and ('Validation Error' in log.read_text() or 'VUID-' in log.read_text())):

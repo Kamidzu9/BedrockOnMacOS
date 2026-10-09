@@ -38,17 +38,26 @@ int main(int argc, char **argv) {
   VkPhysicalDeviceFeatures features;
   vkGetPhysicalDeviceFeatures(gpu, &features);
   if (strcmp(argv[1], "--cache-info") == 0) {
-    VkPhysicalDeviceProperties properties;
-    vkGetPhysicalDeviceProperties(gpu, &properties);
+    VkPhysicalDeviceVulkan12Properties properties12 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
+    VkPhysicalDeviceProperties2 properties2 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        .pNext = &properties12};
+    vkGetPhysicalDeviceProperties2(gpu, &properties2);
+    VkPhysicalDeviceProperties properties = properties2.properties;
     printf("{\"pipeline_cache_uuid\":\"");
     for (unsigned i = 0; i < VK_UUID_SIZE; ++i)
       printf("%02x", properties.pipelineCacheUUID[i]);
     printf("\",\"sparse_binding\":%s,\"sparse_buffer\":%s,\"sparse_image2d\":%"
-           "s,\"sparse_aliasing\":%s}\n",
+           "s,\"sparse_aliasing\":%s,\"residency_feedback\":%s,\"shader_min_"
+           "lod\":%s,\"filter_minmax\":%s}\n",
            features.sparseBinding ? "true" : "false",
            features.sparseResidencyBuffer ? "true" : "false",
            features.sparseResidencyImage2D ? "true" : "false",
-           features.sparseResidencyAliased ? "true" : "false");
+           features.sparseResidencyAliased ? "true" : "false",
+           features.shaderResourceResidency ? "true" : "false",
+           features.shaderResourceMinLod ? "true" : "false",
+           properties12.filterMinmaxSingleComponentFormats ? "true" : "false");
     vkDestroyInstance(instance, NULL);
     return 0;
   }

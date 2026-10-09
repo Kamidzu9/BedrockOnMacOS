@@ -18,6 +18,7 @@ import zipfile
 from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profiles, rename_profile
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, safe_name, world_activity, worlds
 import launcher_mods
+import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_accounts as accounts
@@ -169,6 +170,9 @@ def main():
         if command == 'login':
             parsed.add_argument('--expected-store-scope')
     commands.add_parser('content-status')
+    news = commands.add_parser('news')
+    news.add_argument('--edition', choices=('release', 'preview'), default='release')
+    news.add_argument('--force', action='store_true')
     mods = commands.add_parser('mods-search')
     mods.add_argument('--query', default='')
     mods.add_argument('--type', choices=launcher_mods.TYPES, default='addons')
@@ -177,6 +181,8 @@ def main():
     files = commands.add_parser('mods-files')
     files.add_argument('--project', type=int, required=True)
     files.add_argument('--page', type=int, default=0)
+    detail = commands.add_parser('mods-detail')
+    detail.add_argument('--project', type=int, required=True)
     install = commands.add_parser('mods-install')
     install.add_argument('--project', type=int, required=True)
     install.add_argument('--file', type=int, required=True)
@@ -267,10 +273,14 @@ def main():
         saves = worlds(prefix)
         print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves),
                           'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves)}))
+    elif args.command == 'news':
+        print(json.dumps(launcher_news.latest(args.edition, force=args.force)))
     elif args.command == 'mods-search':
         print(json.dumps(launcher_mods.search(args.query, args.type, args.sort, args.page)))
     elif args.command == 'mods-files':
         print(json.dumps(launcher_mods.files(args.project, args.page)))
+    elif args.command == 'mods-detail':
+        print(json.dumps(launcher_mods.details(args.project)))
     elif args.command == 'launch-check':
         print(json.dumps(launch_check(args.profile, args.game_dir)))
     elif args.command == 'friends':

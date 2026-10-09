@@ -1,6 +1,10 @@
 # macOS Game Mode
 
-Normal launcher Play launches now run Minecraft inside `artifacts/MinecraftGameHost.app`.
+Normal launcher Play launches run release builds inside `artifacts/MinecraftGameHost.app`
+and Preview builds inside `artifacts/MinecraftPreviewGameHost.app`. Each container
+uses its own Icon Composer design from `native/MinecraftGameHost/Resources`,
+including appearance variants and a legacy ICNS. The installed package manifest
+selects the container, independently of the game folder's name.
 The host is a native x86_64 executable, runs through Rosetta, and loads the
 installed GameHub x64 Wine runtime in the same process. Its app identity declares
 `LSSupportsGameMode`, the legacy `GCSupportsGameMode` key, and the games category.
@@ -16,8 +20,8 @@ No before/after performance benchmark was performed.
 
 ## Build and recovery
 
-`python3 scripts/build-native-app.py` also builds the game host. It can be rebuilt
-independently with `python3 scripts/build-game-host.py`. The host pins the installed
+`python3 scripts/build-native-app.py` also builds both game containers. They can be rebuilt
+independently with `python3 scripts/build-game-host.py`. Each host pins the installed
 Wine ntdll library's path and SHA-256; rebuild it after updating the Wine engine.
 The launcher checks runtime identity and the app signature before launch. Host
 failure is reported rather than silently dropping back to the original loader.

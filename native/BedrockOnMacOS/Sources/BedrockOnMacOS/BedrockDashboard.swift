@@ -3,6 +3,7 @@ import SwiftUI
 struct BedrockDashboard: View {
     @EnvironmentObject private var model: LauncherModel
     let navigate: (LauncherPage) -> Void
+    @State var selectedNews: NewsArticle? = nil
     @Environment(\.scenePhase) private var scenePhase
     private var runtimeName: String {
         model.supportedRuntime ? "WINE 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
@@ -10,18 +11,29 @@ struct BedrockDashboard: View {
     private var recentWorlds: [SavedWorld] { model.worlds.sorted { $0.modified > $1.modified } }
 
     var body: some View {
+        ZStack {
+            dashboard.opacity(selectedNews == nil ? 1 : 0)
+                .allowsHitTesting(selectedNews == nil)
+                .accessibilityHidden(selectedNews != nil)
+            if let selectedNews {
+                NewsReader(article: selectedNews, back: { self.selectedNews = nil })
+            }
+        }
+    }
+
+    private var dashboard: some View {
         GeometryReader { geometry in
             let gap: CGFloat = 20
             let available = geometry.size.width - 80
-            let libraryWidth = (available - gap) * 0.65
+            let newsWidth = (available - gap) * 0.65
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     statusHeader.padding(.top, 26)
                     hero.padding(.top, 30).launcherEntrance()
                     HStack(alignment: .top, spacing: gap) {
-                        DashboardSection(title: "YOUR LIBRARY") {
-                            library.frame(height: 248)
-                        }.frame(width: libraryWidth)
+                        DashboardSection(title: "NEWS") {
+                            DashboardNews(open: { selectedNews = $0 }).frame(height: 248)
+                        }.frame(width: newsWidth)
                         DashboardSection(title: "CURRENT SESSION") {
                             session.frame(height: 286)
                         }.frame(maxWidth: .infinity)
@@ -103,50 +115,6 @@ struct BedrockDashboard: View {
                     .lineLimit(1).truncationMode(.tail)
             }
         }.accessibilityElement(children: .combine)
-    }
-
-    private var library: some View {
-        DashboardFrame {
-            HStack(spacing: 10) {
-                featureCard(title: "Add-ons", asset: .minecraftBlock, background: .modsCardBackground,
-                            detail: "\(model.installedPacks.count) \(model.installedPacks.count == 1 ? "add-on" : "add-ons") installed",
-                            action: "VIEW ADD-ONS", destination: .mods)
-                featureCard(title: "Worlds", asset: .worldsBlock, background: .worldsCardBackground,
-                            detail: "\(model.worlds.count) \(model.worlds.count == 1 ? "world" : "worlds") created",
-                            action: "VIEW WORLDS", destination: .worlds)
-            }
-        }
-    }
-
-    private func featureCard(title: String, asset: LauncherAsset, background: LauncherAsset, detail: String, action: String, destination: LauncherPage) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                GeometryReader { geometry in
-                    if let image = LauncherImages.asset(background) {
-                        Image(nsImage: image).resizable().scaledToFill()
-                            .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                    }
-                }
-                LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
-                HStack(spacing: 10) {
-                    LauncherAssetImage(asset).frame(width: 32, height: 32)
-                    Text(title).font(.system(size: 21, weight: .heavy)).tracking(-0.6)
-                }.foregroundStyle(.white).shadow(color: .black.opacity(0.2), radius: 5, y: 2)
-            }.frame(height: 134).clipped().accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 12) {
-                Text(detail).font(.system(size: 15, weight: .bold)).foregroundStyle(.primary)
-                    .lineLimit(1).minimumScaleFactor(0.85).frame(height: 20).frame(maxWidth: .infinity, alignment: .leading)
-                HStack {
-                    Spacer()
-                    Button(action) { navigate(destination) }.buttonStyle(MintButtonStyle())
-                        .accessibilityLabel(action + ". " + detail)
-                }.frame(height: 32)
-            }.padding(15).frame(maxWidth: .infinity)
-                .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.06)).frame(height: 1) }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 18))
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.07)))
     }
 
     private var session: some View {

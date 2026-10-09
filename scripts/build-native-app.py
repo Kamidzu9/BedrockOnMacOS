@@ -26,22 +26,25 @@ resources = package / 'Sources/BedrockOnMacOS/Resources'
 for asset in resources.iterdir():
     if asset.is_file():
         shutil.copy2(asset, bundle / 'Resources' / asset.name)
-# Finder and the Dock need a real app icon as well as the in-window mark.
-iconset = scratch / 'BedrockOnMacOS.iconset'
-iconset.mkdir(exist_ok=True)
-for size in (16, 32, 128, 256, 512):
-    for scale in (1, 2):
-        pixels = str(size * scale)
-        name = f'icon_{size}x{size}' + ('@2x' if scale == 2 else '') + '.png'
-        subprocess.run(['/usr/bin/sips', '-z', pixels, pixels, str(resources / 'app-logo.png'),
-                        '--out', str(iconset / name)], check=True, capture_output=True)
-subprocess.run(['/usr/bin/iconutil', '-c', 'icns', str(iconset),
-                '-o', str(bundle / 'Resources/BedrockOnMacOS.icns')], check=True)
+shutil.copy2(ROOT / 'news/launcher.json', bundle / 'Resources/launcher-news.json')
+# Compile the Composer design, including appearance variants and a legacy ICNS.
+icon_info = scratch / 'app-icon-info.plist'
+subprocess.run(['/usr/bin/xcrun', 'actool', str(resources / 'blockintosh.icon'),
+                '--compile', str(bundle / 'Resources'), '--platform', 'macosx',
+                '--minimum-deployment-target', '14.0', '--app-icon', 'blockintosh',
+                '--output-partial-info-plist', str(icon_info)], env=env, check=True)
+compiled_icon = bundle / 'Resources/blockintosh.icns'
+if not compiled_icon.is_file() or not (bundle / 'Resources/Assets.car').is_file() or not icon_info.is_file():
+    raise RuntimeError('Icon Composer compilation did not produce the required app icon assets.')
+# Retain the filename consumed by game-host and direct-launch bundles.
+shutil.copy2(compiled_icon, bundle / 'Resources/BedrockOnMacOS.icns')
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle / 'MacOS/BedrockCredentials')], check=True)
 info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'BedrockOnMacOS',
         'CFBundleDisplayName': 'BedrockOnMacOS', 'CFBundleExecutable': 'BedrockOnMacOS',
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': '0.5.0',
         'CFBundleVersion': '7', 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
+info.update(plistlib.loads(icon_info.read_bytes()))
+info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
 extensions = ('mcworld', 'mcpack', 'mcaddon', 'mctemplate', 'mcskin', 'bomprofile')
 identifiers = ['dev.bedrockonmacos.' + extension for extension in extensions]
 info['CFBundleDocumentTypes'] = [{'CFBundleTypeName': 'Minecraft content',

@@ -36,6 +36,11 @@ def create_shortcut(template, destination, workspace, profile, engine, game, met
                 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
         if (contents / 'Resources/BedrockOnMacOS.icns').is_file():
             info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
+        template_info = template / 'Contents/Info.plist'
+        if template_info.is_file() and (contents / 'Resources/Assets.car').is_file():
+            icon_name = plistlib.loads(template_info.read_bytes()).get('CFBundleIconName')
+            if icon_name:
+                info['CFBundleIconName'] = icon_name
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         (contents / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(workspace)}))
         config = {'profile': profile, 'engine': engine, 'gamePath': str(game), 'metalHUD': metal_hud,

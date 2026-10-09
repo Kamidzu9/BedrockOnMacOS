@@ -2,8 +2,9 @@
 
 The private driver now implements GPU address translation for software-paged
 buffers on Apple M1. This is the shader memory-access layer needed for a sparse
-backend. It does not implement Vulkan sparse resource creation, queue binding or
-sparse images, and it does not raise vkd3d's tiled-resource tier.
+backend. The private build now also allocates sparse buffer page tables and
+updates their entries through queued sparse binding. Sparse images and native
+index/indirect fetch remain incomplete, and vkd3d's tiled-resource tier stays zero.
 
 The implementation is in `kk_nir_lower_sparse_buffer.c` and `kk_sparse.h`, saved
 in the pinned Mesa patch. Enable it with
@@ -34,7 +35,8 @@ The private encoding currently supports buffers up to UINT32_MAX bytes and
 followed by 64-bit physical page addresses. These are internal implementation
 limits, not advertised Vulkan capabilities. The header's reserved field must be
 zero. Applications do not receive these addresses through ordinary Vulkan buffer
-creation or `vkGetBufferDeviceAddress` yet.
+creation. Private sparse buffer creation now returns them through
+`vkGetBufferDeviceAddress` with the paging flag enabled.
 
 ## GPU verification
 
@@ -67,18 +69,22 @@ this does not establish asynchronous sparse-binding synchronization.
 
 The existing DGC/geometry/texel and interlock suites also run with address
 lowering enabled. Those ordinary Vulkan resources retain their physical
-addresses; tagged addresses in fragment, geometry and tessellation shaders have
-not yet been verified. This distinction matters for interlock ordering and
-vertex/indirect fetch integration.
+addresses. Separate private tests now verify tagged vertex attributes through
+native vertex rendering and compute vertex emulation before tessellation and
+geometry. Tagged physical storage reads also pass in vertex, fragment, tessellation
+control/evaluation and geometry shaders using CBV data spanning two physical
+pages. Graphics-stage storage writes and sparse-buffer interlock ordering
+remain unverified.
 
 ## Remaining integration
 
-Next, allocate/manage page tables for sparse `VkBuffer` objects and update them
-through `vkQueueBindSparse`, preserving semaphore and fence ordering. Native
-Metal copy, fill, vertex/index/indirect fetch, texel-buffer views and the driver's
-precompiled helper kernels also need translated access paths. Sparse images need
+The private buffer/queue subset is described in
+[sparse binding integration](kosmickrisp-sparse-binding.md). The [transfer and vertex integration](kosmickrisp-sparse-transfer.md) now covers
+copy/fill/update, dense-image staging and paged vertex attributes. Native
+index/indirect fetch, texel-buffer views and the driver's precompiled helper
+kernels still need translated access paths. Sparse images need
 format-aware tile addressing, filtered sampling, mip tails, residency results,
-minimum LOD and aliasing. Only after those paths pass can the driver advertise
+minimum LOD, min/max filtering and aliasing. Only after those paths pass can the driver advertise
 Vulkan sparse features or satisfy tiled resources tier 2. Conservative
 rasterization is still a separate Bedrock 12_1 requirement. Minecraft remains
 unverified.

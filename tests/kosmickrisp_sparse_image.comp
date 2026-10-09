@@ -1,0 +1,27 @@
+#version 460
+#extension GL_ARB_sparse_texture2 : require
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform usampler2DArray image_data;
+layout(set = 0, binding = 1, std430) buffer Output { uint words[]; } output_data;
+layout(push_constant) uniform Push { uint width; uint height; uint lod; uint layer; uint offset; } pc;
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.width * pc.height) return;
+    ivec3 coord = ivec3(i % pc.width, i / pc.width, pc.layer);
+    uvec4 color;
+    int residency = sparseTexelFetchARB(image_data, coord, int(pc.lod), color);
+    uint base = pc.offset + i * 6;
+    output_data.words[base + 0] = color.x;
+    output_data.words[base + 1] = color.y;
+    output_data.words[base + 2] = color.z;
+    output_data.words[base + 3] = color.w;
+    output_data.words[base + 4] = uint(residency);
+    output_data.words[base + 5] = sparseTexelsResidentARB(residency) ? 1 : 0;
+    if (i == 0) {
+        ivec3 size = textureSize(image_data, int(pc.lod));
+        output_data.words[base + 0] = uint(size.x);
+        output_data.words[base + 1] = uint(size.y);
+        output_data.words[base + 2] = uint(size.z);
+        output_data.words[base + 3] = uint(textureQueryLevels(image_data));
+    }
+}

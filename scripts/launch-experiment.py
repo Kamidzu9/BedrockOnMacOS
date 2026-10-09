@@ -79,7 +79,7 @@ def main():
     if args.game_mode:
         if args.wine or args.engine != 'gamehub-x64' or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
             parser.error('--game-mode requires a normal GameHub x64 Minecraft launch')
-        env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine))
+        env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
     env["WINEPREFIX"] = str((args.prefix or ROOT / "artifacts" / ({"gamehub-x64": "minecraft-probe-prefix", "gamehub-fex": "minecraft-fex-probe-prefix", "gamehub-10": "minecraft-10-probe-prefix"}[args.engine])).resolve())
     env["WINEDEBUG"] = args.debug_channels

@@ -1,15 +1,61 @@
-# KosmicKrisp Bedrock implementation — 2026-10-08
+# KosmicKrisp Bedrock implementation — 2026-10-09
 
-The private KosmicKrisp patch now implements single-texel buffer-view alignment
-and experimental GPU-preprocessed DGC and fragment interlock subsets. Native GPU
-readback passes on Apple M1 in ARM64 and x86_64/Rosetta, with Metal API and Khronos Vulkan validation.
-This is driver implementation progress; Minecraft compatibility is not established.
+## Latest filtered sampling integration
+
+The ABI-144 driver extends the preserved sparse color backend with bilinear and
+trilinear sampling, per-tap residency, MIN/MAX filtering and minimum-LOD clamps.
+Dense 2D/array MIN/MAX and fractional image-view minimum LOD use native texel
+reads with software filtering. See
+[filtered sampling](kosmickrisp-sparse-reduction.md) for implementation and
+reproduction. Current work uses `mesa-kosmickrisp-reduction-source`,
+`kosmickrisp-sparse-reduction-local` and `bedrock-sparse-reduction.patch`.
+The aggregate audit passes 3,870 native GPU scenarios, two shader rejections,
+two default-off rejections and Wine direct/ExecuteIndirect plus 2,560 ROV values.
+Full tiled resources tier 2 and conservative rasterization tier 1 remain
+incomplete; Wine still rejects Minecraft's required 12_1 device.
+
+## Preserved sparse color integration
+
+The separate ABI-112 driver adds 20 sparse color formats with 32-bit texels,
+using Mesa's NIR format helpers. See
+[sparse color images](kosmickrisp-sparse-color.md) for commands, limits and the
+476-case native GPU audit plus Wine diagnostics. Current work uses
+`mesa-kosmickrisp-color-source`, `kosmickrisp-sparse-color-local` and
+`bedrock-sparse-color.patch`. Minecraft 12_1 remains unsupported.
+
+## Preserved sparse-image integration
+
+The separate ABI-96 build extends the preserved fetch backend with private
+R32_UINT 2D/array sparse images. See
+[sparse images](kosmickrisp-sparse-image.md) for the implementation, reproduction
+and limits. Current image work uses `mesa-kosmickrisp-image-source`,
+`kosmickrisp-sparse-image-local` and the complete 45-file
+`bedrock-sparse-image.patch`. Image acceptance passes 236 GPU readbacks and
+134,448,808 checked values. Wine still rejects Minecraft's required 12_1 device;
+complete tiled resources and conservative rasterization remain missing.
+
+## Preserved fetch integration
+
+The separate ABI-64 fetch build extends this preserved ABI-56 baseline with
+private index, indirect and conditional-buffer gathering. See
+[native and generated fetching](kosmickrisp-sparse-fetch.md) and
+`scripts/verify-kosmickrisp-sparse-fetch.py` for the current implementation and
+checksum-linked GPU evidence. The source/driver paths below describe the frozen
+baseline; current fetch work uses `mesa-kosmickrisp-fetch-source` and
+`kosmickrisp-sparse-fetch-local`.
+
+The private KosmicKrisp patch implements single-texel buffer-view alignment,
+experimental GPU-preprocessed DGC and fragment interlock, and private paged
+buffers with queued binding, transfers and vertex fetch. GPU readback passes
+on Apple M1 in ARM64 and x86_64/Rosetta. Ordinary-resource tests use Metal API
+and Khronos validation; unadvertised sparse API tests use Metal validation only.
+Minecraft compatibility is not established.
 
 The source is official Mesa pinned to `0b2fa0445c2cdf6ab5e3a00214954670f0e0d2af`.
 The reproducible changes live in
 [`../patches/kosmickrisp/bedrock-texel-dgc.patch`](../patches/kosmickrisp/bedrock-texel-dgc.patch),
 including the new `kk_cmd_generated.c`. The patch applies cleanly to copies of
-the pinned originals, and all 31 patched files match the tested checkout.
+the pinned originals, and all 39 patched files match the tested checkout.
 It has not been submitted upstream.
 
 ## Implemented behavior
@@ -130,6 +176,9 @@ env MESA_KK_EXPERIMENTAL=bedrock_dgc,bedrock_interlock,bedrock_sparse_buffer MTL
   --allow-no-transform-feedback --execute-indirect --indirect-feature-level 11_1 \
   --rov-pixels --output artifacts/graphics-investigation/kosmickrisp-interlock-dgc-x64-wine-final
 python3 scripts/probe-kosmickrisp-sparse-buffer.py
+python3 scripts/probe-kosmickrisp-sparse-binding.py
+python3 scripts/probe-kosmickrisp-sparse-transfer.py
+python3 scripts/probe-kosmickrisp-sparse-vertex.py
 python3 scripts/verify-kosmickrisp-integration.py
 ```
 
@@ -153,9 +202,9 @@ dyld from substituting the SDK driver with the same basename.
 ## Verification
 
 All final tests use the same universal driver with patch SHA256
-`443b0fff622c3fea16be759ab3498ae0e3237cdfa2f3176f322208b2f54ce1b7`.
+`e6ecd299375863a910ee7467dbb5391b697499cf3fe193c4d8fcc7cee2a1a1d7`.
 Its driver SHA256 is
-`122001d04cc01d48919d5d3a545b1565fe21d55eeb3e50340770910b219457a3`.
+`1744248e5a1e3d4ef79578af37387ee43f07f9c6fb5e8df3427900958757ab42`.
 
 | GPU test | Cases across both architectures | Result |
 | --- | ---: | --- |
@@ -212,9 +261,23 @@ checksums in the report verify default-off exposure and cache isolation.
 The driver now includes private software page-table address lowering for M1.
 Mapped/aliased/rebound pages, unmapped reads/writes/atomics, vector page crossings
 and nested pointers pass 50 cases with 7,307,312 memory comparisons. All eight
-private flag/cache combinations keep Vulkan sparse features disabled. This is a
-shader access foundation; sparse queue binding, image residency and native fetch/
-copy integration remain missing. See [implementation and limits](kosmickrisp-sparse-buffer.md).
+private flag/cache combinations keep Vulkan sparse features disabled.
+Private sparse-buffer creation now owns page tables and queued binding updates.
+Across two queues, delayed remaps, fences, timeline/binary semaphore chains,
+SSBO/UBO reads and robust/non-robust access pass 92 GPU cases and 11,862,544
+memory comparisons, plus ten rejection groups. This private API test uses Metal
+validation; Khronos validation stays disabled because sparse features/queue
+capabilities are not advertised. Private transfer integration passes 72 GPU
+cases and 56,641,536 byte/word comparisons, including dense-image staging,
+fill/update and restored compute state. Paged vertex attributes pass 288 native,
+tessellated and geometry draw cases with float32, half-float and normalized
+8/16-bit formats. Mapping changes follow command recording, and tests include
+a missing attribute page. Paged physical storage reads also pass through vertex,
+fragment, tessellation control/evaluation and geometry stages. Large descriptor
+and vertex offsets are checked before decoding the page-table address. Sparse images and index/indirect/texel fetch remain
+incomplete. M1 already supports shader minimum LOD, but min/max filtering and
+residency feedback remain false. See [transfer and vertex implementation](kosmickrisp-sparse-transfer.md). See [address lowering](kosmickrisp-sparse-buffer.md) and
+[binding implementation and limits](kosmickrisp-sparse-binding.md).
 The suites below now also enable the address-lowering flag.
 
 ## Remaining Bedrock gates
@@ -238,8 +301,9 @@ already satisfy their 12_0 gates. The checksum-linked Wine audit is saved as
 vkd3d's feature-level checks require tiled resources tier 2 for 12_0, then
 rasterizer-ordered views and conservative rasterization tier 1 for 12_1.
 KosmicKrisp currently rejects sparse-resident image creation, returns no sparse
-image formats or memory requirements, and has no Vulkan sparse buffer/image
-mapping implementation. Shape properties alone cannot fix the tiled-resource
+image formats or memory requirements, and exposes no complete Vulkan sparse
+buffer/image implementation. A restricted private buffer/queue mapping subset
+now passes GPU tests. Shape properties alone cannot fix the tiled-resource
 check. Apple M1 lacks the Apple8 placement-sparse path; any M1 solution needs an
 implementation compatible with its hardware, potentially software address
 mapping. Conservative rasterization still needs implementation. The private
