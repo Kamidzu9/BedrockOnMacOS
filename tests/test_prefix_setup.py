@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from prefix_setup import configure_registry, install_dll, registry_matches
+from prefix_setup import (configure_registry, install_dll, install_gameinput,
+                          registry_matches)
 
 
 class PrefixSetupTests(unittest.TestCase):
@@ -83,6 +84,94 @@ class PrefixSetupTests(unittest.TestCase):
         self.assertFalse(target.is_symlink())
         self.assertEqual(engine.read_bytes(), b'new DLL')
         self.assertEqual(target.read_bytes(), b'new DLL')
+
+
+class GameInputSetupTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.prefix = self.root / 'Player profile'
+        self.installer = self.root / 'Licensed game é/Installers/GameInputRedist.msi'
+        self.installer.parent.mkdir(parents=True)
+        self.installer.write_bytes(b'installer fixture')
+        self.env = {'WINEPREFIX': str(self.prefix), 'WINEDEBUG': '-all,+bomruntime'}
+        self.destination = self.prefix / 'drive_c/Program Files/Microsoft GameInput'
+        self.files = {Path('x64/GameInputRedist.dll'): b'licensed DLL',
+                      Path('x86/GameInputRedist.dll'): b'licensed x86 DLL',
+                      Path('x64/GameInputRedistService.exe'): b'licensed service'}
+
+    def extract(self, installer, staging):
+        self.assertEqual(installer, self.installer)
+        for path, data in self.files.items():
+            target = staging / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        return list(self.files)
+
+    def test_manual_workaround_is_reused_without_extraction_or_wine(self):
+        redist = self.destination / 'x64/GameInputRedist.dll'
+        redist.parent.mkdir(parents=True)
+        redist.write_bytes(b'working manual copy')
+        self.installer.unlink()
+        with patch('launcher_gameinput.extract_payload') as extract, patch('prefix_setup.subprocess.run') as run:
+            self.assertEqual(install_gameinput('wine', self.prefix, self.installer, self.env), redist)
+            extract.assert_not_called()
+            run.assert_not_called()
+        self.assertEqual(redist.read_bytes(), b'working manual copy')
+
+    def test_fresh_setup_copies_tree_and_registers_service_without_msiexec(self):
+        with patch('launcher_gameinput.extract_payload', side_effect=self.extract), patch('prefix_setup.subprocess.run') as run:
+            install_gameinput('wine', self.prefix, self.installer, self.env)
+        self.assertNotIn('msiexec', run.call_args.args[0])
+        self.assertEqual(run.call_args.args[0][-1], '/serviceconfig')
+        self.assertIn('C:', run.call_args.args[0][1])
+        self.assertNotIn('%SystemDrive%', run.call_args.args[0][1])
+        for path, data in self.files.items():
+            self.assertEqual((self.destination / path).read_bytes(), data)
+        self.assertEqual(list(self.prefix.glob('.gameinput-*')), [])
+
+    def test_repair_restores_corrupt_missing_and_symlinked_runtime_without_touching_world(self):
+        redist = self.destination / 'x64/GameInputRedist.dll'
+        redist.parent.mkdir(parents=True)
+        redist.write_bytes(b'corrupt DLL')
+        outside = self.root / 'external.dll'
+        outside.write_bytes(b'external file stays intact')
+        (self.destination / 'x86').mkdir()
+        (self.destination / 'x86/GameInputRedist.dll').symlink_to(outside)
+        world = self.prefix / 'drive_c/users/player/world/level.dat'
+        world.parent.mkdir(parents=True)
+        world.write_bytes(b'world data')
+        with patch('launcher_gameinput.extract_payload', side_effect=self.extract), patch('prefix_setup.subprocess.run'):
+            install_gameinput('wine', self.prefix, self.installer, self.env, repair=True)
+        for path, data in self.files.items():
+            self.assertEqual((self.destination / path).read_bytes(), data)
+            self.assertFalse((self.destination / path).is_symlink())
+        self.assertEqual(world.read_bytes(), b'world data')
+        self.assertEqual(outside.read_bytes(), b'external file stays intact')
+
+    def test_invalid_payload_does_not_modify_existing_runtime(self):
+        redist = self.destination / 'x64/GameInputRedist.dll'
+        redist.parent.mkdir(parents=True)
+        redist.write_bytes(b'working manual copy')
+        with patch('launcher_gameinput.extract_payload', side_effect=RuntimeError('invalid cabinet')), patch('prefix_setup.subprocess.run') as run:
+            with self.assertRaisesRegex(RuntimeError, 'invalid cabinet'):
+                install_gameinput('wine', self.prefix, self.installer, self.env, repair=True)
+            run.assert_not_called()
+        self.assertEqual(redist.read_bytes(), b'working manual copy')
+
+    def test_missing_licensed_installer_never_starts_wine(self):
+        self.installer.unlink()
+        with patch('prefix_setup.subprocess.run') as run:
+            with self.assertRaisesRegex(SystemExit, 'licensed game has no bundled GameInput'):
+                install_gameinput('wine', self.prefix, self.installer, self.env, repair=True)
+            run.assert_not_called()
+
+    def test_service_registration_failure_reports_restored_files(self):
+        with patch('launcher_gameinput.extract_payload', side_effect=self.extract), patch('prefix_setup.subprocess.run', side_effect=[None, subprocess.CalledProcessError(1, ['wine'])]):
+            with self.assertRaisesRegex(SystemExit, 'files were restored, but service registration failed'):
+                install_gameinput('wine', self.prefix, self.installer, self.env, repair=True)
+        self.assertEqual((self.destination / 'x64/GameInputRedist.dll').read_bytes(), b'licensed DLL')
 
 
 if __name__ == '__main__':

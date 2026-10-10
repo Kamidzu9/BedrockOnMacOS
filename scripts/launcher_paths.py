@@ -13,6 +13,8 @@ ENGINE_IDS = {'gamehub-x64': '10000073', 'gamehub-fex': '10000074', 'gamehub-10'
 
 
 def engine_root(engine):
+    if PACKAGED and engine == 'gamehub-x64':
+        return RUNTIME_ROOT / 'wine'
     return RUNTIME_ROOT / 'containers/wine_installations' / ENGINE_IDS[engine]
 
 

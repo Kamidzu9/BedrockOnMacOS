@@ -12,6 +12,7 @@ import tempfile
 import importlib.util
 import plistlib
 import re
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('packaging', ROOT / 'scripts/package-native-backend.py')
@@ -32,7 +33,10 @@ def run(command, env=None, timeout=180):
 def verify(app, game=None):
     with tempfile.TemporaryDirectory(prefix='blockintosh-beta-', dir='/private/tmp') as temporary:
         scratch = Path(temporary)
-        moved = scratch / 'Moved app with spaces.app'
+        # Match the deep paths produced by App Translocation. A short relocated
+        # path missed Wine's optional-installer crash during the original beta QA.
+        moved = scratch / 'AppTranslocation' / ('long-path-' + 'a' * 64) / 'd/Moved app with spaces.app'
+        moved.parent.mkdir(parents=True)
         shutil.copytree(app, moved, symlinks=True)
         print('Verifying relocated app:', moved, flush=True)
         run(['/usr/bin/codesign', '--verify', '--deep', '--strict', moved])
@@ -69,7 +73,7 @@ def verify(app, game=None):
                         if value.startswith('/') and not value.startswith(('/usr/lib/', '/System/Library/')):
                             raise RuntimeError('External native library search path: ' + value)
         print('Signature, payload hashes and internal links verified', flush=True)
-        probe = '''import json,sys,ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket
+        probe = '''import json,sys,ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket,olefile
 sys.path.insert(0, sys.argv[1])
 import launcher_paths as paths, launcher_graphics as graphics, launcher_service as service
 from threading_runtime import verify_delegate
@@ -84,7 +88,7 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
         result = run([python, '-B', backend / 'scripts/launcher_service.py', 'content-status'], env=env)
         content = json.loads(result.stdout)
         assert not content['worlds'] and not content['packs']
-        wine = backend / 'runtime/containers/wine_installations/10000073/bin/wine'
+        wine = backend / 'runtime/wine/bin/wine'
         print(run([wine, '--version'], env=env).stdout, end='', flush=True)
         probe = scratch / 'runtime-load-probe'
         run(['/usr/bin/xcrun', 'clang', '-arch', 'x86_64', ROOT / 'tests/runtime_load_probe.c', '-o', probe])
@@ -98,6 +102,46 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
                               '--game-dir', Path(game).resolve()], env=env, timeout=300)
                 print(result.stdout, end='', flush=True)
                 print('Fresh Default profile setup with bundled Wine and licensed GameInput passed', flush=True)
+                prefix = scratch / 'player-data/default/prefixes/gamehub-x64'
+                redist = prefix / 'drive_c/Program Files/Microsoft GameInput/x64/GameInputRedist.dll'
+                previous = redist.stat()
+                result = run([python, '-B', backend / 'scripts/launcher_service.py', 'setup',
+                              '--game-dir', Path(game).resolve()], env=env, timeout=300)
+                current = redist.stat()
+                if (current.st_ino, current.st_mtime_ns) != (previous.st_ino, previous.st_mtime_ns):
+                    raise RuntimeError('Repeated setup unexpectedly replaced GameInput.')
+                print('Repeated setup reused the completed prefix and GameInput installation', flush=True)
+                payload = prefix / 'drive_c/Program Files/Microsoft GameInput'
+                targets = list(payload.rglob('*')) + [prefix / 'drive_c/windows/system32' / name
+                    for name in ('GameInput.dll', 'GameInputRedist.dll', 'xgameruntime.dll')]
+                expected = {path: hashlib.sha256(path.read_bytes()).hexdigest()
+                            for path in targets if path.is_file()}
+                world = prefix / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang/minecraftWorlds/RuntimeRepairFixture'
+                world.mkdir(parents=True)
+                fixture = b'isolated runtime repair world fixture'
+                (world / 'level.dat').write_bytes(fixture)
+                (world / 'levelname.txt').write_text('Runtime repair fixture')
+                for relative in ('x64/GameInputRedist.dll', 'x64/GameInputRedistService.exe'):
+                    (payload / relative).write_bytes(b'damaged runtime fixture')
+                (payload / 'x86/GameInputRedist.dll').unlink()
+                for name in ('GameInput.dll', 'GameInputRedist.dll', 'xgameruntime.dll'):
+                    (prefix / 'drive_c/windows/system32' / name).write_bytes(b'damaged import fixture')
+                result = run([python, '-B', backend / 'scripts/launcher_service.py', 'repair',
+                              '--game-dir', Path(game).resolve()], env=env, timeout=300)
+                print(result.stdout, end='', flush=True)
+                if any(not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest
+                       for path, digest in expected.items()):
+                    raise RuntimeError('Repair did not restore every damaged GameInput/GDK file.')
+                if (world / 'level.dat').read_bytes() != fixture:
+                    raise RuntimeError('Repair changed the fixture world.')
+                backups = list((scratch / 'player-data/backups/default').glob('*.bomprofile'))
+                if len(backups) != 1:
+                    raise RuntimeError('Repair did not create exactly one Minecraft-data backup.')
+                with zipfile.ZipFile(backups[0]) as archive:
+                    world_files = [name for name in archive.namelist() if name.endswith('/RuntimeRepairFixture/level.dat')]
+                    if archive.testzip() or len(world_files) != 1 or archive.read(world_files[0]) != fixture:
+                        raise RuntimeError('Repair backup did not preserve the fixture world.')
+                print('Real GameInput/GDK repair, world preservation and repair backup verified', flush=True)
             finally:
                 prefix = scratch / 'player-data/default/prefixes/gamehub-x64'
                 server_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all')

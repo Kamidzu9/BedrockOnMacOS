@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 
 
 def quoted(value):
@@ -72,6 +73,56 @@ def install_dll(source, destination):
         if temporary.exists():
             temporary.unlink()
     return True
+
+
+def install_gameinput(wine, prefix, installer, env, *, repair=False):
+    """Copy the licensed MSI payload directly; never run MSI installation actions."""
+    from launcher_gameinput import extract_payload
+    prefix, installer = Path(prefix), Path(installer)
+    destination = prefix / 'drive_c/Program Files/Microsoft GameInput'
+    redist = destination / 'x64/GameInputRedist.dll'
+    if redist.is_file() and not repair:
+        return redist
+    if not installer.is_file():
+        raise SystemExit("The selected licensed game has no bundled GameInput installer.")
+    if not destination.resolve().is_relative_to(prefix.resolve()):
+        raise SystemExit('The GameInput directory points outside this profile. Restore a local runtime directory first.')
+    prefix.mkdir(parents=True, exist_ok=True)
+    print(('Restoring' if repair else 'Preparing') + ' Microsoft GameInput from the licensed game payload...', flush=True)
+    with tempfile.TemporaryDirectory(prefix='.gameinput-', dir=prefix) as temporary:
+        staging = Path(temporary)
+        files = extract_payload(installer, staging)
+        for relative in files:
+            target = destination / relative
+            if not target.parent.resolve().is_relative_to(prefix.resolve()):
+                raise SystemExit('A GameInput directory points outside this profile.')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if install_dll(staging / relative, target):
+                print('Installed GameInput payload:', relative, flush=True)
+    # The MSI normally invokes this same helper. Register from the canonical C:
+    # location so service paths cannot retain a literal %SystemDrive% directory.
+    print('Registering the Microsoft GameInput runtime (timeout: 60 seconds)...', flush=True)
+    try:
+        subprocess.run([str(wine), 'regsvr32', '/s',
+                        r'C:\Program Files\Microsoft GameInput\x64\GameInputRedist.dll'],
+                       env=env, cwd=prefix, check=True, timeout=60)
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit('GameInput runtime registration timed out. Close Blockintosh and retry Repair.') from error
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f'GameInput files were restored, but runtime registration failed (Wine exit {error.returncode}). Try Repair again.') from error
+    service = destination / 'x64/GameInputRedistService.exe'
+    if service.is_file():
+        print('Registering the Microsoft GameInput service (timeout: 60 seconds)...', flush=True)
+        try:
+            subprocess.run([str(wine), r'C:\Program Files\Microsoft GameInput\x64\GameInputRedistService.exe',
+                            '/serviceconfig'], env=env, cwd=prefix, check=True, timeout=60)
+        except subprocess.TimeoutExpired as error:
+            raise SystemExit('GameInput service registration timed out. Close Blockintosh and retry Repair.') from error
+        except subprocess.CalledProcessError as error:
+            raise SystemExit(f'GameInput files were restored, but service registration failed (Wine exit {error.returncode}). Try Repair again.') from error
+    if not redist.is_file():
+        raise SystemExit('The licensed GameInput payload did not provide the required x64 runtime.')
+    return redist
 
 
 def configure_registry(wine, prefix, env, entries):

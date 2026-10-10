@@ -25,7 +25,7 @@ parser.add_argument('--cancel', action='store_true')
 parser.add_argument('--transport-only', action='store_true', help='Exercise the real Wine API/RPC with a scripted host response; no dialog')
 args = parser.parse_args()
 backend = args.app.resolve() / 'Contents/Resources/backend' if args.app else ROOT
-wine = backend / 'runtime/containers/wine_installations/10000073/bin/wine' if args.app else engine_root('gamehub-x64') / 'bin/wine'
+wine = backend / 'runtime/wine/bin/wine' if args.app else engine_root('gamehub-x64') / 'bin/wine'
 helper = backend / 'artifacts/BlockintoshFilePicker.app/Contents/MacOS/BlockintoshFilePicker'
 dll = backend / 'artifacts/winrt-build/blockintosh.pickers.dll'
 probe = ROOT / 'artifacts/winrt-build/skin_picker_probe.exe'

@@ -1,15 +1,19 @@
-# Blockintosh 0.6.0-beta preparation
+# Blockintosh 0.6.1-beta preparation
 
 `release.json` owns the app version, build number and release channel. The
 lower-right rail displays `VERSION-CHANNEL`; the B / M mark and duplicate
 page footers are removed. The home screen’s Blockintosh article is the first
-beta’s feature overview and support boundary, authored in `news/launcher.json`.
+beta's feature overview and support boundary below the 0.6.1 changes, authored
+in `news/launcher.json`.
 
 ## Build
 
 ```sh
 python3 scripts/build-native-app.py
 ```
+
+Use `--output artifacts/beta-0.6.1/Blockintosh-Beta.app` to retain a versioned
+candidate separately from the default development output.
 
 The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
 builder stages a new app and verifies its signature before replacing an
@@ -121,7 +125,7 @@ shutdown/recovery and more account combinations remain beta validation work.
 Controller navigation, self-update, full prefix rebuild and relocation are
 not included. These boundaries also appear in the in-app news article.
 
-## Validation on 2026-10-10
+## Original 0.6.0 validation on 2026-10-10
 
 - Native Swift release compilation and strict/deep local signature verification
   passed. Home and the full first-beta article were inspected in the running UI;
@@ -158,6 +162,58 @@ Add `--setup-game /path/to/licensed/Minecraft` for the disposable GameInput/pref
 setup check. This verification helper requires Xcode and Rosetta on the build
 Mac; these compiler tools are not app run-time dependencies. Logs for this run
 are under ignored `artifacts/beta-*.log`.
+
+### Runtime preparation and Repair in 0.6.1 (build 10)
+
+The original beta could report a successful MSI installation while GameInput
+landed under a literal `%SystemDrive%` directory rather than the prefix's
+`drive_c/Program Files`. A tester recovered by copying that payload into the
+correct directory. The original ZIP does not contain the misplaced tree; an
+MSI run can create it relative to its working directory, including inside the
+app backend. The `/etc/machine-id` warning also appears in successful runs.
+
+Prepare and Repair now read the licensed game's MSI as an archive using olefile
+and macOS libarchive. They validate the File/Component/Directory tables and
+cabinet file sizes, then copy the x64/x86 GameInput tree into the canonical
+prefix directory without executing MSI installation actions. The input service
+DLL registers its COM interfaces and the input service registers from the
+correct C: path. The x64 redist continues to be installed under both system32
+import names.
+
+Normal Prepare/Play reuses an existing GameInput installation, including a
+manual copy. Repair takes the existing mandatory Minecraft-data backup, extracts
+fresh files from the selected licensed game, restores damaged or missing runtime
+files, and refreshes service registration. Extraction failure stops before any
+installed GameInput files are changed. Worlds, packs and account selections are
+preserved. No Microsoft GameInput binaries are added to the app payload.
+
+The packaged Wine engine now lives under `runtime/wine` to shorten built-in
+module paths during App Translocation. Minecraft's environment disables the
+unused Mono/Gecko automatic installers. The relocation verifier uses a deep
+path containing spaces and checks fresh setup, repeated setup and real repair
+of damaged GameInput components with Minecraft-data backup verification.
+
+0.6.1 validation on October 10, 2026:
+
+- All 60 targeted tests passed: payload extraction, prefix setup, packaging,
+  news history, profile backup/lifecycle and account handling.
+- The licensed Release and Preview MSIs both extracted five matching GameInput
+  payload files. The x64 redist is 895,376 bytes, matching the tester's payload.
+- The signed build passed the deep relocation verifier with bundled Python,
+  Wine, D3DMetal and both game hosts. Fresh setup succeeded; repeated setup kept
+  the installed redist's inode and modification time.
+- The real Repair command restored corrupt x64 redist/service files, a missing
+  x86 redist, both system32 input aliases and the GDK DLL. A synthetic test world
+  was unchanged and present in the verified pre-repair `.bomprofile` backup.
+- The complete original 0.6.0 article is retained below the 0.6.1 notes.
+  Gameplay and the tester's macOS 27.1 system were not exercised. The standalone
+  GameInput object-release probe still hits the previously documented lifecycle
+  failure; these checks establish preparation and repair, not gameplay behavior.
+
+The distributable candidate is `artifacts/Blockintosh-0.6.1-beta.zip`, containing
+`Blockintosh-Beta.app` version 0.6.1, build 13. Its source app is retained at
+`artifacts/beta-0.6.1/Blockintosh-Beta.app`. Build, regression and relocation logs
+are `artifacts/beta-061-clean-{build,regression-tests,verification}.log`.
 
 Build picker modules with `python3 scripts/build-winrt.py`. For an interactive
 WinRT-to-NSOpenPanel check, run

@@ -1,11 +1,39 @@
 {
-  "id": "blockintosh-0.6.0-beta-1",
-  "title": "Welcome to the first beta",
-  "summary": "Everything in 0.6.0-beta: play, accounts, profiles, worlds, add-ons and an included runtime.",
-  "publishedAt": "2026-10-10T12:00:00Z",
+  "id": "blockintosh-0.6.1-beta-4",
+  "title": "Beta 0.6.1: runtime preparation and Repair",
+  "summary": "0.6.1-beta fixes runtime preparation for new profiles and restores missing or damaged runtime files with Repair.",
+  "publishedAt": "2026-10-10T17:23:57Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
+    {
+      "kind": "paragraph",
+      "text": "Blockintosh 0.6.1 beta fixes runtime preparation for new profiles and improves Repair for existing profiles."
+    },
+    {
+      "kind": "heading",
+      "text": "Runtime preparation and repair"
+    },
+    {
+      "kind": "bullet",
+      "text": "Prepare now puts the licensed GameInput runtime files in the correct profile folders. Profiles already fixed with a manual copy continue to work."
+    },
+    {
+      "kind": "bullet",
+      "text": "Repair backs up Minecraft data, restores missing or damaged GameInput and launcher runtime files, and refreshes the input service registration. Worlds, packs and account selections are preserved."
+    },
+    {
+      "kind": "paragraph",
+      "text": "The app includes the launcher runtime. Minecraft and GameInput are still obtained from your own licensed game download. The existing beta support boundaries below remain in place."
+    },
+    {
+      "kind": "heading",
+      "text": "0.6.0-beta — First release"
+    },
+    {
+      "kind": "paragraph",
+      "text": "Released October 10, 2026. The original first-beta release notes follow."
+    },
     {
       "kind": "paragraph",
       "text": "Welcome to the first Blockintosh beta. This release brings licensed Minecraft Bedrock and Preview to Apple Silicon Macs through a native macOS launcher, with the tools to manage builds, accounts, profiles, worlds and add-ons in one place."

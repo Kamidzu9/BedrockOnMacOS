@@ -11,6 +11,21 @@ import launcher_news as news
 
 
 class NewsTests(unittest.TestCase):
+    def test_beta_news_keeps_first_release_below_current_changes(self):
+        article = json.loads((Path(__file__).resolve().parents[1] / 'news/launcher.json').read_text())
+        blocks = article['blocks']
+        first_release = next(index for index, block in enumerate(blocks)
+                             if block['text'] == '0.6.0-beta — First release')
+        self.assertIn('0.6.1', article['title'])
+        self.assertTrue(any('Repair' in block['text'] for block in blocks[:first_release]))
+        history = blocks[first_release + 1:]
+        self.assertTrue(any(block['text'].startswith('Welcome to the first Blockintosh beta.')
+                            for block in history))
+        self.assertEqual([block['text'] for block in history if block['kind'] == 'heading'], [
+            'Play and manage your builds', 'Accounts and friends', 'Profiles and recovery',
+            'Worlds and add-ons', 'Home, settings and activity', 'Included runtime and local storage',
+            'First beta boundaries'])
+
     def article(self, id=1, title='Minecraft: Bedrock Edition 26.52', date='2026-10-01T12:00:00Z', **values):
         return {'id': id, 'title': title, 'created_at': date, 'body': '<h2>Fixes</h2><p>A changelog paragraph with more than fifty characters of information.</p><ul><li>Fixed a crash.</li></ul>', **values}
 

@@ -16,13 +16,15 @@ ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--development', action='store_true', help='Skip backend packaging and retain the source-folder workflow')
 parser.add_argument('--metadata-only', action='store_true', help='Refresh release metadata/news and re-sign an existing candidate; does not rebuild code')
+parser.add_argument('--output', type=Path, help='Write the app to a separate candidate path')
 parser.add_argument('--runtime-source', type=Path, default=Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine')
 parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
 args = parser.parse_args()
 release = json.loads((ROOT / 'release.json').read_text())
 if release['channel'] not in ('release', 'beta', 'development'):
     raise RuntimeError('Unknown release channel.')
-output = ROOT / ('artifacts/BedrockOnMacOS.app' if args.development else 'artifacts/Blockintosh-Beta.app')
+output = (args.output or ROOT / ('artifacts/BedrockOnMacOS.app' if args.development else 'artifacts/Blockintosh-Beta.app')).resolve()
+output.parent.mkdir(parents=True, exist_ok=True)
 if args.metadata_only:
     contents = output / 'Contents'
     info = plistlib.loads((contents / 'Info.plist').read_bytes())

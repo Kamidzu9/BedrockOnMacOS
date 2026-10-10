@@ -128,7 +128,9 @@ def package(destination, runtime_source, python_source):
                 shutil.copy2(source, destination / 'licenses' / (project + '-' + name))
 
     source_engine = runtime_source / 'containers/wine_installations/10000073'
-    engine = destination / 'runtime/containers/wine_installations/10000073'
+    # Keep Wine's built-in Windows module paths below MAX_PATH even when macOS
+    # launches the app from a deep App Translocation directory.
+    engine = destination / 'runtime/wine'
     shutil.copytree(source_engine, engine, symlinks=True,
                     ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
     source_graphics = runtime_source / 'downloads/gptk-4.0-2'
@@ -175,7 +177,7 @@ def package(destination, runtime_source, python_source):
     environment = dict(os.environ, PYTHONHOME=str(framework / 'Versions/Current'), PYTHONNOUSERSITE='1',
                        SSL_CERT_FILE=str(destination / 'python/cert.pem'), PYTHONDONTWRITEBYTECODE='1')
     environment.pop('PYTHONPATH', None)
-    run([interpreter, '-B', '-c', 'import ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket; print("Bundled Python dependencies verified")'], env=environment)
+    run([interpreter, '-B', '-c', 'import ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket,olefile; print("Bundled Python dependencies verified")'], env=environment)
     # Record final payload hashes, including code signatures, for local auditing.
     inventory = {path.relative_to(destination).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(destination.rglob('*')) if path.is_file() and not path.is_symlink()}

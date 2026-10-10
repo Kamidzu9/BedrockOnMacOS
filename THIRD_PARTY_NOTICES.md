@@ -22,7 +22,7 @@ LGPL-2.1-or-later). Its local macOS transport is in native/winrt/macos_picker.h,
 with the adaptation in patches/winegdk/0004-native-macos-file-picker.patch.
 The Swift NSOpenPanel helper and Python per-launch bridge are local sources.
 
-The local 0.6.0-beta candidate copies its Wine 11 x64 and GPTK/D3DMetal build
+The local 0.6.1-beta candidate copies its Wine 11 x64 and GPTK/D3DMetal build
 inputs into the app. They are not committed in this source repository.
 FEX and Minecraft are excluded from the app payload. Component redistribution
 review is an open release gate; see docs/beta-release.md. Building a local
@@ -71,3 +71,9 @@ checksums and exact archive member. No delegate binary is committed in this
 source distribution; the local beta app includes the checksum-verified delegate.
 Its runtime packaging and redistribution terms
 remain separate from the LGPL source modules above.
+
+The read-only GameInput archive reader uses olefile 0.47 (BSD-2-Clause) to read
+the licensed player-owned MSI container, and macOS libarchive to decompress its
+embedded cabinets. olefile’s installed distribution retains its license notice
+in the bundled Python environment. GameInput payloads are extracted on the
+player’s Mac; no Microsoft GameInput binaries are added to the distributed app.

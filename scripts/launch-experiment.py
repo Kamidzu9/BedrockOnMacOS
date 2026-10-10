@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from prefix_setup import configure_registry, install_dll
+from prefix_setup import configure_registry, install_dll, install_gameinput
 from threading_runtime import verify_delegate
 import launcher_graphics
 import launcher_game_host
@@ -27,8 +27,8 @@ def main():
     api.add_argument('--require-d3d12', action='store_true', help='Diagnostic: disable D3D11 so a D3D12 experiment cannot silently fall back')
     parser.add_argument('--disable-ags', action='store_true', help='Diagnostic: disable the optional AMD AGS helper')
     parser.add_argument("--winegdk-gameinput", action="store_true", help="Use the standalone WineGDK input module in this disposable prefix")
-    parser.add_argument("--install-gameinput", action="store_true", help="Install the licensed bundled GameInput MSI into this prefix if missing")
-    parser.add_argument("--repair-gameinput", action="store_true", help="Reinstall the bundled GameInput runtime during prefix repair")
+    parser.add_argument("--install-gameinput", action="store_true", help="Extract the licensed game's GameInput payload into this prefix if missing")
+    parser.add_argument("--repair-gameinput", action="store_true", help="Restore the licensed GameInput payload during prefix repair")
     parser.add_argument("--native-gameinput", action="store_true", help="Use Microsoft GameInput already installed in this disposable prefix")
     parser.add_argument("--gameinput-probe", action="store_true", help="Test native GameInputCreate instead of Minecraft (implies --native-gameinput)")
     parser.add_argument("--winrt-probe", action="store_true", help="Install WinRT and run its lifecycle probe instead of Minecraft")
@@ -145,7 +145,9 @@ def main():
                 "MICROSOFT_WINDOWSAPPRUNTIME_DEPLOYMENT_INITIALIZE_ONERRORSHOWUI"):
         env[key] = "0"
     components = []
-    overrides = ["winemenubuilder.exe=d", "xgameruntime=n,b"]
+    # Minecraft uses neither Wine Mono nor Gecko. Their automatic installers
+    # can crash at long App Translocation paths and leave Wine's boot incomplete.
+    overrides = ["winemenubuilder.exe=d", "mscoree,mshtml=d", "xgameruntime=n,b"]
     if fex:
         components.append(runtime / "downloads/FEX-0826/wine")
         overrides += ["libarm64ecfex=n,b", "libwow64fex=n,b"]
@@ -220,12 +222,8 @@ def main():
         redist = Path(env["WINEPREFIX"]) / "drive_c/Program Files/Microsoft GameInput/x64/GameInputRedist.dll"
         if args.install_gameinput and (not redist.is_file() or args.repair_gameinput):
             installer = game / "Installers/GameInputRedist.msi"
-            if not installer.is_file():
-                raise SystemExit("The selected licensed game has no bundled GameInput installer.")
-            print("Installing the bundled Microsoft GameInput runtime (timeout: 180 seconds)...", flush=True)
-            subprocess.run([str(wine), "msiexec", "/i", "Z:" + str(installer).replace("/", "\\"),
-                            "/qn", "/norestart"] + (["REINSTALL=ALL", "REINSTALLMODE=vamus"] if args.repair_gameinput else []),
-                           env=env, check=True, timeout=180)
+            install_gameinput(wine, env['WINEPREFIX'], installer, env,
+                              repair=args.repair_gameinput)
         if not redist.is_file():
             raise SystemExit("Install the game's bundled Installers/GameInputRedist.msi in this experimental prefix first.")
         # The stock engine's GameInputCreate is a stub. Use the bundled Microsoft
@@ -269,6 +267,8 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\nLaunch interrupted.", file=sys.stderr)
         raise SystemExit(130)
+    except RuntimeError as error:
+        raise SystemExit(str(error))
     except subprocess.TimeoutExpired:
         raise SystemExit("Wine command timed out; see the last reported setup or probe stage.")
     except subprocess.CalledProcessError as error:

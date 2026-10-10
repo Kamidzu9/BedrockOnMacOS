@@ -1,10 +1,10 @@
 # BedrockOnMacOS
 
-**Blockintosh 0.6.0-beta preparation:** `python3 scripts/build-native-app.py`
+**Blockintosh 0.6.1-beta preparation:** `python3 scripts/build-native-app.py`
 now creates `artifacts/Blockintosh-Beta.app` with the launcher backend, Python,
 Wine and required runtime components inside the app. The home news article
-covers the first beta; installed-pack details support recoverable removal.
-The old corner/footer marks are replaced by one `0.6.0-beta` label. Player
+keeps the first-beta changelog below the 0.6.1 fixes; installed-pack details support recoverable removal.
+The old corner/footer marks are replaced by one `0.6.1-beta` label. Player
 data stays outside the bundle. See [beta packaging and release boundaries](docs/beta-release.md)
 for build inputs, storage, migration and remaining distribution checks. The
 development investigation and earlier launcher milestones below describe
@@ -181,7 +181,7 @@ runtime/HUD settings, setup verification, and live Activity output to the
 working local backend. Profiles adds separate Wine prefixes; shared accounts
 provide saved Xbox and Xodus credential references. Default preserves the existing setup. New profile data and backups
 live in ~/Library/Application Support/BedrockOnMacOS. Prepare runtime installs
-the licensed game’s bundled GameInput MSI into a fresh profile. Profiles
+the licensed game’s bundled GameInput payload directly into a fresh profile. Profiles
 inherit the selected account’s Store sign-in for licensed launch. Acquisition remains through your Microsoft license.
 Historical builds use BedrockOnLinux's indexed official-CDN validation.
 
