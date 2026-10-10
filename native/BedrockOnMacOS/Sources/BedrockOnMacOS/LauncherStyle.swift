@@ -8,6 +8,12 @@ enum LauncherTheme {
     static let blue = Color(red: 0.26, green: 0.29, blue: 0.94)
 }
 
+enum LauncherMotion {
+    static func animation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88)
+    }
+}
+
 struct LauncherButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
@@ -183,6 +189,7 @@ struct BlockLandscape: View {
 
 struct LauncherPageShell<Actions: View, Content: View>: View {
     @EnvironmentObject private var model: LauncherModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let subtitle: String
     var artwork: LauncherAsset? = nil
@@ -216,7 +223,11 @@ struct LauncherPageShell<Actions: View, Content: View>: View {
                     content.padding(.top, artwork == nil ? 38 : 24).launcherEntrance(delay: 0.07)
                 }.padding(.horizontal, 40).padding(.bottom, 24)
             }.scrollIndicators(.hidden)
-            .onChange(of: scrollResetID) { scroll.scrollTo("page-top", anchor: .top) }
+            .onChange(of: scrollResetID) {
+                withAnimation(LauncherMotion.animation(reduceMotion: reduceMotion)) {
+                    scroll.scrollTo("page-top", anchor: .top)
+                }
+            }
         }
     }
 
@@ -426,6 +437,24 @@ private struct LauncherEntrance: ViewModifier {
             .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.36).delay(delay)) { entered = true } }
     }
 }
+
+private struct LauncherContentTransition: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 8)))
+    }
+}
+
+private struct LauncherContentAnimation<Value: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: Value
+    func body(content: Content) -> some View {
+        content.animation(LauncherMotion.animation(reduceMotion: reduceMotion), value: value)
+    }
+}
+
 extension View {
     func launcherEntrance(delay: Double = 0) -> some View { modifier(LauncherEntrance(delay: delay)) }
+    func launcherTransition() -> some View { modifier(LauncherContentTransition()) }
+    func launcherAnimation<Value: Equatable>(value: Value) -> some View { modifier(LauncherContentAnimation(value: value)) }
 }

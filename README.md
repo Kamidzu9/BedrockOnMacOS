@@ -100,6 +100,14 @@ prefix. Gcenx Wine 11.18 was downloaded, checksum-verified and game-tested;
 its built-in renderer rejected the requested graphics feature levels.
 See [runtime candidates](docs/runtime-candidates.md).
 
+An isolated [(Not)Proton 1.1.4 / CrossOver 26.3 + D3DMetal experiment](docs/notproton-bedrock-investigation.md)
+passes D3D12 12_1 and GPU indirect-draw readback checks and loads a world
+with working input. Its paired D3DMetal 3.0 measured an owner-reported
+49–50 FPS with Vibrant Visuals on Performance. The helper also accepts an
+external GPTK 4.0b2 pair in a separate runner, whose rendering probes pass;
+in-game functionality is also owner-confirmed. VSync and Game Mode differences
+prevent a fair FPS comparison so far. The launcher default is unchanged.
+
 Optional input routes:
 
     python3 scripts/launch-experiment.py --winrt --native-gameinput

@@ -84,7 +84,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Adjust VSync and the saved frame cap separately for the selected Release or Preview edition, enable the Metal performance HUD, or opt in to one experimental Preview services-compatibility retry. D3DMetal is the supported graphics path; DXVK remains disabled pending DX12 support."
+      "text": "Adjust VSync and the saved frame cap separately for the selected Release or Preview edition, enable the Metal performance HUD, or opt in to one experimental Gaming Services compatibility retry, shared by Release and Preview across all profiles. D3DMetal is the supported graphics path; DXVK remains disabled pending DX12 support."
     },
     {
       "kind": "bullet",

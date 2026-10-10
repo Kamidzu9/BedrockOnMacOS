@@ -83,7 +83,7 @@ struct BackendStatus: Codable {
     let graphicsByEdition: [String: VideoSettings]
     let graphicsBackend: String
     let graphicsBackends: [GraphicsBackend]
-    let previewRuntimeCompatibility: Bool
+    let runtimeCompatibilityRetry: Bool
     let xboxPresence: Bool
     let xodusAvailable: Bool
     let profiles: [GameProfile]
@@ -152,7 +152,7 @@ final class LauncherModel: ObservableObject {
     let notificationInbox = NotificationInbox()
     private let preview: Bool
     @Published var workspace: String
-    @Published private(set) var previewRuntimeCompatibility = false
+    @Published private(set) var runtimeCompatibilityRetry = false
     @Published private(set) var xboxPresence = true
     @Published private(set) var friends: [XboxFriend] = []
     @Published private(set) var totalFriends = 0
@@ -164,7 +164,14 @@ final class LauncherModel: ObservableObject {
     private var friendsUpdated = Date.distantPast
     @Published var installed: [InstalledBuild] = []
     @Published var catalogue: [CatalogueBuild] = []
-    @Published var selectedPath = "" { didSet { loadSelectedVideoSettings() } }
+    @Published var selectedPath = "" {
+        didSet {
+            if !preview && !directLaunch {
+                UserDefaults.standard.set(selectedPath, forKey: "selectedBuildPath")
+            }
+            loadSelectedVideoSettings()
+        }
+    }
     private var graphicsByEdition: [String: VideoSettings] = [:]
     @Published var profiles: [GameProfile] = []
     @Published var removedProfiles: [RemovedProfile] = []
@@ -275,7 +282,7 @@ final class LauncherModel: ObservableObject {
         selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
         engine = direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? "gamehub-x64"
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
-        selectedPath = direct?["gamePath"] as? String ?? ""
+        selectedPath = direct?["gamePath"] as? String ?? UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         guard !preview else { return }
         polling = Task { [weak self] in
             while !Task.isCancelled {
@@ -381,7 +388,7 @@ final class LauncherModel: ObservableObject {
             graphicsByEdition = result.graphicsByEdition
             graphicsBackend = result.graphicsBackend
             graphicsBackends = result.graphicsBackends
-            previewRuntimeCompatibility = result.previewRuntimeCompatibility
+            runtimeCompatibilityRetry = result.runtimeCompatibilityRetry
             xboxPresence = result.xboxPresence
             if !installed.contains(where: { $0.path == selectedPath }) && !directLaunch { selectedPath = installed.first?.path ?? "" }
             loadSelectedVideoSettings()
@@ -737,9 +744,9 @@ final class LauncherModel: ObservableObject {
         guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
     }
-    func setPreviewCompatibility(_ enabled: Bool) {
+    func setRuntimeCompatibility(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
-        run(["preview-compatibility", "--enabled", enabled ? "on" : "off"], label: "Saving Preview compatibility option")
+        run(["runtime-compatibility", "--enabled", enabled ? "on" : "off"], label: "Saving app-wide compatibility option")
     }
     func setXboxPresence(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }

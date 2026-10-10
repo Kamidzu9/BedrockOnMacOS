@@ -41,7 +41,9 @@
   "runtime_game_tests": {
     "GameHub_x64": "singleplayer world, working inputs and Vibrant Visuals confirmed by owner using --winrt --native-gameinput with installed D3DMetal",
     "GameHub_FEX": "native syscall fault loop after GDK/WinRT changes; terminated and RAM detached",
-    "Gcenx_11_18_builtins": "requested D3D feature levels unsupported; game aborted exit 3"
+    "Gcenx_11_18_builtins": "requested D3D feature levels unsupported; game aborted exit 3",
+    "NotProton_1_1_4_CrossOver_26_3_D3DMetal_3_0": "2026-10-10: official runner patches in an isolated Rosetta runtime/prefix; D3D11 and D3D12 12_1 devices plus direct/indirect GPU pixel readback pass. World and normal input owner-confirmed at 49-50 FPS, VV Performance (reported baseline 60-80). Initial launch had diagnostic tracing enabled. Exit 0 and RAM detach verified. GameInput service calls unimplemented NtQueryWnfStateData but game input works. Steam integration not tested. See docs/notproton-bedrock-investigation.md.",
+    "NotProton_1_1_4_CrossOver_26_3_D3DMetal_4_0b2": "2026-10-10: complete existing baseline GPTK 4.0b2 wine/external stack cloned into a second isolated patched runner; all 25 renderer files match baseline. D3D11/D3D12 12_1 and direct/indirect GPU pixel readback pass. Copied closed 3.0 test prefix, tracing disabled. Owner confirms normal in-game function and FPS about the same as before (~49-50), while noting VSync on and absence of our Game Mode patches. These differences prevent a controlled runtime-performance conclusion."
   },
   "current_work": "Implemented experimental graphics selection, scoped Store launch popup/gate, Preview Gaming Services range and bounded opt-in retry, real dashboard friends and own Xbox presence heartbeat. User confirms account switching and Release/Preview in-game friends/play/join; external-device Online presence confirmed. Storage relocation/full rebuild, runtime management, Realms/invites/Marketplace coverage, sustained graphics comparisons and standalone release remain.",
   "singleplayer_gameplay": {

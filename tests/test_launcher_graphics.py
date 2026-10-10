@@ -77,18 +77,15 @@ class GraphicsTests(unittest.TestCase):
             graphics.require_supported(graphics.read_backend(self.profile['id']))
         self.assertEqual(path.read_bytes(), original)
 
-    def test_preview_compatibility_is_opt_in_per_profile_and_preserves_backend(self):
-        other = profiles.create_profile('Other')
-        self.assertFalse(runtime_compat.enabled(self.profile['id']))
-        graphics.save_backend(self.profile['id'], 'dxmt')
-        runtime_compat.save(self.profile['id'], True)
-        self.assertTrue(runtime_compat.enabled(self.profile['id']))
-        self.assertFalse(runtime_compat.enabled(other['id']))
-        self.assertEqual(graphics.read_backend(self.profile['id']), 'dxmt')
+    def test_app_wide_compatibility_preserves_profile_backend(self):
+        self.assertFalse(runtime_compat.enabled())
         graphics.save_backend(self.profile['id'], 'd3dmetal')
-        self.assertTrue(runtime_compat.enabled(self.profile['id']))
-        runtime_compat.save(self.profile['id'], False)
-        self.assertFalse(runtime_compat.enabled(self.profile['id']))
+        before = graphics.settings_path(self.profile['id']).read_bytes()
+        runtime_compat.save(True)
+        self.assertTrue(runtime_compat.enabled())
+        self.assertEqual(graphics.settings_path(self.profile['id']).read_bytes(), before)
+        runtime_compat.save(False)
+        self.assertFalse(runtime_compat.enabled())
 
     def test_experimental_environment_never_inherits_d3dmetal(self):
         for backend in graphics.BACKENDS:
@@ -170,13 +167,13 @@ class GraphicsTests(unittest.TestCase):
     def test_archive_roundtrip_preserves_graphics_and_old_archives_get_baseline(self):
         archive = self.data / 'test.bomprofile'
         graphics.save_backend(self.profile['id'], 'dxmt')
-        runtime_compat.save(self.profile['id'], True)
+        runtime_compat.save(True)
         presence.save(self.profile['id'], False)
         with patch.object(lifecycle, 'stop_profile'):
             lifecycle.archive_profile(self.profile['id'], archive)
         restored = lifecycle.restore_profile(archive)
         self.assertEqual(graphics.read_backend(restored['id']), 'dxmt')
-        self.assertTrue(runtime_compat.enabled(restored['id']))
+        self.assertTrue(runtime_compat.enabled())
         self.assertFalse(presence.enabled(restored['id']))
         self.assertEqual(accounts.selection(restored['id']), 'offline')
         import zipfile
@@ -185,7 +182,7 @@ class GraphicsTests(unittest.TestCase):
             output.writestr('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 1, 'name': 'Old'}))
         restored_old = lifecycle.restore_profile(old)
         self.assertEqual(graphics.read_backend(restored_old['id']), 'd3dmetal')
-        self.assertFalse(runtime_compat.enabled(restored_old['id']))
+        self.assertTrue(runtime_compat.enabled())
         self.assertTrue(presence.enabled(restored_old['id']))
 
     def test_service_refuses_legacy_runtime_before_opening_a_prefix(self):

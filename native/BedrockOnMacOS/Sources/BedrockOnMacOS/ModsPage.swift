@@ -140,13 +140,18 @@ struct ModsPage: View {
             if let selected {
                 ModDetailPage(project: selected, back: { self.selected = nil })
                     .id(selected.id)
+                    .launcherTransition().zIndex(2)
             }
             if let selectedPack {
                 InstalledPackPage(pack: selectedPack, back: { self.selectedPack = nil }, showProject: { project in
                     self.selectedPack = nil; selected = project
                 })
+                    .id(selectedPack.id)
+                    .launcherTransition().zIndex(1)
             }
         }
+        .launcherAnimation(value: selected?.id)
+        .launcherAnimation(value: selectedPack?.id)
         .task(id: searchKey) {
             guard !installedTab else { return }
             loading = true; message = nil; result = nil
@@ -203,8 +208,10 @@ struct ModsPage: View {
                                 }.frame(width: 160).accessibilityLabel("Sort add-ons")
                             }
                         }
-                        if installedTab { installedLibrary }
-                        else { discover }
+                        ZStack(alignment: .topLeading) {
+                            if installedTab { installedLibrary.launcherTransition() }
+                            else { discover.launcherTransition() }
+                        }.launcherAnimation(value: installedTab)
                     }.padding(8)
                 }
                 LauncherNote("Install into a profile, then activate packs in Minecraft’s world settings. Worlds and templates appear in Minecraft’s world library.")
@@ -226,22 +233,29 @@ struct ModsPage: View {
                 Spacer()
                 if let result { Text("\(result.total.formatted()) projects").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted) }
             }
-            if loading { ModLoading(label: "Finding Bedrock content…") }
-            if let message {
-                ModError(message: message) { retry += 1 }
-            }
-            if let result {
-                if result.results.isEmpty {
-                    LauncherEmpty(title: "Nothing here yet", message: "Try another search or explore a different content type.", symbol: "magnifyingglass")
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 218), spacing: 12)], spacing: 12) {
-                    ForEach(result.results) { project in
-                        ModProjectCard(project: project, installed: model.installedPacks.contains { $0.sourceProject == project.id && $0.edition == (model.selectedBuild?.edition ?? "release") }) {
-                            selected = project
+            ZStack(alignment: .topLeading) {
+                if loading {
+                    ModLoading(label: "Finding Bedrock content…").launcherTransition()
+                } else if let message {
+                    ModError(message: message) { retry += 1 }.launcherTransition()
+                } else if let result {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if result.results.isEmpty {
+                            LauncherEmpty(title: "Nothing here yet", message: "Try another search or explore a different content type.", symbol: "magnifyingglass")
                         }
-                    }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 218), spacing: 12)], spacing: 12) {
+                            ForEach(result.results) { project in
+                                ModProjectCard(project: project, installed: model.installedPacks.contains { $0.sourceProject == project.id && $0.edition == (model.selectedBuild?.edition ?? "release") }) {
+                                    selected = project
+                                }
+                            }
+                        }
+                    }.launcherTransition()
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .launcherAnimation(value: loading)
+            .launcherAnimation(value: message)
             if page > 0 || catalogTotal > 20 {
                 ModPaging(page: page, hasNext: catalogHasNext && message == nil, loading: loading,
                           previous: { loading = true; page = max(0, page - 1) },
@@ -351,8 +365,10 @@ struct ModDetailPage: View {
                     if let website { Link(destination: website) { Label("CurseForge", systemImage: "arrow.up.right") }.font(.system(size: 10, weight: .semibold)).foregroundStyle(LauncherTheme.muted) }
                 }
                 LauncherColumns {
-                    if tab == "overview" { overview }
-                    else { fileLibrary }
+                    ZStack(alignment: .topLeading) {
+                        if tab == "overview" { overview.launcherTransition() }
+                        else { fileLibrary.launcherTransition() }
+                    }.launcherAnimation(value: tab)
                 } aside: {
                     VStack(spacing: 22) {
                         LauncherPanel(title: "YOUR MINECRAFT") {
@@ -437,8 +453,12 @@ struct ModDetailPage: View {
                 DashboardSection(title: "IN THE WORLD") {
                     DashboardFrame {
                         VStack(spacing: 12) {
-                            ModThumbnail(url: detail.screenshots[min(screenshotIndex, detail.screenshots.count - 1)].url, fit: true)
+                            ZStack {
+                                ModThumbnail(url: detail.screenshots[min(screenshotIndex, detail.screenshots.count - 1)].url, fit: true)
+                                    .id(screenshotIndex).launcherTransition()
+                            }
                                 .frame(height: 245).clipShape(RoundedRectangle(cornerRadius: 16))
+                                .launcherAnimation(value: screenshotIndex)
                                 .accessibilityHidden(false).accessibilityLabel("Project screenshot \(screenshotIndex + 1) of \(detail.screenshots.count)")
                             HStack {
                                 Button { screenshotIndex = max(0, screenshotIndex - 1) } label: { Image(systemName: "chevron.left") }.disabled(screenshotIndex == 0).accessibilityLabel("Previous screenshot")
@@ -471,16 +491,25 @@ struct ModDetailPage: View {
     private var fileLibrary: some View {
         LauncherPanel(title: "AVAILABLE FILES") {
             LauncherNote("Select a release below. Version labels are supplied by the creator; check the description for setup instructions and dependencies.")
-            if filesLoading { ModLoading(label: "Loading available files…") }
-            if let filesError { ModError(message: filesError) { filesRetry += 1 } }
-            if let files {
-                if !files.distributionAllowed {
-                    LauncherNote("This creator requires downloads through CurseForge. Download there, then use Import File to add the archive to this profile.")
-                    Button(action: model.importContent) { Label("IMPORT FILE", systemImage: "square.and.arrow.down") }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+            ZStack(alignment: .topLeading) {
+                if filesLoading {
+                    ModLoading(label: "Loading available files…").launcherTransition()
+                } else if let filesError {
+                    ModError(message: filesError) { filesRetry += 1 }.launcherTransition()
+                } else if let files {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if !files.distributionAllowed {
+                            LauncherNote("This creator requires downloads through CurseForge. Download there, then use Import File to add the archive to this profile.")
+                            Button(action: model.importContent) { Label("IMPORT FILE", systemImage: "square.and.arrow.down") }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                        }
+                        if files.data.isEmpty { LauncherEmpty(title: "No files available", message: "Check the creator’s CurseForge page for release information.", symbol: "shippingbox") }
+                        ForEach(files.data) { file in fileRow(file, distribution: files.distributionAllowed) }
+                    }.launcherTransition()
                 }
-                if files.data.isEmpty { LauncherEmpty(title: "No files available", message: "Check the creator’s CurseForge page for release information.", symbol: "shippingbox") }
-                ForEach(files.data) { file in fileRow(file, distribution: files.distributionAllowed) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .launcherAnimation(value: filesLoading)
+            .launcherAnimation(value: filesError)
             if filePage > 0 || filesHaveNext || hasNext {
                 ModPaging(page: filePage, hasNext: hasNext && filesError == nil, loading: filesLoading,
                           previous: { filesLoading = true; filePage = max(0, filePage - 1) },
@@ -624,6 +653,7 @@ private struct ModTab: View {
                 .foregroundStyle(selected ? Color.black : LauncherTheme.muted)
                 .background(selected ? LauncherTheme.mint : LauncherTheme.surface, in: Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+            .launcherAnimation(value: selected)
     }
 }
 private struct ModLoading: View {
@@ -651,7 +681,10 @@ private struct ModPaging: View {
         HStack {
             Button(action: previous) { Label("Previous", systemImage: "chevron.left") }.disabled(page == 0 || loading)
             Spacer()
-            Text("Page \(page + 1)").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+            ZStack {
+                Text("Page \(page + 1)").id(page).launcherTransition()
+            }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                .launcherAnimation(value: page)
             Spacer()
             Button(action: next) { Label("Next", systemImage: "chevron.right") }.disabled(!hasNext || loading)
         }.padding(.top, 8)

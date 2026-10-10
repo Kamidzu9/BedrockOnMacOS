@@ -236,7 +236,7 @@ def main():
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
     backend = commands.add_parser('graphics-backend')
     backend.add_argument('--backend', choices=graphics_backend.BACKENDS, required=True)
-    compatibility = commands.add_parser('preview-compatibility')
+    compatibility = commands.add_parser('runtime-compatibility', aliases=['preview-compatibility'])
     compatibility.add_argument('--enabled', choices=('on', 'off'), required=True)
     presence_setting = commands.add_parser('presence-setting')
     presence_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -273,7 +273,7 @@ def main():
                           'graphicsByEdition': {edition: read_graphics(prefix, edition) for edition in PRODUCTS},
                           'graphicsBackend': graphics_backend.read_backend(args.profile),
                           'graphicsBackends': graphics_backend.available_backends(),
-                          'previewRuntimeCompatibility': runtime_compat.enabled(args.profile),
+                          'runtimeCompatibilityRetry': runtime_compat.enabled(),
                           'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
                           'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
                           'removedProfiles': lifecycle.removed_profiles(),
@@ -357,9 +357,9 @@ def main():
             elif args.command == 'graphics-backend':
                 graphics_backend.save_backend(args.profile, args.backend)
                 print('Graphics backend saved for this profile: ' + args.backend, flush=True)
-            elif args.command == 'preview-compatibility':
-                runtime_compat.save(args.profile, args.enabled == 'on')
-                print('Preview compatibility retry ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile.', flush=True)
+            elif args.command in ('runtime-compatibility', 'preview-compatibility'):
+                runtime_compat.save(args.enabled == 'on')
+                print('Gaming Services compatibility retry ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for all profiles and both editions.', flush=True)
             elif args.command == 'presence-setting':
                 presence.save(args.profile, args.enabled == 'on')
                 print('Xbox presence ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile.', flush=True)
@@ -441,8 +441,7 @@ def main():
                     try:
                         if args.command == 'play':
                             runtime_compat.launch(command, env,
-                                preview=game_record(args.game_dir.resolve())['edition'] == 'preview',
-                                allow_retry=runtime_compat.enabled(args.profile), on_staged=online_presence.start)
+                                allow_retry=runtime_compat.enabled(), on_staged=online_presence.start)
                         else:
                             subprocess.run(command, env=env, check=True)
                     finally:

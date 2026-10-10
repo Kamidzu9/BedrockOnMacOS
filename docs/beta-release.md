@@ -53,6 +53,14 @@ Video settings read and write the selected edition's options. Preview never
 falls back to Release's settings, even when Release was played more recently.
 Run each edition once to create its options before changing frame pacing.
 
+Gaming Services compatibility retry is one app-wide opt-in, shared by Release,
+Preview and every profile. On first use, an existing opt-in in any active
+profile is migrated to `launcher-settings.json` in Application Support. The
+saved global choice takes precedence thereafter; profile archives do not export
+or restore it. A mismatch may trigger one retry for exactly the observed
+services revision, while unsupported GDK interfaces remain rejected. This does
+not rewrite Minecraft or implement missing runtime APIs.
+
 At run time the app selects its own backend before any old saved workspace
 preference. It uses its bundled Python and Wine without falling back to
 GameHub, Homebrew or a source checkout. A missing bundled component is an
@@ -118,10 +126,12 @@ not included. These boundaries also appear in the in-app news article.
 - Native Swift release compilation and strict/deep local signature verification
   passed. Home and the full first-beta article were inspected in the running UI;
   the single lower-right version label is visible and the old footers are gone.
-- 168 Python regression tests: 158 passed, with 10 failures in Friends/DXMT
-  tests. The same ten failing cases reproduced in an isolated `git archive HEAD`
-  baseline supplied with the same existing Xodus binary. New removal, scoped
-  path, moved-host and beta-packaging checks passed.
+- 178 Python regression tests: 169 passed, with nine remaining failures in
+  Friends/DXMT tests from the previously confirmed baseline. The compatibility
+  tests cover app-wide migration, both editions and profile types, exact-revision
+  retry limits, unsupported interfaces, and archive independence. Run with
+  `TMPDIR=/private/tmp artifacts/launcher-python/bin/python3 -m unittest discover -s tests`
+  to use the authentication dependencies and canonical macOS temporary paths.
 - A complete copy moved to a temporary app path containing spaces passed strict
   signature verification, every backend payload hash, and internal-symlink
   checks. All copied Mach-O files were audited; absolute non-system load

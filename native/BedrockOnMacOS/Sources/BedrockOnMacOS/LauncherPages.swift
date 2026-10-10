@@ -100,9 +100,9 @@ struct SettingsPage: View {
                         }
                         LauncherNote("Graphics is saved per profile. D3DMetal is the supported backend. DXVK remains disabled while DX12 support is unresolved.")
                         Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
-                        Toggle("Preview compatibility retry", isOn: Binding(get: { model.previewRuntimeCompatibility }, set: model.setPreviewCompatibility))
+                        Toggle("Gaming Services compatibility retry", isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
                             .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)
-                        LauncherNote("If a newer Preview requests a newer Gaming Services revision, retry once for that launch. Experimental; a new GDK interface still requires a runtime update.")
+                        LauncherNote("Applies to Release and Preview in all profiles. Retry once when a build requests a newer Gaming Services revision. Experimental; an unsupported GDK interface still requires a runtime update.")
                     }
                     LauncherPanel(title: "APP & CONTENT") {
                         LauncherMetric(title: "Version", value: LauncherRelease.label, symbol: "app.badge")

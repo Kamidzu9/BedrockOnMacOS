@@ -13,6 +13,7 @@ import launcher_accounts as accounts
 import launcher_content as content
 import launcher_profile_lifecycle as lifecycle
 import launcher_profiles as profiles
+import launcher_runtime_compat as compat
 import launcher_service as service
 import launcher_xbox as xbox
 
@@ -88,6 +89,23 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 lifecycle.archive_profile(self.profile['id'], self.exports / 'oversized.bomprofile')
         self.assertFalse((self.exports / 'oversized.bomprofile').exists())
+
+    def test_archives_do_not_export_or_restore_app_wide_compatibility(self):
+        compat.save(True)
+        lifecycle.archive_profile(self.profile['id'], self.archive)
+        with zipfile.ZipFile(self.archive) as archive:
+            manifest = json.loads(archive.read('profile.json'))
+            self.assertNotIn('previewRuntimeCompatibility', manifest)
+            self.assertNotIn(compat.SETTING, manifest)
+        compat.save(False)
+        # Legacy archives remain importable, but their old per-profile opt-in
+        # must not change the app-wide choice or become a migration candidate.
+        manifest['previewRuntimeCompatibility'] = True
+        self.zip([('profile.json', json.dumps(manifest))])
+        restored = lifecycle.restore_profile(self.archive)
+        self.assertFalse(compat.enabled())
+        restored_settings = json.loads((self.data / 'profiles' / restored['id'] / 'launch-settings.json').read_text())
+        self.assertNotIn('previewRuntimeCompatibility', restored_settings)
 
     def test_export_validates_import_paths_and_manifest_only_archive_budget(self):
         (self.world / 'bad:name').write_text('invalid archive path')

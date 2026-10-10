@@ -34,10 +34,10 @@ struct LauncherView: View {
                 LauncherBackdrop(imagePath: panoramaPath ?? LauncherImages.defaultBackgroundPath, isPanorama: panoramaPath != nil)
                 HStack(spacing: 0) {
                     navigationRail
-                    VStack(spacing: 0) {
+                    ZStack {
                         pageContent
                             .id(page)
-                            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 8)))
+                            .launcherTransition()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .clipped()
@@ -79,7 +79,7 @@ struct LauncherView: View {
     }
 
     private func navigate(_ destination: LauncherPage) {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88)) { page = destination }
+        withAnimation(LauncherMotion.animation(reduceMotion: reduceMotion)) { page = destination }
     }
 
     @ViewBuilder private var pageContent: some View {
