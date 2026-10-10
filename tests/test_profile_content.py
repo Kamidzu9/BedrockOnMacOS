@@ -131,6 +131,38 @@ class ContentTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): content.export_world(self.prefix, 'original', alias / 'bad.mcworld')
         self.assertFalse((self.root / 'bad.mcworld').exists())
 
+    def test_pack_removal_is_scoped_and_keeps_recovery_files_and_worlds(self):
+        manifest = {'header': {'name': 'Example', 'uuid': 'pack-id', 'version': [1, 0, 0]},
+                    'modules': [{'type': 'resources'}]}
+        source = self.archive('example.mcpack', [('manifest.json', json.dumps(manifest)), ('textures/example.txt', 'pack-data')])
+        release = Path(content.import_content(self.prefix, source, 'release')[0])
+        preview = Path(content.import_content(self.prefix, source, 'preview')[0])
+        with self.assertRaises(RuntimeError): content.remove_pack(self.prefix, str(release), 'preview')
+        with self.assertRaises(RuntimeError): content.remove_pack(self.root / 'other-profile', str(release), 'release')
+        destination = Path(content.remove_pack(self.prefix, str(release), 'release'))
+        self.assertFalse(release.exists())
+        self.assertEqual((destination / release.name / 'textures/example.txt').read_text(), 'pack-data')
+        self.assertEqual(json.loads((destination / 'removal.json').read_text())['edition'], 'release')
+        self.assertTrue(preview.is_dir())
+        self.assertEqual((self.world / 'level.dat').read_bytes(), b'level-fixture')
+        self.assertEqual([p['path'] for p in content.installed_packs(self.prefix)], [str(preview)])
+        with self.assertRaises(RuntimeError): content.remove_pack(self.prefix, str(release), 'release')
+
+    def test_pack_removal_rejects_arbitrary_paths_and_symlinks(self):
+        pack = self.shared / 'resource_packs/pack'
+        pack.mkdir(parents=True)
+        (pack / 'manifest.json').write_text(json.dumps({'header': {'name': 'Example'}}))
+        outside = self.root / 'private.txt'; outside.write_text('keep')
+        with self.assertRaises(RuntimeError): content.remove_pack(self.prefix, str(self.world), 'release')
+        (pack / 'linked').symlink_to(outside)
+        with self.assertRaises(RuntimeError): content.remove_pack(self.prefix, str(pack), 'release')
+        self.assertTrue(pack.is_dir())
+        self.assertEqual(outside.read_text(), 'keep')
+        (pack / 'linked').unlink()
+        (self.prefix / '.removed-packs').symlink_to(self.root)
+        with self.assertRaises(RuntimeError): content.remove_pack(self.prefix, str(pack), 'release')
+        self.assertTrue(pack.is_dir())
+
 
 class ShortcutTests(unittest.TestCase):
     def test_shortcut_keeps_launcher_art_and_icon(self):
@@ -147,7 +179,9 @@ class ShortcutTests(unittest.TestCase):
                      'BedrockOnMacOS.icns')
             for name in names:
                 (resources / name).write_bytes(name.encode())
-            (template / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'blockintosh'}))
+            (template / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+                'CFBundleIconName': 'blockintosh', 'CFBundleShortVersionString': '0.6.0',
+                'BlockintoshReleaseChannel': 'beta', 'LSMinimumSystemVersion': '26.4'}))
             (resources / 'Workspace.plist').write_bytes(plistlib.dumps({'Path': 'old workspace'}))
             (resources / 'DirectLaunch.plist').write_bytes(plistlib.dumps({'profile': 'old profile'}))
             destination = root / 'Minecraft.app'
@@ -158,6 +192,8 @@ class ShortcutTests(unittest.TestCase):
             info = plistlib.loads((destination / 'Contents/Info.plist').read_bytes())
             self.assertEqual(info['CFBundleIconFile'], 'BedrockOnMacOS.icns')
             self.assertEqual(info['CFBundleIconName'], 'blockintosh')
+            self.assertEqual(info['BlockintoshReleaseChannel'], 'beta')
+            self.assertEqual(info['LSMinimumSystemVersion'], '26.4')
             self.assertEqual(plistlib.loads((destination / 'Contents/Resources/Workspace.plist').read_bytes())['Path'], str(root / 'workspace'))
             self.assertEqual(plistlib.loads((destination / 'Contents/Resources/DirectLaunch.plist').read_bytes())['profile'], 'default')
 

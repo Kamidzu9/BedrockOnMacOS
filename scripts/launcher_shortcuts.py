@@ -23,6 +23,7 @@ def create_shortcut(template, destination, workspace, profile, engine, game, met
         resources = template / 'Contents/Resources'
         if resources.is_dir():
             shutil.copytree(resources, contents / 'Resources', dirs_exist_ok=True,
+                            symlinks=True,
                             ignore=shutil.ignore_patterns('Workspace.plist', 'DirectLaunch.plist'))
         shutil.copy2(binary, contents / 'MacOS/BedrockOnMacOS')
         helper = template / 'Contents/MacOS/BedrockCredentials'
@@ -32,13 +33,17 @@ def create_shortcut(template, destination, workspace, profile, engine, game, met
         info = {'CFBundleIdentifier': 'dev.bedrockonmacos.play.' + uuid.uuid4().hex,
                 'CFBundleName': destination.stem, 'CFBundleDisplayName': destination.stem,
                 'CFBundleExecutable': 'BedrockOnMacOS', 'CFBundlePackageType': 'APPL',
-                'CFBundleShortVersionString': '0.3.0', 'CFBundleVersion': '3',
+                'CFBundleShortVersionString': '0.6.0', 'CFBundleVersion': '8',
                 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
         if (contents / 'Resources/BedrockOnMacOS.icns').is_file():
             info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
         template_info = template / 'Contents/Info.plist'
         if template_info.is_file() and (contents / 'Resources/Assets.car').is_file():
-            icon_name = plistlib.loads(template_info.read_bytes()).get('CFBundleIconName')
+            template_metadata = plistlib.loads(template_info.read_bytes())
+            for key in ('CFBundleShortVersionString', 'CFBundleVersion', 'BlockintoshReleaseChannel', 'LSMinimumSystemVersion'):
+                if key in template_metadata:
+                    info[key] = template_metadata[key]
+            icon_name = template_metadata.get('CFBundleIconName')
             if icon_name:
                 info['CFBundleIconName'] = icon_name
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))

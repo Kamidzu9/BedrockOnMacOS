@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 from launcher_profiles import DATA, ROOT, atomic_json, find_profile
+from launcher_paths import engine_root
 from offline_registry import reg_delete, reg_dword, reg_sz, update_prefix_registry
 import xbox_preauth as preauth
 from threading_runtime import verify_delegate
@@ -243,7 +244,7 @@ def stop_prefix(prefix, engine):
     prefix = Path(prefix).resolve()
     if not (prefix / 'system.reg').is_file():
         return False
-    server = Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine/containers/wine_installations' / ENGINE_IDS[engine] / 'bin/wineserver'
+    server = engine_root(engine) / 'bin/wineserver'
     if not server.is_file():
         raise RuntimeError('The selected runtime cannot stop its prefix for a safe credential update.')
     env = dict(os.environ, WINEPREFIX=str(prefix), WINEDEBUG='-all')

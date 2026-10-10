@@ -1,17 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600" viewBox="0 0 1600 1600" shape-rendering="crispEdges">
-  <!-- Extracted directly from pixel.ase, zero-based frame 3, Layer 1.
-       Original 16 x 16 pixel geometry; white navigation mark with transparent background. -->
-  <g fill="#FFFFFF">
-    <rect x="900" y="300" width="100" height="100"/>
-    <rect x="800" y="400" width="100" height="100"/>
-    <rect x="500" y="500" width="200" height="100"/>
-    <rect x="900" y="500" width="200" height="100"/>
-    <rect x="400" y="600" width="800" height="100"/>
-    <rect x="400" y="700" width="700" height="100"/>
-    <rect x="400" y="800" width="700" height="100"/>
-    <rect x="400" y="900" width="800" height="100"/>
-    <rect x="500" y="1000" width="600" height="100"/>
-    <rect x="600" y="1100" width="100" height="100"/>
-    <rect x="900" y="1100" width="100" height="100"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600" viewBox="0 0 1600 1600">
+  <!-- ALT artwork from bedrock_icon_new.svg. Cubes united into exterior outlines
+       to remove internal seams; white navigation mark on a transparent background. -->
+  <path fill="#FFFFFF" d="M400 600 L500 600 L500 500 L700 500 L700 600 L900 600 L900 500 L1100 500 L1100 600 L1200 600 L1200 700 L1100 700 L1100 1000 L1200 1000 L1200 1100 L1100 1100 L1100 1200 L1000 1200 L1000 1300 L900 1300 L900 1200 L700 1200 L700 1300 L600 1300 L600 1200 L500 1200 L500 1100 L400 1100 Z M800 400 L900 400 L900 500 L800 500 Z M900 300 L1000 300 L1000 400 L900 400 Z"/>
 </svg>

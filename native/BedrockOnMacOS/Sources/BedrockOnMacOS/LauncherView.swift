@@ -53,6 +53,9 @@ struct LauncherView: View {
         .focusedSceneValue(\.launcherNavigation, navigate)
         .onAppear { if model.directLaunch { page = .activity } }
         .task { await model.refresh(); await model.refreshAccountPictures() }
+        .task(id: model.workspace + ":" + model.selectedProfileID + ":" + (model.effectiveAccountID ?? "offline") + ":" + (model.selectedBuild?.edition ?? "release") + ":" + model.engine) {
+            await model.watchNotifications()
+        }
         .task(id: model.selectedPath) {
             let build = model.selectedPath
             guard !build.isEmpty else { panoramaPath = nil; return }
@@ -96,7 +99,7 @@ struct LauncherView: View {
         VStack(spacing: 0) {
             Button { navigate(.play) } label: {
                 BedrockMark().frame(width: 34, height: 34)
-            }.buttonStyle(.plain).help("Bedrock on macOS · Home").accessibilityLabel("Home")
+            }.buttonStyle(.plain).help("Blockintosh · Home").accessibilityLabel("Home")
                 .padding(.top, 52)
             Spacer(minLength: 40)
             VStack(spacing: 10) {
@@ -106,8 +109,6 @@ struct LauncherView: View {
                 }.padding(6).background(.black, in: Capsule())
             }
             Spacer(minLength: 80)
-            Text("B / M").font(.system(size: 8, weight: .black)).tracking(2)
-                .foregroundStyle(.white.opacity(0.35)).padding(.bottom, 26)
         }
         .frame(width: 100)
         .frame(maxHeight: .infinity)
@@ -133,10 +134,8 @@ struct LauncherView: View {
 
     private var accountRail: some View {
         VStack(spacing: 0) {
-            Button { navigate(.accounts) } label: {
-                PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath, skin: model.showingSkin, size: 44, online: model.xbox.linked)
-            }.buttonStyle(RailButtonStyle()).help("Account: " + model.effectiveAccountName)
-                .accessibilityLabel("Manage accounts").padding(.top, 38)
+            AccountNotificationButton(inbox: model.notificationInbox) { navigate(.accounts) }
+                .padding(.top, 38)
             Spacer(minLength: 60)
             VStack(spacing: 5) {
                 ForEach(model.profiles.prefix(5)) { profile in
@@ -152,8 +151,9 @@ struct LauncherView: View {
                 }.buttonStyle(RailButtonStyle()).help("Manage profiles").accessibilityLabel("Manage profiles")
             }.padding(6).background(.black, in: Capsule())
             Spacer(minLength: 60)
-            Text("PREVIEW").font(.system(size: 6, weight: .bold)).tracking(1)
+            Text(LauncherRelease.label).font(.system(size: 8, weight: .medium, design: .monospaced))
                 .foregroundStyle(LauncherTheme.muted).padding(.bottom, 26)
+                .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6)
         }.frame(width: 100).frame(maxHeight: .infinity)
             .background(.black.opacity(0.08))
             .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.075)).frame(width: 1) }

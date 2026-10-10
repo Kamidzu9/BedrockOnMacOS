@@ -32,7 +32,7 @@ for name in (("BedrockOnLinux", "xodus", "WineGDK") if args.gdk else ("BedrockOn
         git(target, "checkout", "--detach", spec["commit"])
     if name == "WineGDK":
         git(target, "sparse-checkout", "set", "include", "dlls/xgameruntime",
-            "dlls/combase", "dlls/ntdll/unix", "dlls/twinapi.appcore", "dlls/wintypes", "dlls/windows.ui.core.textinput", "dlls/gameinput", "dlls/windows.web")
+            "dlls/combase", "dlls/ntdll/unix", "dlls/twinapi.appcore", "dlls/wintypes", "dlls/windows.ui.core.textinput", "dlls/gameinput", "dlls/windows.web", "dlls/windows.storage")
 
 target = ROOT / "upstream/xodus"
 patches = ROOT / "upstream/BedrockOnLinux/third_party/xodus/patches"

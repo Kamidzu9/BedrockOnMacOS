@@ -34,7 +34,7 @@ struct BedrockDashboard: View {
                         DashboardSection(title: "NEWS") {
                             DashboardNews(open: { selectedNews = $0 }).frame(height: 248)
                         }.frame(width: newsWidth)
-                        DashboardSection(title: "CURRENT SESSION") {
+                        DashboardSection(title: "SOCIAL") {
                             session.frame(height: 286)
                         }.frame(maxWidth: .infinity)
                     }.padding(.top, 40).launcherEntrance(delay: 0.07)
@@ -49,12 +49,6 @@ struct BedrockDashboard: View {
                             recentActivity.frame(height: 164)
                         }.frame(maxWidth: .infinity)
                     }.padding(.top, 20).launcherEntrance(delay: 0.12)
-                    HStack {
-                        Text("BEDROCK ON MACOS").tracking(1.8)
-                        Spacer()
-                        Button("DEVELOPMENT PREVIEW · 0.5.0") { navigate(.settings) }.buttonStyle(.plain)
-                    }.font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted.opacity(0.65))
-                        .padding(.top, 23)
                 }.padding(.horizontal, 40).padding(.bottom, 24)
             }.scrollIndicators(.hidden)
         }
@@ -88,7 +82,7 @@ struct BedrockDashboard: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Bedrock on macOS").font(.system(size: 42, weight: .bold)).tracking(-0.9)
+            Text("Blockintosh").font(.system(size: 42, weight: .bold)).tracking(-0.9)
                 .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
             HStack(spacing: 18) {
                 Button(action: model.play) {
@@ -145,6 +139,7 @@ struct BedrockDashboard: View {
                                     .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 11))
                                     .accessibilityElement(children: .combine)
                                     .accessibilityLabel(friend.name + ". " + friend.presence + (!friend.isOnline ? ". Offline" : friend.away ? ". Away" : ". Online"))
+                                    .help(friend.isOnline && friend.bedrock ? "Join from Minecraft’s Friends tab. Joining from Blockintosh is not available with this runtime." : friend.presence)
                             }
                         }.padding(.vertical, 2)
                     }.scrollIndicators(.never)

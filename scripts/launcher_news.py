@@ -2,6 +2,7 @@
 from html.parser import HTMLParser
 import json
 from pathlib import Path
+from launcher_paths import ARTIFACTS
 import re
 import time
 import urllib.request
@@ -90,7 +91,7 @@ def minecraft_article(edition):
 def latest(edition='release', force=False, cache_dir=None):
     if edition not in SECTIONS:
         raise RuntimeError('Invalid news edition.')
-    cache = (Path(cache_dir) if cache_dir else ROOT / 'artifacts/launcher/news') / f'{edition}.json'
+    cache = (Path(cache_dir) if cache_dir else ARTIFACTS / 'launcher/news') / f'{edition}.json'
     saved = None
     try:
         saved = json.loads(cache.read_text())

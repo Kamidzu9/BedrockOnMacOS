@@ -80,6 +80,7 @@ struct BackendStatus: Codable {
     let running: Bool
     let gameSession: GameSessionStatus
     let graphics: VideoSettings
+    let graphicsByEdition: [String: VideoSettings]
     let graphicsBackend: String
     let graphicsBackends: [GraphicsBackend]
     let previewRuntimeCompatibility: Bool
@@ -148,6 +149,7 @@ struct StoreLaunchPrompt {
 
 @MainActor
 final class LauncherModel: ObservableObject {
+    let notificationInbox = NotificationInbox()
     private let preview: Bool
     @Published var workspace: String
     @Published private(set) var previewRuntimeCompatibility = false
@@ -162,7 +164,8 @@ final class LauncherModel: ObservableObject {
     private var friendsUpdated = Date.distantPast
     @Published var installed: [InstalledBuild] = []
     @Published var catalogue: [CatalogueBuild] = []
-    @Published var selectedPath = ""
+    @Published var selectedPath = "" { didSet { loadSelectedVideoSettings() } }
+    private var graphicsByEdition: [String: VideoSettings] = [:]
     @Published var profiles: [GameProfile] = []
     @Published var removedProfiles: [RemovedProfile] = []
     @Published var worlds: [SavedWorld] = []
@@ -179,7 +182,13 @@ final class LauncherModel: ObservableObject {
         return accounts.first { $0.id == effectiveAccountID }?.avatarPath
     }
     var showingSkin: Bool { skinPath != nil && playerImagePath == skinPath }
-    @Published var selectedProfileID: String { didSet { if !preview { UserDefaults.standard.set(selectedProfileID, forKey: "profile") } } }
+    @Published var selectedProfileID: String {
+        didSet {
+            graphicsByEdition = [:]
+            videoAvailable = false
+            if !preview { UserDefaults.standard.set(selectedProfileID, forKey: "profile") }
+        }
+    }
     @Published var xbox = XboxAccount(linked: false, gamertag: nil, prepared: false)
     @Published var accounts: [SavedXboxAccount] = []
     @Published var globalAccountID = "offline"
@@ -257,7 +266,8 @@ final class LauncherModel: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: "workspace")
         let bundled = Bundle.main.url(forResource: "Workspace", withExtension: "plist")
             .flatMap { NSDictionary(contentsOf: $0) }?["Path"] as? String
-        workspace = ProcessInfo.processInfo.environment["BOM_ROOT"] ?? saved ?? bundled ?? FileManager.default.currentDirectoryPath
+        workspace = LauncherRelease.isPackaged ? LauncherRelease.backend!.path :
+            ProcessInfo.processInfo.environment["BOM_ROOT"] ?? saved ?? bundled ?? FileManager.default.currentDirectoryPath
         let direct = Bundle.main.url(forResource: "DirectLaunch", withExtension: "plist")
             .flatMap { NSDictionary(contentsOf: $0) as? [String: Any] }
         directConfiguration = direct
@@ -277,6 +287,13 @@ final class LauncherModel: ObservableObject {
     }
 
     private func python() throws -> String {
+        if LauncherRelease.isPackaged {
+            let path = workspace + "/python/Python.framework/Versions/Current/bin/python3"
+            guard FileManager.default.isExecutableFile(atPath: path) else {
+                throw NSError(domain: "Launcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "The bundled Python runtime is missing. Reinstall Blockintosh."])
+            }
+            return path
+        }
         for path in [workspace + "/artifacts/launcher-python/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] {
             if FileManager.default.isExecutableFile(atPath: path) { return path }
         }
@@ -285,7 +302,7 @@ final class LauncherModel: ObservableObject {
 
     private func command(_ arguments: [String]) throws -> Process {
         guard FileManager.default.fileExists(atPath: workspace + "/scripts/launcher_service.py") else {
-            throw NSError(domain: "Launcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Choose the BedrockOnMacOS source folder in Settings."])
+            throw NSError(domain: "Launcher", code: 2, userInfo: [NSLocalizedDescriptionKey: LauncherRelease.isPackaged ? "The bundled launcher backend is missing. Reinstall Blockintosh." : "Choose the BedrockOnMacOS source folder in Settings."])
         }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: try python())
@@ -294,6 +311,15 @@ final class LauncherModel: ObservableObject {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["BOM_CREDENTIAL_HELPER"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/BedrockCredentials").path
+        if LauncherRelease.isPackaged {
+            env["PATH"] = workspace + "/python/Python.framework/Versions/Current/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            env["PYTHONHOME"] = workspace + "/python/Python.framework/Versions/Current"
+            env["PYTHONNOUSERSITE"] = "1"
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            env["SSL_CERT_FILE"] = workspace + "/python/cert.pem"
+            env.removeValue(forKey: "PYTHONPATH")
+            env.removeValue(forKey: "VIRTUAL_ENV")
+        }
         task.environment = env
         return task
     }
@@ -320,7 +346,7 @@ final class LauncherModel: ObservableObject {
         statusLoading = true
         defer { statusLoading = false }
         guard supportedRuntime else {
-            status = "Choose GameHub x64 in Settings"
+            status = "Choose Bundled Wine in Settings"
             return
         }
         let requestedProfile = selectedProfileID
@@ -352,14 +378,13 @@ final class LauncherModel: ObservableObject {
             installed = result.installed
             running = result.running
             updateGameSession(result.gameSession)
-            videoAvailable = result.graphics.available
-            vsync = result.graphics.vsync ?? true
-            fps = result.graphics.fps ?? 0
+            graphicsByEdition = result.graphicsByEdition
             graphicsBackend = result.graphicsBackend
             graphicsBackends = result.graphicsBackends
             previewRuntimeCompatibility = result.previewRuntimeCompatibility
             xboxPresence = result.xboxPresence
             if !installed.contains(where: { $0.path == selectedPath }) && !directLaunch { selectedPath = installed.first?.path ?? "" }
+            loadSelectedVideoSettings()
             status = running ? "Minecraft is running" : installed.isEmpty ? "Install Minecraft to begin" : "Ready to play"
             if directLaunch && !attemptedDirectLaunch {
                 attemptedDirectLaunch = true
@@ -390,6 +415,13 @@ final class LauncherModel: ObservableObject {
         } catch {
             // Retain the last snapshot across a transient read failure during play.
         }
+    }
+
+    private func loadSelectedVideoSettings() {
+        let settings = graphicsByEdition[selectedBuild?.edition ?? "release"]
+        videoAvailable = settings?.available ?? false
+        vsync = settings?.vsync ?? true
+        fps = settings?.fps ?? 0
     }
 
     private func updateGameSession(_ next: GameSessionStatus) {
@@ -457,6 +489,24 @@ final class LauncherModel: ObservableObject {
             richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
             friendsMessage = "Xbox friends could not be loaded. Retrying automatically."
             friendsUpdated = Date()
+        }
+    }
+
+    func watchNotifications() async {
+        let account = effectiveAccountID
+        notificationInbox.selectAccount(account, workspace: workspace)
+        guard !preview, let account else { return }
+        guard supportedRuntime else {
+            notificationInbox.unavailable("Select Bundled Wine in Settings to receive notifications.")
+            return
+        }
+        do {
+            let worker = try command(["social-watch", "--account", account, "--edition", selectedBuild?.edition ?? "release"])
+            await notificationInbox.watch(worker, account: account) { [weak self] in
+                Task { await self?.refreshFriends(force: true) }
+            }
+        } catch {
+            notificationInbox.unavailable("Xbox notifications could not start. Check the launcher setup.")
         }
     }
 
@@ -649,7 +699,7 @@ final class LauncherModel: ObservableObject {
     }
     func applyVideo(vsync: Bool, fps: Int) {
         guard canOperate else { return }
-        run(["graphics", "--vsync", vsync ? "on" : "off", "--fps", String(fps)], label: "Saving video settings")
+        run(["graphics", "--edition", selectedBuild?.edition ?? "release", "--vsync", vsync ? "on" : "off", "--fps", String(fps)], label: "Saving video settings")
     }
     func chooseWorkspace() {
         guard canOperate else { return }
@@ -789,6 +839,10 @@ final class LauncherModel: ObservableObject {
         panel.allowedContentTypes = ["mcworld", "mcpack", "mcaddon", "mctemplate", "mcskin", "zip"].compactMap { UTType(filenameExtension: $0) }
         panel.message = "Import into " + (selectedProfile?.name ?? "Default") + " · " + (selectedBuild?.edition == "preview" ? "Preview" : "Release") + ". Pack types are detected from their contents."
         if panel.runModal() == .OK { importFiles(panel.urls) }
+    }
+    func removePack(_ pack: InstalledPack) {
+        guard canOperate else { return }
+        run(["remove-pack", "--pack", pack.id, "--edition", pack.edition], label: "Removing " + pack.name)
     }
     func importFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }

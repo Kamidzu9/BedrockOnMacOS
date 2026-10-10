@@ -3,11 +3,11 @@ import json
 from pathlib import Path
 
 import launcher_profiles as profiles
+from launcher_paths import RUNTIME_ROOT
 
 BACKENDS = ('d3dmetal', 'dxvk')
 ENABLED_BACKENDS = ('d3dmetal',)
 DEFAULT = 'd3dmetal'
-RUNTIME_ROOT = Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine'
 
 
 def experimental_d3d12_plan(directory):

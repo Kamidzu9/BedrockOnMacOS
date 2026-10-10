@@ -1,0 +1,273 @@
+import AppKit
+import SwiftUI
+
+struct LauncherNotification: Codable, Identifiable {
+    let id: String
+    let kind: String
+    let title: String
+    let message: String
+    let createdAt: Double
+    let expiresAt: Double?
+    let count: Int?
+    var read = false
+
+    var expired: Bool { expiresAt.map { $0 <= Date().timeIntervalSince1970 } ?? false }
+    var symbol: String { kind == "gameInvite" ? "gamecontroller" : "person.badge.plus" }
+}
+
+extension LauncherNotification {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        kind = try values.decode(String.self, forKey: .kind)
+        title = try values.decode(String.self, forKey: .title)
+        message = try values.decode(String.self, forKey: .message)
+        createdAt = try values.decode(Double.self, forKey: .createdAt)
+        expiresAt = try values.decodeIfPresent(Double.self, forKey: .expiresAt)
+        count = try values.decodeIfPresent(Int.self, forKey: .count)
+        read = try values.decodeIfPresent(Bool.self, forKey: .read) ?? false
+    }
+}
+
+private struct SocialEvent: Decodable {
+    let accountID: String
+    let type: String
+    let state: String?
+    let message: String?
+    let notification: LauncherNotification?
+}
+
+// Separate from launcher operations so notifications continue during gameplay,
+// downloads and navigation. Credentials stay inside the Python worker.
+@MainActor
+final class NotificationInbox: ObservableObject {
+    @Published private(set) var items: [LauncherNotification] = []
+    @Published private(set) var state = "offline"
+    @Published private(set) var message = "Select a signed-in Xbox account to receive notifications."
+    private var storageKey: String?
+    private var generation = UUID()
+    private var dismissedInvites: [String] = []
+    private var friendRequestCount: Int?
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    var unreadCount: Int { items.filter { !$0.read && !$0.expired }.count }
+
+    private func save() {
+        guard let storageKey, let data = try? JSONEncoder().encode(items) else { return }
+        defaults.set(data, forKey: storageKey)
+        defaults.set(dismissedInvites, forKey: storageKey + ":dismissed")
+        defaults.set(friendRequestCount, forKey: storageKey + ":requestCount")
+    }
+
+    func selectAccount(_ account: String?, workspace: String) {
+        generation = UUID()
+        storageKey = account.map { "notificationInbox:" + workspace + ":" + $0 }
+        items = storageKey.flatMap { defaults.data(forKey: $0) }
+            .flatMap { try? JSONDecoder().decode([LauncherNotification].self, from: $0) } ?? []
+        items = Array(items.prefix(100))
+        dismissedInvites = storageKey.flatMap { defaults.stringArray(forKey: $0 + ":dismissed") } ?? []
+        friendRequestCount = storageKey.flatMap { defaults.object(forKey: $0 + ":requestCount") as? Int }
+        state = account == nil ? "offline" : "connecting"
+        message = account == nil ? "Select a signed-in Xbox account to receive notifications." : "Connecting to Xbox notifications…"
+    }
+
+    func markRead(_ id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].read = true
+        save()
+    }
+
+    func markAllRead() {
+        for index in items.indices { items[index].read = true }
+        save()
+    }
+
+    func dismiss(_ id: String) {
+        if items.contains(where: { $0.id == id && $0.kind == "gameInvite" }) {
+            dismissedInvites = Array((dismissedInvites + [id]).suffix(256))
+        }
+        items.removeAll { $0.id == id }
+        save()
+    }
+
+    func unavailable(_ text: String) { state = "unavailable"; message = text }
+
+    private func receive(_ event: SocialEvent) {
+        if event.type == "status" {
+            state = event.state ?? "unavailable"
+            message = event.message ?? "Xbox notifications are unavailable."
+        }
+        guard event.type == "notification", var item = event.notification else { return }
+        if item.kind == "friendRequest" {
+            guard item.count != friendRequestCount else { return }
+            friendRequestCount = item.count
+            if item.count == 0 { dismiss(item.id); return }
+        }
+        guard !dismissedInvites.contains(item.id) else { return }
+        if let existing = items.first(where: { $0.id == item.id }) {
+            guard item.kind == "friendRequest", item.count != existing.count else { return }
+            item.read = (item.count ?? 0) > (existing.count ?? 0) ? false : existing.read
+            items.removeAll { $0.id == item.id }
+        }
+        guard !item.expired else { return }
+        items.insert(item, at: 0)
+        items = Array(items.prefix(100))
+        save()
+    }
+
+    func watch(_ process: Process, account: String, friendsChanged: @escaping @MainActor () -> Void) async {
+        let session = generation
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        // Backend errors may contain service details; they never enter Activity.
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() }
+        catch { unavailable("Xbox notifications could not start. Check the launcher setup."); return }
+        await withTaskCancellationHandler {
+            if Task.isCancelled, process.isRunning { process.terminate() }
+            await Task.detached(priority: .utility) {
+                var buffer = Data()
+                while true {
+                    let chunk = pipe.fileHandleForReading.availableData
+                    if chunk.isEmpty { break }
+                    buffer.append(chunk)
+                    while let newline = buffer.firstIndex(of: 10) {
+                        let line = Data(buffer[..<newline])
+                        buffer.removeSubrange(...newline)
+                        guard line.count <= 65536, let event = try? JSONDecoder().decode(SocialEvent.self, from: line),
+                              event.accountID == account else { continue }
+                        await MainActor.run {
+                            guard self.generation == session else { return }
+                            self.receive(event)
+                            if event.type == "friendsChanged" { friendsChanged() }
+                        }
+                    }
+                    if buffer.count > 65536 { buffer.removeAll() }
+                }
+                process.waitUntilExit()
+            }.value
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+        if generation == session, !Task.isCancelled, state != "unavailable" {
+            unavailable("Xbox notifications disconnected. Restart Blockintosh to reconnect.")
+        }
+    }
+}
+
+struct AccountNotificationButton: View {
+    @EnvironmentObject private var model: LauncherModel
+    @ObservedObject var inbox: NotificationInbox
+    let manageAccounts: () -> Void
+    @State private var showingInbox = false
+
+    var body: some View {
+        Button { showingInbox.toggle() } label: {
+            PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath,
+                           skin: model.showingSkin, size: 44)
+                .overlay(alignment: .bottomTrailing) {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        if inbox.unreadCount > 0 {
+                            Text(inbox.unreadCount > 99 ? "99+" : String(inbox.unreadCount))
+                                .font(.system(size: 8, weight: .heavy)).monospacedDigit()
+                                .foregroundStyle(.black).padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+                                .background(LauncherTheme.mint, in: Capsule())
+                                .overlay(Capsule().stroke(.black, lineWidth: 2))
+                                .offset(x: 1, y: 1)
+                        }
+                    }.allowsHitTesting(false)
+                }
+        }.buttonStyle(RailButtonStyle())
+            .help("Account & notifications · " + model.effectiveAccountName)
+            .accessibilityLabel("Account & notifications, \(inbox.unreadCount) unread")
+            .popover(isPresented: $showingInbox, arrowEdge: .leading) {
+                NotificationPopover(inbox: inbox, accountName: model.effectiveAccountName) {
+                    showingInbox = false
+                    manageAccounts()
+                }.environmentObject(model)
+            }
+    }
+}
+
+private struct NotificationPopover: View {
+    @EnvironmentObject private var model: LauncherModel
+    @ObservedObject var inbox: NotificationInbox
+    let accountName: String
+    let manageAccounts: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("NOTIFICATIONS").font(.system(size: 12, weight: .heavy)).tracking(1)
+                    Text(accountName).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
+                }
+                Spacer()
+                if inbox.unreadCount > 0 {
+                    Button("Mark all read", action: inbox.markAllRead).font(.system(size: 10, weight: .semibold))
+                        .buttonStyle(.plain).foregroundStyle(LauncherTheme.mint)
+                }
+            }
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                if inbox.items.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "bell").font(.system(size: 25, weight: .light)).foregroundStyle(LauncherTheme.mint)
+                        Text(inbox.state == "offline" ? "Sign in to stay connected" : "No notifications yet")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("Game invites and friend request updates will appear here.")
+                            .font(.system(size: 11)).foregroundStyle(LauncherTheme.muted).multilineTextAlignment(.center)
+                    }.padding(.vertical, 30).frame(maxWidth: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            ForEach(inbox.items) { item in notificationRow(item) }
+                        }
+                    }.scrollIndicators(.hidden).frame(maxHeight: 300)
+                }
+            }
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: inbox.state == "connected" ? "bolt.horizontal.circle" : "info.circle")
+                    .foregroundStyle(inbox.state == "connected" ? LauncherTheme.mint : LauncherTheme.muted)
+                Text(inbox.message).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Live updates while Blockintosh is open. Join games from Minecraft’s Friends tab; review friend requests in the Xbox app.")
+                .font(.system(size: 9)).foregroundStyle(LauncherTheme.muted).fixedSize(horizontal: false, vertical: true)
+            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            Button(action: manageAccounts) {
+                Label("Manage accounts", systemImage: "person.crop.circle").frame(maxWidth: .infinity)
+            }
+        }.padding(20).frame(width: 360)
+            .background(Color.black).preferredColorScheme(.dark).tint(LauncherTheme.mint)
+    }
+
+    private func notificationRow(_ item: LauncherNotification) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: item.symbol).font(.system(size: 15)).foregroundStyle(LauncherTheme.mint)
+                .frame(width: 28, height: 28).background(LauncherTheme.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(item.title).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    if !item.read && !item.expired { Circle().fill(LauncherTheme.mint).frame(width: 5, height: 5) }
+                }
+                Text(item.message).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text(item.expired ? "Invite expired" : Date(timeIntervalSince1970: item.createdAt).formatted(date: .abbreviated, time: .shortened))
+                        .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
+                    Spacer()
+                    if !item.read {
+                        Button("Mark read") { inbox.markRead(item.id) }.font(.system(size: 9, weight: .semibold))
+                            .buttonStyle(.plain).foregroundStyle(LauncherTheme.mint)
+                    }
+                }
+            }
+            Button { inbox.dismiss(item.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 9)).foregroundStyle(LauncherTheme.muted).padding(3)
+            }.buttonStyle(.plain).help("Dismiss notification").accessibilityLabel("Dismiss " + item.title)
+        }.padding(12).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+            .opacity(item.expired ? 0.6 : 1)
+    }
+}

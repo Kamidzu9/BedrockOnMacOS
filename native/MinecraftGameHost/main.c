@@ -7,6 +7,25 @@
 #include <unistd.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <string.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+
+static char runtime_path[PATH_MAX];
+
+static int resolve_runtime(void)
+{
+    if (BOM_NTDLL_PATH[0] == '/') {
+        return realpath(BOM_NTDLL_PATH, runtime_path) != NULL;
+    }
+    char executable[PATH_MAX], resolved[PATH_MAX], combined[PATH_MAX];
+    uint32_t size = sizeof(executable);
+    if (_NSGetExecutablePath(executable, &size) || !realpath(executable, resolved)) return 0;
+    char *slash = strrchr(resolved, '/');
+    if (!slash) return 0;
+    *slash = '\0';
+    if (snprintf(combined, sizeof(combined), "%s/%s", resolved, BOM_NTDLL_PATH) >= (int)sizeof(combined)) return 0;
+    return realpath(combined, runtime_path) != NULL;
+}
 
 /* Match the installed x64 Wine loader's reserved address ranges before dyld
  * loads frameworks. ntdll reads this exported list during virtual_init. */
@@ -22,7 +41,7 @@ __attribute__((visibility("default"))) const struct reservation *wine_main_prelo
 
 static int runtime_matches(void)
 {
-    FILE *file = fopen(BOM_NTDLL_PATH, "rb");
+    FILE *file = fopen(runtime_path, "rb");
     if (!file) return 0;
     CC_SHA256_CTX context;
     unsigned char buffer[65536], digest[CC_SHA256_DIGEST_LENGTH];
@@ -40,7 +59,7 @@ static int runtime_matches(void)
 
 int main(int argc, char **argv)
 {
-    if (!runtime_matches()) {
+    if (!resolve_runtime() || !runtime_matches()) {
         fputs("Minecraft Game Mode host: Wine runtime changed or is missing. Rebuild the game host.\n", stderr);
         return 1;
     }
@@ -62,7 +81,7 @@ int main(int argc, char **argv)
     /* This process is already the x64 loader, so Wine must not replace it with
      * the unbundled command-line loader during its command-line bootstrap. */
     setenv("WINELOADERNOEXEC", "1", 1);
-    void *runtime = dlopen(BOM_NTDLL_PATH, RTLD_NOW | RTLD_LOCAL);
+    void *runtime = dlopen(runtime_path, RTLD_NOW | RTLD_LOCAL);
     void (*start)(int, char **) = runtime ? dlsym(runtime, "__wine_main") : NULL;
     if (!start) {
         fputs("Minecraft Game Mode host: Wine entry point could not be loaded.\n", stderr);

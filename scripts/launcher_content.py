@@ -208,6 +208,39 @@ def regular_tree(folder):
             yield Path(root) / name
 
 
+def remove_pack(prefix, identifier, edition):
+    """Uninstall exactly one listed pack, retaining its files for recovery."""
+    prefix = Path(prefix).resolve()
+    match = next((pack for pack in installed_packs(prefix)
+                  if pack['id'] == identifier and pack['edition'] == edition), None)
+    if match is None:
+        raise RuntimeError('The selected pack is no longer installed in this profile and edition.')
+    folder = Path(match['path'])
+    # Enumeration alone is insufficient when a parent folder is a junction.
+    for path in (folder, *folder.parents):
+        if path == prefix:
+            break
+        if path.is_symlink() or not path.is_relative_to(prefix):
+            raise RuntimeError('Installed pack paths must not contain symbolic links.')
+    list(regular_tree(folder))
+    removed = prefix / '.removed-packs'
+    if removed.is_symlink():
+        raise RuntimeError('The removed-pack folder must not be a symbolic link.')
+    removed.mkdir(exist_ok=True)
+    destination = removed / str(uuid.uuid4())
+    destination.mkdir()
+    try:
+        (destination / 'removal.json').write_text(json.dumps({
+            'name': match['name'], 'originalPath': str(folder.relative_to(prefix)),
+            'edition': edition, 'removedAt': datetime.now().isoformat()}, indent=2) + '\n')
+        folder.rename(destination / folder.name)
+    except Exception:
+        (destination / 'removal.json').unlink(missing_ok=True)
+        destination.rmdir()
+        raise
+    return str(destination)
+
+
 def export_world(prefix, identifier, destination):
     folder = world_folder(prefix, identifier)
     destination = Path(destination).expanduser().absolute()

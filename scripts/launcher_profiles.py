@@ -4,9 +4,9 @@ import os
 from pathlib import Path
 import re
 import uuid
+from launcher_paths import DATA, default_prefix
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
 ENGINES = {'gamehub-x64': 'minecraft-probe-prefix', 'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
 # Legacy folders remain part of archive/recovery and credential cleanup. They
 # are storage identifiers, not selectable launcher runtimes.
@@ -33,7 +33,7 @@ def profile_name(name):
 
 def profile_record(identifier, name):
     if identifier == 'default':
-        prefixes = {engine: str(ROOT / 'artifacts' / folder) for engine, folder in ENGINES.items()}
+        prefixes = {engine: str(default_prefix(engine)) for engine in ENGINES}
     else:
         if str(uuid.UUID(identifier)) != identifier:
             raise RuntimeError('Invalid profile identifier.')

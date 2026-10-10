@@ -87,10 +87,10 @@ struct SettingsPage: View {
                 VStack(spacing: 22) {
                     LauncherPanel(title: "RUNTIME") {
                         VStack(spacing: 8) {
-                            engineRow("gamehub-x64", title: "GameHub x64", subtitle: "Wine 11 · Rosetta · Verified", symbol: "cpu")
+                            engineRow("gamehub-x64", title: "Bundled Wine", subtitle: "Wine 11 · Rosetta · Verified", symbol: "cpu")
                         }.disabled(!model.canOperate)
                         if !model.supportedRuntime {
-                            LauncherNote("Your saved runtime is no longer supported. Select GameHub x64 to use its separate data folder. Existing runtime files and saves are retained.")
+                            LauncherNote("Your saved runtime is no longer supported. Select Bundled Wine to use its separate data folder. Existing runtime files and saves are retained.")
                         }
                         Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
                         Text("GRAPHICS BACKEND").font(.system(size: 8, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
@@ -104,17 +104,15 @@ struct SettingsPage: View {
                             .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)
                         LauncherNote("If a newer Preview requests a newer Gaming Services revision, retry once for that launch. Experimental; a new GDK interface still requires a runtime update.")
                     }
-                    LauncherPanel(title: "WORKSPACE & CONTENT") {
-                        LauncherMetric(title: "Source folder", value: URL(fileURLWithPath: model.workspace).lastPathComponent, symbol: "folder")
-                            .help(model.workspace)
-                        HStack {
-                            Button("Choose folder", action: model.chooseWorkspace).disabled(!model.canOperate)
-                            Button("Open content") { if let path = model.contentPath { model.reveal(path) } }.disabled(model.contentPath == nil)
+                    LauncherPanel(title: "APP & CONTENT") {
+                        LauncherMetric(title: "Version", value: LauncherRelease.label, symbol: "app.badge")
+                        Button("Open content") { if let path = model.contentPath { model.reveal(path) } }.disabled(model.contentPath == nil)
+                        if LauncherRelease.isPackaged {
+                            LauncherNote("Wine and the launcher backend are included in the app. Downloads, profiles, worlds and backups are saved in Application Support.")
+                        } else {
+                            Button("Choose source folder", action: model.chooseWorkspace).disabled(!model.canOperate)
+                            LauncherNote(model.workspace).textSelection(.enabled)
                         }
-                        DisclosureGroup("Development details") {
-                            LauncherNote(model.workspace).textSelection(.enabled).padding(.top, 8)
-                            LauncherNote("This preview uses the source checkout and installed runtimes. Standalone backend packaging is in progress.").padding(.top, 8)
-                        }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                     }
                 }
             } aside: {
@@ -183,7 +181,7 @@ private struct VideoSettingsView: View {
             }.disabled(!model.videoAvailable)
             Button("APPLY FRAME PACING") { model.applyVideo(vsync: proposedVSync, fps: proposedFPS) }
                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate || !model.videoAvailable)
-            LauncherNote(model.videoAvailable ? "Frame pacing is experimental. Changes back up the game's saved options." : "Launch Minecraft once to create its video settings.")
+            LauncherNote(model.videoAvailable ? "Applies to the selected \(model.selectedBuild?.edition == "preview" ? "Preview" : "Release") build. Changes back up the game's saved options." : "Launch the selected Minecraft edition once to create its video settings.")
             DisclosureGroup("About frame pacing") {
                 LauncherNote("Close Minecraft before applying. Wine or macOS may still cap presentation; check the HUD after launching.").padding(.top, 8)
             }.foregroundStyle(LauncherTheme.muted).font(.system(size: 10))

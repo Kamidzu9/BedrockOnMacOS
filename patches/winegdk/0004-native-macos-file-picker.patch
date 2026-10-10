@@ -1,0 +1,155 @@
+--- a/dlls/windows.storage/pickers.c
++++ b/dlls/windows.storage/pickers.c
+@@ -9,6 +9,8 @@
+  */
+ 
+ #include "private.h"
++
++#include "macos_picker.h"
+ 
+ #define ASYNC_CLOSED ((AsyncStatus)4)
+ 
+@@ -1056,129 +1058,39 @@
+ 
+ static HRESULT show_file_dialog( struct file_picker_operation *operation, IPickFileResult **result )
+ {
+-    struct dialog_filters filters;
+-    IFileOpenDialog *dialog = NULL;
+-    IFileDialog *file_dialog = NULL;
+-    IShellItem *item = NULL;
+-    FILEOPENDIALOGOPTIONS options;
+-    const WCHAR *commit;
+-    WCHAR *path = NULL;
+-    UINT32 commit_length;
++    WCHAR *paths = NULL;
++    UINT32 count = 0;
+     HRESULT hr;
+-
+     *result = NULL;
+-    if (FAILED(hr = dialog_filters_create( operation->filter_count, operation->filters, &filters )))
+-        return hr;
+-    if (FAILED(hr = CoCreateInstance( &CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+-                                     &IID_IFileOpenDialog, (void **)&dialog ))) goto done;
+-    if (FAILED(hr = IFileOpenDialog_QueryInterface( dialog, &IID_IFileDialog, (void **)&file_dialog ))) goto done;
+-
+-    if (FAILED(hr = IFileDialog_SetFileTypes( file_dialog, filters.count, filters.specs ))) goto done;
+-    if (FAILED(hr = IFileDialog_SetFileTypeIndex( file_dialog, filters.count ))) goto done;
+-    if (FAILED(hr = IFileDialog_GetOptions( file_dialog, &options ))) goto done;
+-    if (FAILED(hr = IFileDialog_SetOptions( file_dialog, options | FOS_FORCEFILESYSTEM |
+-                                           FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST ))) goto done;
+-
+-    commit = WindowsGetStringRawBuffer( operation->commit_button_text, &commit_length );
+-    if (commit_length && FAILED(hr = IFileDialog_SetOkButtonLabel( file_dialog, commit ))) goto done;
+-    set_default_folder( file_dialog, operation->location );
+-
+-    hr = IFileDialog_Show( file_dialog, operation->hwnd );
+-    if (FAILED(hr))
+-    {
+-        /* WinAppSDK treats closing or rejecting the dialog as a successful null result. */
+-        hr = S_OK;
+-        goto done;
+-    }
+-    if (FAILED(hr = IFileOpenDialog_GetResult( dialog, &item ))) goto done;
+-    if (FAILED(hr = IShellItem_GetDisplayName( item, SIGDN_FILESYSPATH, &path ))) goto done;
+-    hr = pick_file_result_create( path, result );
+-
+-done:
+-    CoTaskMemFree( path );
+-    if (item) IShellItem_Release( item );
+-    if (file_dialog) IFileDialog_Release( file_dialog );
+-    if (dialog) IFileOpenDialog_Release( dialog );
+-    dialog_filters_destroy( &filters );
++    hr = macos_pick_files( FALSE, operation->filter_count, operation->filters,
++                          &operation->cs, &operation->cancel_requested, &paths, &count );
++    if (SUCCEEDED(hr) && count) hr = pick_file_result_create( paths, result );
++    free( paths );
+     return hr;
+ }
+ 
+ static HRESULT show_multi_file_dialog( struct multi_file_picker_operation *operation,
+                                        IVectorView_PickFileResult **result )
+ {
+-    struct dialog_filters filters;
+-    IFileOpenDialog *dialog = NULL;
+-    IFileDialog *file_dialog = NULL;
+-    IShellItemArray *item_array = NULL;
+-    IShellItem *item = NULL;
++    WCHAR *paths = NULL, *cursor;
+     IPickFileResult **items = NULL;
+-    FILEOPENDIALOGOPTIONS options;
+-    const WCHAR *commit;
+-    WCHAR *path = NULL;
+-    DWORD count = 0;
+-    UINT32 commit_length, created = 0, i;
++    UINT32 count = 0, created = 0, i;
+     HRESULT hr;
+-
+-    if (!result) return E_POINTER;
+     *result = NULL;
+-    if (FAILED(hr = dialog_filters_create( operation->filter_count, operation->filters, &filters )))
+-        return hr;
+-    if (FAILED(hr = CoCreateInstance( &CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+-                                     &IID_IFileOpenDialog, (void **)&dialog ))) goto done;
+-    if (FAILED(hr = IFileOpenDialog_QueryInterface( dialog, &IID_IFileDialog,
+-                                                   (void **)&file_dialog ))) goto done;
+-
+-    if (FAILED(hr = IFileDialog_SetFileTypes( file_dialog, filters.count, filters.specs ))) goto done;
+-    if (FAILED(hr = IFileDialog_SetFileTypeIndex( file_dialog, filters.count ))) goto done;
+-    if (FAILED(hr = IFileDialog_GetOptions( file_dialog, &options ))) goto done;
+-    if (FAILED(hr = IFileDialog_SetOptions( file_dialog, options | FOS_FORCEFILESYSTEM |
+-                                           FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST |
+-                                           FOS_ALLOWMULTISELECT ))) goto done;
+-
+-    commit = WindowsGetStringRawBuffer( operation->commit_button_text, &commit_length );
+-    if (commit_length && FAILED(hr = IFileDialog_SetOkButtonLabel( file_dialog, commit ))) goto done;
+-    set_default_folder( file_dialog, operation->location );
+-
+-    hr = IFileDialog_Show( file_dialog, operation->hwnd );
+-    if (hr == HRESULT_FROM_WIN32( ERROR_CANCELLED ))
+-    {
+-        hr = pick_file_result_vector_create( NULL, 0, result );
+-        goto done;
+-    }
++    hr = macos_pick_files( TRUE, operation->filter_count, operation->filters,
++                          &operation->cs, &operation->cancel_requested, &paths, &count );
+     if (FAILED(hr)) goto done;
+-    if (FAILED(hr = IFileOpenDialog_GetResults( dialog, &item_array ))) goto done;
+-    if (FAILED(hr = IShellItemArray_GetCount( item_array, &count ))) goto done;
+-    if (count && !(items = calloc( count, sizeof(*items) )))
+-    {
+-        hr = E_OUTOFMEMORY;
+-        goto done;
+-    }
+-
+-    for (i = 0; i < count; ++i)
+-    {
+-        if (FAILED(hr = IShellItemArray_GetItemAt( item_array, i, &item ))) goto done;
+-        if (FAILED(hr = IShellItem_GetDisplayName( item, SIGDN_FILESYSPATH, &path ))) goto done;
+-        if (FAILED(hr = pick_file_result_create( path, &items[created] ))) goto done;
+-        ++created;
+-        CoTaskMemFree( path );
+-        path = NULL;
+-        IShellItem_Release( item );
+-        item = NULL;
+-    }
++    if (count && !(items = calloc( count, sizeof(*items) ))) { hr = E_OUTOFMEMORY; goto done; }
++    for (cursor = paths; created < count; ++created, cursor += wcslen(cursor) + 1)
++        if (FAILED(hr = pick_file_result_create( cursor, &items[created] ))) goto done;
+     if (SUCCEEDED(hr = pick_file_result_vector_create( items, count, result ))) items = NULL;
+-
+ done:
+-    CoTaskMemFree( path );
+-    if (item) IShellItem_Release( item );
+     if (items)
+     {
+         for (i = 0; i < created; ++i) IPickFileResult_Release( items[i] );
+         free( items );
+     }
+-    if (item_array) IShellItemArray_Release( item_array );
+-    if (file_dialog) IFileDialog_Release( file_dialog );
+-    if (dialog) IFileOpenDialog_Release( dialog );
+-    dialog_filters_destroy( &filters );
++    free( paths );
+     return hr;
+ }
+ 

@@ -25,6 +25,14 @@ the selected Release/Preview edition. Existing import, duplicate detection,
 operation locking and author distribution restrictions remain enforced by the
 backend. Required file dependencies are identified but installed separately.
 
+Installed-pack details now include **Remove Pack**, with a profile/edition
+confirmation. The backend requires Minecraft to be closed and holds the
+launcher operation lock. Only an enumerated pack from the exact profile and
+edition can be removed; linked paths/content are rejected. Files move to the
+prefix’s `.removed-packs` recovery folder with the original location recorded.
+Worlds and other pack components are preserved, and successful removal returns
+to the refreshed Installed list. A multi-pack add-on is removed per component.
+
 `mods-detail --project ID` uses Prism's existing project and description proxy
 endpoints. Author HTML becomes native text with HTTP(S) setup links; scripts,
 styles and embedded frames are omitted. Description failures preserve metadata

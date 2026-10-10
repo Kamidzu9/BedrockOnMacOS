@@ -38,6 +38,19 @@ class GameHostTests(unittest.TestCase):
             host.executable(self.wine, self.bundle)
         verify.assert_not_called()
 
+    def test_relative_runtime_survives_moving_the_entire_app_payload(self):
+        import os
+        self.config['wine'] = os.path.relpath(self.wine, self.bundle / 'Contents/MacOS')
+        self.config['ntdll'] = os.path.relpath(self.runtime, self.bundle / 'Contents/MacOS')
+        self.config_path.write_bytes(plistlib.dumps(self.config))
+        moved = self.root / 'Moved app with spaces'
+        moved.mkdir()
+        shutil.move(self.root / 'engine', moved / 'engine')
+        shutil.move(self.bundle, moved / 'Minecraft.app')
+        with patch.object(host.subprocess, 'run'):
+            self.assertEqual(host.executable(moved / 'engine/bin/wine', moved / 'Minecraft.app'),
+                             moved / 'Minecraft.app/Contents/MacOS/MinecraftGameHost')
+
     def test_other_engine_or_redirected_library_is_rejected(self):
         with self.assertRaises(RuntimeError): host.executable(self.root / 'other/bin/wine', self.bundle)
         redirected = self.root / 'other-ntdll.so'; redirected.write_bytes(b'runtime')

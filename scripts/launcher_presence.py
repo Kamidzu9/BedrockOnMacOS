@@ -46,8 +46,9 @@ def save(profile, value):
 
 class Credentials:
     # No repr containing the authorization token.
-    def __init__(self, token, uhs, xuid, expiry):
+    def __init__(self, token, uhs, xuid, expiry, signing_blob=None):
         self.token, self.uhs, self.xuid, self.expiry = token, uhs, xuid, expiry
+        self.signing_blob = signing_blob
 
     def usable(self):
         return self.expiry > time.time() + 60
@@ -68,7 +69,7 @@ def credentials(profile):
         expiry = datetime.fromisoformat(payload.get('xbl_token_expiry', '').replace('Z', '+00:00'))
         if expiry.tzinfo is None:
             return None
-        result = Credentials(token, uhs, xuid, expiry.timestamp())
+        result = Credentials(token, uhs, xuid, expiry.timestamp(), payload.get('ecc_private_blob_b64'))
         return result if result.usable() else None
     except (ValueError, TypeError, AttributeError):
         return None

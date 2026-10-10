@@ -16,11 +16,12 @@ subprocess.run([sys.executable, str(ROOT / "scripts/prepare-sources.py"), "--gdk
 source = ROOT / "upstream/WineGDK"
 work = ROOT / "artifacts/winrt-build"
 work.mkdir(parents=True, exist_ok=True)
-for name in ("twinapi.appcore", "wintypes", "windows.ui.core.textinput", "windows.web"):
+for name in ("twinapi.appcore", "wintypes", "windows.ui.core.textinput", "windows.web", "windows.storage"):
     shutil.copytree(source / "dlls" / name, work / "dlls" / name, dirs_exist_ok=True)
 shutil.copytree(source / "include", work / "include", dirs_exist_ok=True)
 for patch in sorted((ROOT / "patches/winegdk").glob("*.patch")):
     apply_build_patch(work, patch)
+shutil.copy2(ROOT / 'native/winrt/macos_picker.h', work / 'dlls/windows.storage/macos_picker.h')
 generated = work / "generated"
 generated.mkdir(exist_ok=True)
 headers = engine / "include/wine/windows"
@@ -33,7 +34,7 @@ module = work / "dlls/twinapi.appcore"
 for name in ("shobjidl", "windows.foundation", "windows.security.exchangeactivesyncprovisioning",
              "windows.system.profile", "windows.system.userprofile",
              "windows.ui.viewmanagement", "windows.applicationmodel.datatransfer",
-             "windows.applicationmodel.core", "windows.foundation.metadata", "windows.media", "windows.storage.streams", "windows.globalization", "windows.ui.text.core", "windows.ui.viewmanagement.core", "windows.data.json"):
+             "windows.applicationmodel.core", "windows.foundation.metadata", "windows.media", "windows.storage.streams", "windows.storage", "microsoft.ui", "microsoft.windows.storage.pickers", "windows.globalization", "windows.ui.text.core", "windows.ui.viewmanagement.core", "windows.data.json"):
     run([engine / "bin/widl", "-m64", "-h", "-I", work / "include", "-I", headers,
          "-o", generated / (name + ".h"), work / "include" / (name + ".idl")])
 run([engine / "bin/widl", "-m64", "-h", "-I", work / "include", "-I", headers,
@@ -69,10 +70,33 @@ for name in ("wintypes", "windows.ui.core.textinput", "windows.web"):
          "-I", generated, "-I", work / "include", "-I", module, "-I", engine / "include", "-I", headers,
          *sorted(module.glob("*.c")), generated / "standalone.c", generated / (name + ".def"),
          "-L", generated, "-lntdll", "-lcombase", "-lole32", "-luuid", "-o", work / (name + ".dll")])
+# Give the picker its own DLL: leave the engine's windows.storage exports intact.
+(generated / 'blockintosh.pickers.def').write_text('EXPORTS\nDllGetActivationFactory\nDllCanUnloadNow\n')
+(generated / 'picker_main.c').write_text('''#include "initguid.h"
+#include "private.h"
+HRESULT WINAPI DllCanUnloadNow(void) { return S_FALSE; }
+HRESULT WINAPI DllGetActivationFactory(HSTRING name, IActivationFactory **factory)
+{
+    if (!factory) return E_POINTER;
+    *factory = NULL;
+    if (wcscmp(WindowsGetStringRawBuffer(name, NULL), RuntimeClass_Microsoft_Windows_Storage_Pickers_FileOpenPicker))
+        return CLASS_E_CLASSNOTAVAILABLE;
+    return IActivationFactory_QueryInterface(file_open_picker_factory, &IID_IActivationFactory, (void **)factory);
+}
+''')
+module = work / 'dlls/windows.storage'
+run([compiler, '-shared', '-O2', '-D__WINESRC__', '-D__WINE_USE_MSVCRT', '-D_CONTRACT_GEN',
+     '-I', generated, '-I', work / 'include', '-I', module, '-I', engine / 'include', '-I', headers,
+     module / 'pickers.c', module / 'vector.c', generated / 'picker_main.c', generated / 'blockintosh.pickers.def',
+     '-L', generated, '-lntdll', '-lcombase', '-lole32', '-lshell32', '-luuid',
+     '-o', work / 'blockintosh.pickers.dll'])
 run([compiler, "-municode", "-O2", "-I", generated, "-I", work / "include", "-I", headers,
      ROOT / "tests/winrt_probe.c", "-L", generated, "-lcombase", "-lole32", "-luuid",
      "-o", work / "winrt_probe.exe"])
 run([compiler, "-O2", "-I", generated, "-I", work / "include", "-I", headers,
      ROOT / "tests/json_probe.c", "-L", generated, "-lcombase", "-lole32", "-luuid",
      "-o", work / "json_probe.exe"])
+run([compiler, '-municode', '-O2', '-I', generated, '-I', work / 'include', '-I', headers,
+     ROOT / 'tests/skin_picker_probe.c', '-L', generated, '-lcombase', '-lole32', '-luuid',
+     '-o', work / 'skin_picker_probe.exe'])
 print(work / "twinapi.appcore.dll")

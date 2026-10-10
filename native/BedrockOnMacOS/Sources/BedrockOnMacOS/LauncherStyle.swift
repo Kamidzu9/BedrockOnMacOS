@@ -214,12 +214,6 @@ struct LauncherPageShell<Actions: View, Content: View>: View {
                         } else { header }
                     }.padding(.top, 30).launcherEntrance(delay: 0)
                     content.padding(.top, artwork == nil ? 38 : 24).launcherEntrance(delay: 0.07)
-                    HStack {
-                        Text("BEDROCK ON MACOS").tracking(1.8)
-                        Spacer()
-                        Text("DEVELOPMENT PREVIEW · 0.5.0")
-                    }.font(.system(size: 7, weight: .bold)).foregroundStyle(LauncherTheme.muted.opacity(0.65))
-                        .padding(.top, 24)
                 }.padding(.horizontal, 40).padding(.bottom, 24)
             }.scrollIndicators(.hidden)
             .onChange(of: scrollResetID) { scroll.scrollTo("page-top", anchor: .top) }
@@ -246,7 +240,7 @@ struct LauncherStatus: View {
         HStack(spacing: 10) {
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(model.running ? "MINECRAFT · IN GAME" : model.busy ? "LAUNCHER · WORKING" : "BEDROCK · LAUNCHER")
+                Text(model.running ? "MINECRAFT · IN GAME" : model.busy ? "LAUNCHER · WORKING" : "BLOCKINTOSH · " + LauncherRelease.channel.uppercased())
                     .font(.system(size: 9, weight: .heavy))
                 Text(model.status.uppercased()).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
             }

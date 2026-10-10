@@ -1,19 +1,110 @@
 {
-  "id": "launcher-0.5.0-news",
-  "title": "A new home for updates",
-  "summary": "Minecraft changelogs, launcher news, and a reader that keeps you here.",
-  "publishedAt": "2026-10-09T12:00:00Z",
-  "source": "Launcher development",
+  "id": "blockintosh-0.6.0-beta-1",
+  "title": "Welcome to the first beta",
+  "summary": "Everything in 0.6.0-beta: play, accounts, profiles, worlds, add-ons and an included runtime.",
+  "publishedAt": "2026-10-10T12:00:00Z",
+  "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
-    {"kind": "paragraph", "text": "News is back on the home screen. Find the latest Minecraft changelog alongside updates from the launcher."},
-    {"kind": "heading", "text": "The right Minecraft changelog"},
-    {"kind": "paragraph", "text": "Select a Release build to see the latest Bedrock release notes, or a Preview build for the latest beta and preview notes. Before you install a build, the launcher shows Release news."},
-    {"kind": "heading", "text": "Read without leaving"},
-    {"kind": "paragraph", "text": "Read More opens the full article inside the launcher. Use Back to News or Escape to return home. Previously loaded Minecraft notes stay available when the news service cannot be reached."},
-    {"kind": "heading", "text": "Add-ons"},
-    {"kind": "paragraph", "text": "Catalog and file pagination now keep navigation available during loading and errors, and return to the start of the results when you change pages."},
-    {"kind": "heading", "text": "About the name"},
-    {"kind": "paragraph", "text": "Blockintosh is a working name. The launcher’s final name is still being decided."}
+    {
+      "kind": "paragraph",
+      "text": "Welcome to the first Blockintosh beta. This release brings licensed Minecraft Bedrock and Preview to Apple Silicon Macs through a native macOS launcher, with the tools to manage builds, accounts, profiles, worlds and add-ons in one place."
+    },
+    {
+      "kind": "heading",
+      "text": "Play and manage your builds"
+    },
+    {
+      "kind": "bullet",
+      "text": "Sign in to Microsoft Store with the account that owns Minecraft, download Release or Preview, and choose from installed builds. The build catalogue also offers historical versions when official download links are available."
+    },
+    {
+      "kind": "bullet",
+      "text": "Launch with the included Wine 11 runtime and D3DMetal graphics. Singleplayer, keyboard and mouse input, Vibrant Visuals, Xbox sign-in and server joining have been confirmed on the development Mac."
+    },
+    {
+      "kind": "bullet",
+      "text": "Use the native Minecraft app host for macOS Game Mode support. macOS controls activation. Create a direct-launch app for a chosen profile and build, and optionally add that app to Steam."
+    },
+    {
+      "kind": "heading",
+      "text": "Accounts and friends"
+    },
+    {
+      "kind": "bullet",
+      "text": "Save multiple Xbox accounts, refresh sign-in and gamerpics, and choose a global account, a specific account per profile, or Offline. Xbox and Microsoft Store sign-in are separate; use the account that owns the game for Store access."
+    },
+    {
+      "kind": "bullet",
+      "text": "See online friends, publish Xbox presence while playing, or turn presence off per profile. Friends lists and in-game joining have been confirmed in Release and Preview. Join games through Minecraft’s Friends tab."
+    },
+    {
+      "kind": "bullet",
+      "text": "The notification inbox receives Xbox social updates while the launcher is open, including supported friend requests and game invitations. Joining from a launcher notification is not available; handle joins in Minecraft and friend requests in the Xbox app."
+    },
+    {
+      "kind": "heading",
+      "text": "Profiles and recovery"
+    },
+    {
+      "kind": "bullet",
+      "text": "Create and rename profiles with separate game data and runtime prefixes. Prepare or repair a profile’s runtime; repair creates a verified Minecraft-data backup first."
+    },
+    {
+      "kind": "bullet",
+      "text": "Export a data-only .bomprofile archive or restore it as a new Offline profile. Remove and recover managed profiles without deleting their saved local directory. Default is protected. Archives exclude credentials and Wine runtime state."
+    },
+    {
+      "kind": "heading",
+      "text": "Worlds and add-ons"
+    },
+    {
+      "kind": "bullet",
+      "text": "Browse worlds, create timestamped backups, and export .mcworld files. Import worlds, resource packs, behavior packs, add-ons, templates and skin packs from Finder or the launcher. Imports and exports preserve existing saves."
+    },
+    {
+      "kind": "bullet",
+      "text": "Import a classic skin inside Minecraft using the native macOS file picker. Choose a compatible PNG from your Mac without copying it into the Wine profile first."
+    },
+    {
+      "kind": "bullet",
+      "text": "Browse and search CurseForge content, read creator descriptions, inspect screenshots and file history, and install files authors allow to be distributed. Check compatibility and install required dependencies separately."
+    },
+    {
+      "kind": "bullet",
+      "text": "The Installed tab shows packs for the selected profile and Minecraft edition, with manifest details and a Finder action. Remove a pack from its detail page after closing Minecraft. Recovery files are retained in that profile’s .removed-packs folder; existing worlds remain, but worlds that use the pack may need it reinstalled. Remove each component of a multi-pack add-on separately."
+    },
+    {
+      "kind": "heading",
+      "text": "Home, settings and activity"
+    },
+    {
+      "kind": "bullet",
+      "text": "Read the latest Minecraft Release or Preview changelog and Blockintosh release notes inside the launcher. Saved Minecraft articles remain readable offline."
+    },
+    {
+      "kind": "bullet",
+      "text": "Adjust VSync and the saved frame cap separately for the selected Release or Preview edition, enable the Metal performance HUD, or opt in to one experimental Preview services-compatibility retry. D3DMetal is the supported graphics path; DXVK remains disabled pending DX12 support."
+    },
+    {
+      "kind": "bullet",
+      "text": "The dashboard shows the selected build, recent world activity and game-session status. Activity displays live operation output. Keyboard navigation and reduced-motion support are included."
+    },
+    {
+      "kind": "heading",
+      "text": "Included runtime and local storage"
+    },
+    {
+      "kind": "paragraph",
+      "text": "The beta app includes its launcher backend, Python dependencies, Xodus, Wine, D3DMetal and the required GDK/WinRT components. GameHub and a source checkout are not needed at run time. Minecraft is downloaded separately using your own Microsoft account and license. Player profiles, downloads, caches and backups live in ~/Library/Application Support/BedrockOnMacOS, outside the app. Credentials remain in Apple Keychain. Development-checkout data is not automatically migrated; use profile archives to bring saves into the beta."
+    },
+    {
+      "kind": "heading",
+      "text": "First beta boundaries"
+    },
+    {
+      "kind": "paragraph",
+      "text": "This is an early beta for Apple Silicon Macs running macOS 26.4 or later, with Rosetta required for the x64 game runtime. The native interface targets macOS 14+, but the included D3DMetal renderer requires a newer system. Gameplay evidence comes from the development Mac; clean-Mac installation, sustained performance, repeated shutdown and recovery, and additional account combinations still need validation. Realms, Marketplace and end-to-end invitations are not yet validated. Controller navigation, automatic updates, full prefix rebuilds and data relocation are not included. Newer Minecraft Preview builds may require a runtime update. Keep world backups when testing."
+    }
   ]
 }

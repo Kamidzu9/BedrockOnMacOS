@@ -1,8 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="900" viewBox="400 300 800 900" shape-rendering="crispEdges">
-  <!-- Extracted directly from pixel.ase, zero-based frame 3, Layer 1.
-       Original 16 x 16 pixel geometry; white navigation mark with transparent background. -->
-  <!-- One outline removes antialiasing seams between adjacent pixel rows. -->
-  <path fill="#FFFFFF" d="M900 300h100v100H900z M800 400h100v100H800z
-    M500 500H700V600H900V500H1100V600H1200V700H1100V900H1200V1000H1100
-    V1100H1000V1200H900V1100H700V1200H600V1100H500V1000H400V600H500z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="400 300 800 1000">
+  <!-- ALT artwork from bedrock_icon_new.svg. Cubes united into exterior outlines
+       to remove internal seams; white navigation mark on a transparent background. -->
+  <path fill="#FFFFFF" d="M400 600 L500 600 L500 500 L700 500 L700 600 L900 600 L900 500 L1100 500 L1100 600 L1200 600 L1200 700 L1100 700 L1100 1000 L1200 1000 L1200 1100 L1100 1100 L1100 1200 L1000 1200 L1000 1300 L900 1300 L900 1200 L700 1200 L700 1300 L600 1300 L600 1200 L500 1200 L500 1100 L400 1100 Z M800 400 L900 400 L900 500 L800 500 Z M900 300 L1000 300 L1000 400 L900 400 Z"/>
 </svg>

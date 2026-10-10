@@ -88,7 +88,7 @@ struct DashboardNews: View {
                         BedrockMark().frame(width: 34, height: 34)
                         VStack(spacing: 6) {
                             Text("BLOCKINTOSH").font(.system(size: 13, weight: .heavy)).tracking(1.2)
-                            Text("DEVELOPMENT NOTES").font(.system(size: 7, weight: .bold)).tracking(1.8)
+                            Text("RELEASE NOTES").font(.system(size: 7, weight: .bold)).tracking(1.8)
                                 .foregroundStyle(LauncherTheme.mint)
                         }
                     }.padding(16)

@@ -46,10 +46,10 @@
           ],
           "glass" : true,
           "hidden" : false,
-          "image-name" : "bedrock-icon.svg",
-          "name" : "bedrock-icon",
+          "image-name" : "bedrock_icon_new.png",
+          "name" : "bedrock_icon_new",
           "position" : {
-            "scale" : 0.63,
+            "scale" : 0.48,
             "translation-in-points" : [
               0,
               0

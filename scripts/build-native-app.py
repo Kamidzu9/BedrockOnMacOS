@@ -1,12 +1,53 @@
 #!/usr/bin/env python3
-"""Build the native development launcher as a local .app bundle."""
+"""Build a self-contained beta candidate, or an explicit development launcher."""
+import argparse
+import json
+import hashlib
 import os
 from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--development', action='store_true', help='Skip backend packaging and retain the source-folder workflow')
+parser.add_argument('--metadata-only', action='store_true', help='Refresh release metadata/news and re-sign an existing candidate; does not rebuild code')
+parser.add_argument('--runtime-source', type=Path, default=Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine')
+parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
+args = parser.parse_args()
+release = json.loads((ROOT / 'release.json').read_text())
+if release['channel'] not in ('release', 'beta', 'development'):
+    raise RuntimeError('Unknown release channel.')
+output = ROOT / ('artifacts/BedrockOnMacOS.app' if args.development else 'artifacts/Blockintosh-Beta.app')
+if args.metadata_only:
+    contents = output / 'Contents'
+    info = plistlib.loads((contents / 'Info.plist').read_bytes())
+    info.update(CFBundleShortVersionString=release['version'], CFBundleVersion=release['build'],
+                BlockintoshReleaseChannel='development' if args.development else release['channel'],
+                LSMinimumSystemVersion='14.0' if args.development else release['minimumMacOS'])
+    (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
+    shutil.copy2(ROOT / 'news/launcher.json', contents / 'Resources/launcher-news.json')
+    backend = contents / 'Resources/backend'
+    if backend.is_dir():
+        manifest = json.loads((backend / 'bundle.json').read_text())
+        (backend / 'bundle.json').write_text(json.dumps({**manifest, **release}, indent=2) + '\n')
+        for name in ('release.json', 'THIRD_PARTY_NOTICES.md'):
+            shutil.copy2(ROOT / name, backend / name)
+        shutil.copy2(ROOT / 'news/launcher.json', backend / 'news/launcher.json')
+        (backend / 'docs').mkdir(exist_ok=True)
+        shutil.copy2(ROOT / 'docs/beta-release.md', backend / 'docs/beta-release.md')
+        inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                     for path in sorted(backend.rglob('*'))
+                     if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}
+        (backend / 'payload-sha256.json').write_text(json.dumps(inventory, indent=2) + '\n')
+    subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(output)], check=True)
+    subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(output)], check=True)
+    print(output)
+    raise SystemExit(0)
 env = dict(os.environ)
 env.pop('SDKROOT', None)
 # Honor the selected Xcode; override an inherited stale CLT SDK path.
@@ -17,7 +58,16 @@ package = ROOT / 'native/BedrockOnMacOS'
 scratch = ROOT / 'artifacts/native-build'
 subprocess.run(['/usr/bin/xcrun', 'swift', 'build', '--package-path', str(package),
                 '--scratch-path', str(scratch), '-c', 'release'], env=env, check=True)
-bundle = ROOT / 'artifacts/BedrockOnMacOS.app/Contents'
+picker = ROOT / 'artifacts/BlockintoshFilePicker.app/Contents'
+(picker / 'MacOS').mkdir(parents=True, exist_ok=True)
+shutil.copy2(scratch / 'release/BlockintoshFilePicker', picker / 'MacOS/BlockintoshFilePicker')
+(picker / 'Info.plist').write_bytes(plistlib.dumps({
+    'CFBundleIdentifier': 'dev.bedrockonmacos.filepicker', 'CFBundleName': 'Blockintosh File Picker',
+    'CFBundleExecutable': 'BlockintoshFilePicker', 'CFBundlePackageType': 'APPL',
+    'LSUIElement': True, 'LSMinimumSystemVersion': '14.0'}))
+subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(picker.parent)], check=True)
+staging = Path(tempfile.mkdtemp(prefix='.native-app-', dir=ROOT / 'artifacts'))
+bundle = staging / output.name / 'Contents'
 (bundle / 'MacOS').mkdir(parents=True, exist_ok=True)
 (bundle / 'Resources').mkdir(exist_ok=True)
 shutil.copy2(scratch / 'release/BedrockOnMacOS', bundle / 'MacOS/BedrockOnMacOS')
@@ -39,10 +89,11 @@ if not compiled_icon.is_file() or not (bundle / 'Resources/Assets.car').is_file(
 # Retain the filename consumed by game-host and direct-launch bundles.
 shutil.copy2(compiled_icon, bundle / 'Resources/BedrockOnMacOS.icns')
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle / 'MacOS/BedrockCredentials')], check=True)
-info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'BedrockOnMacOS',
-        'CFBundleDisplayName': 'BedrockOnMacOS', 'CFBundleExecutable': 'BedrockOnMacOS',
-        'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': '0.5.0',
-        'CFBundleVersion': '7', 'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True}
+info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Blockintosh',
+        'CFBundleDisplayName': 'Blockintosh', 'CFBundleExecutable': 'BedrockOnMacOS',
+        'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
+        'CFBundleVersion': release['build'], 'BlockintoshReleaseChannel': 'development' if args.development else release['channel'],
+        'LSMinimumSystemVersion': '14.0' if args.development else release['minimumMacOS'], 'NSHighResolutionCapable': True}
 info.update(plistlib.loads(icon_info.read_bytes()))
 info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
 extensions = ('mcworld', 'mcpack', 'mcaddon', 'mctemplate', 'mcskin', 'bomprofile')
@@ -56,7 +107,22 @@ info['UTImportedTypeDeclarations'] = [
      'UTTypeTagSpecification': {'public.filename-extension': [extension]}}
     for extension, identifier in zip(extensions, identifiers)]
 (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
-(bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
+if args.development:
+    (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
+    # Development uses a workspace-owned copy too; GameHub is only a build input.
+    for relative in ('containers/wine_installations/10000073', 'downloads/gptk-4.0-2'):
+        target = ROOT / 'artifacts/runtime' / relative
+        if not target.exists():
+            shutil.copytree(args.runtime_source / relative, target, symlinks=True,
+                            ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
+    subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
+else:
+    subprocess.run([sys.executable, str(ROOT / 'scripts/package-native-backend.py'), str(bundle / 'Resources/backend'),
+                    '--runtime-source', str(args.runtime_source), '--python-source', str(args.python_source)], env=env, check=True)
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle.parent)], check=True)
-subprocess.run(['python3', str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
-print(bundle.parent)
+subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(bundle.parent)], check=True)
+if output.exists():
+    output.rename(output.with_name(output.stem + '.previous-' + str(time.time_ns()) + '.app'))
+bundle.parent.rename(output)
+staging.rmdir()
+print(output)

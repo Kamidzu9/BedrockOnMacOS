@@ -120,6 +120,7 @@ if env.get("BOM_WINE_DEBUGGER") and env.get("BOM_WINE_DEBUG_COMMANDS"):
 if env.get("BOM_STARTUP_TRACE"):
     command = [str(wine), env["BOM_STARTUP_TRACE"]]
 command.append(str(entries[sys.argv[1].casefold()]))
-result = subprocess.run(command,
-                        cwd=stage, env=env)
+from launcher_file_picker import native_file_picker
+with native_file_picker(env) as picker_env:
+    result = subprocess.run(command, cwd=stage, env=picker_env)
 sys.exit(result.returncode)

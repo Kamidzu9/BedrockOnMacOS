@@ -1,0 +1,6 @@
+{
+  "version": "0.6.0",
+  "channel": "beta",
+  "build": "8",
+  "minimumMacOS": "26.4"
+}

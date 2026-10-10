@@ -217,6 +217,57 @@ accepted inactive, detached the RAM disk and cleared the Wine registry refresh
 token. Xbox then reported Away as its transitional state; clearing a title
 need not make an account immediately Offline, especially with other devices.
 
+## Account notification inbox — 2026-10-09
+
+The dashboard friends panel is titled **Friends**. The account avatar opens a
+themed inbox and uses a mint unread count instead of an activity dot. The inbox
+retains up to 100 notifications per workspace and Xbox account, with explicit
+mark-read, mark-all-read and dismiss actions. Expired invites don't count toward
+the badge; duplicate events and dismissed invite replays are suppressed.
+
+`launcher_service.py social-watch --account <id> --edition release|preview`
+runs independently of launcher operations. It uses the selected account's
+unexpired cached credentials, Xbox RTA V2, the social relationship subscription,
+and the title-scoped notification subscription/endpoint registration described
+in Microsoft's [XSAPI source](https://github.com/microsoft/xbox-live-api).
+The worker stops on cancellation, account changes or parent exit, reconnects
+with backoff, and deletes its notification endpoint on disconnect. Credentials,
+invite handles and connection strings stay in Python; only normalized metadata
+enters Swift. Registration requests use the cached device's P-256 proof key.
+
+Live verification accepted both RTA subscriptions and confirmed the social feed
+connection. `IncomingFriendRequestCountChanged` events update a single pending
+request notification; zero clears it. Relationship changes refresh the friends
+list without being presented as new requests or acceptances. This is a live
+feed, not a historical inbox: existing requests and invites from before the
+connection may not be replayed. Review/accept requests in the Xbox app.
+
+Invite normalization supports both MPSD and MPA payloads and rejects expired
+invites or another recipient. Online research identified a title identity
+mismatch: the pinned OAuth client authenticates as Minecraft Android, while the
+original notification registration requested Windows Minecraft. Using Android
+title `1739947436` for both the RTA resource and endpoint registration resolved
+the HTTP 400 / `errorCode: 5` rejection with the same cached credentials. The
+corrected worker reached `connected`, and endpoint deletion succeeded on stop.
+The normalizer accepts known release Bedrock title IDs for cross-platform MPSD
+invites and checks the release SCID when supplied. Preview keeps the social
+feed and reports that game invite notifications currently support release only;
+the release transport cannot establish Preview delivery. Receiving an actual
+invite remains unverified. See [invite research](xbox-invites.md) for evidence,
+sources, the missing acceptance bridge and the end-to-end validation plan.
+
+Direct launcher joining remains unavailable: WineGDK's `XGameInvite` and
+`XGameProtocol` service gateways in `XServiceBroker.c` return `E_NOINTERFACE`.
+[Xbox's invite flow](https://learn.microsoft.com/en-us/gaming/gdk/docs/services/multiplayer/invites/how-to/live-invites-receive)
+requires delivering an accepted invite/activity URI to Minecraft. Presence alone
+cannot establish access to a public or invited session. Continue joining from
+Minecraft's Friends tab until that runtime delivery path is implemented.
+
+Validation: native release build and live empty-inbox UI inspection; notification
+tests cover both invite formats, recipient/title/expiry checks, deduplication
+identities, redaction, request counts, partial subscription failures, endpoint
+cleanup and signed-request integrity.
+
 ## Mixed-version Xbox services initialization — 2026-10-08
 
 The account appeared saved in the launcher while Minecraft 1.26.5203.0 showed

@@ -7,6 +7,12 @@ return to the mounted home screen; the navigation rails remain available.
 Blockintosh appears as a working name on the launcher card, not a product-wide
 rename.
 
+For 0.6.0-beta, the Blockintosh card contains the complete first-beta overview:
+builds/play, Store and Xbox accounts, friends/notifications, profiles/recovery,
+worlds and add-ons (including removal), settings, bundled runtime/storage, and
+the features and validation work outside the beta’s current support boundary.
+Its small label is now Release Notes. App identity uses Blockintosh.
+
 Minecraft news follows `selectedBuild.edition`, with Release as the default
 when no build is selected. `launcher_service.py news --edition release|preview`
 reads Mojang's public Help Center API at `feedback.minecraft.net`, using

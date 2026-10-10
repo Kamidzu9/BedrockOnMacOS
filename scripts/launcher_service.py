@@ -16,7 +16,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profiles, rename_profile
-from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, safe_name, world_activity, worlds
+from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
+from launcher_paths import ARTIFACTS, default_prefix
 import launcher_mods
 import launcher_news
 from launcher_shortcuts import create_shortcut
@@ -26,13 +27,14 @@ import launcher_profile_lifecycle as lifecycle
 import launcher_pictures as pictures
 import launcher_graphics as graphics_backend
 import launcher_friends
+import launcher_notifications
 import launcher_runtime_compat as runtime_compat
 import launcher_presence as presence
 import launcher_game_session as game_session
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
-DEFAULT_PREFIX = ROOT / 'artifacts/minecraft-probe-prefix'
+DEFAULT_PREFIX = default_prefix('gamehub-x64')
 INDEX = 'https://raw.githubusercontent.com/MinecraftBedrockArchiver/GdkLinks/master/urls.json'
 PRODUCTS = {'release': ('9NBLGGH2JHXJ', '7792d9ce-355a-493c-afbd-768f4a77c3b0'),
             'preview': ('9P5X4QVLC2XR', '98bd2335-9b01-4e4c-bd05-ccc01614078b')}
@@ -63,8 +65,8 @@ def game_record(path):
 
 
 def installed_games():
-    locations = [ROOT / 'artifacts/Minecraft']
-    locations += list((ROOT / 'artifacts/games').glob('*/*'))
+    locations = [ARTIFACTS / 'Minecraft']
+    locations += list((ARTIFACTS / 'games').glob('*/*'))
     return [record for path in locations if (record := game_record(path))]
 
 
@@ -78,12 +80,12 @@ def launch_check(profile, game):
             'accountName': accounts.metadata(identifier).get('gamertag') if identifier else None}
 
 
-def options_path(prefix):
-    return latest_options(prefix)
+def options_path(prefix, edition='release'):
+    return latest_options(prefix, edition)
 
 
-def read_graphics(prefix):
-    path = options_path(prefix)
+def read_graphics(prefix, edition='release'):
+    path = options_path(prefix, edition)
     if path is None:
         return {'available': False}
     values = dict(line.split(':', 1) for line in path.read_text().splitlines() if ':' in line)
@@ -92,10 +94,10 @@ def read_graphics(prefix):
             'advancedFPS': int(values.get('gfx_max_framerate_advanced', '0'))}
 
 
-def apply_graphics(prefix, vsync, fps):
+def apply_graphics(prefix, vsync, fps, edition='release'):
     if game_running():
         raise RuntimeError('Close Minecraft before changing its saved video settings.')
-    path = options_path(prefix)
+    path = options_path(prefix, edition)
     if path is None:
         raise RuntimeError('Minecraft video settings were not found in this prefix.')
     original = path.read_bytes()
@@ -145,7 +147,7 @@ def indexed_versions(payload, edition):
 
 
 def catalogue(edition):
-    cache = ROOT / 'artifacts/launcher/catalogue.json'
+    cache = ARTIFACTS / 'launcher/catalogue.json'
     try:
         request = urllib.request.Request(INDEX, headers={'User-Agent': 'BedrockOnMacOS-dev'})
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -170,6 +172,9 @@ def main():
         if command == 'login':
             parsed.add_argument('--expected-store-scope')
     commands.add_parser('content-status')
+    watch = commands.add_parser('social-watch')
+    watch.add_argument('--account', required=True)
+    watch.add_argument('--edition', choices=('release', 'preview'), default='release')
     news = commands.add_parser('news')
     news.add_argument('--edition', choices=('release', 'preview'), default='release')
     news.add_argument('--force', action='store_true')
@@ -188,6 +193,9 @@ def main():
     install.add_argument('--file', type=int, required=True)
     install.add_argument('--page', type=int, default=0)
     install.add_argument('--edition', choices=PRODUCTS, default='release')
+    remove = commands.add_parser('remove-pack')
+    remove.add_argument('--pack', required=True)
+    remove.add_argument('--edition', choices=PRODUCTS, required=True)
     check = commands.add_parser('launch-check')
     check.add_argument('--game-dir', type=Path, required=True)
     for name in ('account-select', 'profile-account', 'xbox-login', 'xbox-logout', 'account-store-login'):
@@ -215,7 +223,7 @@ def main():
     download.add_argument('--version', default='latest')
     for name in ('play', 'setup', 'repair', 'shortcut'):
         command = commands.add_parser(name)
-        command.add_argument('--game-dir', type=Path, default=ROOT / 'artifacts/Minecraft')
+        command.add_argument('--game-dir', type=Path, default=ARTIFACTS / 'Minecraft')
         command.add_argument('--engine', choices=SUPPORTED_ENGINES)
         command.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
@@ -233,6 +241,7 @@ def main():
     presence_setting = commands.add_parser('presence-setting')
     presence_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     graphics = commands.add_parser('graphics')
+    graphics.add_argument('--edition', choices=PRODUCTS, default='release')
     graphics.add_argument('--vsync', choices=('on', 'off'), required=True)
     graphics.add_argument('--fps', type=int, choices=range(0, 1001), metavar='0..1000', required=True)
     content = commands.add_parser('import-content')
@@ -260,7 +269,9 @@ def main():
         game_state = game_session.snapshot(prefix, saves)
         skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
         print(json.dumps({'installed': games, 'running': game_state['running'], 'gameSession': game_state,
-                          'graphics': read_graphics(prefix), 'graphicsBackend': graphics_backend.read_backend(args.profile),
+                          'graphics': read_graphics(prefix),
+                          'graphicsByEdition': {edition: read_graphics(prefix, edition) for edition in PRODUCTS},
+                          'graphicsBackend': graphics_backend.read_backend(args.profile),
                           'graphicsBackends': graphics_backend.available_backends(),
                           'previewRuntimeCompatibility': runtime_compat.enabled(args.profile),
                           'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
@@ -285,6 +296,11 @@ def main():
         print(json.dumps(launch_check(args.profile, args.game_dir)))
     elif args.command == 'friends':
         print(json.dumps(launcher_friends.friends(args.profile)))
+    elif args.command == 'social-watch':
+        accounts.find_account(args.account)
+        if accounts.resolve(args.profile) == args.account:
+            launcher_notifications.watch(args.profile, args.account, args.edition,
+                                         lambda event: print(json.dumps(event), flush=True))
     elif args.command == 'account-picture':
         accounts.find_account(args.account)
         folder = xbox.account_folder(args.account)
@@ -337,7 +353,7 @@ def main():
             elif args.command == 'profile-recover':
                 print(json.dumps(lifecycle.recover_profile(args.id)))
             elif args.command == 'graphics':
-                apply_graphics(prefix, args.vsync == 'on', args.fps)
+                apply_graphics(prefix, args.vsync == 'on', args.fps, args.edition)
             elif args.command == 'graphics-backend':
                 graphics_backend.save_backend(args.profile, args.backend)
                 print('Graphics backend saved for this profile: ' + args.backend, flush=True)
@@ -353,6 +369,8 @@ def main():
                         print('Imported:', destination, flush=True)
             elif args.command == 'mods-install':
                 launcher_mods.install(prefix, args.project, args.file, args.page, args.edition)
+            elif args.command == 'remove-pack':
+                print('Pack removed. Recovery files:', remove_pack(prefix, args.pack, args.edition), flush=True)
             elif args.command in ('export-world', 'backup-world'):
                 if args.command == 'backup-world':
                     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
@@ -388,7 +406,7 @@ def main():
                         if not entry:
                             raise RuntimeError('The selected build is no longer in the catalogue.')
                         source = entry['urls'][0]
-                    destination = ROOT / 'artifacts/games' / args.edition / args.version
+                    destination = ARTIFACTS / 'games' / args.edition / args.version
                     destination.mkdir(parents=True, exist_ok=True)
                     subprocess.run([str(XODUS), 'streaming', source, str(destination)], env=env, check=True)
                     if game_record(destination) is None:
@@ -407,8 +425,7 @@ def main():
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')
-                    if args.profile != 'default' or args.command == 'repair':
-                        command.append('--install-gameinput')
+                    command.append('--install-gameinput')
                     if args.metal_hud:
                         command.append('--metal-hud')
                     if args.command in ('setup', 'repair'):

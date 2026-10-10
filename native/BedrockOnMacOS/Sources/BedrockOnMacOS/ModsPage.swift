@@ -535,6 +535,7 @@ private struct InstalledPackPage: View {
     let pack: InstalledPack
     let back: () -> Void
     let showProject: (ModProject) -> Void
+    @State private var confirmingRemoval = false
     var body: some View {
         LauncherPageShell(title: pack.name, subtitle: pack.kindLabel + " · " + (pack.edition == "preview" ? "Preview" : "Release"), titleLines: 2) {
             Button(action: back) { Label("INSTALLED PACKS", systemImage: "arrow.left") }
@@ -558,10 +559,22 @@ private struct InstalledPackPage: View {
                     LauncherMetric(title: "Content type", value: pack.kindLabel, symbol: "shippingbox")
                     if let minimum = pack.minimumGameVersion, !minimum.isEmpty { LauncherMetric(title: "Minimum Minecraft", value: minimum) }
                     Button("REVEAL IN FINDER") { model.reveal(pack.path) }
+                    Button("REMOVE PACK", role: .destructive) { confirmingRemoval = true }
+                        .disabled(!model.canOperate)
+                    LauncherNote("Remove this pack from this profile and edition. Existing worlds are kept; worlds using this pack may need it reinstalled.")
                     LauncherNote("Pack ID: " + pack.uuid).textSelection(.enabled)
                 }
             }
         }.onExitCommand(perform: back)
+        .confirmationDialog("Remove \(pack.name)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+            Button("Remove pack", role: .destructive) { model.removePack(pack) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes only this installed pack from \(model.selectedProfile?.name ?? "Default") · \(pack.edition == "preview" ? "Preview" : "Release"). Its files are kept in the profile’s .removed-packs folder for recovery. Worlds are preserved.")
+        }
+        .onChange(of: model.installedPacks.map(\.id)) {
+            if !model.installedPacks.contains(where: { $0.id == pack.id }) { back() }
+        }
     }
 }
 

@@ -1,5 +1,15 @@
 # BedrockOnMacOS
 
+**Blockintosh 0.6.0-beta preparation:** `python3 scripts/build-native-app.py`
+now creates `artifacts/Blockintosh-Beta.app` with the launcher backend, Python,
+Wine and required runtime components inside the app. The home news article
+covers the first beta; installed-pack details support recoverable removal.
+The old corner/footer marks are replaced by one `0.6.0-beta` label. Player
+data stays outside the bundle. See [beta packaging and release boundaries](docs/beta-release.md)
+for build inputs, storage, migration and remaining distribution checks. The
+development investigation and earlier launcher milestones below describe
+the source-checkout workflow.
+
 Experimental work toward running Minecraft Bedrock for Windows/GDK on
 Apple Silicon using a macOS Wine engine. **A singleplayer world, working inputs and Vibrant Visuals have been
 confirmed by the account owner on this Mac. Xbox sign-in and a successful
@@ -143,7 +153,7 @@ by Git; scripts/prepare-sources.py --gdk recreates the pinned modules.
 
     python3 scripts/prepare-launcher-auth.py
     python3 scripts/build-native-app.py
-    open artifacts/BedrockOnMacOS.app
+    open artifacts/Blockintosh-Beta.app
 
 Open native/BedrockOnMacOS/Package.swift in Xcode to edit the native app. The
 build script honors the selected Xcode, explicitly resolves its macOS SDK,
@@ -209,9 +219,9 @@ Minecraft content files to the launcher. Settings can create a direct-launch
 .app for the selected profile/build/runtime; it can also be added to Steam
 as a non-Steam app. These shortcuts still depend on the source checkout.
 
-This app is a development preview, not a standalone distribution or a
-complete BedrockOnLinux feature port. It still requires this checkout,
-Python, built modules/Xodus, and the installed macOS Wine/GPTK runtime.
+Earlier development previews required this checkout, Python, built
+modules/Xodus, and externally installed Wine/GPTK. The 0.6.0-beta candidate
+packages these runtime dependencies; public distribution checks remain open.
 [Launcher port scope](docs/native-launcher-port.md) records implemented
 features, checks, and remaining work.
 

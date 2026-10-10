@@ -16,7 +16,17 @@ artifacts/gameinput-build. The local WinRT modifications in patches/winegdk
 are LGPL-2.1-or-later Wine derivatives. Original copyright and license
 headers are retained in copied and patched sources.
 
-GameHub, FEX, GPTK and Minecraft binaries remain local external inputs.
+The standalone blockintosh.pickers DLL uses the pinned WineGDK storage picker
+and HSTRING vector implementation (Copyright 2026 BedrockOnLinux contributors,
+LGPL-2.1-or-later). Its local macOS transport is in native/winrt/macos_picker.h,
+with the adaptation in patches/winegdk/0004-native-macos-file-picker.patch.
+The Swift NSOpenPanel helper and Python per-launch bridge are local sources.
+
+The local 0.6.0-beta candidate copies its Wine 11 x64 and GPTK/D3DMetal build
+inputs into the app. They are not committed in this source repository.
+FEX and Minecraft are excluded from the app payload. Component redistribution
+review is an open release gate; see docs/beta-release.md. Building a local
+candidate does not establish permission for public redistribution.
 
 The independently downloaded Gcenx Wine runtime and the Microsoft GameInput
 redistributable from the licensed game remain local external inputs. They
@@ -57,6 +67,7 @@ original notices are retained. No GameHub engine installation is modified.
 The optional native Windows GDK threading delegate is obtained locally from
 Weather-OS/GDK-Proton release10-32, using the archive and DLL checksums pinned
 by the referenced BedrockOnLinux release. sources.lock.json records those
-checksums and exact archive member. No delegate binary is committed or bundled
-in this source distribution. Its runtime packaging and redistribution terms
+checksums and exact archive member. No delegate binary is committed in this
+source distribution; the local beta app includes the checksum-verified delegate.
+Its runtime packaging and redistribution terms
 remain separate from the LGPL source modules above.

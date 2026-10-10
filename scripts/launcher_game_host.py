@@ -29,12 +29,13 @@ def executable(wine, bundle=None, *, game=None):
     try:
         config = plistlib.loads((bundle / 'Contents/Resources/WineRuntime.plist').read_bytes())
         info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
-        if (Path(config['wine']).resolve() != Path(wine).resolve()
+        configured_wine = (binary.parent / config['wine']).resolve()
+        if (configured_wine != Path(wine).resolve()
                 or not info.get('LSSupportsGameMode')
                 or info.get('LSApplicationCategoryType') != 'public.app-category.games'
                 or not binary.is_file()):
             raise ValueError
-        runtime = Path(config['ntdll'])
+        runtime = (binary.parent / config['ntdll']).resolve()
         if runtime.resolve() != Path(wine).resolve().parent.parent / 'lib/wine/x86_64-unix/ntdll.so':
             raise ValueError
         if hashlib.sha256(runtime.read_bytes()).hexdigest() != config['sha256']:

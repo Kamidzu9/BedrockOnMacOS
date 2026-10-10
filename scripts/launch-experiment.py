@@ -8,10 +8,11 @@ from prefix_setup import configure_registry, install_dll
 from threading_runtime import verify_delegate
 import launcher_graphics
 import launcher_game_host
+from launcher_paths import RUNTIME_ROOT, engine_root, default_prefix
 
 def main():
     ROOT = Path(__file__).resolve().parent.parent
-    runtime = Path.home() / "Library/Application Support/com.gamemac.www/wine-engine"
+    runtime = RUNTIME_ROOT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", choices=("gamehub-x64", "gamehub-fex", "gamehub-10"), default="gamehub-x64")
     parser.add_argument("--game-dir", type=Path, help="Launch a separately installed licensed Minecraft build")
@@ -58,7 +59,7 @@ def main():
     label = args.prefix.name if args.wine else args.engine
     fex = args.engine == "gamehub-fex" and args.wine is None
     installation = {"gamehub-x64": "10000073", "gamehub-fex": "10000074", "gamehub-10": "10000033"}[args.engine]
-    engine = runtime / "containers/wine_installations" / installation
+    engine = engine_root(args.engine)
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else "d3dmetal")
     if graphics != "builtin":
@@ -81,7 +82,7 @@ def main():
             parser.error('--game-mode requires a normal GameHub x64 Minecraft launch')
         env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
-    env["WINEPREFIX"] = str((args.prefix or ROOT / "artifacts" / ({"gamehub-x64": "minecraft-probe-prefix", "gamehub-fex": "minecraft-fex-probe-prefix", "gamehub-10": "minecraft-10-probe-prefix"}[args.engine])).resolve())
+    env["WINEPREFIX"] = str((args.prefix or default_prefix(args.engine)).resolve())
     env["WINEDEBUG"] = args.debug_channels
     env['BOM_GRAPHICS_BACKEND'] = graphics
     env.pop('BOM_EXPERIMENTAL_VKD3D_RUNTIME', None)
@@ -193,6 +194,7 @@ def main():
             modules[name] = "windows.web"
         modules["Windows.Foundation.Metadata.ApiInformation"] = "wintypes"
         modules["Windows.UI.ViewManagement.Core.CoreInputView"] = "windows.ui.core.textinput"
+        modules["Microsoft.Windows.Storage.Pickers.FileOpenPicker"] = "blockintosh.pickers"
         for name, module in modules.items():
             entries[r"Software\Microsoft\WindowsRuntime\ActivatableClassId" + "\\" + name] = {
                 "DllPath": "C:\\windows\\system32\\" + module + ".dll", "ThreadingModel": "Both"}
@@ -235,9 +237,9 @@ def main():
         winrt = ROOT / "artifacts/winrt-build/twinapi.appcore.dll"
         if not winrt.is_file():
             raise SystemExit("Build the WinRT module first with scripts/build-winrt.py.")
-        for name in ("twinapi.appcore", "wintypes", "windows.ui.core.textinput", "windows.web"):
+        for name in ("twinapi.appcore", "wintypes", "windows.ui.core.textinput", "windows.web", "blockintosh.pickers"):
             install_component(ROOT / "artifacts/winrt-build" / (name + ".dll"), name + ".dll")
-        env["WINEDLLOVERRIDES"] += ";twinapi.appcore,wintypes,windows.ui.core.textinput,windows.web=n,b"
+        env["WINEDLLOVERRIDES"] += ";twinapi.appcore,wintypes,windows.ui.core.textinput,windows.web,blockintosh.pickers=n,b"
     if args.setup_only:
         print("Prefix setup verified; Minecraft was not launched.", flush=True)
         return
