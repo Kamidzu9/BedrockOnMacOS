@@ -150,6 +150,13 @@ struct StoreLaunchPrompt {
 @MainActor
 final class LauncherModel: ObservableObject {
     let notificationInbox = NotificationInbox()
+    let discordPresence = DiscordPresence()
+    private let launcherStartedAt = Date().timeIntervalSince1970
+    private var discordGameStartedAt: Double?
+    private var discordLaunching = false
+    private var discordInstalling = false
+    private var discordEditor = false
+    var discordPage = "Play" { didSet { updateDiscordPresence() } }
     private let preview: Bool
     @Published var workspace: String
     @Published private(set) var runtimeCompatibilityRetry = false
@@ -220,7 +227,12 @@ final class LauncherModel: ObservableObject {
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
     var supportedRuntime: Bool { engine == "gamehub-x64" }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
-    @Published var running = false
+    @Published var running = false {
+        didSet {
+            if running && !oldValue { discordGameStartedAt = discordGameStartedAt ?? Date().timeIntervalSince1970 }
+            if !running && oldValue { discordGameStartedAt = nil }
+        }
+    }
     @Published private(set) var gameSession: GameSessionStatus?
     @Published private var richGameActivity: RichGameActivity?
     @Published private var remoteGameStarted: Date?
@@ -284,10 +296,16 @@ final class LauncherModel: ObservableObject {
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         selectedPath = direct?["gamePath"] as? String ?? UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         guard !preview else { return }
+        discordPresence.onChange = { [weak self] in self?.updateDiscordPresence() }
         polling = Task { [weak self] in
             while !Task.isCancelled {
+                self?.updateDiscordPresence()
                 if self?.busy == true { await self?.refreshContent() }
                 else { await self?.refresh() }
+                if self?.running == true && self?.discordPresence.enabled == true && self?.discordPresence.shareActivity == true {
+                    await self?.refreshFriends()
+                }
+                self?.updateDiscordPresence()
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -441,6 +459,21 @@ final class LauncherModel: ObservableObject {
         }
     }
 
+    func updateDiscordPresence() {
+        guard !preview else { return }
+        let phase = running ? (inWorld ? "world" : "game") : discordLaunching ? "launching" : discordInstalling ? "installing" : "launcher"
+        var snapshot: [String: Any] = ["phase": phase, "page": discordPage, "editor": discordEditor,
+                                      "edition": selectedBuild?.edition ?? "release", "version": selectedBuild?.version ?? "",
+                                      "launcherStartedAt": launcherStartedAt]
+        if let started = discordGameStartedAt { snapshot["gameStartedAt"] = started }
+        if inWorld {
+            snapshot["label"] = gameSession?.label == "Singleplayer" ? "Singleplayer" : currentRichActivity?.label ?? gameSession?.label
+            snapshot["detail"] = currentRichActivity?.detail ?? gameSession?.detail
+            snapshot["startedAt"] = gameSession?.inGame == true ? gameSession?.startedAt : remoteGameStarted?.timeIntervalSince1970
+        }
+        discordPresence.update(snapshot) { try command(["discord-presence"]) }
+    }
+
     func searchMods(query: String, kind: String, sort: Int, page: Int) async throws -> ModSearchResult {
         try await request(["mods-search", "--query", query, "--type", kind, "--sort", String(sort), "--page", String(page)], as: ModSearchResult.self)
     }
@@ -490,6 +523,7 @@ final class LauncherModel: ObservableObject {
                 richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
             }
             friendsUpdated = Date()
+            updateDiscordPresence()
         } catch {
             guard profile == selectedProfileID, account == effectiveAccountID else { return }
             friends = []; totalFriends = 0; xboxPresenceState = nil; friendsState = "unavailable"
@@ -562,6 +596,13 @@ final class LauncherModel: ObservableObject {
             task.standardError = pipe
             busy = true
             status = label
+            if arguments.first == "play" {
+                discordLaunching = true
+                discordEditor = arguments.contains("--editor")
+                discordGameStartedAt = Date().timeIntervalSince1970
+            }
+            discordInstalling = arguments.first == "download"
+            updateDiscordPresence()
             log += "\n› " + label + "\n"
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
@@ -574,9 +615,14 @@ final class LauncherModel: ObservableObject {
                     guard let self else { return }
                     self.process = nil
                     self.busy = false
+                    self.discordLaunching = false
+                    self.discordInstalling = false
+                    self.discordEditor = false
+                    if !self.running { self.discordGameStartedAt = nil }
                     self.status = completed.terminationStatus == 0 ? "Completed" : "Operation failed"
                     if completed.terminationStatus != 0 { self.error = "The operation failed. See Activity for details." }
                     await self.refresh()
+                    self.updateDiscordPresence()
                 }
             }
             process = task
@@ -584,6 +630,10 @@ final class LauncherModel: ObservableObject {
         } catch {
             busy = false
             process = nil
+            discordLaunching = false
+            discordInstalling = false
+            if !running { discordGameStartedAt = nil }
+            updateDiscordPresence()
             self.error = error.localizedDescription
         }
     }
@@ -670,7 +720,10 @@ final class LauncherModel: ObservableObject {
         run(["account-store-login", "--account", account], label: "Opening Microsoft Store sign-in")
     }
 
-    func play() {
+    func play() { launchMinecraft(editor: false) }
+    func openEditor() { launchMinecraft(editor: true) }
+
+    private func launchMinecraft(editor: Bool) {
         guard canOperate, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let backend = directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend
@@ -687,8 +740,9 @@ final class LauncherModel: ObservableObject {
                     return
                 }
                 var args = ["play", "--game-dir", game, "--engine", runtime, "--graphics-backend", backend]
+                if editor { args.append("--editor") }
                 if metalHUD { args.append("--metal-hud") }
-                run(args, label: "Starting Minecraft")
+                run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")
             } catch {
                 busy = false
                 status = "Could not check launch requirements"

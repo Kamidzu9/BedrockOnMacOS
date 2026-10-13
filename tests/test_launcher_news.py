@@ -16,7 +16,9 @@ class NewsTests(unittest.TestCase):
         blocks = article['blocks']
         first_release = next(index for index, block in enumerate(blocks)
                              if block['text'] == '0.6.0-beta — First release')
-        self.assertIn('0.6.1', article['title'])
+        release = json.loads((Path(__file__).resolve().parents[1] / 'release.json').read_text())
+        self.assertIn(release['version'], article['title'])
+        self.assertTrue(any('Discord Rich Presence' in block['text'] for block in blocks[:first_release]))
         self.assertTrue(any('Repair' in block['text'] for block in blocks[:first_release]))
         history = blocks[first_release + 1:]
         self.assertTrue(any(block['text'].startswith('Welcome to the first Blockintosh beta.')

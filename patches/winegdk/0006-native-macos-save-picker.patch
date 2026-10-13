@@ -1,0 +1,180 @@
+--- a/dlls/windows.storage/pickers.c
++++ b/dlls/windows.storage/pickers.c
+@@ -1063,6 +1063,7 @@
+     HRESULT hr;
+     *result = NULL;
+     hr = macos_pick_files( FALSE, operation->filter_count, operation->filters,
++                          operation->location, operation->commit_button_text,
+                           &operation->cs, &operation->cancel_requested, &paths, &count );
+     if (SUCCEEDED(hr) && count) hr = pick_file_result_create( paths, result );
+     free( paths );
+@@ -1078,6 +1079,7 @@
+     HRESULT hr;
+     *result = NULL;
+     hr = macos_pick_files( TRUE, operation->filter_count, operation->filters,
++                          operation->location, operation->commit_button_text,
+                           &operation->cs, &operation->cancel_requested, &paths, &count );
+     if (FAILED(hr)) goto done;
+     if (count && !(items = calloc( count, sizeof(*items) ))) { hr = E_OUTOFMEMORY; goto done; }
+--- a/dlls/windows.storage/savepicker.c
++++ b/dlls/windows.storage/savepicker.c
+@@ -11,6 +11,8 @@
+ #define WINDOWS_STORAGE_UWP_PICKERS
+ #include "private.h"
+ #include "roapi.h"
++#include "macos_picker.h"
++#include "macos_storage_file.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(storage);
+ 
+@@ -43,31 +45,6 @@
+ 
+ static const IID IID_IInitializeWithWindow =
+     {0x3e68d4bd, 0x7135, 0x4d10, {0x80, 0x18, 0x9f, 0xb6, 0xd9, 0xf3, 0x3f, 0xa1}};
+-
+-/* Windows.Storage.StorageFile is served by windows.storage.applicationdata.dll,
+- * and windows.storage.idl only forward-declares its statics interface. Only
+- * the slots up to GetFileFromPathAsync are used. */
+-struct storage_file_statics;
+-
+-struct storage_file_statics_vtbl
+-{
+-    HRESULT (WINAPI *QueryInterface)( struct storage_file_statics *iface, REFIID iid, void **out );
+-    ULONG (WINAPI *AddRef)( struct storage_file_statics *iface );
+-    ULONG (WINAPI *Release)( struct storage_file_statics *iface );
+-    HRESULT (WINAPI *GetIids)( struct storage_file_statics *iface, ULONG *count, IID **iids );
+-    HRESULT (WINAPI *GetRuntimeClassName)( struct storage_file_statics *iface, HSTRING *name );
+-    HRESULT (WINAPI *GetTrustLevel)( struct storage_file_statics *iface, TrustLevel *level );
+-    HRESULT (WINAPI *GetFileFromPathAsync)( struct storage_file_statics *iface, HSTRING path,
+-                                            IAsyncOperation_StorageFile **operation );
+-};
+-
+-struct storage_file_statics
+-{
+-    const struct storage_file_statics_vtbl *lpVtbl;
+-};
+-
+-static const IID storage_file_statics_iid =
+-    {0x5984c710, 0xdaf2, 0x43c8, {0x8b, 0xb4, 0xa4, 0xd3, 0xea, 0xcf, 0xd0, 0x3f}};
+ 
+ struct type_choice
+ {
+@@ -851,81 +828,47 @@
+     WindowsDeleteString( path );
+ }
+ 
+-/* A picked file exists on Windows, empty if it did not before; an existing
+- * one is left alone until its caller writes to it. */
+-static HRESULT storage_file_for_path( const WCHAR *path, IStorageFile **file )
+-{
+-    struct storage_file_statics *statics = NULL;
+-    IAsyncOperation_StorageFile *operation = NULL;
+-    HSTRING name = NULL, value = NULL;
+-    HANDLE handle;
+-    HRESULT hr;
++/* Snapshot the caller's extensions before showing the native panel. */
++static HRESULT show_save_dialog( struct file_save_picker *picker, IStorageFile **file )
++{
++    HSTRING *filters = NULL, *grown;
++    WCHAR name[32768], *extension, *paths = NULL;
++    UINT32 count = 0, capacity = 0, size, i, j, selected = 0;
++    BOOL canceled = FALSE;
++    HRESULT hr = S_OK;
+ 
+     *file = NULL;
+-    handle = CreateFileW( path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                          NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+-    if (handle == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32( GetLastError() );
+-    CloseHandle( handle );
+-
+-    if (FAILED(hr = WindowsCreateString( RuntimeClass_Windows_Storage_StorageFile,
+-                                         wcslen( RuntimeClass_Windows_Storage_StorageFile ), &name )))
+-        return hr;
+-    if (SUCCEEDED(hr = RoGetActivationFactory( name, &storage_file_statics_iid, (void **)&statics )) &&
+-        SUCCEEDED(hr = WindowsCreateString( path, wcslen( path ), &value )) &&
+-        SUCCEEDED(hr = statics->lpVtbl->GetFileFromPathAsync( statics, value, &operation )))
+-        hr = IAsyncOperation_StorageFile_GetResults( operation, file );
+-    if (operation) IAsyncOperation_StorageFile_Release( operation );
+-    if (statics) statics->lpVtbl->Release( statics );
+-    WindowsDeleteString( value );
+-    WindowsDeleteString( name );
+-    return hr;
+-}
+-
+-static HRESULT show_save_dialog( struct file_save_picker *picker, IStorageFile **file )
+-{
+-    OPENFILENAMEW dialog = {0};
+-    const KNOWNFOLDERID *folder_id;
+-    WCHAR *filter, *extension, *path, *initial_dir = NULL;
+-    HRESULT hr = S_OK;
+-    DWORD error;
+-
+-    *file = NULL;
+-    filter = build_filter( picker->choices );
++    EnterCriticalSection( &picker->choices->cs );
++    for (i = 0; i < picker->choices->size; ++i)
++    {
++        IVector_HSTRING *values = picker->choices->items[i].extensions;
++        if (FAILED(hr = IVector_HSTRING_get_Size( values, &size ))) break;
++        for (j = 0; j < size; ++j)
++        {
++            if (count == capacity)
++            {
++                capacity = capacity ? capacity * 2 : 8;
++                if (capacity > 32768) { hr = E_INVALIDARG; break; }
++                if (!(grown = realloc( filters, capacity * sizeof(*filters) ))) { hr = E_OUTOFMEMORY; break; }
++                filters = grown;
++            }
++            if (FAILED(hr = IVector_HSTRING_GetAt( values, j, &filters[count] ))) break;
++            ++count;
++        }
++        if (FAILED(hr)) break;
++    }
++    LeaveCriticalSection( &picker->choices->cs );
+     extension = default_extension( picker );
+-    if (!filter || !(path = calloc( 32768, sizeof(*path) )))
+-    {
+-        free( extension );
+-        free( filter );
+-        return E_OUTOFMEMORY;
+-    }
+-    initial_file_name( picker, path, 32768 );
+-    if ((folder_id = known_folder_from_location( picker->location )))
+-        SHGetKnownFolderPath( folder_id, 0, NULL, &initial_dir );
+-
+-    dialog.lStructSize = sizeof(dialog);
+-    dialog.hwndOwner = picker->hwnd;
+-    dialog.lpstrFilter = filter;
+-    dialog.nFilterIndex = 1;
+-    dialog.lpstrFile = path;
+-    dialog.nMaxFile = 32768;
+-    dialog.lpstrInitialDir = initial_dir;
+-    dialog.lpstrDefExt = extension;
+-    dialog.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+-
+-    if (GetSaveFileNameW( &dialog ))
+-    {
+-        TRACE( "picked %s.\n", debugstr_w( path ) );
+-        hr = storage_file_for_path( path, file );
+-    }
+-    else if ((error = CommDlgExtendedError()))
+-        hr = HRESULT_FROM_WIN32( error );
+-    else
+-        TRACE( "dismissed.\n" );
+-
+-    CoTaskMemFree( initial_dir );
+-    free( path );
++    initial_file_name( picker, name, ARRAY_SIZE(name) );
++    if (SUCCEEDED(hr))
++        hr = macos_pick( 2, picker->location, picker->commit_button_text, name,
++                         extension ? extension : L"", count, filters, &picker->cs,
++                         &canceled, &paths, &selected );
++    if (SUCCEEDED(hr) && selected) hr = macos_storage_file_create( paths, file );
++    for (i = 0; i < count; ++i) WindowsDeleteString( filters[i] );
++    free( filters );
++    free( paths );
+     free( extension );
+-    free( filter );
+     return hr;
+ }
+ 

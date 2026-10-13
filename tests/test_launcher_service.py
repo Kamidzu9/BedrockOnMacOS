@@ -104,6 +104,45 @@ class LauncherTests(unittest.TestCase):
                 service.main()
         remove.assert_not_called()
 
+    def test_editor_uses_normal_launch_checks_and_forwards_mode(self):
+        for editor in (False, True):
+            with self.subTest(editor=editor), \
+                    patch.object(service, 'DATA', self.path.parent), \
+                    patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                    patch.object(service, 'game_running', return_value=False), \
+                    patch.object(service.accounts, 'store_scope', return_value='default'), \
+                    patch.object(service.accounts, 'scope_environment', return_value={}), \
+                    patch.object(service, 'launch_check', return_value={'ready': True}) as check, \
+                    patch.object(service, 'game_record', return_value={'edition': 'release'}), \
+                    patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
+                    patch.object(service.xbox, 'prepare_launch', return_value=({}, False)) as prepare, \
+                    patch.object(service.runtime_compat, 'enabled', return_value=False), \
+                    patch.object(service.runtime_compat, 'launch') as launch, \
+                    patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)] + (['--editor'] if editor else [])):
+                service.main()
+                check.assert_called_once()
+                prepare.assert_called_once()
+                command = launch.call_args.args[0]
+                self.assertEqual('--editor' in command, editor)
+                self.assertIn('--game-mode', command)
+                self.assertIn('--native-gameinput', command)
+
+    def test_editor_cannot_bypass_store_sign_in(self):
+        with patch.object(service, 'DATA', self.path.parent), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                patch.object(service, 'game_running', return_value=False), \
+                patch.object(service.accounts, 'store_scope', return_value='default'), \
+                patch.object(service.accounts, 'scope_environment', return_value={}), \
+                patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
+                patch.object(service, 'launch_check', return_value={'ready': False}), \
+                patch.object(service.xbox, 'prepare_launch') as prepare, \
+                patch.object(service.runtime_compat, 'launch') as launch, \
+                patch.object(sys, 'argv', ['launcher_service', 'play', '--editor']):
+            with self.assertRaisesRegex(RuntimeError, 'Microsoft Store sign-in'):
+                service.main()
+            prepare.assert_not_called()
+            launch.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

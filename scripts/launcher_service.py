@@ -228,6 +228,7 @@ def main():
         command.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
+            command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
             command.add_argument('--debug-channels', default='-all',
                                  choices=('-all', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
@@ -238,6 +239,7 @@ def main():
     backend.add_argument('--backend', choices=graphics_backend.BACKENDS, required=True)
     compatibility = commands.add_parser('runtime-compatibility', aliases=['preview-compatibility'])
     compatibility.add_argument('--enabled', choices=('on', 'off'), required=True)
+    commands.add_parser('discord-presence', help='Launcher-owned local Discord IPC worker')
     presence_setting = commands.add_parser('presence-setting')
     presence_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     graphics = commands.add_parser('graphics')
@@ -253,6 +255,10 @@ def main():
         if name == 'export-world':
             command.add_argument('--destination', type=Path, required=True)
     args = parser.parse_args()
+    if args.command == 'discord-presence':
+        import launcher_discord
+        launcher_discord.main()
+        return
     record = find_profile(args.profile)
     engine = getattr(args, 'engine', None) or args.runtime
     if args.prefix and args.profile != 'default':
@@ -432,6 +438,8 @@ def main():
                         command.append('--setup-only')
                     online = False
                     if args.command == 'play':
+                        if args.editor:
+                            command.append('--editor')
                         if not args.no_game_mode:
                             command.append('--game-mode')
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)

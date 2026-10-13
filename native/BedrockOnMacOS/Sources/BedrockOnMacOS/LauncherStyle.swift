@@ -26,6 +26,22 @@ struct LauncherButtonStyle: ButtonStyle {
     }
 }
 
+struct LauncherIconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .bold))
+            .frame(width: 38, height: 38)
+            .foregroundStyle(enabled ? LauncherTheme.mint : LauncherTheme.muted)
+            .background(configuration.isPressed ? LauncherTheme.mint.opacity(0.20) : .white.opacity(hovered && enabled ? 0.14 : 0.10), in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.10), lineWidth: 1))
+            .contentShape(Circle())
+            .opacity(enabled ? 1 : 0.5)
+            .onHover { hovered = $0 }
+    }
+}
+
 struct MintButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

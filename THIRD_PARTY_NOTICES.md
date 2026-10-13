@@ -19,8 +19,16 @@ headers are retained in copied and patched sources.
 The standalone blockintosh.pickers DLL uses the pinned WineGDK storage picker
 and HSTRING vector implementation (Copyright 2026 BedrockOnLinux contributors,
 LGPL-2.1-or-later). Its local macOS transport is in native/winrt/macos_picker.h,
-with the adaptation in patches/winegdk/0004-native-macos-file-picker.patch.
-The Swift NSOpenPanel helper and Python per-launch bridge are local sources.
+with the adaptations in patches/winegdk/0004-native-macos-file-picker.patch and
+0006-native-macos-save-picker.patch. Window ownership and modal message
+dispatch are integrated by 0008-native-picker-modal-loop.patch. The legacy WinRT save picker is adapted
+from the pinned BedrockOnLinux winegdk-native5/0010 patch, retained with its
+LGPL-2.1-or-later notices in patches/winegdk/0005-file-save-picker.patch.
+The selected-path save result is in native/winrt/macos_storage_file.h.
+The StorageFile activation factory and caller-apartment completion in
+patches/winegdk/0007-native-picker-completion.patch are adapted from the pinned
+BedrockOnLinux winegdk-native5/0002 patch, retaining its LGPL-2.1-or-later notices.
+The Swift NSOpenPanel/NSSavePanel helper and Python per-launch bridge are local sources.
 
 The local 0.6.1-beta candidate copies its Wine 11 x64 and GPTK/D3DMetal build
 inputs into the app. They are not committed in this source repository.

@@ -1,9 +1,9 @@
-# Blockintosh 0.6.1-beta preparation
+# Blockintosh 0.6.2-beta preparation
 
 `release.json` owns the app version, build number and release channel. The
 lower-right rail displays `VERSION-CHANNEL`; the B / M mark and duplicate
 page footers are removed. The home screen’s Blockintosh article is the first
-beta's feature overview and support boundary below the 0.6.1 changes, authored
+beta's feature overview and support boundary below the 0.6.2 and 0.6.1 changes, authored
 in `news/launcher.json`.
 
 ## Build
@@ -12,7 +12,7 @@ in `news/launcher.json`.
 python3 scripts/build-native-app.py
 ```
 
-Use `--output artifacts/beta-0.6.1/Blockintosh-Beta.app` to retain a versioned
+Use `--output artifacts/beta-0.6.2/Blockintosh-Beta.app` to retain a versioned
 candidate separately from the default development output.
 
 The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
@@ -220,3 +220,80 @@ WinRT-to-NSOpenPanel check, run
 `python3 scripts/probe-native-file-picker.py --app artifacts/Blockintosh-Beta.app`.
 Use `--cancel` to verify cancellation, or `--transport-only` to test the real
 Wine API and file-reading path using a scripted host response without a dialog.
+Add `--save` to exercise Minecraft's export ABI and verify Wine writes to the
+selected host `.mcworld` file; `--save --existing` also checks that picking an
+existing file does not truncate it before the caller writes. `--wine PATH`
+selects an installed engine when testing from a checkout without a packaged
+runtime. Probes use disposable prefixes and synthetic files, without starting
+Minecraft or accessing accounts/player worlds.
+
+
+## Editor and native save picker in 0.6.2
+
+The source launcher now has a secondary icon button next to Play for **The
+Editor**. It launches the selected Retail or Preview build using the same
+profile, Store sign-in, Xbox preparation and runtime checks as Play. The
+activation argument is `minecraft://creator/?Editor=true`, or
+`minecraft-preview://creator/?Editor=true` for Preview, as documented by
+[Microsoft](https://learn.microsoft.com/en-us/minecraft/creator/documents/bedrockeditor/editorinstallation).
+Normal Play clears inherited Editor activation state.
+
+Minecraft's export path activates the legacy
+`Windows.Storage.Pickers.FileSavePicker`; Classic Skins uses the separate
+WinAppSDK `Microsoft.Windows.Storage.Pickers.FileOpenPicker`. Both now route
+to `blockintosh.pickers.dll`. The native helper uses `NSOpenPanel` for imports
+and `NSSavePanel` for exports. The bridge carries extension filters, suggested
+locations, commit button text, suggested save names and default extensions.
+The save panel provides macOS overwrite confirmation. Cancel completes with
+no selected file, and game exit terminates any owned panel.
+
+A confirmed save creates a missing destination without truncating an existing
+file. The save result implements the `IStorageFile`/`IStorageItem` path handoff
+Minecraft consumes, and Minecraft writes the export after receiving the Wine
+Z: path. Imports also register `Windows.Storage.StorageFile` in the isolated
+picker DLL, implementing `GetFileFromPathAsync` and the file's Name and Path.
+Unrelated StorageFile stream/copy/move operations return `E_NOTIMPL`.
+Open and save pickers return completed async operations on the calling
+apartment when the native panel closes. This avoids Wine's unsupported
+cross-apartment continuation path, including when the user cancels.
+While a native panel is open, the bridge dispatches Windows messages and
+disables its owning game window as a modal picker does. It restores the
+window before completing the operation. A queued `WM_QUIT` aborts the
+picker and remains queued for the game to process.
+
+The regression probe covers cancel → select → cancel → select on the same
+picker, callback-time GetResults/Close, StorageFile conversion, Unicode paths
+and missing files, plus queued message delivery while the owner is disabled
+and restoration after selection/cancellation. `--quit` checks shutdown message
+preservation. Add `--multi` for the multi-file result vector. Run
+`python3 scripts/probe-native-file-picker.py --transport-only --sequence`;
+add `--sta` to exercise a single-threaded caller.
+
+Rebuild with `python3 scripts/build-winrt.py` and
+`python3 scripts/build-native-app.py` to include these changes in a new app.
+The 0.6.2 candidate includes these changes; the retained 0.6.1 archive above is historical.
+Validation covers native panels and Wine read/write probes using synthetic
+files, Unicode names, Cancel and preservation of existing file contents before
+the caller writes. The completion regression passes for both single-threaded
+and multithreaded callers, plus repeated multi-file picks. The previous DLL
+fails the completion check; the bridge before the modal-loop fix also fails
+the queued-message/owner-restoration regression. Editor launch has been
+confirmed with the licensed 26.52 build; Editor content import still needs
+validation. Skin file loading and application have been confirmed by the user,
+including the model preview and main-menu avatar. The custom-skin tile refresh and normal completion without
+leaving the editor still need in-game retesting after the modal-loop fix.
+
+## 0.6.2-beta (build 14)
+
+This candidate includes the current Editor/native picker changes above and
+launcher-owned Discord Rich Presence using application `1558843816000360539`.
+Presence follows launcher pages, installation, launch, Release/Preview gameplay,
+detected local/Xbox game activity and The Editor. Settings provides immediate
+global sharing controls; Offline profiles work independently of Xbox presence.
+The local worker handles reconnects, bounded/coalesced updates and shutdown
+cleanup without blocking gameplay. See [Discord setup](discord-presence.md)
+for the application artwork keys and remaining live profile checks.
+
+The app is built at `artifacts/Blockintosh-Beta.app`; the shareable local archive
+is `artifacts/Blockintosh-0.6.2-beta.zip`. This remains an ad-hoc signed local
+candidate with the release boundary described above.

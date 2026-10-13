@@ -13,6 +13,38 @@ import launcher_file_picker as picker
 
 
 class FilePickerTests(unittest.TestCase):
+    def request_v2(self, mode=2, filters=('.mcworld',), name='My world 日本語', extension='mcworld'):
+        fields = ['Export', name, extension, *filters, '', '']
+        return struct.pack('<4I', picker.REQUEST_V2, mode, 0, len(filters)) + '\0'.join(fields).encode('utf-16-le')
+
+    def test_save_request_preserves_name_prompt_and_default_extension(self):
+        self.assertEqual(picker.decode_request(self.request_v2()), {
+            'mode': 'save', 'multiple': False, 'location': 0, 'prompt': 'Export',
+            'suggestedName': 'My world 日本語', 'defaultExtension': 'mcworld', 'extensions': ['mcworld']})
+        self.assertEqual(picker.decode_request(self.request_v2(mode=1))['multiple'], True)
+        self.assertEqual(picker.decode_request(self.request_v2(filters=()))['extensions'], [])
+
+    def test_v2_rejects_truncated_header_wrong_count_and_embedded_null(self):
+        valid = self.request_v2()
+        for message in (valid[:12], valid[:-2], valid[:12] + struct.pack('<I', 100) + valid[16:],
+                        self.request_v2(name='world\0injected'), self.request_v2(filters=('.png', '')),
+                        self.request_v2(mode=3)):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                picker.decode_request(message)
+
+    def test_save_accepts_new_host_path_without_creating_or_truncating_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'World 日本語.mcworld'
+            response = picker.encode_response([str(path)], save=True)
+            self.assertEqual(response[4:].decode('utf-16-le'), 'Z:' + str(path).replace('/', '\\') + '\0\0')
+            self.assertFalse(path.exists())
+            path.write_bytes(b'existing world')
+            picker.encode_response([str(path)], save=True)
+            self.assertEqual(path.read_bytes(), b'existing world')
+            for invalid in (str(path.parent), str(path / 'missing.mcworld')):
+                with self.assertRaises(ValueError):
+                    picker.encode_response([invalid], save=True)
+
     def test_filters_and_multiple_selection(self):
         message = struct.pack('<I', 1) + '.png\0.jpg\0\0'.encode('utf-16-le')
         self.assertEqual(picker.decode_request(message), {'multiple': True, 'extensions': ['png', 'jpg']})

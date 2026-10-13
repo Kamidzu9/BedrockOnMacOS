@@ -1,10 +1,11 @@
 # BedrockOnMacOS
 
-**Blockintosh 0.6.1-beta preparation:** `python3 scripts/build-native-app.py`
+**Blockintosh 0.6.2-beta preparation:** `python3 scripts/build-native-app.py`
 now creates `artifacts/Blockintosh-Beta.app` with the launcher backend, Python,
 Wine and required runtime components inside the app. The home news article
-keeps the first-beta changelog below the 0.6.1 fixes; installed-pack details support recoverable removal.
-The old corner/footer marks are replaced by one `0.6.1-beta` label. Player
+keeps earlier changelogs below the Discord presence, Editor and native picker changes;
+installed-pack details support recoverable removal.
+The old corner/footer marks are replaced by one `0.6.2-beta` label. Player
 data stays outside the bundle. See [beta packaging and release boundaries](docs/beta-release.md)
 for build inputs, storage, migration and remaining distribution checks. The
 development investigation and earlier launcher milestones below describe
@@ -212,6 +213,12 @@ Removing an Xbox account clears its Wine token copies and online caches;
 worlds and Store credentials are preserved.
 See [Xbox port and credential lifecycle](docs/xbox-auth.md).
 
+The launcher also updates **Discord Rich Presence** for launcher activity,
+Minecraft Release/Preview, The Editor and detected game sessions, with elapsed
+time, artwork and a project button. Settings → Discord Rich Presence controls
+sharing immediately, including for Offline profiles. Discord desktop must be
+running. See [Discord setup and privacy controls](docs/discord-presence.md).
+
 Settings includes an experimental VSync/frame-limit control. Apply only
 while Minecraft is closed; it writes a backup beside options.txt and changes
 only gfx_vsync and the two saved frame-limit values. A lower cap such as 30
@@ -360,8 +367,8 @@ BedrockOnLinux features, and prepare a distributable macOS app.
 - Add runtime discovery, installation and update management. The current
   launcher depends on GameHub's locally installed Wine/GPTK runtime.
 - Port controller navigation, accessibility polish, release notes and
-  self-update support. Rich presence can follow if the macOS services support
-  it reliably.
+  self-update support. Launcher-owned Discord Rich Presence is implemented;
+  live application/artwork validation remains part of release checks.
 - Decide whether each BedrockOnLinux feature has a useful macOS equivalent.
   Wayland/X11, UMU, ntsync, OptiScaler and Linux driver controls are
   platform-specific and are not currently part of this macOS port.

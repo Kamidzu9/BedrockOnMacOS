@@ -110,6 +110,7 @@ def package(destination, runtime_source, python_source):
     shutil.copytree(ROOT / 'news', destination / 'news')
     (destination / 'docs').mkdir()
     shutil.copy2(ROOT / 'docs/beta-release.md', destination / 'docs/beta-release.md')
+    shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
     shutil.copytree(ROOT / 'patches', destination / 'patches')
     for origin, relative in (
             (ROOT / 'upstream/xodus/target/release/xodus-cli', 'upstream/xodus/target/release/xodus-cli'),

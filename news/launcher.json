@@ -1,11 +1,51 @@
 {
-  "id": "blockintosh-0.6.1-beta-4",
-  "title": "Beta 0.6.1: runtime preparation and Repair",
-  "summary": "0.6.1-beta fixes runtime preparation for new profiles and restores missing or damaged runtime files with Repair.",
-  "publishedAt": "2026-10-10T17:23:57Z",
+  "id": "blockintosh-0.6.2-beta-1",
+  "title": "Beta 0.6.2: Discord presence, The Editor and native pickers",
+  "summary": "0.6.2-beta adds launcher-managed Discord Rich Presence, The Editor launch and improved native import/export pickers.",
+  "publishedAt": "2026-10-13T16:11:45Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
+    {
+      "kind": "paragraph",
+      "text": "Blockintosh 0.6.2 beta adds Discord Rich Presence, a dedicated launch action for The Editor, and native macOS import and export picker improvements."
+    },
+    {
+      "kind": "heading",
+      "text": "Discord Rich Presence"
+    },
+    {
+      "kind": "bullet",
+      "text": "The launcher updates Discord activity for launcher pages, starting Minecraft, Release and Preview gameplay, and The Editor. Presence includes edition, version, elapsed time, artwork references and a Get Blockintosh button."
+    },
+    {
+      "kind": "bullet",
+      "text": "Settings lets you disable presence, hide launcher activity or share only generic gameplay instead of detected Singleplayer, LAN, server and Realm activity. Choices apply immediately across profiles, including Offline play. Discord desktop must be running; Discord-side artwork and live profile validation remain release checks."
+    },
+    {
+      "kind": "bullet",
+      "text": "Discord reconnects automatically after a restart. Updates run in a separate local worker, clear when the launcher closes, and do not interrupt gameplay when Discord is unavailable."
+    },
+    {
+      "kind": "heading",
+      "text": "The Editor and native file pickers"
+    },
+    {
+      "kind": "bullet",
+      "text": "Launch The Editor beside Play using the selected Minecraft Release or Preview build and the same profile, licensing and runtime checks. Editor launch has been confirmed with the licensed 26.52 build; Editor content import still needs validation."
+    },
+    {
+      "kind": "bullet",
+      "text": "Minecraft imports use the native macOS Open panel and exports use the Save panel, with file filters, suggested filenames, extensions and overwrite confirmation. Picker completion and modal message handling have been improved, including cancellation and repeated selections."
+    },
+    {
+      "kind": "paragraph",
+      "text": "Skin loading and application have been confirmed in game. The custom-skin tile refresh and completion flow still need retesting after the latest modal-loop fix. Earlier beta compatibility and distribution boundaries remain in place."
+    },
+    {
+      "kind": "heading",
+      "text": "0.6.1-beta — Runtime preparation and Repair"
+    },
     {
       "kind": "paragraph",
       "text": "Blockintosh 0.6.1 beta fixes runtime preparation for new profiles and improves Repair for existing profiles."

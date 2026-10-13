@@ -29,6 +29,46 @@ struct LauncherView: View {
     }
 
     var body: some View {
+        layout
+        .ignoresSafeArea()
+        .tint(accent)
+        .buttonStyle(LauncherButtonStyle())
+        .preferredColorScheme(.dark)
+        .focusedSceneValue(\.launcherNavigation, navigate)
+        .onAppear { if model.directLaunch { page = .activity }; model.discordPage = page.rawValue }
+        .onChange(of: page) { model.discordPage = page.rawValue }
+        .task { await model.refresh(); await model.refreshAccountPictures() }
+        .task(id: notificationContext) { await model.watchNotifications() }
+        .task(id: model.selectedPath) { await loadPanorama() }
+        .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("OK") { model.error = nil }
+        } message: { Text(model.error ?? "") }
+        .alert("Microsoft Store sign-in required", isPresented: Binding(get: { model.storeLaunchPrompt != nil }, set: { if !$0 { model.storeLaunchPrompt = nil } }), presenting: model.storeLaunchPrompt) { prompt in
+            Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
+            Button("Cancel", role: .cancel) {}
+        } message: { prompt in Text(prompt.message) }
+    }
+
+    private var notificationContext: String {
+        [model.workspace, model.selectedProfileID, model.effectiveAccountID ?? "offline",
+         model.selectedBuild?.edition ?? "release", model.engine].joined(separator: ":")
+    }
+
+    private func loadPanorama() async {
+        let build = model.selectedPath
+        guard !build.isEmpty else { panoramaPath = nil; return }
+        // Keep the previous scene while resolving the next one. Retry so
+        // a just-installed build can acquire its panorama without restart.
+        while !Task.isCancelled {
+            let work = Task.detached(priority: .utility) { LauncherPanorama.cachedPath(build) }
+            let path = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard !Task.isCancelled, model.selectedPath == build else { return }
+            panoramaPath = path
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+        }
+    }
+
+    private var layout: some View {
         GeometryReader { geometry in
             ZStack {
                 LauncherBackdrop(imagePath: panoramaPath ?? LauncherImages.defaultBackgroundPath, isPanorama: panoramaPath != nil)
@@ -46,36 +86,6 @@ struct LauncherView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .ignoresSafeArea()
-        .tint(accent)
-        .buttonStyle(LauncherButtonStyle())
-        .preferredColorScheme(.dark)
-        .focusedSceneValue(\.launcherNavigation, navigate)
-        .onAppear { if model.directLaunch { page = .activity } }
-        .task { await model.refresh(); await model.refreshAccountPictures() }
-        .task(id: model.workspace + ":" + model.selectedProfileID + ":" + (model.effectiveAccountID ?? "offline") + ":" + (model.selectedBuild?.edition ?? "release") + ":" + model.engine) {
-            await model.watchNotifications()
-        }
-        .task(id: model.selectedPath) {
-            let build = model.selectedPath
-            guard !build.isEmpty else { panoramaPath = nil; return }
-            // Keep the previous scene while resolving the next one. Retry so
-            // a just-installed build can acquire its panorama without restart.
-            while !Task.isCancelled {
-                let work = Task.detached(priority: .utility) { LauncherPanorama.cachedPath(build) }
-                let path = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
-                guard !Task.isCancelled, model.selectedPath == build else { return }
-                panoramaPath = path
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            }
-        }
-        .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-            Button("OK") { model.error = nil }
-        } message: { Text(model.error ?? "") }
-        .alert("Microsoft Store sign-in required", isPresented: Binding(get: { model.storeLaunchPrompt != nil }, set: { if !$0 { model.storeLaunchPrompt = nil } }), presenting: model.storeLaunchPrompt) { prompt in
-            Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
-            Button("Cancel", role: .cancel) {}
-        } message: { prompt in Text(prompt.message) }
     }
 
     private func navigate(_ destination: LauncherPage) {

@@ -118,6 +118,7 @@ struct SettingsPage: View {
             } aside: {
                 VStack(spacing: 22) {
                     VideoSettingsView().id(model.selectedProfileID + model.engine)
+                    DiscordSettingsView(presence: model.discordPresence)
                     LauncherPanel(title: "LAUNCH SHORTCUT") {
                         LauncherMetric(title: "Profile", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
                         Button("CREATE SHORTCUT", action: model.createShortcut).buttonStyle(MintButtonStyle())

@@ -35,6 +35,7 @@ def main():
     parser.add_argument("--native-threading", action="store_true", help="Use the verified upstream GDK threading delegate for Xbox async calls")
     parser.add_argument("--winrt", action="store_true", help="Install experimental WineGDK WinRT classes in the disposable prefix")
     parser.add_argument("--setup-only", action="store_true", help="Verify/install prefix setup without launching Minecraft")
+    parser.add_argument("--editor", action="store_true", help="Launch Bedrock Editor using protocol activation")
     parser.add_argument("--game-mode", action="store_true", help="Run Minecraft inside the native macOS Game Mode app host")
     parser.add_argument("--metal-hud", action="store_true", help="Enable Apple Metal Performance HUD for this launch")
     parser.add_argument("--debugger", action="store_true", help="Launch under the selected engine's WineDbg")
@@ -73,6 +74,11 @@ def main():
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
+    # Never inherit Editor mode from a previous launch or the parent shell.
+    env.pop('BOM_EDITOR_URI', None)
+    if args.editor:
+        scheme = 'minecraft-preview' if launcher_game_host.bundle_for_game(game) == launcher_game_host.PREVIEW_BUNDLE else 'minecraft'
+        env['BOM_EDITOR_URI'] = scheme + '://creator/?Editor=true'
     env["BOM_GAME_DIR"] = str(game)
     env["BOM_WINE_EXEC"] = str(wine)
     env["BOM_GDK_DLL"] = str(gdk)
@@ -197,6 +203,8 @@ def main():
         modules["Windows.Foundation.Metadata.ApiInformation"] = "wintypes"
         modules["Windows.UI.ViewManagement.Core.CoreInputView"] = "windows.ui.core.textinput"
         modules["Microsoft.Windows.Storage.Pickers.FileOpenPicker"] = "blockintosh.pickers"
+        modules["Windows.Storage.Pickers.FileSavePicker"] = "blockintosh.pickers"
+        modules["Windows.Storage.StorageFile"] = "blockintosh.pickers"
         for name, module in modules.items():
             entries[r"Software\Microsoft\WindowsRuntime\ActivatableClassId" + "\\" + name] = {
                 "DllPath": "C:\\windows\\system32\\" + module + ".dll", "ThreadingModel": "Both"}

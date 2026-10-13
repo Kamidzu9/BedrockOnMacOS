@@ -75,16 +75,21 @@ def verify(app, game=None):
         print('Signature, payload hashes and internal links verified', flush=True)
         probe = '''import json,sys,ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket,olefile
 sys.path.insert(0, sys.argv[1])
-import launcher_paths as paths, launcher_graphics as graphics, launcher_service as service
+import launcher_paths as paths, launcher_graphics as graphics, launcher_service as service, launcher_discord as discord
 from threading_runtime import verify_delegate
 assert paths.PACKAGED
 assert graphics.runtime_plan('d3dmetal')['available']
 assert not service.installed_games()
+assert discord.activity({'enabled': True, 'showLauncher': True, 'launcherStartedAt': 100})['details'] == 'In the launcher'
 assert paths.default_prefix('gamehub-x64').is_relative_to(paths.DATA)
 verify_delegate()
 print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'data':str(paths.DATA),'tlsRoots':ssl.create_default_context().cert_store_stats()}))
 '''
         print(run([python, '-B', '-c', probe, backend / 'scripts'], env=env).stdout, end='', flush=True)
+        worker = subprocess.run([str(python), '-B', str(backend / 'scripts/launcher_service.py'), 'discord-presence'],
+                                input='{"enabled":false}\n', env=env, capture_output=True, text=True, timeout=10, check=True)
+        assert any(json.loads(line).get('status') == 'Discord presence off' for line in worker.stdout.splitlines())
+        print('Bundled Discord worker startup and EOF shutdown verified without publishing activity', flush=True)
         result = run([python, '-B', backend / 'scripts/launcher_service.py', 'content-status'], env=env)
         content = json.loads(result.stdout)
         assert not content['worlds'] and not content['packs']

@@ -1,0 +1,36 @@
+Subject: [PATCH] Preserve the game window lifecycle across native panels
+
+Keep the calling apartment responsive while the host panel is open and
+restore its owner before completing the picker operation.
+
+--- a/dlls/windows.storage/pickers.c
++++ b/dlls/windows.storage/pickers.c
+@@ -1058,7 +1058,7 @@
+     UINT32 count = 0;
+     HRESULT hr;
+     *result = NULL;
+-    hr = macos_pick_files( FALSE, operation->filter_count, operation->filters,
++    hr = macos_pick_files( operation->hwnd, FALSE, operation->filter_count, operation->filters,
+                           operation->location, operation->commit_button_text,
+                           &operation->cs, &operation->cancel_requested, &paths, &count );
+     if (SUCCEEDED(hr) && count) hr = pick_file_result_create( paths, result );
+@@ -1074,7 +1074,7 @@
+     UINT32 count = 0, created = 0, i;
+     HRESULT hr;
+     *result = NULL;
+-    hr = macos_pick_files( TRUE, operation->filter_count, operation->filters,
++    hr = macos_pick_files( operation->hwnd, TRUE, operation->filter_count, operation->filters,
+                           operation->location, operation->commit_button_text,
+                           &operation->cs, &operation->cancel_requested, &paths, &count );
+     if (FAILED(hr)) goto done;
+--- a/dlls/windows.storage/savepicker.c
++++ b/dlls/windows.storage/savepicker.c
+@@ -861,7 +861,7 @@
+     extension = default_extension( picker );
+     initial_file_name( picker, name, ARRAY_SIZE(name) );
+     if (SUCCEEDED(hr))
+-        hr = macos_pick( 2, picker->location, picker->commit_button_text, name,
++        hr = macos_pick( picker->hwnd, 2, picker->location, picker->commit_button_text, name,
+                          extension ? extension : L"", count, filters, &picker->cs,
+                          &canceled, &paths, &selected );
+     if (SUCCEEDED(hr) && selected) hr = macos_storage_file_create( paths, file );
