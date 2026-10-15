@@ -1,9 +1,13 @@
 """Check video-edit boundaries and the ported catalogue trust checks."""
 import json
+import contextlib
+import fcntl
+import io
 import os
 from pathlib import Path
 import sys
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +28,123 @@ class LauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Close Minecraft'):
                 service.apply_graphics(self.path.parent, False, 120)
         self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_download_verifies_and_returns_exact_build_before_runtime_setup(self):
+        for edition, version in [('release', 'latest'), ('preview', '1.26.1.0')]:
+            with self.subTest(edition=edition), \
+                    patch.object(service, 'ARTIFACTS', self.path.parent), \
+                    patch.object(service, 'catalogue', return_value=[{'version': version, 'urls': ['https://example.test/build.msixvc']}]), \
+                    patch.object(service.subprocess, 'run') as run, \
+                    patch.object(service, 'game_record', return_value={'version': '1.26.1.0'}) as verify, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                destination = service.download_build(edition, version, {'BOM_XODUS_PROFILE': 'test-scope'})
+            events = [json.loads(line) for line in output.getvalue().splitlines() if line.startswith('{')]
+            self.assertEqual([event['phase'] for event in events], ['preparing', 'verifying'])
+            self.assertEqual(run.call_args.kwargs['env'], {'BOM_XODUS_PROFILE': 'test-scope', 'BOM_XODUS_PROGRESS': '1'})
+            self.assertTrue(run.call_args.kwargs['check'])
+            self.assertEqual(run.call_args.args[0][2], service.PRODUCTS[edition][0] if version == 'latest' else 'https://example.test/build.msixvc')
+            verify.assert_called_once_with(self.path.parent / 'games' / edition / version)
+            self.assertEqual(destination, self.path.parent / 'games' / edition / version)
+
+    def test_install_prepares_downloaded_build_in_selected_profile_under_same_lock(self):
+        destination = self.path.parent / 'games/preview/latest'
+        prefix = self.path.parent / 'Selected profile/prefix'
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append((command, kwargs))
+            # Both acquisition and setup must retain the service's operation lock.
+            with (self.path.parent / 'operation.lock').open('a') as lock:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertNotIn('"complete"', output.getvalue())
+
+        with patch.object(service, 'DATA', self.path.parent), \
+                patch.object(service, 'ARTIFACTS', self.path.parent), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(prefix)}}), \
+                patch.object(service, 'game_running', return_value=False), \
+                patch.object(service.accounts, 'store_scope', return_value='default'), \
+                patch.object(service.accounts, 'scope_environment', return_value={'BOM_XODUS_PROFILE': 'default'}), \
+                patch.object(service, 'game_record', return_value={'edition': 'preview'}), \
+                patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
+                patch.object(service.subprocess, 'run', side_effect=run), \
+                patch.object(service.xbox, 'prepare_launch') as xbox_prepare, \
+                patch.object(service.presence, 'session') as presence, \
+                patch.object(sys, 'argv', ['launcher_service', '--profile', 'selected', '--runtime', 'gamehub-x64',
+                                          'download', '--edition', 'preview', '--graphics-backend', 'd3dmetal']), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            service.main()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][0][2], service.PRODUCTS['preview'][0])
+        setup, options = calls[1]
+        self.assertEqual(setup[setup.index('--game-dir') + 1], str(destination.resolve()))
+        self.assertEqual(setup[setup.index('--prefix') + 1], str(prefix.resolve()))
+        self.assertEqual(setup[setup.index('--engine') + 1], 'gamehub-x64')
+        self.assertEqual(setup[setup.index('--graphics') + 1], 'd3dmetal')
+        for flag in ('--setup-only', '--winrt', '--native-gameinput', '--install-gameinput'):
+            self.assertIn(flag, setup)
+        self.assertNotIn('--repair-gameinput', setup)
+        self.assertEqual(options, {'env': {'BOM_XODUS_PROFILE': 'default'}, 'check': True})
+        xbox_prepare.assert_not_called()
+        presence.assert_not_called()
+        events = [json.loads(line)['phase'] for line in output.getvalue().splitlines() if line.startswith('{')]
+        self.assertEqual(events, ['preparing', 'verifying', 'runtime', 'complete'])
+
+    def test_download_failure_does_not_prepare_runtime(self):
+        with patch.object(service, 'download_build', side_effect=RuntimeError('download failed')), \
+                patch.object(service.subprocess, 'run') as run:
+            with self.assertRaisesRegex(RuntimeError, 'download failed'):
+                service.install_build('release', 'latest', self.path.parent, 'gamehub-x64', 'd3dmetal', {})
+        run.assert_not_called()
+
+    def test_runtime_failure_preserves_download_and_does_not_report_installed(self):
+        destination = self.path.parent / 'games/release/latest'
+        destination.mkdir(parents=True)
+        fixture = destination / 'Minecraft.Windows.exe'
+        fixture.write_bytes(b'completed download')
+        for error in (subprocess.CalledProcessError(1, 'setup'), OSError('could not start')):
+            with self.subTest(error=error), \
+                    patch.object(service, 'download_build', return_value=destination), \
+                    patch.object(service.subprocess, 'run', side_effect=error), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaisesRegex(RuntimeError, 'downloaded, but runtime preparation failed'):
+                    service.install_build('release', 'latest', self.path.parent, 'gamehub-x64', 'd3dmetal', {})
+            self.assertNotIn('"complete"', output.getvalue())
+            self.assertNotIn('Installed and runtime ready:', output.getvalue())
+            self.assertEqual(fixture.read_bytes(), b'completed download')
+
+    def test_manual_setup_reuses_install_runtime_command(self):
+        with patch.object(service, 'DATA', self.path.parent), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                patch.object(service, 'game_running', return_value=False), \
+                patch.object(service.accounts, 'store_scope', return_value='default'), \
+                patch.object(service.accounts, 'scope_environment', return_value={}), \
+                patch.object(service, 'game_record', return_value={'edition': 'release'}), \
+                patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
+                patch.object(service.subprocess, 'run') as run, \
+                patch.object(sys, 'argv', ['launcher_service', 'setup', '--game-dir', str(self.path.parent)]):
+            service.main()
+        self.assertEqual(run.call_args.args[0], service.game_command(self.path.parent, self.path.parent.resolve(), 'gamehub-x64', 'd3dmetal') + ['--setup-only'])
+
+    def test_failed_or_incomplete_download_never_reports_complete(self):
+        for failed_process in (False, True):
+            with self.subTest(failed_process=failed_process), \
+                    patch.object(service, 'ARTIFACTS', self.path.parent), \
+                    patch.object(service.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'xodus') if failed_process else None), \
+                    patch.object(service, 'game_record', return_value=None), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
+                    service.download_build('release', 'latest', {})
+            self.assertNotIn('"complete"', output.getvalue())
+            self.assertNotIn('Installed:', output.getvalue())
+
+    def test_unavailable_version_does_not_start_download(self):
+        with patch.object(service, 'catalogue', return_value=[]), \
+                patch.object(service.subprocess, 'run') as run, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'no longer in the catalogue'):
+                service.download_build('preview', '1.2.3.4', {})
+        run.assert_not_called()
 
     def test_video_edit_preserves_format_and_backup(self):
         with patch.object(service, 'game_running', return_value=False), patch.object(service, 'options_path', return_value=self.path):

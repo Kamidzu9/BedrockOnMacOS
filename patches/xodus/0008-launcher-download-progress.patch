@@ -1,0 +1,113 @@
+--- a/crates/xodus-cli/src/commands/streaming.rs
++++ b/crates/xodus-cli/src/commands/streaming.rs
+@@ -1,5 +1,7 @@
+ use std::collections::HashMap;
++use std::io::Write;
+ use std::path::Path;
++use std::time::{Duration, Instant};
+ use std::process::ExitCode;
+ use std::vec;
+ 
+@@ -28,6 +30,35 @@
+     Finished { id: usize },
+     UpdateRemaining { name: String, total: u64 },
+     UpdateStatus { name: String },
++    Drain,
++}
++
++// Explicit opt-in: preserve interactive terminal bars for ordinary CLI use.
++struct LauncherProgress {
++    last_report: Instant,
++    last_percent: Option<u64>,
++    phase: &'static str,
++}
++
++impl LauncherProgress {
++    fn report(&mut self, completed: u64, total: u64, force: bool) {
++        if !force && self.last_report.elapsed() < Duration::from_millis(250) {
++            return;
++        }
++        self.last_report = Instant::now();
++        println!("{}", serde_json::json!({
++            "type": "download-progress", "phase": self.phase,
++            "completedBytes": completed, "totalBytes": total,
++        }));
++        let percent = if total == 0 { 0 } else {
++            ((completed as u128 * 100) / total as u128).min(100) as u64
++        };
++        if self.phase == "downloading" && (force || self.last_percent != Some(percent)) {
++            println!("Minecraft download: {percent}% ({completed} / {total} bytes)");
++            self.last_percent = Some(percent);
++        }
++        std::io::stdout().flush().ok();
++    }
+ }
+ 
+ pub async fn run(
+@@ -167,8 +198,14 @@
+ where
+     Reader: AsyncRead + Unpin,
+ {
+-    tokio::spawn(async move {
++    let reporter = tokio::spawn(async move {
+         let multi_progress = MultiProgress::new();
++        let mut launcher_progress = if std::env::var("BOM_XODUS_PROGRESS").as_deref() == Ok("1") {
++            multi_progress.set_draw_target(indicatif::ProgressDrawTarget::hidden());
++            Some(LauncherProgress {
++                last_report: Instant::now(), last_percent: None, phase: "preparing",
++            })
++        } else { None };
+         let total_progess = multi_progress.add(ProgressBar::new(l).with_style(
+             ProgressStyle::with_template("{msg:30!} {bytes:>12}/{total_bytes:>12} {bytes_per_sec:>12} [{bar:40.cyan/blue}] {percent:>3}%").unwrap()
+             .progress_chars("#>-")
+@@ -178,6 +215,9 @@
+         let mut bars: HashMap<usize, ProgressBar> = HashMap::new();
+ 
+         while let Some(event) = rx.recv().await {
++            let force = matches!(&event, ProgressEvent::UpdateRemaining { .. }
++                | ProgressEvent::UpdateStatus { .. } | ProgressEvent::Drain);
++            let done = matches!(&event, ProgressEvent::Drain);
+             match event {
+                 ProgressEvent::Started { id, name, total } => {
+                     let cur_progess = multi_progress.add(ProgressBar::new(total).with_style(
+@@ -195,17 +235,27 @@
+                 }
+                 ProgressEvent::Finished { id } => {
+                     if let Some(bar) = bars.remove(&id) {
++                        // try_send can coalesce the final callback while the queue is full.
++                        total_progess.inc(bar.length().unwrap_or(0).saturating_sub(bar.position()));
+                         bar.finish_and_clear();
+                     }
+                 }
+                 ProgressEvent::UpdateRemaining { name, total } => {
+                     total_progess.set_message(name);
+                     total_progess.set_length(total_progess.position() + total);
++                    if let Some(progress) = launcher_progress.as_mut() {
++                        progress.phase = "downloading";
++                    }
+                 }
+                 ProgressEvent::UpdateStatus { name } => {
+                     total_progess.set_message(name);
+                 }
+-            }
++                ProgressEvent::Drain => {}
++            }
++            if let Some(progress) = launcher_progress.as_mut() {
++                progress.report(total_progess.position(), total_progess.length().unwrap_or(0), force);
++            }
++            if done { break; }
+         }
+ 
+         total_progess.abandon();
+@@ -222,7 +272,10 @@
+         url,
+         tx,
+     )
+-    .await
++    .await;
++    // Drain queued updates before returning, including zero-byte/reused builds.
++    tx.send(ProgressEvent::Drain).await.ok();
++    reporter.await.ok();
+ }
+ 
+ async fn run_reader<Reader>(

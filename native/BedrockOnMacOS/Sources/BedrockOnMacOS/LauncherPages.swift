@@ -31,9 +31,15 @@ struct BuildsPage: View {
                             LauncherMenuOption("Latest from Microsoft Store", selected: model.downloadVersion == "latest") { model.downloadVersion = "latest" }
                             ForEach(model.catalogue) { build in LauncherMenuOption(build.version, selected: model.downloadVersion == build.version) { model.downloadVersion = build.version } }
                         }.disabled(!model.canOperate)
-                        Button(action: model.install) { Label("INSTALL BUILD", systemImage: "arrow.down.circle.fill") }
-                            .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
-                        LauncherNote("Downloads use your Microsoft Store account and Minecraft license.")
+                        if let progress = model.buildDownload {
+                            BuildDownloadIndicator(progress: progress)
+                            ProgressView(value: progress.fraction).progressViewStyle(.linear).tint(LauncherTheme.mint)
+                                .accessibilityLabel("Minecraft download progress")
+                        } else {
+                            Button(action: model.install) { Label("INSTALL BUILD", systemImage: "arrow.down.circle.fill") }
+                                .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                        }
+                        LauncherNote("Downloads use your Microsoft Store account and Minecraft license. Installation also prepares the selected profile’s runtime.")
                     }
                     LauncherPanel(title: "READY TO LAUNCH") {
                         LauncherMetric(title: "Selected build", value: model.selectedBuild?.version ?? "No build selected")

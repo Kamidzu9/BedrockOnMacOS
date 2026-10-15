@@ -1,4 +1,4 @@
-# Blockintosh 0.6.2-beta preparation
+# Blockintosh 0.6.3-beta preparation
 
 `release.json` owns the app version, build number and release channel. The
 lower-right rail displays `VERSION-CHANNEL`; the B / M mark and duplicate
@@ -12,7 +12,7 @@ in `news/launcher.json`.
 python3 scripts/build-native-app.py
 ```
 
-Use `--output artifacts/beta-0.6.2/Blockintosh-Beta.app` to retain a versioned
+Use `--output artifacts/beta-0.6.3/Blockintosh-Beta.app` to retain a versioned
 candidate separately from the default development output.
 
 The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
@@ -283,7 +283,7 @@ validation. Skin file loading and application have been confirmed by the user,
 including the model preview and main-menu avatar. The custom-skin tile refresh and normal completion without
 leaving the editor still need in-game retesting after the modal-loop fix.
 
-## 0.6.2-beta (build 14)
+## 0.6.2-beta (build 15)
 
 This candidate includes the current Editor/native picker changes above and
 launcher-owned Discord Rich Presence using application `1558843816000360539`.
@@ -294,6 +294,41 @@ The local worker handles reconnects, bounded/coalesced updates and shutdown
 cleanup without blocking gameplay. See [Discord setup](discord-presence.md)
 for the application artwork keys and remaining live profile checks.
 
-The app is built at `artifacts/Blockintosh-Beta.app`; the shareable local archive
-is `artifacts/Blockintosh-0.6.2-beta.zip`. This remains an ad-hoc signed local
-candidate with the release boundary described above.
+Build 15 uses the supplied `blockintosh_colin.icon` Icon Composer design for
+the macOS application icon. The SVG artwork displayed inside the launcher
+is unchanged. This candidate supersedes 0.6.2-beta build 14.
+
+The app is built at `artifacts/beta-0.6.2-build15/Blockintosh-Beta.app`; the
+shareable local archive is `artifacts/Blockintosh-0.6.2-beta-build15.zip`.
+The adjacent `.release.txt` record identifies the status, exact ZIP SHA-256
+and system requirements. This remains an ad-hoc signed local candidate with
+the release boundary described above.
+
+## 0.6.3-beta download progress and runtime preparation
+
+Minecraft Release and Preview acquisition now reports byte progress through an
+opt-in Xodus JSON stream (`BOM_XODUS_PROGRESS=1`). Ordinary interactive Xodus
+commands retain their terminal bars. The launcher replaces Play with an animated
+ring during installation and shows a linear bar, percentage and byte counts in
+Builds. Download preparation, build verification and runtime preparation have
+distinct states; success is reported only after both the completed-build check
+and the selected profile’s runtime setup succeed. Activity and the
+CLI console retain readable percentage/byte updates. Reduce Motion disables
+ring rotation and progress interpolation.
+
+Rebuild Xodus with `python3 scripts/build-xodus.py` before building the app to
+include the byte progress emitter. The current source metadata is 0.6.3-beta,
+build 17; the 0.6.2 candidate paths above are historical.
+
+The Install Build action runs the existing setup-only runtime path immediately
+after verifying the download, using that exact build, the selected profile’s
+prefix, its runtime engine and graphics backend. WinRT, native GameInput and
+required prefix components are prepared under the same operation lock as the
+download. It does not launch Minecraft or perform Xbox gameplay preparation.
+Existing valid runtime components are reused by the normal setup checks.
+
+During setup the install indicator shows “Preparing runtime” and profile/launch
+actions remain disabled. A setup failure preserves the downloaded build,
+reports that runtime preparation failed and directs the user to retry
+installation or use the existing Prepare runtime action in Settings. The
+manual action remains available for another profile or a later retry.

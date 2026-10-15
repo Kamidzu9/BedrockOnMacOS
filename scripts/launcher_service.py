@@ -70,6 +70,52 @@ def installed_games():
     return [record for path in locations if (record := game_record(path))]
 
 
+def install_progress(phase):
+    print(json.dumps({'type': 'download-progress', 'phase': phase,
+                      'completedBytes': 0, 'totalBytes': 0}), flush=True)
+
+
+def download_build(edition, version, env):
+    install_progress('preparing')
+    source = PRODUCTS[edition][0]
+    if version != 'latest':
+        entry = next((e for e in catalogue(edition) if e['version'] == version), None)
+        if not entry:
+            raise RuntimeError('The selected build is no longer in the catalogue.')
+        source = entry['urls'][0]
+    destination = ARTIFACTS / 'games' / edition / version
+    destination.mkdir(parents=True, exist_ok=True)
+    subprocess.run([str(XODUS), 'streaming', source, str(destination)],
+                   env={**env, 'BOM_XODUS_PROGRESS': '1'}, check=True)
+    install_progress('verifying')
+    if game_record(destination) is None:
+        raise RuntimeError('The download did not produce a complete licensed game. Check sign-in and available space.')
+    print('Downloaded:', destination, flush=True)
+    return destination
+
+
+def game_command(game, prefix, engine, backend, debug_channels='-all'):
+    return [sys.executable, '-u', str(ROOT / 'scripts/launch-experiment.py'),
+            '--game-dir', str(Path(game).resolve()), '--prefix', str(prefix),
+            '--engine', engine, '--graphics', backend, '--winrt', '--native-gameinput',
+            '--debug-channels=' + debug_channels + ',+bomruntime', '--install-gameinput']
+
+
+def install_build(edition, version, prefix, engine, backend, env):
+    destination = download_build(edition, version, env)
+    install_progress('runtime')
+    print('Preparing runtime for the selected profile…', flush=True)
+    command = game_command(destination, prefix, engine, backend) + ['--setup-only']
+    try:
+        subprocess.run(command, env=env, check=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise RuntimeError('Minecraft was downloaded, but runtime preparation failed. '
+                           'Retry installation or use Prepare runtime in Settings. '
+                           'See the setup output above for details.') from error
+    install_progress('complete')
+    print('Installed and runtime ready:', destination, flush=True)
+
+
 def launch_check(profile, game):
     if game_record(Path(game).resolve()) is None:
         raise RuntimeError('Select a complete installed Minecraft build.')
@@ -221,6 +267,7 @@ def main():
     download = commands.add_parser('download')
     download.add_argument('--edition', choices=PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
+    download.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
     for name in ('play', 'setup', 'repair', 'shortcut'):
         command = commands.add_parser(name)
         command.add_argument('--game-dir', type=Path, default=ARTIFACTS / 'Minecraft')
@@ -406,32 +453,19 @@ def main():
                         raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
                 elif args.command == 'download':
-                    source = PRODUCTS[args.edition][0]
-                    if args.version != 'latest':
-                        entry = next((e for e in catalogue(args.edition) if e['version'] == args.version), None)
-                        if not entry:
-                            raise RuntimeError('The selected build is no longer in the catalogue.')
-                        source = entry['urls'][0]
-                    destination = ARTIFACTS / 'games' / args.edition / args.version
-                    destination.mkdir(parents=True, exist_ok=True)
-                    subprocess.run([str(XODUS), 'streaming', source, str(destination)], env=env, check=True)
-                    if game_record(destination) is None:
-                        raise RuntimeError('The download did not produce a complete licensed game. Check sign-in and available space.')
-                    print('Installed:', destination, flush=True)
+                    selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
+                    install_build(args.edition, args.version, prefix, engine, selected_backend, env)
                 else:
                     selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
                     if args.command == 'play' and not launch_check(args.profile, args.game_dir)['ready']:
                         raise RuntimeError('Microsoft Store sign-in is still required for this profile. Sign in with the account that owns Minecraft, then press Play again.')
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
-                    command = [sys.executable, '-u', str(ROOT / 'scripts/launch-experiment.py'),
-                               '--game-dir', str(args.game_dir.resolve()), '--prefix', str(prefix),
-                               '--engine', engine, '--graphics', selected_backend, '--winrt', '--native-gameinput',
-                               '--debug-channels=' + getattr(args, 'debug_channels', '-all') + ',+bomruntime']
+                    command = game_command(args.game_dir, prefix, engine, selected_backend,
+                                           getattr(args, 'debug_channels', '-all'))
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')
-                    command.append('--install-gameinput')
                     if args.metal_hud:
                         command.append('--metal-hud')
                     if args.command in ('setup', 'repair'):

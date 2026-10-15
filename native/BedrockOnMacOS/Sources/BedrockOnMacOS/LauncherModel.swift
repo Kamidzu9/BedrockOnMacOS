@@ -261,6 +261,7 @@ final class LauncherModel: ObservableObject {
         return detail.map { elapsed + " · " + $0.uppercased() } ?? elapsed
     }
     @Published var busy = false
+    @Published private(set) var buildDownload: BuildDownloadProgress?
     @Published var loadingCatalogue = false
     @Published var status = "Checking installation…"
     @Published var error: String?
@@ -604,6 +605,14 @@ final class LauncherModel: ObservableObject {
             discordInstalling = arguments.first == "download"
             updateDiscordPresence()
             log += "\n› " + label + "\n"
+            if arguments.first == "download" {
+                buildDownload = .preparing
+                appendLog("Preparing Minecraft download…\n")
+                process = task
+                try task.run()
+                readBuildDownload(task, pipe: pipe)
+                return
+            }
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
                 guard !data.isEmpty else { handle.readabilityHandler = nil; return }
@@ -629,12 +638,63 @@ final class LauncherModel: ObservableObject {
             try task.run()
         } catch {
             busy = false
+            buildDownload = nil
             process = nil
             discordLaunching = false
             discordInstalling = false
             if !running { discordGameStartedAt = nil }
             updateDiscordPresence()
             self.error = error.localizedDescription
+        }
+    }
+
+    private func readBuildDownload(_ task: Process, pipe: Pipe) {
+        Task {
+            // Read off the main actor, delivering records in order. EOF is drained
+            // before resetting state so late progress cannot revive a finished UI.
+            await Task.detached {
+                var output = BuildDownloadOutput()
+                while true {
+                    let data = pipe.fileHandleForReading.availableData
+                    let records = output.append(data, final: data.isEmpty)
+                    for (event, text) in records {
+                        await self.receiveBuildDownload(event, text: text)
+                    }
+                    if data.isEmpty { break }
+                }
+                task.waitUntilExit()
+            }.value
+            let runtimeFailed = buildDownload?.phase == "runtime"
+            process = nil; outputPipe = nil; busy = false
+            buildDownload = nil; discordInstalling = false
+            let succeeded = task.terminationStatus == 0
+            let failureStatus = runtimeFailed ? "Runtime preparation failed" : "Installation failed"
+            status = succeeded ? "Completed" : failureStatus
+            if !succeeded {
+                appendLog(failureStatus + ". See the output above for details.\n")
+                error = runtimeFailed
+                    ? "Minecraft was downloaded, but runtime preparation failed. Retry installation or use Prepare runtime in Settings. See Activity for details."
+                    : "The installation failed. See Activity for details."
+            }
+            await refresh()
+            if !succeeded { status = failureStatus }
+            updateDiscordPresence()
+        }
+    }
+
+    private func receiveBuildDownload(_ event: BuildDownloadProgress?, text: String) {
+        if let event {
+            let phaseChanged = buildDownload?.phase != event.phase
+            buildDownload = event
+            status = event.title.capitalized
+            if phaseChanged {
+                if event.phase == "preparing" { appendLog("Preparing Minecraft download…\n") }
+                if event.phase == "verifying" { appendLog("Verifying downloaded Minecraft build…\n") }
+                if event.phase == "runtime" { appendLog("Preparing runtime for the selected profile…\n") }
+                if event.phase == "complete" { appendLog("Minecraft installed and runtime ready.\n") }
+            }
+        } else {
+            appendLog(text)
         }
     }
 
@@ -756,7 +816,7 @@ final class LauncherModel: ObservableObject {
     }
     func install() {
         guard canOperate else { return }
-        run(["download", "--edition", edition, "--version", downloadVersion], label: "Installing licensed Minecraft")
+        run(["download", "--edition", edition, "--version", downloadVersion, "--graphics-backend", graphicsBackend], label: "Installing licensed Minecraft")
     }
     func applyVideo(vsync: Bool, fps: Int) {
         guard canOperate else { return }

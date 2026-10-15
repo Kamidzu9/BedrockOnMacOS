@@ -1,6 +1,6 @@
 {
-  "version": "0.6.2",
+  "version": "0.6.3",
   "channel": "beta",
-  "build": "14",
+  "build": "17",
   "minimumMacOS": "26.4"
 }

@@ -85,13 +85,17 @@ struct BedrockDashboard: View {
             Text("Blockintosh").font(.system(size: 42, weight: .bold)).tracking(-0.9)
                 .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
             HStack(spacing: 18) {
-                Button(action: model.play) {
-                    HStack(spacing: 10) {
-                        Image(systemName: model.running ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 13))
-                        Text(model.running ? "RUNNING" : model.busy ? "WORKING" : "PLAY")
-                    }.padding(.vertical, 3)
-                }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
-                    .help(model.selectedBuild == nil ? "Install a Minecraft build to play" : "Launch the selected Minecraft build")
+                if let progress = model.buildDownload {
+                    BuildDownloadIndicator(progress: progress)
+                } else {
+                    Button(action: model.play) {
+                        HStack(spacing: 10) {
+                            Image(systemName: model.running ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 13))
+                            Text(model.running ? "RUNNING" : model.busy ? "WORKING" : "PLAY")
+                        }.padding(.vertical, 3)
+                    }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
+                        .help(model.selectedBuild == nil ? "Install a Minecraft build to play" : "Launch the selected Minecraft build")
+                }
                 Button(action: model.openEditor) {
                     Image(systemName: "square.and.pencil")
                 }.buttonStyle(LauncherIconButtonStyle())
