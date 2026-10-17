@@ -161,12 +161,16 @@ class AccountTests(unittest.TestCase):
     def test_play_command_uses_effective_account_store_scope_not_profile_scope(self):
         a = accounts.add(); self.linked(a); accounts.select(a)
         profile = profiles.create_profile('New profile')
+        prefix = Path(profile['prefixes']['gamehub-x64'])
+        prefix.mkdir(parents=True)
+        (prefix / 'system.reg').write_text('WINE REGISTRY Version 2\n')
         binary = self.data / 'xodus'; binary.write_bytes(b'BOM_XODUS_PROFILE')
         with patch.object(service, 'DATA', self.data), patch.object(service, 'XODUS', binary), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service, 'game_record', return_value={'path': 'fixture', 'edition': 'release'}), \
                 patch.object(accounts, 'store_status', return_value={'saved': True, 'available': True}), \
                 patch.object(xbox, 'prepare_launch', side_effect=lambda p, prefix, engine, env: (env, False)) as prepare, \
+                patch.object(service, 'run_streamed') as setup, \
                 patch.object(service.runtime_compat, 'launch') as run, \
                 patch.object(sys, 'argv', ['launcher_service', '--profile', profile['id'], 'play', '--game-dir', str(self.data)]):
             service.main()

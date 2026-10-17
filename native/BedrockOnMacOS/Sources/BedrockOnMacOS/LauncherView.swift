@@ -20,6 +20,7 @@ struct LauncherView: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var page: LauncherPage = .play
     @State private var panoramaPath: String?
+    @StateObject private var onboarding = LauncherOnboardingModel()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var navigation
     private let accent = LauncherTheme.mint
@@ -34,7 +35,7 @@ struct LauncherView: View {
         .tint(accent)
         .buttonStyle(LauncherButtonStyle())
         .preferredColorScheme(.dark)
-        .focusedSceneValue(\.launcherNavigation, navigate)
+        .focusedSceneValue(\.launcherNavigation, model.onboardingPresented ? nil : navigate)
         .onAppear { if model.directLaunch { page = .activity }; model.discordPage = page.rawValue }
         .onChange(of: page) { model.discordPage = page.rawValue }
         .task { await model.refresh(); await model.refreshAccountPictures() }
@@ -72,19 +73,27 @@ struct LauncherView: View {
         GeometryReader { geometry in
             ZStack {
                 LauncherBackdrop(imagePath: panoramaPath ?? LauncherImages.defaultBackgroundPath, isPanorama: panoramaPath != nil)
-                HStack(spacing: 0) {
-                    navigationRail
-                    ZStack {
-                        pageContent
-                            .id(page)
-                            .launcherTransition()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if model.onboardingPresented && !model.directLaunch {
+                    LauncherOnboardingView(setup: onboarding) {
+                        navigate(model.installed.isEmpty ? .builds : .play)
+                    }.launcherTransition()
+                } else {
+                    HStack(spacing: 0) {
+                        navigationRail
+                        ZStack {
+                            pageContent
+                                .id(page)
+                                .launcherTransition()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .clipped()
+                        accountRail
                     }
-                    .clipped()
-                    accountRail
+                    .launcherTransition()
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
+            .animation(LauncherMotion.animation(reduceMotion: reduceMotion), value: model.onboardingPresented)
         }
     }
 

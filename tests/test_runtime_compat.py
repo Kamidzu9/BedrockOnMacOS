@@ -20,6 +20,8 @@ class AppSettingsTests(unittest.TestCase):
         self.data = Path(temporary.name)
         scope = patch.object(profiles, 'DATA', self.data)
         scope.start(); self.addCleanup(scope.stop)
+        prefixes = patch.object(profiles, 'default_prefix', side_effect=lambda engine: self.data / 'default-prefixes' / engine)
+        prefixes.start(); self.addCleanup(prefixes.stop)
         self.profile = profiles.create_profile('Adventure')['id']
         self.path = self.data / 'launcher-settings.json'
 
@@ -83,6 +85,9 @@ class AppSettingsTests(unittest.TestCase):
                             patch.object(service.xbox, 'prepare_launch', side_effect=lambda p, prefix, engine, env: (env, False)), \
                             patch.object(compat, 'launch') as launch, \
                             patch.object(sys, 'argv', ['launcher_service', '--profile', profile, 'play', '--game-dir', str(self.data)]):
+                        prefix = Path(profiles.find_profile(profile)['prefixes']['gamehub-x64'])
+                        prefix.mkdir(parents=True, exist_ok=True)
+                        (prefix / 'system.reg').write_text('prepared')
                         service.main()
                         self.assertIs(launch.call_args.kwargs['allow_retry'], choice)
 
@@ -140,33 +145,20 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(env['BOM_GDK_PREVIEW_SERVICES'], '9999')
 
     def test_watched_runtime_line_is_forwarded_and_detected(self):
-        class Child:
-            stdout=iter(['0024:err:bomruntime:GDKC_InitAPI BOM_RUNTIME_VERSION_MISMATCH gdk=10002 services=7850 maximum=7849\n'])
-            def __enter__(self):return self
-            def __exit__(self,*args):pass
-            def wait(self):return 0
-        with patch.object(compat.subprocess,'Popen',return_value=Child()),redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(compat.attempt(['game'],{}),(0,(10002,7850,7849)))
-        self.assertIn('BOM_RUNTIME_VERSION_MISMATCH',output.getvalue())
+        script = "print('BOM_RUNTIME_VERSION_MISMATCH gdk=10002 services=7850 maximum=7849')"
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(compat.attempt([sys.executable, '-c', script], {}), (0, (10002,7850,7849)))
+        self.assertIn('BOM_RUNTIME_VERSION_MISMATCH', output.getvalue())
 
     def test_optional_mismatch_after_initialization_does_not_restart_session(self):
-        class Child:
-            stdout=iter(['BOM_RUNTIME_INITIALIZED gdk=10002 services=7849\n',
-                         'BOM_RUNTIME_VERSION_MISMATCH gdk=10002 services=7850 maximum=7849\n'])
-            def __enter__(self):return self
-            def __exit__(self,*args):pass
-            def wait(self):return 0
-        with patch.object(compat.subprocess,'Popen',return_value=Child()),redirect_stdout(io.StringIO()):
-            self.assertEqual(compat.attempt(['game'],{}),(0,None))
+        script = "print('BOM_RUNTIME_INITIALIZED gdk=10002 services=7849'); print('BOM_RUNTIME_VERSION_MISMATCH gdk=10002 services=7850 maximum=7849')"
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(compat.attempt([sys.executable, '-c', script], {}), (0, None))
 
     def test_presence_starts_only_when_main_image_is_staged(self):
         from unittest.mock import Mock
-        class Child:
-            stdout=iter(['Preparing Xbox credentials\n','Licensed main image staged on verified RAM disk.\n'])
-            def __enter__(self):return self
-            def __exit__(self,*args):pass
-            def wait(self):return 0
-        started=Mock()
-        with patch.object(compat.subprocess,'Popen',return_value=Child()),redirect_stdout(io.StringIO()):
-            compat.attempt(['game'],{},started)
+        started = Mock()
+        script = "print('Preparing Xbox credentials'); print('Licensed main image staged on verified RAM disk.')"
+        with redirect_stdout(io.StringIO()):
+            compat.attempt([sys.executable, '-c', script], {}, started)
         started.assert_called_once_with()

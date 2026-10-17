@@ -1,14 +1,86 @@
 {
   "id": "blockintosh-0.6.3-beta-1",
-  "title": "Beta 0.6.3: Download progress and automatic runtime setup",
-  "summary": "0.6.3-beta adds live Minecraft download progress and automatically prepares the selected profile’s runtime during installation.",
-  "publishedAt": "2026-10-15T16:00:00Z",
+  "title": "Beta 0.6.3: Guided setup, McSoda Wine and GPTK 4 beta 3",
+  "summary": "0.6.3-beta: Guided Microsoft Store sign-in and Rosetta installation, plus McSoda Wine, GPTK 4 beta 3, mouse and window fixes, download progress and add-on improvements.",
+  "publishedAt": "2026-10-17T03:01:22.465126Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "paragraph",
-      "text": "Blockintosh 0.6.3 beta adds live download progress and automatic runtime preparation when installing a Minecraft Release or Preview build."
+      "text": "Blockintosh 0.6.3 beta adds guided first-run onboarding and uses McSoda Wine 11.0-4 with GPTK 4 beta 3, alongside mouse, window, add-on and download improvements."
+    },
+    {
+      "kind": "heading",
+      "text": "Build 24: Guided first-run setup"
+    },
+    {
+      "kind": "bullet",
+      "text": "New onboarding guides Microsoft Store sign-in through Xodus. Blockintosh checks that credentials were saved before continuing and explains how to retry an incomplete sign-in. Xbox online sign-in remains separate in Accounts."
+    },
+    {
+      "kind": "bullet",
+      "text": "Onboarding checks Rosetta and offers installation when needed. Installation requires agreement to Apple’s software license, uses the macOS administrator prompt, and is checked again before setup can finish."
+    },
+    {
+      "kind": "bullet",
+      "text": "Setup uses the launcher’s backdrop, mint controls and animations, including Reduce Motion support. Reopen it from Settings or the Minecraft menu. Set up later lets you explore the launcher and returns setup on the next launch; sign-in remains required for licensed downloads and play."
+    },
+    {
+      "kind": "heading",
+      "text": "Mouse runtime repair and Retina rendering"
+    },
+    {
+      "kind": "bullet",
+      "text": "McSoda now keeps the rendered game view matched to the window when resizing or entering macOS fullscreen, including with HiDPI enabled."
+    },
+    {
+      "kind": "bullet",
+      "text": "McSoda’s macOS mouse driver now delivers relative movement to native GameInput separately from cursor positioning, including with HiDPI enabled. Live mouse input and clicks passed an interactive diagnostic; Minecraft menu and camera input were confirmed working in build 22; sustained stability testing continues."
+    },
+    {
+      "kind": "bullet",
+      "text": "Native GameInput registration is now checked in both registry views on every launch, including profiles with existing runtime files. This repairs missing loader and service entries found after the McSoda switch."
+    },
+    {
+      "kind": "bullet",
+      "text": "Enable HiDPI (Retina resolution) in Settings → Performance for higher display resolution on the next launch. The choice is saved per profile and included in profile archives. Higher resolution may reduce performance."
+    },
+    {
+      "kind": "heading",
+      "text": "New runtime and graphics stack"
+    },
+    {
+      "kind": "bullet",
+      "text": "McSoda Wine 11.0-4 replaces GameHub Wine. D3DMetal now uses GPTK 4 beta 3. DXVK and DXMT choices are removed; existing profiles keep their save and account locations and use D3DMetal."
+    },
+    {
+      "kind": "heading",
+      "text": "First-run setup and relaunch robustness"
+    },
+    {
+      "kind": "bullet",
+      "text": "Apple-silicon Macs are checked for Rosetta 2 before installation, Prepare or Play, with installation instructions when it is missing. Play prepares a fresh profile before Xbox credential preparation."
+    },
+    {
+      "kind": "bullet",
+      "text": "Runtime completion follows the main process instead of waiting indefinitely for console pipes held by background Wine services. Final output is drained before the operation finishes. This fixes a reproducible completion hang; the reported M5 relaunch and VSync-off mouse behavior still need gameplay validation."
+    },
+    {
+      "kind": "bullet",
+      "text": "Symlinked add-ons now appear in Installed, including their English names and descriptions. Linked packs open in Finder and are managed there to preserve their external source files."
+    },
+    {
+      "kind": "heading",
+      "text": "Installed add-on names and folders"
+    },
+    {
+      "kind": "bullet",
+      "text": "Installed packs resolve translated names and descriptions from their own texts/en_US.lang file, so keys such as pack.name display the creator’s English title. Missing translations preserve the manifest text."
+    },
+    {
+      "kind": "bullet",
+      "text": "A folder button on each Installed add-on row opens that pack’s directory in Finder. Pack details also provide an Open Pack Folder action."
     },
     {
       "kind": "heading",

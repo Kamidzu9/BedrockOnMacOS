@@ -1,0 +1,53 @@
+"""Production promotion and migration of retired graphics selections."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import launcher_graphics as graphics
+import launcher_profiles as profiles
+import launcher_paths as paths
+
+class PromotedGraphicsTests(unittest.TestCase):
+    def test_only_current_stack_is_exposed_in_both_launchers(self):
+        for packaged in (True, False):
+            with patch.object(paths, 'PACKAGED', packaged):
+                self.assertEqual([x['id'] for x in graphics.available_backends()], ['d3dmetal'])
+                plan = graphics.runtime_plan('d3dmetal')
+                self.assertFalse(plan['experimental'])
+                self.assertIn('gptk-4.0-3', plan['components'][0])
+                self.assertIn('CX_APPLEGPTK_LIBD3DSHARED_PATH', plan['environment'])
+
+    def test_retired_preferences_fall_back_without_mutating_data(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
+            profile = profiles.create_profile('Migration')
+            path = graphics.settings_path(profile['id'])
+            overlay = path.with_name('development-launch-settings.json')
+            overlay.write_text('{"graphicsBackend":"d3dmetal-gptk4b3"}')
+            for retired in graphics.RETIRED_BACKENDS:
+                path.write_text(json.dumps({'graphicsBackend': retired, 'future': True}))
+                original = path.read_bytes()
+                self.assertEqual(graphics.read_backend(profile['id']), 'd3dmetal')
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(graphics.canonical_backend(retired), 'd3dmetal')
+                with self.assertRaises(RuntimeError):
+                    graphics.save_backend(profile['id'], retired)
+            graphics.save_backend(profile['id'], 'd3dmetal')
+            self.assertEqual(json.loads(path.read_text())['future'], True)
+
+    def test_missing_beta_three_does_not_use_old_renderer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = Path(folder) / 'downloads/gptk-4.0-2/wine'
+            old.mkdir(parents=True)
+            env = {'KEEP': 'yes'}
+            with self.assertRaisesRegex(RuntimeError, 'Missing D3DMETAL'):
+                graphics.apply_environment('d3dmetal', env, Path(folder))
+            self.assertEqual(env, {'KEEP': 'yes'})
+
+    def test_storage_id_resolves_only_to_mcsoda(self):
+        with patch.object(paths, 'PACKAGED', False):
+            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'engines/mcsoda-11.0-4')
+        with patch.object(paths, 'PACKAGED', True):
+            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'wine')

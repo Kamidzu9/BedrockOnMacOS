@@ -83,6 +83,7 @@ struct BackendStatus: Codable {
     let graphicsByEdition: [String: VideoSettings]
     let graphicsBackend: String
     let graphicsBackends: [GraphicsBackend]
+    let highDPI: Bool?
     let runtimeCompatibilityRetry: Bool
     let xboxPresence: Bool
     let xodusAvailable: Bool
@@ -135,6 +136,7 @@ struct LaunchCheck: Decodable {
     let storeScope: String
     let accountName: String?
 }
+struct RuntimeCheck: Decodable { let ready: Bool }
 struct StoreLaunchPrompt {
     let profileID: String
     let scope: String
@@ -217,11 +219,13 @@ final class LauncherModel: ObservableObject {
     @Published var xboxExpires: Date?
     @Published var xboxMessage = ""
     @Published var directLaunch = false
+    @Published var onboardingPresented = false
     private var directConfiguration: [String: Any]?
     private var attemptedDirectLaunch = false
     @Published var edition = "release"
     @Published var downloadVersion = "latest"
     @Published var engine: String { didSet { if !preview { UserDefaults.standard.set(engine, forKey: "engine") } } }
+    @Published private(set) var highDPI = false
     @Published private(set) var graphicsBackend = "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
@@ -292,6 +296,7 @@ final class LauncherModel: ObservableObject {
             .flatMap { NSDictionary(contentsOf: $0) as? [String: Any] }
         directConfiguration = direct
         directLaunch = direct != nil
+        onboardingPresented = !preview && direct == nil && !UserDefaults.standard.bool(forKey: "onboardingCompleted.v1")
         selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
         engine = direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? "gamehub-x64"
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
@@ -350,7 +355,7 @@ final class LauncherModel: ObservableObject {
         return task
     }
 
-    private func request<T: Decodable>(_ arguments: [String], as type: T.Type) async throws -> T {
+    func request<T: Decodable>(_ arguments: [String], as type: T.Type) async throws -> T {
         let task = try command(arguments)
         return try await Task.detached {
             let pipe = Pipe(), errors = Pipe()
@@ -405,6 +410,7 @@ final class LauncherModel: ObservableObject {
             running = result.running
             updateGameSession(result.gameSession)
             graphicsByEdition = result.graphicsByEdition
+            highDPI = result.highDPI ?? false
             graphicsBackend = result.graphicsBackend
             graphicsBackends = result.graphicsBackends
             runtimeCompatibilityRetry = result.runtimeCompatibilityRetry
@@ -588,6 +594,27 @@ final class LauncherModel: ObservableObject {
     }
 
     func run(_ arguments: [String], label: String) {
+        guard !busy else { return }
+        guard ["play", "setup", "repair", "download"].contains(arguments.first ?? "") else {
+            runOperation(arguments, label: label)
+            return
+        }
+        busy = true; status = "Checking runtime requirements…"
+        Task {
+            do {
+                let check = try await request(["runtime-check"], as: RuntimeCheck.self)
+                guard check.ready else { throw NSError(domain: "Runtime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Runtime requirements are not ready."]) }
+                busy = false
+                runOperation(arguments, label: label)
+            } catch {
+                busy = false; status = "Runtime requirements not met"
+                self.error = error.localizedDescription
+                appendLog(error.localizedDescription + "\n")
+            }
+        }
+    }
+
+    private func runOperation(_ arguments: [String], label: String) {
         guard !busy else { return }
         do {
             let task = try command(arguments)
@@ -857,6 +884,10 @@ final class LauncherModel: ObservableObject {
     func selectGraphicsBackend(_ identifier: String) {
         guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
+    }
+    func setHighDPI(_ enabled: Bool) {
+        guard canOperate, supportedRuntime else { return }
+        run(["display-setting", "--hidpi", enabled ? "on" : "off"], label: "Saving HiDPI display setting")
     }
     func setRuntimeCompatibility(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }

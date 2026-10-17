@@ -13,6 +13,8 @@ struct InstalledPack: Codable, Identifiable {
     var minimumGameVersion: String? = nil
     var sourceProject: Int? = nil
     var sourceFile: Int? = nil
+    var linked: Bool? = nil
+    var isLinked: Bool { linked == true }
     var kindLabel: String {
         switch kind {
         case "behavior_packs", "development_behavior_packs": "Behavior pack"
@@ -273,20 +275,36 @@ struct ModsPage: View {
                 }
             }
             ForEach(packs) { pack in
-                Button { selectedPack = pack } label: {
-                    HStack(spacing: 14) {
-                        PackIcon(pack: pack).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 12))
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(pack.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                            Text(pack.kindLabel + " · v" + pack.version).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
-                        }
-                        Spacer()
-                        Text("INSTALLED").font(.system(size: 8, weight: .heavy)).tracking(0.8).foregroundStyle(LauncherTheme.mint)
-                        Image(systemName: "arrow.right").foregroundStyle(LauncherTheme.muted)
-                    }.padding(14).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
-                }.buttonStyle(.plain).accessibilityLabel("View \(pack.name), \(pack.kindLabel), version \(pack.version)")
+                InstalledPackRow(pack: pack, openDetails: { selectedPack = pack }, openFolder: { model.reveal(pack.path) })
             }
         }
+    }
+}
+
+struct InstalledPackRow: View {
+    let pack: InstalledPack
+    let openDetails: () -> Void
+    let openFolder: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: openDetails) {
+                HStack(spacing: 14) {
+                    PackIcon(pack: pack).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(pack.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                        Text(pack.kindLabel + " · v" + pack.version).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                    }
+                    Spacer()
+                    Text(pack.isLinked ? "LINKED" : "INSTALLED").font(.system(size: 8, weight: .heavy)).tracking(0.8).foregroundStyle(LauncherTheme.mint)
+                }.padding(.vertical, 14).padding(.leading, 14).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("View \(pack.name), \(pack.kindLabel), version \(pack.version)")
+            Button(action: openFolder) { Image(systemName: "folder") }
+                .buttonStyle(LauncherIconButtonStyle())
+                .accessibilityLabel("Open \(pack.name) folder in Finder")
+                .help("Open this add-on’s folder in Finder")
+                .padding(.trailing, 14)
+        }.background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
     }
 }
 
@@ -587,9 +605,10 @@ private struct InstalledPackPage: View {
                     LauncherMetric(title: "Profile", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
                     LauncherMetric(title: "Content type", value: pack.kindLabel, symbol: "shippingbox")
                     if let minimum = pack.minimumGameVersion, !minimum.isEmpty { LauncherMetric(title: "Minimum Minecraft", value: minimum) }
-                    Button("REVEAL IN FINDER") { model.reveal(pack.path) }
+                    Button { model.reveal(pack.path) } label: { Label("OPEN PACK FOLDER", systemImage: "folder") }
                     Button("REMOVE PACK", role: .destructive) { confirmingRemoval = true }
-                        .disabled(!model.canOperate)
+                        .disabled(!model.canOperate || pack.isLinked)
+                    if pack.isLinked { LauncherNote("This pack uses a symbolic link. Manage its link and source files in Finder.") }
                     LauncherNote("Remove this pack from this profile and edition. Existing worlds are kept; worlds using this pack may need it reinstalled.")
                     LauncherNote("Pack ID: " + pack.uuid).textSelection(.enabled)
                 }

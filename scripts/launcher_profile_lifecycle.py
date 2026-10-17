@@ -17,6 +17,7 @@ import launcher_profiles as profiles
 import launcher_accounts as accounts
 from launcher_content import safe_extract
 import launcher_content as content
+import launcher_display as display
 import launcher_graphics as graphics
 import launcher_presence as presence
 
@@ -91,7 +92,7 @@ def archive_profile(identifier, destination, *, prefix_override=None, engine=Non
         with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 1,
                 'name': record['name'], 'graphicsBackend': graphics.read_backend(identifier),
-                'xboxPresence': presence.enabled(identifier),
+                'xboxPresence': presence.enabled(identifier), 'highDPI': display.enabled(identifier),
                 'createdAt': datetime.now(timezone.utc).isoformat()}))
             count, size = 1, 0
             for folder, relative in data_roots(record):
@@ -145,8 +146,11 @@ def restore_profile(source, name=None):
         if not isinstance(requested_name, str):
             raise RuntimeError('The profile archive has no valid name.')
         restored_name = profiles.profile_name(requested_name)
+        high_dpi = manifest.get('highDPI', False)
+        if not isinstance(high_dpi, bool):
+            raise RuntimeError('The archive contains an invalid HiDPI setting.')
         backend = manifest.get('graphicsBackend', graphics.DEFAULT)
-        if backend == 'dxmt':
+        if backend in graphics.RETIRED_BACKENDS:
             backend = graphics.DEFAULT
         if backend not in graphics.BACKENDS:
             raise RuntimeError('The archive contains an unknown graphics backend.')
@@ -183,7 +187,7 @@ def restore_profile(source, name=None):
                 path.rename(target)
         profiles.atomic_json(output / 'profile.json', {'id': identifier, 'name': restored_name})
         profiles.atomic_json(output / 'launch-settings.json', {'graphicsBackend': backend,
-            'xboxPresence': online_presence})
+            'xboxPresence': online_presence, 'highDPI': high_dpi})
         # Never import credential references or silently inherit the selected
         # account. Save Offline before publication; roll it back on failure.
         previous = accounts.state()

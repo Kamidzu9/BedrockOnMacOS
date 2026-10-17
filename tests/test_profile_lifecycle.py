@@ -233,8 +233,9 @@ class LifecycleTests(unittest.TestCase):
         binary = self.data / 'xodus'; binary.write_bytes(b'BOM_XODUS_PROFILE')
         with patch.object(sys, 'argv', argv), patch.object(service, 'game_running', return_value=False), \
                 patch.object(service, 'game_record', return_value={'path': 'fixture'}), patch.object(service, 'XODUS', binary), \
+                patch.object(service, 'require_rosetta'), \
                 patch.object(lifecycle, 'repair_backup', side_effect=RuntimeError('backup failed')), \
-                patch.object(service.subprocess, 'run') as run:
+                patch.object(service, 'run_streamed') as run:
             with self.assertRaisesRegex(RuntimeError, 'backup failed'): service.main()
             run.assert_not_called()
 

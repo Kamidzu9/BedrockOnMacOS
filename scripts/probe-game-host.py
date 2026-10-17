@@ -5,7 +5,7 @@ import subprocess
 import launcher_game_host
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine/containers/wine_installations/10000073'
+ENGINE = ROOT / 'artifacts/runtime/engines/mcsoda-11.0-4'
 host = launcher_game_host.executable(ENGINE / 'bin/wine')
 work = ROOT / 'artifacts/gdk-build'
 subprocess.run(['x86_64-w64-mingw32-gcc', str(ROOT / 'tests/gdk_load_probe.c'),

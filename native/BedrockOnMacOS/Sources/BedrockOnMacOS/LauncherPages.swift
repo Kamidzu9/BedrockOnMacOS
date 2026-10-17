@@ -93,18 +93,17 @@ struct SettingsPage: View {
                 VStack(spacing: 22) {
                     LauncherPanel(title: "RUNTIME") {
                         VStack(spacing: 8) {
-                            engineRow("gamehub-x64", title: "Bundled Wine", subtitle: "Wine 11 · Rosetta · Verified", symbol: "cpu")
+                            engineRow("gamehub-x64", title: "McSoda Wine", subtitle: "11.0-4 · macOS · Rosetta", symbol: "cpu")
                         }.disabled(!model.canOperate)
                         if !model.supportedRuntime {
-                            LauncherNote("Your saved runtime is no longer supported. Select Bundled Wine to use its separate data folder. Existing runtime files and saves are retained.")
+                            LauncherNote("Your saved runtime is no longer supported. Select McSoda Wine to use its separate data folder. Existing runtime files and saves are retained.")
                         }
                         Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
                         Text("GRAPHICS BACKEND").font(.system(size: 8, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
                         VStack(spacing: 8) {
-                            backendRow("d3dmetal", title: "D3DMetal", subtitle: "Verified · Recommended")
-                            backendRow("dxvk", title: "DXVK + VKD3D", subtitle: "Disabled · DX12 support pending")
+                            backendRow("d3dmetal", title: "D3DMetal", subtitle: "GPTK 4 beta 3 · D3D11/12")
                         }
-                        LauncherNote("Graphics is saved per profile. D3DMetal is the supported backend. DXVK remains disabled while DX12 support is unresolved.")
+                        LauncherNote("McSoda Wine and D3DMetal are included with the launcher. Existing profiles and saves keep their current locations.")
                         Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
                         Toggle("Gaming Services compatibility retry", isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
                             .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)
@@ -112,6 +111,8 @@ struct SettingsPage: View {
                     }
                     LauncherPanel(title: "APP & CONTENT") {
                         LauncherMetric(title: "Version", value: LauncherRelease.label, symbol: "app.badge")
+                        Button("Set up sign-in & Rosetta") { model.onboardingPresented = true }
+                            .disabled(!model.canOperate || model.directLaunch)
                         Button("Open content") { if let path = model.contentPath { model.reveal(path) } }.disabled(model.contentPath == nil)
                         if LauncherRelease.isPackaged {
                             LauncherNote("Wine and the launcher backend are included in the app. Downloads, profiles, worlds and backups are saved in Application Support.")
@@ -154,7 +155,7 @@ struct SettingsPage: View {
     private func backendRow(_ id: String, title: String, subtitle: String) -> some View {
         let selected = model.graphicsBackend == id
         let available = model.graphicsBackends.first(where: { $0.id == id })?.available == true
-        let detail = id == "dxvk" ? "Disabled · DX12 support pending" : available ? subtitle : "Runtime components not installed"
+        let detail = available ? subtitle : "Runtime components not installed"
         return Button { model.selectGraphicsBackend(id) } label: {
             HStack(spacing: 13) {
                 Image(systemName: "display").font(.system(size: 18)).foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
@@ -180,6 +181,9 @@ private struct VideoSettingsView: View {
     private let limits = [0, 30, 60, 90, 120, 144, 165, 240]
     var body: some View {
         LauncherPanel(title: "PERFORMANCE") {
+            Toggle("HiDPI (Retina resolution)", isOn: Binding(get: { model.highDPI }, set: model.setHighDPI))
+                .toggleStyle(.switch).controlSize(.mini).disabled(!model.supportedRuntime)
+            LauncherNote("Applies to this profile on the next launch. Uses higher display resolution on Retina screens and may reduce performance.")
             Toggle("Metal performance HUD", isOn: $model.metalHUD).toggleStyle(.switch).controlSize(.mini)
             Toggle("Minecraft VSync", isOn: $proposedVSync).toggleStyle(.switch).controlSize(.mini)
             LauncherMenu(title: "Frame limit", value: proposedFPS == 0 ? "Unlimited" : "\(proposedFPS) FPS") {

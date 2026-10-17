@@ -8,7 +8,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = ROOT / 'artifacts/runtime/containers/wine_installations/10000073'
+ENGINE = ROOT / 'artifacts/runtime/engines/mcsoda-11.0-4'
 RUNTIME = ENGINE / 'lib/wine/x86_64-unix/ntdll.so'
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 RESOURCES = ROOT / 'native/MinecraftGameHost/Resources'

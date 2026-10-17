@@ -37,17 +37,31 @@ def registry_matches(registry, entries):
             sections[current] = set()
         elif current is not None and (line.startswith('"') or line.startswith("@=")):
             sections[current].add(line)
-    return all(
-        {value_line(name, value) for name, value in values.items()}
-        <= sections.get(key.replace("\\", "\\\\").casefold(), set())
-        for key, values in entries.items()
-    )
+    def values_for(key):
+        encoded = key.replace("\\", "\\\\").casefold()
+        if encoded in sections:
+            return sections[encoded]
+        # Wine persists CurrentControlSet under the active numbered set.
+        # Resolve its actual Select value; never assume ControlSet001.
+        prefix = r'system\\currentcontrolset\\'
+        if encoded.startswith(prefix):
+            current = next((line for line in sections.get(r'system\\select', ())
+                            if line.startswith('"Current"=dword:')), None)
+            if current:
+                number = int(current.split(':', 1)[1], 16)
+                encoded = 'system\\\\controlset%03d\\\\' % number + encoded[len(prefix):]
+        return sections.get(encoded, set())
+    return all({value_line(name, value) for name, value in values.items()} <= values_for(key)
+               for key, values in entries.items())
 
 
-def registration_text(entries):
+
+def registration_text(entries, *, hive="HKEY_LOCAL_MACHINE"):
+    if hive not in ("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"):
+        raise ValueError("Unsupported registry hive")
     lines = ["Windows Registry Editor Version 5.00", ""]
     for key, values in entries.items():
-        lines.append("[HKEY_LOCAL_MACHINE\\" + key + "]")
+        lines.append("[" + hive + "\\" + key + "]")
         lines.extend(value_line(name, value) for name, value in values.items())
         lines.append("")
     return "\r\n".join(lines)
@@ -81,7 +95,7 @@ def install_gameinput(wine, prefix, installer, env, *, repair=False):
     prefix, installer = Path(prefix), Path(installer)
     destination = prefix / 'drive_c/Program Files/Microsoft GameInput'
     redist = destination / 'x64/GameInputRedist.dll'
-    if redist.is_file() and not repair:
+    if redist.is_file() and (destination / 'x64/GameInputRedistService.exe').is_file() and not repair:
         return redist
     if not installer.is_file():
         raise SystemExit("The selected licensed game has no bundled GameInput installer.")
@@ -125,14 +139,38 @@ def install_gameinput(wine, prefix, installer, env, *, repair=False):
     return redist
 
 
-def configure_registry(wine, prefix, env, entries):
+def ensure_gameinput_registration(wine, prefix, env):
+    """Register the native redist in both views, including reused installations.
+
+    A successful regsvr32/serviceconfig exit does not establish these values on
+    every Wine runner. Minecraft's GameInput loader consults RedistDir directly.
+    """
+    root = r'C:\Program Files\Microsoft GameInput\x64'
+    entries = {r'Software\Microsoft\GameInput': {'RedistDir': root},
+               r'Software\Wow6432Node\Microsoft\GameInput': {'RedistDir': root},
+               r'System\CurrentControlSet\Services\GameInputRedistService': {
+                   'DisplayName': 'GameInput Redist Service',
+                   'Description': 'GameInput Redist Service',
+                   'ImagePath': root + r'\GameInputRedistService.exe',
+                   'ObjectName': 'LocalSystem', 'ErrorControl': 0, 'Start': 3, 'Type': 0x10}}
+    for name in ('GameInputRedist.dll', 'GameInputRedistService.exe'):
+        if not (Path(prefix) / 'drive_c/Program Files/Microsoft GameInput/x64' / name).is_file():
+            raise RuntimeError('The native GameInput runtime is incomplete. Use Repair runtime before playing.')
+    changed = configure_registry(wine, prefix, env, entries)
+    print('Native GameInput registration ' + ('repaired in both registry views.' if changed else 'verified in both registry views.'), flush=True)
+    return changed
+
+
+def configure_registry(wine, prefix, env, entries, *, hive="HKEY_LOCAL_MACHINE"):
+    if hive not in ("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"):
+        raise ValueError("Unsupported registry hive")
     prefix = Path(prefix)
-    if registry_matches(prefix / "system.reg", entries):
+    if registry_matches(prefix / ("user.reg" if hive == "HKEY_CURRENT_USER" else "system.reg"), entries):
         print("Registry setup already present; skipping Wine registry helpers.", flush=True)
         return False
     prefix.mkdir(parents=True, exist_ok=True)
     registration = prefix / ".bedrock-setup.reg"
-    registration.write_text(registration_text(entries), encoding="utf-16")
+    registration.write_text(registration_text(entries, hive=hive), encoding="utf-16")
     print("Applying prefix registry setup (timeout: 60 seconds)...", flush=True)
     try:
         subprocess.run([str(wine), "reg", "import", "Z:" + str(registration).replace("/", "\\")],

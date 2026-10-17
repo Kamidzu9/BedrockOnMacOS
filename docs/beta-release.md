@@ -22,9 +22,10 @@ Failed staging folders remain under `artifacts/.native-app-*` for diagnosis.
 
 The builder needs Xcode, the prepared launcher authentication environment,
 built Xodus/GDK/WinRT DLLs and the pinned threading delegate. Its default Wine
-and D3DMetal **build inputs** are the known-working local GameHub engine
-10000073 and GPTK 4.0-2 component. Override those inputs with
-`--runtime-source /path/to/wine-engine` and
+and D3DMetal **build inputs** are the checksum-pinned McSoda 11.0-4 runner at
+`artifacts/runtime/engines/mcsoda-11.0-4` and GPTK 4 beta 3 at
+`artifacts/runtime/downloads/gptk-4.0-3`. Override those inputs with
+`--runtime-source /path/to/runtime` and
 `--python-source /path/to/framework-python` when preparing another machine.
 No component is downloaded by this build script.
 
@@ -45,7 +46,7 @@ The completed app contains:
   closing the game cleans up the bridge and any open picker.
 - Backend scripts, Xodus CLI, patched GDK/WinRT modules and the verified GDK
   threading delegate.
-- Wine 11 x64 and the D3DMetal component used by the working configuration.
+- McSoda Wine 11.0-4 x64 and the complete GPTK 4 beta 3 D3DMetal redistributable.
 - Python.framework, the standard library, authentication/WebSocket packages,
   native library dependencies and a CA certificate store. Copied Mach-O
   dependencies are relocated before signing; bundle symlinks cannot escape.
@@ -113,7 +114,7 @@ on macOS 26.5.2. Supporting older macOS versions requires a compatible renderer
 build and gameplay testing; lowering the app’s minimum version alone is not a fix.
 
 Before public distribution, complete component redistribution review for the
-copied GameHub Wine build, Apple D3DMetal/GPTK and GDK threading delegate; retain
+McSoda Wine build, Apple D3DMetal/GPTK and GDK threading delegate; retain
 the exact corresponding source/build inputs and required license materials
 for shipped Xodus/Wine derivatives. Source revision records and patches alone
 are not a completed release source package. The local bundle’s inventory
@@ -318,7 +319,7 @@ ring rotation and progress interpolation.
 
 Rebuild Xodus with `python3 scripts/build-xodus.py` before building the app to
 include the byte progress emitter. The current source metadata is 0.6.3-beta,
-build 17; the 0.6.2 candidate paths above are historical.
+build 20; the 0.6.2 candidate paths above are historical.
 
 The Install Build action runs the existing setup-only runtime path immediately
 after verifying the download, using that exact build, the selected profile’s
@@ -332,3 +333,119 @@ actions remain disabled. A setup failure preserves the downloaded build,
 reports that runtime preparation failed and directs the user to retry
 installation or use the existing Prepare runtime action in Settings. The
 manual action remains available for another profile or a later retry.
+
+Installed add-on names and descriptions now resolve exact manifest keys from
+each pack’s `texts/en_US.lang`, with literal manifest/folder fallback when a
+translation is missing or unreadable. Each Installed row has a folder button
+that opens the pack’s directory in Finder; the existing detail page provides
+the same action. See [Add-ons page](addons-page.md) for parsing details.
+
+## Build 19: linked packs and first-run preparation
+
+Installed add-ons include symlinked pack folders and symlinked pack-type
+directories. Records retain the installed link path and include a `linked`
+flag. The UI labels these packs Linked, opens them through Finder, and disables
+Remove Pack. Backend removal continues to reject linked paths and content.
+
+Apple-silicon runtime operations first execute `arch -x86_64 /usr/bin/true`.
+A missing translation layer produces Rosetta installation instructions in a
+native error dialog; the command is shown to the user rather than run by the
+launcher. Prepare and CLI launch also translate bad-CPU errors into readable
+guidance. Download is stopped before acquisition if runtime prerequisites fail.
+Play prepares an uninitialized profile before accessing Xbox credentials.
+
+Runtime output forwarding observes the main process exit and drains available
+final output. It closes pipes retained by background Wine services so setup
+or game completion can release the operation lock and permit another launch.
+A synthetic pipe-holder test reproduced the old hang and verifies a second
+launch completes with the fix. This establishes the completion fix, while
+the reported M5/macOS 27.0.1 relaunch failure and VSync-off mouse instability
+remain unconfirmed without a matching gameplay reproduction. The submitted
+report did not include its third issue or appendix logs.
+
+## Build 20: McSoda and GPTK 4 beta 3
+
+Both beta and development launchers now use McSoda 11.0-4 and GPTK 4 beta 3.
+DXVK and DXMT are removed from the launcher choices and runtime plans. Existing
+DXVK, DXMT and development GPTK selections resolve to D3DMetal without changing
+profile data. The old development preferences overlay is ignored. The internal
+`gamehub-x64` identifier is retained solely for save/account/shortcut path
+compatibility; it selects McSoda and never loads the old GameHub runtime.
+
+McSoda needs `WINEDLLPATH_PREPEND`, builtin D3D overrides, and its
+`CX_APPLEGPTK_LIBD3DSHARED_PATH`/`CX_ACTIVE_GRAPHICS_BACKEND` variables. Pointing
+only `WINEDLLPATH` at GPTK incorrectly loads WineD3D. The launcher uses the pinned
+read-only redistributable directory directly, preserving the complete framework
+and license notices. No graphics DLL is copied into a player's prefix.
+
+The McSoda archive SHA-256, build-recipe revision, component source references,
+and GPTK metadata/hashes are pinned in `sources.lock.json`. The runner includes
+its upstream `share/mcsoda/SOURCES.json` and LGPL notice. Apple notices remain
+beside the full redistributable. Runtime binaries and player-owned Minecraft are
+not committed to this repository.
+
+The local candidate remains ad-hoc signed until a Developer ID identity and
+notarization credentials are available. Device probes establish API availability;
+clean-Mac installation and Minecraft gameplay/relaunch remain release checks.
+
+## Build 21: native mouse runtime registration and HiDPI
+
+Every native GameInput setup/launch now verifies RedistDir in both the 64-bit
+and 32-bit registry views, plus the canonical demand-start service entry.
+McSoda's regsvr32/serviceconfig commands can return success without these
+entries; profiles with existing files previously skipped registration repair.
+The check heals those profiles and restores incomplete native installations.
+A disposable McSoda profile reproduced missing registration, passed the repair,
+and reused it on the next setup. Actual Minecraft mouse movement still requires
+an in-game retest; device enumeration alone does not establish live input.
+
+Settings → Performance → HiDPI (Retina resolution) is saved per profile,
+included in profile archives and applied to Release, Preview, Editor and
+shortcuts on the next launch. It sets Wine's HKCU Mac Driver RetinaMode; the
+selected prefix's Wine session restarts when that option changes. Other profile
+sessions and Windows UI/font DPI settings are not changed. Higher rendering
+resolution can cost performance. HiDPI defaults off for old/new profiles.
+
+## Build 22: relative raw mouse input
+
+McSoda's Mac driver now sends relative raw movement separately from normal
+cursor/window events. The original driver exposed screen pixels as normalized
+absolute raw input; native GameInput reported no relative movement. A live
+human-operated diagnostic reproduced the failure and confirmed movement,
+clicks and keyboard input with the patched driver across GameInput v0/v1/v2.
+D3DMetal D3D11 and D3D12 device checks also passed. On October 16, 2026, the
+user confirmed that Minecraft menus and in-world camera movement work with
+build 22. This is an initial gameplay pass; sustained stability and repeated
+relaunch testing remain pending.
+
+Only the Mac driver is rebuilt; the upstream McSoda core is preserved. The
+local patch and input hashes are pinned in `sources.lock.json`. Exact prepared
+source accompanies the source archive. See [driver rebuild notes](mcsoda-mouse.md).
+
+## Build 23: D3DMetal window resizing
+
+McSoda now updates its bridge-owned D3DMetal render views when window geometry
+changes. Windows resize messages and backbuffer resizing already worked, but
+the Mac view stayed at its initial size because the bridge bypasses the core's
+OpenGL/Vulkan surface registration. The driver refreshes those views on window
+events while preserving reference lifetime and lock order. HiDPI on/off resize
+probes exercise real D3DMetal presentation. On October 16, 2026, the user
+confirmed that Minecraft edge resizing, macOS title-bar fullscreen and returning
+to windowed mode all render correctly in build 23. Sustained stability and
+repeated relaunch testing remain pending.
+
+
+## Build 24: guided onboarding
+
+First-run setup now guides Microsoft Store sign-in through Xodus, confirms
+saved credential metadata before continuing, checks Rosetta and offers its
+installation through macOS authorization after explicit license consent.
+Incomplete sign-in and installer failures leave setup retryable. Completion
+is saved only when both checks pass. Settings and the Minecraft menu reopen
+setup; direct-launch shortcuts retain their existing startup flow.
+
+The new candidate is `artifacts/beta-0.6.3-build24/Blockintosh-Beta.app`.
+The ZIP, matching source archive, checksums and release record are retained
+in that directory. See [onboarding](onboarding.md) for implementation and
+validation details. Live Microsoft authentication and a Rosetta installation
+on a clean Mac remain interactive checks.

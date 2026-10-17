@@ -9,12 +9,14 @@ if PACKAGED and not (ROOT / 'bundle.json').is_file():
 DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
 ARTIFACTS = DATA if PACKAGED else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
-ENGINE_IDS = {'gamehub-x64': '10000073', 'gamehub-fex': '10000074', 'gamehub-10': '10000033'}
+ENGINE_VERSION = 'mcsoda-11.0-4'
+# gamehub-x64 remains a storage ID so existing saves/accounts keep their paths.
+ENGINE_IDS = {'gamehub-fex': '10000074', 'gamehub-10': '10000033'}
 
 
 def engine_root(engine):
-    if PACKAGED and engine == 'gamehub-x64':
-        return RUNTIME_ROOT / 'wine'
+    if engine == 'gamehub-x64':
+        return RUNTIME_ROOT / 'wine' if PACKAGED else RUNTIME_ROOT / 'engines' / ENGINE_VERSION
     return RUNTIME_ROOT / 'containers/wine_installations' / ENGINE_IDS[engine]
 
 

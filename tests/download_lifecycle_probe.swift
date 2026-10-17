@@ -22,6 +22,8 @@ import SwiftUI
             model.log = ""
             let script = """
             import json, sys, time
+            if "runtime-check" in sys.argv:
+                print(json.dumps({"ready": True})); sys.exit(0)
             line = json.dumps({'type': 'download-progress', 'phase': 'downloading', 'completedBytes': 42, 'totalBytes': 100}) + '\\n'
             sys.stdout.write(line[:17]); sys.stdout.flush(); time.sleep(0.02)
             sys.stdout.write(line[17:]); sys.stdout.flush(); time.sleep(0.02)
@@ -36,7 +38,7 @@ import SwiftUI
             """
             try script.write(to: folder.appendingPathComponent("scripts/launcher_service.py"), atomically: true, encoding: .utf8)
             model.install()
-            precondition(model.busy && model.buildDownload?.phase == "preparing")
+            precondition(model.busy)
             let deadline = Date().addingTimeInterval(5)
             var observedRuntime = false
             while model.busy && Date() < deadline {
@@ -59,8 +61,17 @@ import SwiftUI
             precondition(model.log.contains("final diagnostic"), "Drain trailing output before resetting the UI")
             precondition((model.error == nil) == success)
         }
+        let missingRosetta = "import sys; sys.exit('Rosetta 2 is required. Run softwareupdate --install-rosetta and retry.')"
+        try missingRosetta.write(to: folder.appendingPathComponent("scripts/launcher_service.py"), atomically: true, encoding: .utf8)
+        model.install()
+        let requirementsDeadline = Date().addingTimeInterval(5)
+        while model.busy && Date() < requirementsDeadline { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(!model.busy && model.buildDownload == nil)
+        precondition(model.error?.contains("softwareupdate --install-rosetta") == true)
         model.workspace = folder.appendingPathComponent("missing").path
         model.install()
+        let deadline = Date().addingTimeInterval(5)
+        while model.busy && Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
         precondition(!model.busy && model.buildDownload == nil && model.error != nil)
 
         let states = [BuildDownloadProgress.preparing,

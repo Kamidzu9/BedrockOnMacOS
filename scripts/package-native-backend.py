@@ -91,7 +91,26 @@ def relocate_libraries(folder, mappings, minimum_os=None):
     return processed
 
 
+def verify_runtime_inputs(runtime_source, lock=None):
+    """Reject changed or mixed runtime inputs before relocation/signing."""
+    lock = lock or json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads']
+    driver = lock['mcsoda_11_0_4'].get('mouse_driver')
+    if driver and hashlib.sha256((ROOT / driver['patch']).read_bytes()).hexdigest() != driver['patch_sha256']:
+        raise RuntimeError('Pinned McSoda mouse driver patch has changed.')
+    for name, digest in (driver or {}).get('additional_patches', {}).items():
+        if hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest:
+            raise RuntimeError('Pinned McSoda driver patch has changed: ' + name)
+    for relative, hashes in (
+            ('engines/mcsoda-11.0-4', lock['mcsoda_11_0_4']['input_sha256']),
+            ('downloads/gptk-4.0-3', lock['gptk_4_beta_3']['sha256'])):
+        for name, digest in hashes.items():
+            source = Path(runtime_source) / relative / name
+            if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+                raise RuntimeError('Pinned runtime input is missing or changed: ' + str(source))
+
+
 def package(destination, runtime_source, python_source):
+    verify_runtime_inputs(runtime_source)
     destination = destination.resolve()
     if destination.exists():
         raise RuntimeError('Backend destination already exists; build into a new staging app.')
@@ -110,6 +129,7 @@ def package(destination, runtime_source, python_source):
     shutil.copytree(ROOT / 'news', destination / 'news')
     (destination / 'docs').mkdir()
     shutil.copy2(ROOT / 'docs/beta-release.md', destination / 'docs/beta-release.md')
+    shutil.copy2(ROOT / 'docs/mcsoda-mouse.md', destination / 'docs/mcsoda-mouse.md')
     shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
     shutil.copytree(ROOT / 'patches', destination / 'patches')
     for origin, relative in (
@@ -128,14 +148,14 @@ def package(destination, runtime_source, python_source):
             if source.is_file():
                 shutil.copy2(source, destination / 'licenses' / (project + '-' + name))
 
-    source_engine = runtime_source / 'containers/wine_installations/10000073'
+    source_engine = runtime_source / 'engines/mcsoda-11.0-4'
     # Keep Wine's built-in Windows module paths below MAX_PATH even when macOS
     # launches the app from a deep App Translocation directory.
     engine = destination / 'runtime/wine'
     shutil.copytree(source_engine, engine, symlinks=True,
                     ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
-    source_graphics = runtime_source / 'downloads/gptk-4.0-2'
-    graphics = destination / 'runtime/downloads/gptk-4.0-2'
+    source_graphics = runtime_source / 'downloads/gptk-4.0-3'
+    graphics = destination / 'runtime/downloads/gptk-4.0-3'
     shutil.copytree(source_graphics, graphics, symlinks=True)
 
     details = json.loads(run([python_source, '-c',
@@ -172,8 +192,9 @@ def package(destination, runtime_source, python_source):
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', engine,
          '--output-root', destination / 'artifacts', '--relative-runtime'])
-    (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': '10000073', 'graphics': 'gptk-4.0-2',
-        'pythonVersion': details['version'], 'redistributionStatus': 'local-candidate; see docs/beta-release.md'}, indent=2) + '\n')
+    (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': 'mcsoda-11.0-4', 'graphics': 'gptk-4.0-3',
+        'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
+        'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')
     interpreter = framework / 'Versions/Current/bin/python3'
     environment = dict(os.environ, PYTHONHOME=str(framework / 'Versions/Current'), PYTHONNOUSERSITE='1',
                        SSL_CERT_FILE=str(destination / 'python/cert.pem'), PYTHONDONTWRITEBYTECODE='1')
@@ -189,7 +210,7 @@ def package(destination, runtime_source, python_source):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
-    parser.add_argument('--runtime-source', type=Path, default=Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine')
+    parser.add_argument('--runtime-source', type=Path, default=ROOT / 'artifacts/runtime')
     parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
     args = parser.parse_args()
     package(args.destination, args.runtime_source, args.python_source)

@@ -97,7 +97,7 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
         print(run([wine, '--version'], env=env).stdout, end='', flush=True)
         probe = scratch / 'runtime-load-probe'
         run(['/usr/bin/xcrun', 'clang', '-arch', 'x86_64', ROOT / 'tests/runtime_load_probe.c', '-o', probe])
-        renderer = backend / 'runtime/downloads/gptk-4.0-2/external/D3DMetal.framework/Versions/A/D3DMetal'
+        renderer = backend / 'runtime/downloads/gptk-4.0-3/external/D3DMetal.framework/Versions/A/D3DMetal'
         print(run([probe, renderer], env=env).stdout, end='', flush=True)
         for host in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app'):
             print(run([backend / 'artifacts' / host / 'Contents/MacOS/MinecraftGameHost', '--verify'], env=env).stdout, end='', flush=True)
@@ -116,6 +116,36 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
                 if (current.st_ino, current.st_mtime_ns) != (previous.st_ino, previous.st_mtime_ns):
                     raise RuntimeError('Repeated setup unexpectedly replaced GameInput.')
                 print('Repeated setup reused the completed prefix and GameInput installation', flush=True)
+                # Exercise the relocated renderer and native loader, beyond hash-only checks.
+                compiler = shutil.which('x86_64-w64-mingw32-gcc')
+                if not compiler:
+                    raise RuntimeError('Install the diagnostic MinGW compiler to verify the runtime ABI.')
+                graphics_probe = scratch / 'graphics-probe.exe'
+                gdk_probe = scratch / 'gdk-probe.exe'
+                run([compiler, ROOT / 'tests/graphics_probe.c', '-o', graphics_probe, '-luuid'])
+                run([compiler, ROOT / 'tests/gdk_load_probe.c', '-o', gdk_probe])
+                gptk = backend / 'runtime/downloads/gptk-4.0-3'
+                probe_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all',
+                    CX_ACTIVE_GRAPHICS_BACKEND='d3dmetal',
+                    CX_APPLEGPTK_LIBD3DSHARED_PATH=str(gptk / 'external/libd3dshared.dylib'),
+                    WINEDLLPATH_PREPEND=str(gptk / 'wine'), WINEDLLPATH=str(gptk / 'wine'),
+                    WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree,mshtml=d;d3d11,d3d12,d3d12core,dxgi=b;xgameruntime=n,b',
+                    GST_PLUGIN_SYSTEM_PATH_1_0=str(wine.parent.parent / 'lib/gstreamer-1.0'),
+                    GST_PLUGIN_SCANNER=str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner'))
+                for api in ('d3d11', 'd3d12'):
+                    log = scratch / (api + '.log')
+                    run([wine, graphics_probe, api, 'Z:' + str(log).replace('/', '\\')], env=probe_env, timeout=90)
+                    report = log.read_text()
+                    if 'RESULT device-created' not in report or (api == 'd3d12' and 'BEDROCK_D3D12_12_1 supported' not in report):
+                        raise RuntimeError('Relocated renderer device probe failed: ' + report)
+                    print('Relocated ' + api.upper() + ' device and feature-level probe passed', flush=True)
+                for name in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app'):
+                    host = backend / 'artifacts' / name / 'Contents/MacOS/MinecraftGameHost'
+                    log = scratch / (name + '.log')
+                    run([host, gdk_probe, 'xgameruntime.dll', 'Z:' + str(log).replace('/', '\\')], env=probe_env, timeout=90)
+                    if 'version range verified' not in log.read_text():
+                        raise RuntimeError('Native game host failed the GDK ABI probe.')
+                    print('Relocated ' + name + ' GDK ABI and Wine loader probe passed', flush=True)
                 payload = prefix / 'drive_c/Program Files/Microsoft GameInput'
                 targets = list(payload.rglob('*')) + [prefix / 'drive_c/windows/system32' / name
                     for name in ('GameInput.dll', 'GameInputRedist.dll', 'xgameruntime.dll')]
@@ -147,6 +177,42 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
                     if archive.testzip() or len(world_files) != 1 or archive.read(world_files[0]) != fixture:
                         raise RuntimeError('Repair backup did not preserve the fixture world.')
                 print('Real GameInput/GDK repair, world preservation and repair backup verified', flush=True)
+                # Verify both registry views through the Windows API, not just disk text.
+                for view in ('32', '64'):
+                    result = run([wine, 'reg', 'query', r'HKLM\Software\Microsoft\GameInput',
+                                  '/v', 'RedistDir', '/reg:' + view], env=probe_env)
+                    if r'C:\Program Files\Microsoft GameInput\x64' not in result.stdout:
+                        raise RuntimeError('Native GameInput registration is missing in registry view ' + view)
+                print('Native GameInput loader registration verified in 32-bit and 64-bit views', flush=True)
+                display_probe = scratch / 'display-probe.exe'
+                run([compiler, ROOT / 'tests/display_resolution_probe.c', '-o', display_probe])
+                resize_probe = scratch / 'resize-probe.exe'
+                run([compiler, ROOT / 'tests/window_resize_probe.c', '-o', resize_probe,
+                     '-ld3d11', '-ldxgi', '-luuid'])
+                dimensions = []
+                for high_dpi in ('off', 'on', 'off'):
+                    run([python, '-B', backend / 'scripts/launcher_service.py', 'display-setting', '--hidpi', high_dpi], env=env)
+                    run([python, '-B', backend / 'scripts/launcher_service.py', 'setup', '--game-dir', Path(game).resolve()], env=env, timeout=300)
+                    log = scratch / ('display-' + high_dpi + '.log')
+                    run([wine, display_probe, 'Z:' + str(log).replace('/', '\\')], env=probe_env)
+                    dimensions.append(tuple(map(int, log.read_text().split())))
+                    if len(dimensions) < 3:
+                        resize_log = scratch / ('resize-' + high_dpi + '.log')
+                        result = run([wine, resize_probe, 'Z:' + str(resize_log).replace('/', '\\'),
+                                      '12', 'metal', 'auto'],
+                                     env=dict(probe_env, WINEDEBUG='-all,+macdrv'), timeout=90)
+                        buffers = re.findall(r'BACKBUFFER size=(\d+),(\d+)', resize_log.read_text())
+                        frames = re.findall(r'client surface .* frame \(0,0\)-\((\d+),(\d+)\)',
+                                            result.stdout + result.stderr)
+                        if len(set(buffers)) != 4 or any(pair not in frames for pair in buffers):
+                            raise RuntimeError('D3DMetal native view did not follow backbuffer resizing: ' + str(buffers))
+                        print('Relocated D3DMetal backbuffer and native view resizing verified, HiDPI ' + high_dpi,
+                              flush=True)
+                if dimensions[0] != dimensions[2] or any(v <= 0 for pair in dimensions for v in pair):
+                    raise RuntimeError('HiDPI toggle did not restore the original display dimensions: ' + str(dimensions))
+                if any(high != low * 2 for low, high in zip(dimensions[0], dimensions[1])):
+                    raise RuntimeError('HiDPI did not expose twice the display dimensions: ' + str(dimensions))
+                print('HiDPI off/on/off display dimensions verified: ' + str(dimensions), flush=True)
             finally:
                 prefix = scratch / 'player-data/default/prefixes/gamehub-x64'
                 server_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all')

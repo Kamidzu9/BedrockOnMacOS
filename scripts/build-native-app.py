@@ -17,7 +17,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--development', action='store_true', help='Skip backend packaging and retain the source-folder workflow')
 parser.add_argument('--metadata-only', action='store_true', help='Refresh release metadata/news and re-sign an existing candidate; does not rebuild code')
 parser.add_argument('--output', type=Path, help='Write the app to a separate candidate path')
-parser.add_argument('--runtime-source', type=Path, default=Path.home() / 'Library/Application Support/com.gamemac.www/wine-engine')
+parser.add_argument('--runtime-source', type=Path, default=ROOT / 'artifacts/runtime')
 parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
 args = parser.parse_args()
 release = json.loads((ROOT / 'release.json').read_text())
@@ -110,9 +110,12 @@ info['UTImportedTypeDeclarations'] = [
     for extension, identifier in zip(extensions, identifiers)]
 (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
 if args.development:
+    info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.development',
+                CFBundleName='Blockintosh Development', CFBundleDisplayName='Blockintosh Development')
+    (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
     (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
-    # Development uses a workspace-owned copy too; GameHub is only a build input.
-    for relative in ('containers/wine_installations/10000073', 'downloads/gptk-4.0-2'):
+    # Development uses the same pinned runtime as the beta.
+    for relative in ('engines/mcsoda-11.0-4', 'downloads/gptk-4.0-3'):
         target = ROOT / 'artifacts/runtime' / relative
         if not target.exists():
             shutil.copytree(args.runtime_source / relative, target, symlinks=True,

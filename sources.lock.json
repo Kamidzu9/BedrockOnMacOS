@@ -30,6 +30,137 @@
       "sha256": "1e80f4e714f877f42101d5775bd38ca0a15a38d304e24af1f15c6deec4ebac2d",
       "threading_member": "GDK-Proton10-32/files/lib/wine/x86_64-windows/xgameruntime.dll.threading",
       "threading_sha256": "4c3e3faf5bcd86779e4a69677902dd8b36a16e1136a5901e616c36d8a02b68f6"
+    },
+    "mcsoda_11_0_4": {
+      "url": "https://github.com/bottlesdevs/wine/releases/download/mcsoda-11.0-4/mcsoda-11.0-4-x86_64.tar.xz",
+      "bytes": 513959988,
+      "sha256": "8569ef0f1855105404d0a3fc4bf586ef060c058b8b242aeba92480dd718b6dbb",
+      "source_commit": "5cf808c6e2259ffbb8d55e8d4049948d198b8019",
+      "source_url": "https://github.com/bottlesdevs/wine/tree/5cf808c6e2259ffbb8d55e8d4049948d198b8019",
+      "source_manifest": {
+        "name": "McSoda",
+        "version": "11.0-4",
+        "base": {
+          "name": "Soda",
+          "wine_source": "ValveSoftware/wine",
+          "wine_tag": "experimental-wine-bleeding-edge-11.0-411656-20260810-pc1d824-w99166a-d3a4c6f-v731c4a",
+          "wine_commit": "99166a7e25b08ccef0168217540542260eaed76f",
+          "wine_tkg_commit": "6e1c41342a249e0029c1f35f36775e1caa5ce1d1",
+          "build_tools_commit": "fcba104217c6daddddebe69d2dc2e39bc9025848"
+        },
+        "macos_layer": {
+          "name": "CrossOver FOSS source",
+          "version": "26.3.0",
+          "url": "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz",
+          "sha256": "ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872"
+        },
+        "graphics": {
+          "builtin": "WineD3D",
+          "external": [
+            "D3DMetal"
+          ],
+          "providers": {
+            "D3DMetal": {
+              "layout": "redist/lib",
+              "required": [
+                "external/libd3dshared.dylib",
+                "external/D3DMetal.framework/D3DMetal",
+                "wine/{i386,x86_64}-windows/{d3d10,d3d10_1,d3d10core,d3d11,d3d12,d3d12core,dxgi}.dll"
+              ],
+              "environment": {
+                "CX_ACTIVE_GRAPHICS_BACKEND": "d3dmetal",
+                "CX_APPLEGPTK_LIBD3DSHARED_PATH": "{root}/external/libd3dshared.dylib",
+                "WINEDLLPATH_PREPEND": "{isolated-overlay}/wine"
+              }
+            }
+          },
+          "notice": "D3DMetal is not distributed with McSoda."
+        }
+      },
+      "input_sha256": {
+        "bin/wine": "2836d156e1f330a90eb99531d2782ef69532245e902de865710ae03d70b4bc1c",
+        "bin/wineserver": "79c60d76c160a17dad9dec2e1f7a6d6af65df78c20c67dee62b1663c50f78f33",
+        "lib/wine/x86_64-unix/wine": "cf74a9254deb87b18d90e5ecbd5bf55d93d01703a92b669030d91fe6d8d9f2d8",
+        "lib/wine/x86_64-unix/ntdll.so": "efe13f62816fd76bc867049f4c8eb3b1953cf1f07f0e5581fc455d56fbc18247",
+        "lib/wine/x86_64-unix/winemac.so": "9c7f37959c90ebd7f02c1e33f566cd4a2f7fbabc2489dbb16b8ce5df246cebe3",
+        "lib/wine/x86_64-unix/win32u.so": "2b8e832530255418430cdd5c83a8ab6e2be295d547f9a77e478270ecbaf4d14d",
+        "share/mcsoda/SOURCES.json": "9442223b03eac227e88699ad0d607b54b7c3a9edf83aa08b6ed79b777f013c76"
+      },
+      "mouse_driver": {
+        "patch": "patches/mcsoda/0001-separate-relative-raw-mouse-motion.patch",
+        "patch_sha256": "369204b977e61b9d10b35a0c662549f12392528ac424089d153fa07bd6119665",
+        "original_sha256": "03634ecba3cb2d3f3ca9fd7647525ad9dad1773abe267f4646c41b281969a4c6",
+        "scope": "Rebuilt Mac driver with raw mouse and D3DMetal resizing fixes; original McSoda core retained",
+        "prepared_source_sha256": {
+          "dlls/winemac.drv/cocoa_app.h": "0111c91be14de98e165179f71208176fff2a113fd96c147d7dac43f2fb8ad60c",
+          "dlls/winemac.drv/cocoa_app.m": "bf160d67aea244db21dba6ff94fac491ce7be325ecfc4523cec335bd328a69ca",
+          "dlls/winemac.drv/cocoa_event.m": "7475cc4b570d29ecd5a28f84b60efedb641843716667caff4e8f4fd869150f89",
+          "dlls/winemac.drv/macdrv_cocoa.h": "49a652d67edc4984799da21e12911ba730f6efe6764496a80ebf1868e8042970",
+          "dlls/winemac.drv/mouse.c": "fd653aebbd6840cad5a34e1537d950a65e33e7d046b8dc48c7c225672f91073a",
+          "dlls/winemac.drv/window.c": "4727d45ff5a30caff8d39e3375fc5f1865e971488aacc5762815c4595a8ff77c"
+        },
+        "rebuild_script": "scripts/build-mcsoda-mouse.py",
+        "build_notes": "docs/mcsoda-mouse.md",
+        "additional_patches": {
+          "patches/mcsoda/0002-update-d3dmetal-surfaces-on-resize.patch": "85c564077e4cfbcee66f3e255c85a09e177fc062f68f6f8277dd63af74ed32fc"
+        }
+      }
+    },
+    "gptk_4_beta_3": {
+      "source": "Evaluation_environment_for_Windows_games_4.0_beta_3.dmg",
+      "version": {
+        "BuildVersion": "1",
+        "CFBundleShortVersionString": "4.0b3",
+        "CFBundleVersion": "4.0b3",
+        "ProjectName": "D3DRendererMetal",
+        "SourceVersion": "33039000000000"
+      },
+      "info": {
+        "DTPlatformVersion": "26.4",
+        "CFBundleIdentifier": "com.apple.D3DMetal",
+        "DTCompiler": "com.apple.compilers.llvm.clang.1_0",
+        "DTPlatformBuild": "25E251",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleVersion": "4.0b3",
+        "CFBundleExecutable": "D3DMetal",
+        "DTXcodeBuild": "17E202",
+        "DTSDKName": "macosx26.4.internal",
+        "CFBundleShortVersionString": "4.0b3",
+        "DTXcode": "2641",
+        "CFBundleSupportedPlatforms": [
+          "MacOSX"
+        ],
+        "CFBundlePackageType": "FMWK",
+        "BuildMachineOSBuild": "23A344014",
+        "LSMinimumSystemVersion": "14.0",
+        "DTPlatformName": "macosx",
+        "DTSDKBuild": "25E251",
+        "CFBundleDevelopmentRegion": "English",
+        "CFBundleName": "D3DMetal"
+      },
+      "sha256": {
+        "Acknowledgements.rtf": "6f3aa835f6d0d06f89997d0a346a209e39a8105521fd939e096c5b24dc0cb0a6",
+        "License.rtf": "5abb2d059be217663b00e8fd37e14411d374e11d17e3b744eebd49b8d17118c8",
+        "Read Me.rtf": "87fd7a447a0a10f7bce894a3c8f5436a79b0778aa5e441a42860e91bc1cbd2cc",
+        "external/D3DMetal.framework/Versions/A/D3DMetal": "a64950e8324cec32c9a442daa1fafd03823bd199fdd84fee5c73679b5fe86660",
+        "external/D3DMetal.framework/Versions/A/Resources/Info.plist": "26e3166820a15850f9977e2336ee7f4d1237f402c8520a1bd30716fc2655ea18",
+        "external/D3DMetal.framework/Versions/A/Resources/LICENSE": "553d0035773ddd1590045f8fdc3a4c6ead31e36336721aeca8421e88ed1c9f80",
+        "external/D3DMetal.framework/Versions/A/Resources/default.metallib": "c1ea924b9818099d60c861eedb23266632a7db39240b2412a7d405c3a7695408",
+        "external/D3DMetal.framework/Versions/A/Resources/libdxccontainer.dylib": "62e2faa5bf5a7d6f2bf5accae75fe5b0f2c84e261e1b4b011ff947ed48ee245c",
+        "external/D3DMetal.framework/Versions/A/Resources/libdxcompiler.dylib": "eaa33a6476ea5310261b55f800907c40b99f9dc91e1b0f2cb40bc3cd190f4f09",
+        "external/D3DMetal.framework/Versions/A/Resources/libdxilconv.dylib": "568c7006672394e9d077a0a8de2e464a2471a77bcefe9f1b79e5396d03c24472",
+        "external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib": "7a5ddc8081054b2c09ede8df1a9a7190fa7c00f3c219232f6e269b4ce02f6ca7",
+        "external/D3DMetal.framework/Versions/A/Resources/version.plist": "a1989325e56ef9a28b17d7320d6ce713693aa44f50fe309d33263a9a99918b3e",
+        "external/D3DMetal.framework/Versions/A/_CodeSignature/CodeResources": "e417636d671126c99baa2ba002afe5fc27d843032d54c4bb781c21a4f4a51eeb",
+        "external/libd3dshared.dylib": "a70ba718a06c1372e0c7fe747dcd4c3ba6262791ccf0dd5cdebe6a8921c378ef",
+        "wine/x86_64-windows/d3d10.dll": "78c2cd82697dde7081bae72c0ebd82eb41131e7c80b1f99d16ca5f54e5e962e1",
+        "wine/x86_64-windows/d3d11.dll": "39b05a887598697d46225f998354c41582d12b3d35fceb4509df9b2386a10b2e",
+        "wine/x86_64-windows/d3d12.dll": "3174fac027d3ff10971645ac41b665cd53949c87d6d2d7d53b0073bf4bb36981",
+        "wine/x86_64-windows/d3d12core.dll": "8fee579ce538f5a56de72d8ff64dec9d2f018496358069a0216f29a9330ff7fd",
+        "wine/x86_64-windows/dxgi.dll": "d53d9ea91935f0de126ba528264fc4c9b4dfea8bfe43f3f1256bd3e8963d67ee",
+        "wine/x86_64-windows/nvapi64.dll": "de4872e71e6b3f54775b3e564cc487d984c52fec6711bfee250228843ba762d0",
+        "wine/x86_64-windows/nvngx-on-metalfx.dll": "2e522873d2dec412c29f73096f1c1dc6bd8016dc40fd76fbeddd2eb7e226d3cb"
+      }
     }
   },
   "local_xodus_patches": {

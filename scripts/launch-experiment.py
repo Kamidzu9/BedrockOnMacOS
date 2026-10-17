@@ -4,9 +4,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from prefix_setup import configure_registry, install_dll, install_gameinput
+from prefix_setup import configure_registry, install_dll, install_gameinput, ensure_gameinput_registration
 from threading_runtime import verify_delegate
 import launcher_graphics
+import launcher_display
+from launcher_requirements import require_rosetta, runtime_os_error
 import launcher_game_host
 from launcher_paths import RUNTIME_ROOT, engine_root, default_prefix
 
@@ -19,7 +21,7 @@ def main():
     parser.add_argument("--wine", type=Path, help="Use an independently installed macOS Wine executable")
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
     parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
-    parser.add_argument("--graphics", choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal on x64; DXVK is disabled pending DX12 support")
+    parser.add_argument("--graphics", type=launcher_graphics.canonical_backend, choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal GPTK 4 beta 3")
     parser.add_argument('--experimental-vkd3d-runtime', type=Path, help='Matched DXGI/D3D12/MoltenVK diagnostic bundle; requires an explicit isolated prefix')
     parser.add_argument('--metal-compatibility-library', type=Path, help='Explicit experimental Metal attachment bridge; requires --experimental-vkd3d-runtime')
     api = parser.add_mutually_exclusive_group()
@@ -37,6 +39,7 @@ def main():
     parser.add_argument("--setup-only", action="store_true", help="Verify/install prefix setup without launching Minecraft")
     parser.add_argument("--editor", action="store_true", help="Launch Bedrock Editor using protocol activation")
     parser.add_argument("--game-mode", action="store_true", help="Run Minecraft inside the native macOS Game Mode app host")
+    parser.add_argument("--hidpi", choices=("on", "off"), default="on" if os.environ.get("BOM_HIDPI") == "1" else "off", help="Render at Retina pixel resolution")
     parser.add_argument("--metal-hud", action="store_true", help="Enable Apple Metal Performance HUD for this launch")
     parser.add_argument("--debugger", action="store_true", help="Launch under the selected engine's WineDbg")
     parser.add_argument("--debugger-commands", type=Path, help="WineDbg command file (implies --debugger)")
@@ -47,6 +50,7 @@ def main():
     parser.add_argument("--trace-rva", action="append", type=lambda value: int(value, 0), default=[], help="One-shot function breakpoint RVA in the licensed main image")
     parser.add_argument("--debug-channels", default="+loaddll,+seh,+process")
     args = parser.parse_args()
+    require_rosetta()
     if args.metal_compatibility_library and (not args.experimental_vkd3d_runtime or not args.metal_compatibility_library.resolve().is_file()):
         parser.error('--metal-compatibility-library requires an existing dylib and --experimental-vkd3d-runtime')
     if args.experimental_vkd3d_runtime and (not args.prefix or args.disable_d3d12 or args.engine != 'gamehub-x64' or args.graphics not in (None, 'builtin')):
@@ -59,7 +63,6 @@ def main():
         raise SystemExit("A custom Wine executable requires --prefix to keep runtime comparisons isolated.")
     label = args.prefix.name if args.wine else args.engine
     fex = args.engine == "gamehub-fex" and args.wine is None
-    installation = {"gamehub-x64": "10000073", "gamehub-fex": "10000074", "gamehub-10": "10000033"}[args.engine]
     engine = engine_root(args.engine)
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else "d3dmetal")
@@ -74,6 +77,9 @@ def main():
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
+    # The native Game Mode host bypasses McSoda's shell wrapper.
+    env['GST_PLUGIN_SYSTEM_PATH_1_0'] = str(wine.parent.parent / 'lib/gstreamer-1.0')
+    env['GST_PLUGIN_SCANNER'] = str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner')
     # Never inherit Editor mode from a previous launch or the parent shell.
     env.pop('BOM_EDITOR_URI', None)
     if args.editor:
@@ -85,7 +91,7 @@ def main():
     env.pop('BOM_GAME_HOST_EXEC', None)
     if args.game_mode:
         if args.wine or args.engine != 'gamehub-x64' or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
-            parser.error('--game-mode requires a normal GameHub x64 Minecraft launch')
+            parser.error('--game-mode requires a normal McSoda x64 Minecraft launch')
         env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
     env["WINEPREFIX"] = str((args.prefix or default_prefix(args.engine)).resolve())
@@ -163,7 +169,9 @@ def main():
         overrides.extend(plan['overrides'])
         print('Graphics stack:', plan['description'], flush=True)
     else:
-        env.pop("WINE_GPTK_LIBD3DSHARED_PATH", None)
+        for key in ('WINE_GPTK_LIBD3DSHARED_PATH', 'CX_APPLEGPTK_LIBD3DSHARED_PATH',
+                    'CX_ACTIVE_GRAPHICS_BACKEND', 'WINEDLLPATH_PREPEND'):
+            env.pop(key, None)
     if args.experimental_vkd3d_runtime:
         plan = launcher_graphics.experimental_d3d12_plan(args.experimental_vkd3d_runtime)
         env['BOM_EXPERIMENTAL_VKD3D_RUNTIME'] = str(args.experimental_vkd3d_runtime.resolve())
@@ -209,6 +217,7 @@ def main():
             entries[r"Software\Microsoft\WindowsRuntime\ActivatableClassId" + "\\" + name] = {
                 "DllPath": "C:\\windows\\system32\\" + module + ".dll", "ThreadingModel": "Both"}
     configure_registry(wine, env["WINEPREFIX"], env, entries)
+    launcher_display.apply(wine, env["WINEPREFIX"], env, args.hidpi == "on")
     # GDK initialization searches the system runtime location, not the game directory.
     system = Path(env["WINEPREFIX"]) / "drive_c/windows/system32"
     if not system.is_dir():
@@ -228,7 +237,7 @@ def main():
         env["WINEDLLOVERRIDES"] += ";gameinput=n,b"
     elif args.native_gameinput or args.gameinput_probe:
         redist = Path(env["WINEPREFIX"]) / "drive_c/Program Files/Microsoft GameInput/x64/GameInputRedist.dll"
-        if args.install_gameinput and (not redist.is_file() or args.repair_gameinput):
+        if args.install_gameinput:
             installer = game / "Installers/GameInputRedist.msi"
             install_gameinput(wine, env['WINEPREFIX'], installer, env,
                               repair=args.repair_gameinput)
@@ -238,6 +247,7 @@ def main():
         # implementation under its import name, only in this disposable prefix.
         install_component(redist, "GameInput.dll")
         install_component(redist, "GameInputRedist.dll")
+        ensure_gameinput_registration(wine, env["WINEPREFIX"], env)
         env["WINEDLLOVERRIDES"] += ";gameinput,gameinputredist=n,b"
     if args.winrt or args.winrt_probe:
         winrt = ROOT / "artifacts/winrt-build/twinapi.appcore.dll"
@@ -277,6 +287,8 @@ if __name__ == "__main__":
         raise SystemExit(130)
     except RuntimeError as error:
         raise SystemExit(str(error))
+    except OSError as error:
+        raise SystemExit(runtime_os_error(error))
     except subprocess.TimeoutExpired:
         raise SystemExit("Wine command timed out; see the last reported setup or probe stage.")
     except subprocess.CalledProcessError as error:

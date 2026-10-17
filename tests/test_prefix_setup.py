@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from prefix_setup import (configure_registry, install_dll, install_gameinput,
-                          registry_matches)
+                          registry_matches, ensure_gameinput_registration)
 
 
 class PrefixSetupTests(unittest.TestCase):
@@ -65,6 +65,33 @@ class PrefixSetupTests(unittest.TestCase):
         self.assertIn('@="libarm64ecfex.dll"', exported)
         self.assertIn('"DllPath"="C:\\\\windows\\\\system32\\\\example.dll"', exported)
 
+    def test_current_control_set_matches_active_persisted_service_key(self):
+        entries = {r'System\CurrentControlSet\Services\GameInputRedistService': {'Start': 3}}
+        self.registry.write_text('[System\\\\Select]\n"Current"=dword:00000002\n\n[System\\\\ControlSet002\\\\Services\\\\GameInputRedistService]\n"Start"=dword:00000003\n')
+        self.assertTrue(registry_matches(self.registry, entries))
+        self.registry.write_text(self.registry.read_text().replace('00000002', '00000001'))
+        self.assertFalse(registry_matches(self.registry, entries))
+
+    def test_reused_gameinput_requires_both_registry_views_and_native_service(self):
+        payload = self.prefix / 'drive_c/Program Files/Microsoft GameInput/x64'
+        payload.mkdir(parents=True)
+        for name in ('GameInputRedist.dll', 'GameInputRedistService.exe'):
+            (payload / name).write_bytes(b'installed native runtime')
+        with patch('prefix_setup.configure_registry', return_value=True) as configure:
+            self.assertTrue(ensure_gameinput_registration('wine', self.prefix, {}))
+        entries = configure.call_args.args[-1]
+        for key in (r'Software\Microsoft\GameInput', r'Software\Wow6432Node\Microsoft\GameInput'):
+            self.assertEqual(entries[key]['RedistDir'], r'C:\Program Files\Microsoft GameInput\x64')
+        service = entries[r'System\CurrentControlSet\Services\GameInputRedistService']
+        self.assertEqual(service['Start'], 3)
+        self.assertTrue(service['ImagePath'].endswith('GameInputRedistService.exe'))
+        self.assertEqual((payload / 'GameInputRedist.dll').read_bytes(), b'installed native runtime')
+        (payload / 'GameInputRedistService.exe').unlink()
+        with patch('prefix_setup.configure_registry') as configure:
+            with self.assertRaisesRegex(RuntimeError, 'incomplete'):
+                ensure_gameinput_registration('wine', self.prefix, {})
+            configure.assert_not_called()
+
     def test_changed_dll_replaced_but_identical_file_retained(self):
         source, target = self.prefix / 'source.dll', self.prefix / 'target.dll'
         source.write_bytes(b'new DLL')
@@ -113,6 +140,7 @@ class GameInputSetupTests(unittest.TestCase):
         redist = self.destination / 'x64/GameInputRedist.dll'
         redist.parent.mkdir(parents=True)
         redist.write_bytes(b'working manual copy')
+        (redist.parent / 'GameInputRedistService.exe').write_bytes(b'installed native service')
         self.installer.unlink()
         with patch('launcher_gameinput.extract_payload') as extract, patch('prefix_setup.subprocess.run') as run:
             self.assertEqual(install_gameinput('wine', self.prefix, self.installer, self.env), redist)

@@ -1,0 +1,76 @@
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1185,6 +1185,7 @@
+ 
+     if (!(data = get_win_data(toplevel))) return;
+     OffsetRect(&rect, data->rects.client.left - data->rects.visible.left, data->rects.client.top - data->rects.visible.top);
++    TRACE("client surface %p frame %s\n", client, wine_dbgstr_rect(&rect));
+     macdrv_set_view_frame(surface->cocoa_view, cgrect_from_rect(rect));
+     macdrv_set_view_superview(surface->cocoa_view, toplevel == hwnd ? NULL : data->client_view, data->cocoa_window, NULL, NULL);
+     release_win_data(data);
+@@ -1670,6 +1671,33 @@
+ }
+ 
+ 
++/* D3DMetal creates client surfaces outside win32u's GL/Vulkan attachment
++ * path. Keep them in sync when window geometry changes, without polling on
++ * every rendered frame. Take references while holding win_data_mutex, then
++ * update after releasing it to preserve the core's surface/window lock order. */
++static const void *retain_d3dmetal_surface(CFAllocatorRef allocator, const void *value)
++{
++    client_surface_add_ref((struct client_surface *)value);
++    return value;
++}
++
++static void release_d3dmetal_surface(CFAllocatorRef allocator, const void *value)
++{
++    client_surface_release((struct client_surface *)value);
++}
++
++static void collect_d3dmetal_surfaces(const void *key, const void *value, void *context)
++{
++    const struct macdrv_win_data *data = value;
++    CFMutableArrayRef surfaces = context;
++    CFIndex i;
++
++    if (!data->d3dmetal_client_surfaces) return;
++    for (i = 0; i < CFArrayGetCount(data->d3dmetal_client_surfaces); ++i)
++        CFArrayAppendValue(surfaces, CFArrayGetValueAtIndex(data->d3dmetal_client_surfaces, i));
++}
++
++
+ /***********************************************************************
+  *              WindowPosChanged   (MACDRV.@)
+  */
+@@ -1681,6 +1709,13 @@
+     struct macdrv_win_data *data;
+     unsigned int new_style = NtUserGetWindowLongW(hwnd, GWL_STYLE);
+     struct window_rects old_rects;
++    CFMutableArrayRef d3dmetal_surfaces;
++    CFIndex i;
++    static const CFArrayCallBacks callbacks =
++    {
++        .retain = retain_d3dmetal_surface,
++        .release = release_d3dmetal_surface,
++    };
+ 
+     if (!(data = get_win_data(hwnd))) return;
+ 
+@@ -1733,7 +1768,17 @@
+     }
+ 
+ done:
++    d3dmetal_surfaces = CFArrayCreateMutable(NULL, 0, &callbacks);
++    if (d3dmetal_surfaces)
++        CFDictionaryApplyFunction(win_datas, collect_d3dmetal_surfaces, d3dmetal_surfaces);
+     release_win_data(data);
++
++    if (d3dmetal_surfaces)
++    {
++        for (i = 0; i < CFArrayGetCount(d3dmetal_surfaces); ++i)
++            client_surface_update((struct client_surface *)CFArrayGetValueAtIndex(d3dmetal_surfaces, i));
++        CFRelease(d3dmetal_surfaces);
++    }
+ }
+ 
+ 

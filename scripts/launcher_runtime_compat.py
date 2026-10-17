@@ -13,6 +13,7 @@ import subprocess
 
 import launcher_graphics as graphics
 import launcher_profiles as profiles
+from launcher_process import run_streamed
 
 MISMATCH = re.compile(r'BOM_RUNTIME_VERSION_MISMATCH gdk=(\d+) services=(\d+) maximum=(\d+)')
 GDK_INTERFACE = 10002
@@ -70,18 +71,16 @@ def save(value):
 def attempt(command, env, on_staged=None):
     mismatch = None
     initialized = False
-    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True, errors='replace', bufsize=1) as child:
-        for line in child.stdout:
-            print(line, end='', flush=True)
-            if on_staged and 'Licensed main image staged on verified RAM disk.' in line:
-                on_staged()
-            match = MISMATCH.search(line)
-            if match:
-                mismatch = tuple(map(int, match.groups()))
-            if 'BOM_RUNTIME_INITIALIZED ' in line:
-                initialized = True
-        code = child.wait()
+    def observe(line):
+        nonlocal mismatch, initialized
+        if on_staged and 'Licensed main image staged on verified RAM disk.' in line:
+            on_staged()
+        match = MISMATCH.search(line)
+        if match:
+            mismatch = tuple(map(int, match.groups()))
+        if 'BOM_RUNTIME_INITIALIZED ' in line:
+            initialized = True
+    code = run_streamed(command, env=env, on_line=observe)
     # A later optional-component check must not restart a completed session.
     if initialized:
         mismatch = None

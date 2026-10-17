@@ -6,7 +6,7 @@ struct BedrockDashboard: View {
     @State var selectedNews: NewsArticle? = nil
     @Environment(\.scenePhase) private var scenePhase
     private var runtimeName: String {
-        model.supportedRuntime ? "WINE 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
+        model.supportedRuntime ? "MCSODA 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
     }
     private var recentWorlds: [SavedWorld] { model.worlds.sorted { $0.modified > $1.modified } }
 

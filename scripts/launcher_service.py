@@ -26,11 +26,15 @@ import launcher_accounts as accounts
 import launcher_profile_lifecycle as lifecycle
 import launcher_pictures as pictures
 import launcher_graphics as graphics_backend
+import launcher_display as display
 import launcher_friends
 import launcher_notifications
 import launcher_runtime_compat as runtime_compat
 import launcher_presence as presence
 import launcher_game_session as game_session
+import launcher_onboarding as onboarding
+from launcher_requirements import require_rosetta
+from launcher_process import run_streamed
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
@@ -107,7 +111,7 @@ def install_build(edition, version, prefix, engine, backend, env):
     print('Preparing runtime for the selected profile…', flush=True)
     command = game_command(destination, prefix, engine, backend) + ['--setup-only']
     try:
-        subprocess.run(command, env=env, check=True)
+        run_streamed(command, env=env, check=True)
     except (OSError, subprocess.CalledProcessError) as error:
         raise RuntimeError('Minecraft was downloaded, but runtime preparation failed. '
                            'Retry installation or use Prepare runtime in Settings. '
@@ -117,6 +121,7 @@ def install_build(edition, version, prefix, engine, backend, env):
 
 
 def launch_check(profile, game):
+    require_rosetta()
     if game_record(Path(game).resolve()) is None:
         raise RuntimeError('Select a complete installed Minecraft build.')
     identifier = accounts.resolve(profile)
@@ -218,6 +223,12 @@ def main():
         if command == 'login':
             parsed.add_argument('--expected-store-scope')
     commands.add_parser('content-status')
+    commands.add_parser('runtime-check')
+    commands.add_parser('onboarding-status')
+    setup_login = commands.add_parser('onboarding-login')
+    setup_login.add_argument('--expected-store-scope', required=True)
+    rosetta_install = commands.add_parser('install-rosetta')
+    rosetta_install.add_argument('--agree-to-license', action='store_true')
     watch = commands.add_parser('social-watch')
     watch.add_argument('--account', required=True)
     watch.add_argument('--edition', choices=('release', 'preview'), default='release')
@@ -267,12 +278,12 @@ def main():
     download = commands.add_parser('download')
     download.add_argument('--edition', choices=PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
-    download.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
+    download.add_argument('--graphics-backend', type=graphics_backend.canonical_backend, choices=graphics_backend.BACKENDS)
     for name in ('play', 'setup', 'repair', 'shortcut'):
         command = commands.add_parser(name)
         command.add_argument('--game-dir', type=Path, default=ARTIFACTS / 'Minecraft')
         command.add_argument('--engine', choices=SUPPORTED_ENGINES)
-        command.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
+        command.add_argument('--graphics-backend', type=graphics_backend.canonical_backend, choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
@@ -284,6 +295,8 @@ def main():
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
     backend = commands.add_parser('graphics-backend')
     backend.add_argument('--backend', choices=graphics_backend.BACKENDS, required=True)
+    display_setting = commands.add_parser('display-setting')
+    display_setting.add_argument('--hidpi', choices=('on', 'off'), required=True)
     compatibility = commands.add_parser('runtime-compatibility', aliases=['preview-compatibility'])
     compatibility.add_argument('--enabled', choices=('on', 'off'), required=True)
     commands.add_parser('discord-presence', help='Launcher-owned local Discord IPC worker')
@@ -311,7 +324,12 @@ def main():
     if args.prefix and args.profile != 'default':
         raise RuntimeError('Managed profiles must use their own prefix.')
     prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
-    if args.command == 'status':
+    if args.command == 'runtime-check':
+        require_rosetta()
+        print(json.dumps({'ready': True}))
+    elif args.command == 'onboarding-status':
+        print(json.dumps(onboarding.snapshot(args.profile, XODUS)))
+    elif args.command == 'status':
         try:
             content_path = str(active_content(prefix))
         except RuntimeError:
@@ -325,6 +343,7 @@ def main():
                           'graphics': read_graphics(prefix),
                           'graphicsByEdition': {edition: read_graphics(prefix, edition) for edition in PRODUCTS},
                           'graphicsBackend': graphics_backend.read_backend(args.profile),
+                          'highDPI': display.enabled(args.profile),
                           'graphicsBackends': graphics_backend.available_backends(),
                           'runtimeCompatibilityRetry': runtime_compat.enabled(),
                           'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
@@ -372,7 +391,14 @@ def main():
                 raise RuntimeError('Another launcher operation is already running.')
             if game_running():
                 raise RuntimeError('Close the current Minecraft session first.')
-            if args.command in ('xbox-login', 'xbox-add'):
+            if args.command in ('play', 'setup', 'repair', 'download'):
+                require_rosetta()
+            if args.command == 'onboarding-login':
+                print(json.dumps(onboarding.sign_in(args.profile, args.expected_store_scope, XODUS)))
+            elif args.command == 'install-rosetta':
+                onboarding.install_rosetta(args.agree_to_license)
+                print(json.dumps(onboarding.snapshot(args.profile, XODUS)))
+            elif args.command in ('xbox-login', 'xbox-add'):
                 try:
                     emit = lambda event: print(json.dumps(event), flush=True)
                     if args.command == 'xbox-add':
@@ -407,6 +433,9 @@ def main():
                 print(json.dumps(lifecycle.recover_profile(args.id)))
             elif args.command == 'graphics':
                 apply_graphics(prefix, args.vsync == 'on', args.fps, args.edition)
+            elif args.command == 'display-setting':
+                display.save(args.profile, args.hidpi == 'on')
+                print('HiDPI ' + ('enabled' if args.hidpi == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
             elif args.command == 'graphics-backend':
                 graphics_backend.save_backend(args.profile, args.backend)
                 print('Graphics backend saved for this profile: ' + args.backend, flush=True)
@@ -444,6 +473,7 @@ def main():
                 if args.command == 'login' and args.expected_store_scope and args.expected_store_scope != scope:
                     raise RuntimeError('The selected account changed. Press Play again to sign in for the current account.')
                 env = accounts.scope_environment(scope)
+                env['BOM_HIDPI'] = '1' if display.enabled(args.profile) else '0'
                 if scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
                     raise RuntimeError('Rebuild native Xodus before using saved-account Store sign-in.')
                 if args.command in ('login', 'account-store-login'):
@@ -472,6 +502,12 @@ def main():
                         command.append('--setup-only')
                     online = False
                     if args.command == 'play':
+                        if not (prefix / 'system.reg').is_file():
+                            print('Preparing the selected profile runtime before launch…', flush=True)
+                            run_streamed(game_command(args.game_dir, prefix, engine, selected_backend) + ['--setup-only'],
+                                         env=env, check=True)
+                            if not (prefix / 'system.reg').is_file():
+                                raise RuntimeError('Runtime preparation did not create the selected profile. See Activity for details.')
                         if args.editor:
                             command.append('--editor')
                         if not args.no_game_mode:
@@ -485,7 +521,7 @@ def main():
                             runtime_compat.launch(command, env,
                                 allow_retry=runtime_compat.enabled(), on_staged=online_presence.start)
                         else:
-                            subprocess.run(command, env=env, check=True)
+                            run_streamed(command, env=env, check=True)
                     finally:
                         online_presence.stop()
                         if online:

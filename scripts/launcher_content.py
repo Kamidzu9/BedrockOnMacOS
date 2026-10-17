@@ -19,6 +19,7 @@ import zipfile
 
 MAX_ARCHIVE_BYTES = 16 * 1024**3
 MAX_ARCHIVE_ENTRIES = 100_000
+MAX_PACK_LANG_BYTES = 8 * 1024**2
 
 
 def content_roots(prefix, edition=None):
@@ -158,6 +159,33 @@ def world_activity(prefix, saves):
     return [{'day': day, 'count': len(events.get(day, []))} for day in days]
 
 
+def pack_translations(folder):
+    """Read English display strings without making a broken lang file hide a pack."""
+    folder = Path(folder).resolve()
+    path = folder / 'texts/en_US.lang'
+    try:
+        if not path.resolve().is_relative_to(folder) or not path.is_file():
+            return {}
+        with path.open('rb') as stream:
+            data = stream.read(MAX_PACK_LANG_BYTES + 1)
+        if len(data) > MAX_PACK_LANG_BYTES:
+            return {}
+        text = data.decode('utf-8-sig')
+    except (OSError, UnicodeError, RuntimeError):
+        return {}
+    translations = {}
+    for line in text.splitlines():
+        if line.lstrip().startswith('#'):
+            continue
+        key, separator, value = line.partition('=')
+        # Bedrock translator comments follow a tab + # (commonly ###).
+        value = value.split('\t#', 1)[0].split('##', 1)[0].strip()
+        key = key.strip()
+        if separator and key and value:
+            translations[key] = value
+    return translations
+
+
 def installed_packs(prefix):
     output = []
     for root in content_roots(prefix):
@@ -165,13 +193,16 @@ def installed_packs(prefix):
         for kind in ('behavior_packs', 'resource_packs', 'skin_packs', 'world_templates',
                      'development_behavior_packs', 'development_resource_packs'):
             for folder in sorted((root / kind).glob('*')):
-                if folder.is_symlink() or not folder.is_dir():
-                    continue
                 try:
+                    if not folder.is_dir():
+                        continue
                     manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf-8-sig'))
                     header = manifest['header']
                     if not isinstance(header, dict):
                         continue
+                    translations = pack_translations(folder)
+                    name = str(header.get('name') or folder.name)
+                    description = str(header.get('description', ''))
                     version = header.get('version', [])
                     version = '.'.join(map(str, version)) if isinstance(version, list) else str(version)
                     minimum = header.get('min_engine_version')
@@ -183,15 +214,16 @@ def installed_packs(prefix):
                     except (OSError, ValueError):
                         source = {}
                     output.append({'id': str(folder), 'path': str(folder),
-                                   'name': str(header.get('name') or folder.name)[:200],
+                                   'linked': folder.is_symlink() or folder.parent.is_symlink(),
+                                   'name': translations.get(name, name)[:200],
                                    'version': version, 'kind': kind, 'edition': edition,
                                    'uuid': str(header.get('uuid', '')),
-                                   'description': str(header.get('description', ''))[:10000],
+                                   'description': translations.get(description, description)[:10000],
                                    'minimumGameVersion': minimum,
                                    'sourceProject': source.get('project') if type(source.get('project')) is int else None,
                                    'sourceFile': source.get('file') if type(source.get('file')) is int else None,
                                    'iconPath': str(folder / 'pack_icon.png') if (folder / 'pack_icon.png').is_file() else None})
-                except (OSError, ValueError, KeyError, TypeError):
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError):
                     continue
     return output
 

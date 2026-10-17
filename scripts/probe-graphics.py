@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 import launcher_graphics as graphics
+from launcher_paths import engine_root
 
 
 def main():
@@ -58,14 +59,14 @@ def main():
         driver_files = [manifest, driver]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    engine = graphics.RUNTIME_ROOT / 'containers/wine_installations' / ('10000074' if args.fex else '10000073')
+    engine = engine_root('gamehub-fex' if args.fex else 'gamehub-x64')
     wine, server = engine / 'bin/wine', engine / 'bin/wineserver'
     if args.wine:
         wine = args.wine.resolve()
         server = wine.parent / 'wineserver'
     compiler = shutil.which('x86_64-w64-mingw32-gcc')
     if not compiler or not wine.is_file() or not server.is_file():
-        raise SystemExit('Install the diagnostic compiler and GameHub x64 runtime first.')
+        raise SystemExit('Install the diagnostic compiler and McSoda x64 runtime first.')
     binary = output / 'graphics_probe.exe'
     subprocess.run([compiler, str(root / 'tests/graphics_probe.c'), '-o', str(binary),
                     '-DINDIRECT_TEST_FEATURE_LEVEL=D3D_FEATURE_LEVEL_' + args.indirect_feature_level,

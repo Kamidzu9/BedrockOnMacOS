@@ -54,3 +54,32 @@ Validation (2026-10-09):
 - A broader 89-test launcher run has 10 failures/errors in Friends and DXMT
   tests; those same cases fail in the unchanged Git baseline. No fixes to those
   unrelated components are included here.
+
+## English pack metadata and folder access (0.6.3)
+
+Installed names and descriptions use the manifest header as an exact key into
+the pack’s own `texts/en_US.lang`. Both normal and development packs, skin
+packs and world templates use this lookup across Release and Preview. Literal
+header text is preserved when no nonempty translation exists; a missing name
+still falls back to the folder name. Language-file edits appear on the next
+content refresh, and manifests remain unchanged.
+
+The parser accepts UTF-8 (including a BOM), LF/CRLF lines, the first `=` as the
+key/value separator, and translator comments after tab + `#` or `##`. Matching
+is exact and case-sensitive. Additional `=` and single `#` characters in values
+are preserved. Missing, unreadable, invalid or oversized language files leave
+the pack visible with its manifest text. Reads are bounded to 8 MiB and remain
+within the pack folder. Minecraft’s [localization format](https://learn.microsoft.com/en-us/minecraft/creator/documents/preparingrawtextforlocalization)
+and [world-template naming guide](https://learn.microsoft.com/en-us/minecraft/creator/documents/createaworldtemplate)
+describe the language strings and manifest keys.
+
+Every Installed row has a separate folder button with a Finder tooltip and an
+accessible name identifying the pack. The main row opens pack details; the
+folder button opens the actual pack directory using the existing native Finder
+action. Details now label that action **Open Pack Folder**.
+
+Symlinked installed pack folders and pack-type directories are listed with a
+Linked label. Names, descriptions and icons are read through the installed link
+while record IDs and Finder actions retain the link’s profile/edition location.
+Broken links are skipped. Linked entries are managed in Finder; Remove Pack is
+disabled and the backend continues to reject removal through any symbolic link.

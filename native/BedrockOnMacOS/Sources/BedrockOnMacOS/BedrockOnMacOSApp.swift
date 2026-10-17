@@ -24,8 +24,11 @@ struct BedrockOnMacOSApp: App {
                 }
             }
             CommandMenu("Minecraft") {
-                Button("The Editor", action: model.openEditor).disabled(!model.canOperate || model.selectedBuild == nil)
-                Button("Play", action: model.play).keyboardShortcut("p").disabled(!model.canOperate || model.selectedBuild == nil)
+                Button("Set Up Blockintosh…") { model.onboardingPresented = true }
+                    .disabled(!model.canOperate || model.directLaunch)
+                Divider()
+                Button("The Editor", action: model.openEditor).disabled(model.onboardingPresented || !model.canOperate || model.selectedBuild == nil)
+                Button("Play", action: model.play).keyboardShortcut("p").disabled(model.onboardingPresented || !model.canOperate || model.selectedBuild == nil)
                 Button("Open Game Folder") { if let build = model.selectedBuild { model.reveal(build.path) } }
             }
         }

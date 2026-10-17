@@ -17,6 +17,8 @@ import launcher_service as service
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
+        requirements = patch.object(service, 'require_rosetta')
+        requirements.start(); self.addCleanup(requirements.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'options.txt'
@@ -59,7 +61,8 @@ class LauncherTests(unittest.TestCase):
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertNotIn('"complete"', output.getvalue())
 
-        with patch.object(service, 'DATA', self.path.parent), \
+        with patch.object(service.display, 'enabled', return_value=True), \
+                patch.object(service, 'DATA', self.path.parent), \
                 patch.object(service, 'ARTIFACTS', self.path.parent), \
                 patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(prefix)}}), \
                 patch.object(service, 'game_running', return_value=False), \
@@ -68,6 +71,7 @@ class LauncherTests(unittest.TestCase):
                 patch.object(service, 'game_record', return_value={'edition': 'preview'}), \
                 patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
                 patch.object(service.subprocess, 'run', side_effect=run), \
+                patch.object(service, 'run_streamed', side_effect=run), \
                 patch.object(service.xbox, 'prepare_launch') as xbox_prepare, \
                 patch.object(service.presence, 'session') as presence, \
                 patch.object(sys, 'argv', ['launcher_service', '--profile', 'selected', '--runtime', 'gamehub-x64',
@@ -84,7 +88,7 @@ class LauncherTests(unittest.TestCase):
         for flag in ('--setup-only', '--winrt', '--native-gameinput', '--install-gameinput'):
             self.assertIn(flag, setup)
         self.assertNotIn('--repair-gameinput', setup)
-        self.assertEqual(options, {'env': {'BOM_XODUS_PROFILE': 'default'}, 'check': True})
+        self.assertEqual(options, {'env': {'BOM_XODUS_PROFILE': 'default', 'BOM_HIDPI': '1'}, 'check': True})
         xbox_prepare.assert_not_called()
         presence.assert_not_called()
         events = [json.loads(line)['phase'] for line in output.getvalue().splitlines() if line.startswith('{')]
@@ -105,7 +109,7 @@ class LauncherTests(unittest.TestCase):
         for error in (subprocess.CalledProcessError(1, 'setup'), OSError('could not start')):
             with self.subTest(error=error), \
                     patch.object(service, 'download_build', return_value=destination), \
-                    patch.object(service.subprocess, 'run', side_effect=error), \
+                    patch.object(service, 'run_streamed', side_effect=error), \
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 with self.assertRaisesRegex(RuntimeError, 'downloaded, but runtime preparation failed'):
                     service.install_build('release', 'latest', self.path.parent, 'gamehub-x64', 'd3dmetal', {})
@@ -121,7 +125,7 @@ class LauncherTests(unittest.TestCase):
                 patch.object(service.accounts, 'scope_environment', return_value={}), \
                 patch.object(service, 'game_record', return_value={'edition': 'release'}), \
                 patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
-                patch.object(service.subprocess, 'run') as run, \
+                patch.object(service, 'run_streamed') as run, \
                 patch.object(sys, 'argv', ['launcher_service', 'setup', '--game-dir', str(self.path.parent)]):
             service.main()
         self.assertEqual(run.call_args.args[0], service.game_command(self.path.parent, self.path.parent.resolve(), 'gamehub-x64', 'd3dmetal') + ['--setup-only'])
@@ -226,6 +230,7 @@ class LauncherTests(unittest.TestCase):
         remove.assert_not_called()
 
     def test_editor_uses_normal_launch_checks_and_forwards_mode(self):
+        (self.path.parent / 'system.reg').write_text('prepared prefix')
         for editor in (False, True):
             with self.subTest(editor=editor), \
                     patch.object(service, 'DATA', self.path.parent), \
@@ -263,6 +268,68 @@ class LauncherTests(unittest.TestCase):
                 service.main()
             prepare.assert_not_called()
             launch.assert_not_called()
+
+    def test_fresh_profile_setup_runs_before_xbox_preparation_and_is_reused(self):
+        prefix = self.path.parent / 'fresh-profile'
+        events = []
+        def setup(command, **kwargs):
+            events.append('setup')
+            self.assertIn('--setup-only', command)
+            self.assertEqual(command[command.index('--prefix') + 1], str(prefix.resolve()))
+            prefix.mkdir(parents=True)
+            (prefix / 'system.reg').write_text('prepared')
+        def prepare(*args):
+            self.assertTrue((prefix / 'system.reg').is_file())
+            events.append('xbox')
+            return {}, False
+        with patch.object(service, 'DATA', self.path.parent), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(prefix)}}), \
+                patch.object(service, 'game_running', return_value=False), \
+                patch.object(service.accounts, 'store_scope', return_value='default'), \
+                patch.object(service.accounts, 'scope_environment', return_value={}), \
+                patch.object(service, 'launch_check', return_value={'ready': True}), \
+                patch.object(service, 'game_record', return_value={'edition': 'release'}), \
+                patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
+                patch.object(service, 'run_streamed', side_effect=setup) as runtime_setup, \
+                patch.object(service.xbox, 'prepare_launch', side_effect=prepare), \
+                patch.object(service.runtime_compat, 'enabled', return_value=False), \
+                patch.object(service.runtime_compat, 'launch', side_effect=lambda *a, **k: events.append('launch')), \
+                patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)]):
+            service.main()
+            service.main()
+        self.assertEqual(events, ['setup', 'xbox', 'launch', 'xbox', 'launch'])
+        runtime_setup.assert_called_once()
+
+    def test_missing_rosetta_stops_install_before_download_or_account_work(self):
+        with patch.object(service, 'DATA', self.path.parent), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                patch.object(service, 'game_running', return_value=False), \
+                patch.object(service, 'require_rosetta', side_effect=RuntimeError('Rosetta 2 is required')), \
+                patch.object(service, 'install_build') as install, \
+                patch.object(service.accounts, 'scope_environment') as account, \
+                patch.object(sys, 'argv', ['launcher_service', 'download']):
+            with self.assertRaisesRegex(RuntimeError, 'Rosetta 2'):
+                service.main()
+        install.assert_not_called()
+        account.assert_not_called()
+
+    def test_failed_fresh_profile_setup_stops_before_xbox_credentials(self):
+        with patch.object(service, 'DATA', self.path.parent), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent / 'fresh')}}), \
+                patch.object(service, 'game_running', return_value=False), \
+                patch.object(service.accounts, 'store_scope', return_value='default'), \
+                patch.object(service.accounts, 'scope_environment', return_value={}), \
+                patch.object(service, 'launch_check', return_value={'ready': True}), \
+                patch.object(service, 'game_record', return_value={'edition': 'release'}), \
+                patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
+                patch.object(service, 'run_streamed', side_effect=subprocess.CalledProcessError(1, 'setup')), \
+                patch.object(service.xbox, 'prepare_launch') as prepare, \
+                patch.object(service.runtime_compat, 'launch') as launch, \
+                patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)]):
+            with self.assertRaises(subprocess.CalledProcessError):
+                service.main()
+        prepare.assert_not_called()
+        launch.assert_not_called()
 
 
 if __name__ == '__main__':
