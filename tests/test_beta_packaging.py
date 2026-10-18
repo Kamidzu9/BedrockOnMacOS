@@ -7,7 +7,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
+import io
+import hashlib
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('package_backend', ROOT / 'scripts/package-native-backend.py')
@@ -16,6 +20,37 @@ spec.loader.exec_module(packaging)
 
 
 class PackagingTests(unittest.TestCase):
+    def test_python_libraries_use_verified_archive_members_and_keep_notices(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'artifacts').mkdir()
+            source = root / 'artifacts/libraries.tar.gz'
+            with tarfile.open(source, 'w:gz') as archive:
+                for name, data in [('lib/libssl.3.dylib', b'library'), ('LICENSE', b'notice')]:
+                    entry = tarfile.TarInfo(name); entry.size = len(data)
+                    archive.addfile(entry, io.BytesIO(data))
+            record = {'archive': source.name, 'url': 'https://example.test/libraries',
+                      'sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
+                      'libraries': {'libssl.3.dylib': 'lib/libssl.3.dylib'}, 'notices': {'ssl-LICENSE': 'LICENSE'}}
+            (root / 'sources.lock.json').write_text(json.dumps({'launcher_native_libraries': [record]}))
+            with patch.object(packaging, 'ROOT', root):
+                libraries = packaging.package_python_libraries(root / 'backend')
+                self.assertEqual(libraries['libssl.3.dylib'].read_bytes(), b'library')
+                self.assertEqual((root / 'backend/licenses/ssl-LICENSE').read_bytes(), b'notice')
+                source.write_bytes(b'changed archive')
+                with self.assertRaisesRegex(RuntimeError, 'pinned launcher library archive'):
+                    packaging.package_python_libraries(root / 'other')
+                self.assertFalse((root / 'other').exists())
+
+    def test_only_gated_game_runtime_can_use_game_minimum(self):
+        root = Path('/candidate/backend')
+        for relative in ('python/Python', 'artifacts/libBlockintoshMetal.dylib',
+                         'upstream/xodus/target/release/xodus-cli', 'runtime/downloads/other/renderer'):
+            self.assertEqual(packaging.minimum_os_for(root / relative, root, '15.0', '26.4'), '15.0')
+        self.assertEqual(packaging.minimum_os_for(root / 'runtime/downloads/gptk-4.0-3/external/renderer',
+                                                 root, '15.0', '26.4'), '26.4')
+        self.assertEqual(packaging.minimum_os_for(root / 'runtime/wine/bin/wine', root, '15.0', '26.4'), '26.4')
+
     def test_bundle_links_must_remain_internal_and_resolve(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary) / 'payload'; folder.mkdir()
@@ -50,11 +85,11 @@ class PackagingTests(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            wine = root / 'engines/mcsoda-11.0-4/bin/wine'
+            wine = root / 'containers/wine_installations/10000073/bin/wine'
             graphics = root / 'downloads/gptk-4.0-3/external/libd3dshared.dylib'
             wine.parent.mkdir(parents=True); graphics.parent.mkdir(parents=True)
             wine.write_bytes(b'wine'); graphics.write_bytes(b'graphics')
-            lock = {'mcsoda_11_0_4': {'input_sha256': {'bin/wine': hashlib.sha256(b'wine').hexdigest()}},
+            lock = {'gamehub_wine_11': {'input_sha256': {'bin/wine': hashlib.sha256(b'wine').hexdigest()}},
                     'gptk_4_beta_3': {'sha256': {'external/libd3dshared.dylib': hashlib.sha256(b'graphics').hexdigest()}}}
             packaging.verify_runtime_inputs(root, lock)
             graphics.write_bytes(b'wrong renderer')
@@ -69,6 +104,18 @@ class PackagingTests(unittest.TestCase):
         news = json.loads((ROOT / 'news/launcher.json').read_text())
         self.assertIn(release['channel'], ('release', 'beta', 'development'))
         self.assertIn(release['version'] + '-' + release['channel'], news['summary'])
+
+    def test_runtime_tree_pin_covers_non_core_files_and_links(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'module.dll').write_bytes(b'original')
+            (root / 'alias').symlink_to('module.dll')
+            digest = packaging.runtime_tree_sha256(root)
+            (root / 'module.dll').write_bytes(b'replaced')
+            self.assertNotEqual(packaging.runtime_tree_sha256(root), digest)
+            (root / 'module.dll').write_bytes(b'original')
+            (root / 'alias').unlink(); (root / 'alias').symlink_to('other.dll')
+            self.assertNotEqual(packaging.runtime_tree_sha256(root), digest)
 
 
 if __name__ == '__main__':

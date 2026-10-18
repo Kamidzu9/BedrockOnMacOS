@@ -1,13 +1,16 @@
 # Development runtime
 
 The GPTK 4 beta 3 experiment has been promoted in 0.6.3-beta build 20.
-Beta and development launchers both use McSoda 11.0-4 and GPTK 4 beta 3.
-There is one D3DMetal graphics choice. Retired graphics preferences and old
-shortcut arguments migrate to that choice; the old development overlay is ignored.
+As of 0.6.4-beta, both launchers use GameHub Wine 11 (10000073) and GPTK 4 beta 3.
+GPTK 4 remains the default D3DMetal graphics choice. Settings exposes a
+per-profile Metal 3 fallback for Golden Gate’s purple/transparent Metal 4 UI.
+It defaults on for macOS 27 and later, and needs no renderer download.
+GPTK 3 installation/selection controls have been removed from Settings.
+The old development overlay is ignored.
 
 ```sh
 python3 scripts/build-native-app.py --development --output artifacts/Blockintosh-Development.app
-python3 scripts/probe-graphics.py --backend d3dmetal --api d3d11 --api d3d12 --output artifacts/mcsoda-gptk4b3-probe
+python3 scripts/probe-graphics.py --backend d3dmetal --api d3d11 --api d3d12 --output artifacts/gamehub-gptk4b3-probe
 ```
 
 Development retains its unique bundle ID and the workspace backend. Runtime

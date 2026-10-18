@@ -31,81 +31,6 @@
       "threading_member": "GDK-Proton10-32/files/lib/wine/x86_64-windows/xgameruntime.dll.threading",
       "threading_sha256": "4c3e3faf5bcd86779e4a69677902dd8b36a16e1136a5901e616c36d8a02b68f6"
     },
-    "mcsoda_11_0_4": {
-      "url": "https://github.com/bottlesdevs/wine/releases/download/mcsoda-11.0-4/mcsoda-11.0-4-x86_64.tar.xz",
-      "bytes": 513959988,
-      "sha256": "8569ef0f1855105404d0a3fc4bf586ef060c058b8b242aeba92480dd718b6dbb",
-      "source_commit": "5cf808c6e2259ffbb8d55e8d4049948d198b8019",
-      "source_url": "https://github.com/bottlesdevs/wine/tree/5cf808c6e2259ffbb8d55e8d4049948d198b8019",
-      "source_manifest": {
-        "name": "McSoda",
-        "version": "11.0-4",
-        "base": {
-          "name": "Soda",
-          "wine_source": "ValveSoftware/wine",
-          "wine_tag": "experimental-wine-bleeding-edge-11.0-411656-20260810-pc1d824-w99166a-d3a4c6f-v731c4a",
-          "wine_commit": "99166a7e25b08ccef0168217540542260eaed76f",
-          "wine_tkg_commit": "6e1c41342a249e0029c1f35f36775e1caa5ce1d1",
-          "build_tools_commit": "fcba104217c6daddddebe69d2dc2e39bc9025848"
-        },
-        "macos_layer": {
-          "name": "CrossOver FOSS source",
-          "version": "26.3.0",
-          "url": "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz",
-          "sha256": "ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872"
-        },
-        "graphics": {
-          "builtin": "WineD3D",
-          "external": [
-            "D3DMetal"
-          ],
-          "providers": {
-            "D3DMetal": {
-              "layout": "redist/lib",
-              "required": [
-                "external/libd3dshared.dylib",
-                "external/D3DMetal.framework/D3DMetal",
-                "wine/{i386,x86_64}-windows/{d3d10,d3d10_1,d3d10core,d3d11,d3d12,d3d12core,dxgi}.dll"
-              ],
-              "environment": {
-                "CX_ACTIVE_GRAPHICS_BACKEND": "d3dmetal",
-                "CX_APPLEGPTK_LIBD3DSHARED_PATH": "{root}/external/libd3dshared.dylib",
-                "WINEDLLPATH_PREPEND": "{isolated-overlay}/wine"
-              }
-            }
-          },
-          "notice": "D3DMetal is not distributed with McSoda."
-        }
-      },
-      "input_sha256": {
-        "bin/wine": "2836d156e1f330a90eb99531d2782ef69532245e902de865710ae03d70b4bc1c",
-        "bin/wineserver": "79c60d76c160a17dad9dec2e1f7a6d6af65df78c20c67dee62b1663c50f78f33",
-        "lib/wine/x86_64-unix/wine": "cf74a9254deb87b18d90e5ecbd5bf55d93d01703a92b669030d91fe6d8d9f2d8",
-        "lib/wine/x86_64-unix/ntdll.so": "efe13f62816fd76bc867049f4c8eb3b1953cf1f07f0e5581fc455d56fbc18247",
-        "lib/wine/x86_64-unix/winemac.so": "9c7f37959c90ebd7f02c1e33f566cd4a2f7fbabc2489dbb16b8ce5df246cebe3",
-        "lib/wine/x86_64-unix/win32u.so": "2b8e832530255418430cdd5c83a8ab6e2be295d547f9a77e478270ecbaf4d14d",
-        "share/mcsoda/SOURCES.json": "9442223b03eac227e88699ad0d607b54b7c3a9edf83aa08b6ed79b777f013c76"
-      },
-      "mouse_driver": {
-        "patch": "patches/mcsoda/0001-separate-relative-raw-mouse-motion.patch",
-        "patch_sha256": "369204b977e61b9d10b35a0c662549f12392528ac424089d153fa07bd6119665",
-        "original_sha256": "03634ecba3cb2d3f3ca9fd7647525ad9dad1773abe267f4646c41b281969a4c6",
-        "scope": "Rebuilt Mac driver with raw mouse and D3DMetal resizing fixes; original McSoda core retained",
-        "prepared_source_sha256": {
-          "dlls/winemac.drv/cocoa_app.h": "0111c91be14de98e165179f71208176fff2a113fd96c147d7dac43f2fb8ad60c",
-          "dlls/winemac.drv/cocoa_app.m": "bf160d67aea244db21dba6ff94fac491ce7be325ecfc4523cec335bd328a69ca",
-          "dlls/winemac.drv/cocoa_event.m": "7475cc4b570d29ecd5a28f84b60efedb641843716667caff4e8f4fd869150f89",
-          "dlls/winemac.drv/macdrv_cocoa.h": "49a652d67edc4984799da21e12911ba730f6efe6764496a80ebf1868e8042970",
-          "dlls/winemac.drv/mouse.c": "fd653aebbd6840cad5a34e1537d950a65e33e7d046b8dc48c7c225672f91073a",
-          "dlls/winemac.drv/window.c": "4727d45ff5a30caff8d39e3375fc5f1865e971488aacc5762815c4595a8ff77c"
-        },
-        "rebuild_script": "scripts/build-mcsoda-mouse.py",
-        "build_notes": "docs/mcsoda-mouse.md",
-        "additional_patches": {
-          "patches/mcsoda/0002-update-d3dmetal-surfaces-on-resize.patch": "85c564077e4cfbcee66f3e255c85a09e177fc062f68f6f8277dd63af74ed32fc"
-        }
-      }
-    },
     "gptk_4_beta_3": {
       "source": "Evaluation_environment_for_Windows_games_4.0_beta_3.dmg",
       "version": {
@@ -161,17 +86,77 @@
         "wine/x86_64-windows/nvapi64.dll": "de4872e71e6b3f54775b3e564cc487d984c52fec6711bfee250228843ba762d0",
         "wine/x86_64-windows/nvngx-on-metalfx.dll": "2e522873d2dec412c29f73096f1c1dc6bd8016dc40fd76fbeddd2eb7e226d3cb"
       }
+    },
+    "gamehub_wine_11": {
+      "source": "GameHub local Wine installation 10000073",
+      "version": "wine-11.0-g72ab2268eb34-dirty",
+      "input_sha256": {
+        "manifest.json": "e4b756bdee302edb8b259de0160972d299598761df0e42d614b7c3cf14f5b92a",
+        "bin/wine": "3cc0c76c7bcb24be414eb3fc72c546c937cfb5e74c404146fbae9219d2d0cfab",
+        "bin/wineserver": "39b26857027bc2011222a566d04d343feceb434b82a68369d69cc434bcc03ad6",
+        "lib/wine/x86_64-unix/wine": "51f73d98042cf32c73e8c2f35f51be2cd2afe5679128262ca386a1077827c6d5",
+        "lib/wine/x86_64-unix/ntdll.so": "b38262136b56ef5469a1555c42895443259f77a6a700c997745d3df15f6a4ca8",
+        "lib/wine/x86_64-unix/win32u.so": "6e20c83d4be2ab2b26753a586a6d886718ae051aa0076623ac1d13e63babcc20",
+        "lib/wine/x86_64-unix/winemac.so": "f2ffbe6a2ffb6adbc3219a362f07b15aa303302f3a487757c9d1d4e81b1fa6cb",
+        "lib/wine/x86_64-windows/ntdll.dll": "f0af67814a093859e43b3308dc3e4de0e133d3ca07ed2816e6fbd7d6241e6029",
+        "lib/wine/x86_64-windows/kernel32.dll": "30774643a1192acd6d292c57eaa4d7c715a94f59437f5d17f092c4b3ce8216e5",
+        "lib/wine/x86_64-windows/winemac.drv": "0091c68483c173c5c021ce928d1067c7c7f3169473c167a0c7761b6e7817df68"
+      },
+      "tree_sha256": "572e2bb519cf252a4239515a01087c8092cc4f6a8b4f7acbd27d63163d5169fb"
+    },
+    "gptk_3_stable": {
+      "url": "https://github.com/NorseGaud/siliconcellar-renderers/releases/download/r1/d3dmetal-3.0.tar.xz",
+      "bytes": 15636324,
+      "sha256": "cfdf73dfeb36489d38fdb84cc74da51ff25834cd3a4879dbfe237674cf02e711",
+      "payloadPrefix": "./",
+      "noticesRevision": "9bfd1b8292747687266462ab6e2fe1561d14a730",
+      "notices": {
+        "GPTK3-License.pdf": "b099088947b67c1707de9b8e8f8dd5e03a4af8048451e455b9044553beeabcf8",
+        "GPTK3-Acknowledgements.pdf": "9fe0c1303bdb65c89caf7f6b34f42c5fbe0ee99a4a9be139b961e76e5af1a02e",
+        "GPTK3-Read-Me.pdf": "80c0f016a1f8a3e2bfd8037e3a51f679291018cab9eafcd8806fd0e6d73303bd"
+      },
+      "minimumMacOS": "15.4"
     }
   },
   "local_xodus_patches": {
     "0006-macos-ramdisk-handoff.patch": "2aece5b9d1693e270efea4c05449b5ad237c5be881bf5dd8963c956311d4eb3c",
     "0007-native-profile-keychain-namespaces.patch": "b69f5b66a16419a4784e007119b6ed96ee483104f2b3b484d9419691fe8bfb81",
-    "0008-launcher-download-progress.patch": "b051340cf0d30b1ed278196001c6999c8f087c3fafa931871c2b51797c72cf99"
+    "0008-launcher-download-progress.patch": "b051340cf0d30b1ed278196001c6999c8f087c3fafa931871c2b51797c72cf99",
+    "0009-preserve-handoff-exit-status.patch": "3fddec5621283125f6739ba9119bac54f35a613e9086727bbc6806dcc99f5241"
   },
   "local_gdk_patches": {
     "0001-json-failed-output-cleanup.patch": "7f8a00bbcc984fe2271fdee07345af2d1b7e5dce66a256e7331f05dc7441b031",
     "0002-preview-runtime-version-range.patch": "35389f80b16b61eb56988589e1d18e8c3c530d10f28f714da60db48d550c9295",
     "0003-host-refreshed-microsoft-sign-in.patch": "9c198f5359d00b5c2572eedc52c2babb4f99df0f792a156795fed4da9fed4da0",
     "0004-bedrock-xsapi-initialization.patch": "b3024a0575b4e6cb690a1649c1d227b224d764c908e07089d9dc0ad28a20ba19"
-  }
+  },
+  "launcher_native_libraries": [
+    {
+      "archive": "openssl-3.6.2-arm64-sequoia.tar.gz",
+      "url": "https://ghcr.io/v2/homebrew/core/openssl/3/blobs/sha256:2cedb13f5dc6fb1480f3cb4c92dce58d6cfef2a7bfe46026dd4a5f7305d951ac",
+      "sha256": "2cedb13f5dc6fb1480f3cb4c92dce58d6cfef2a7bfe46026dd4a5f7305d951ac",
+      "bottle": "3.6.2.arm64_sequoia",
+      "libraries": {
+        "libssl.3.dylib": "openssl@3/3.6.2/lib/libssl.3.dylib",
+        "libcrypto.3.dylib": "openssl@3/3.6.2/lib/libcrypto.3.dylib"
+      },
+      "notices": {
+        "launcher-openssl-LICENSE.txt": "openssl@3/3.6.2/LICENSE.txt"
+      }
+    },
+    {
+      "archive": "xz-5.8.4-arm64-sequoia.tar.gz",
+      "url": "https://ghcr.io/v2/homebrew/core/xz/blobs/sha256:c2724c0db0398134694b8366d30d14f4de376115fb54c559c331d5fd0474af76",
+      "sha256": "c2724c0db0398134694b8366d30d14f4de376115fb54c559c331d5fd0474af76",
+      "bottle": "5.8.4.arm64_sequoia",
+      "libraries": {
+        "liblzma.5.dylib": "xz/5.8.4/lib/liblzma.5.dylib"
+      },
+      "notices": {
+        "launcher-liblzma-COPYING": "xz/5.8.4/COPYING",
+        "launcher-liblzma-COPYING.0BSD": "xz/5.8.4/COPYING.0BSD",
+        "launcher-liblzma-AUTHORS": "xz/5.8.4/AUTHORS"
+      }
+    }
+  ]
 }

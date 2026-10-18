@@ -26,22 +26,43 @@ def bundle_for_game(game):
 def executable(wine, bundle=None, *, game=None):
     bundle = Path(bundle) if bundle is not None else (bundle_for_game(game) if game is not None else BUNDLE)
     binary = bundle / 'Contents/MacOS/MinecraftGameHost'
+    stage = 'reading WineRuntime.plist'
     try:
         config = plistlib.loads((bundle / 'Contents/Resources/WineRuntime.plist').read_bytes())
+        stage = 'reading Info.plist'
         info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+        stage = 'checking host metadata'
+        if not isinstance(config, dict) or not isinstance(info, dict):
+            raise ValueError('Host property lists must contain dictionaries.')
         configured_wine = (binary.parent / config['wine']).resolve()
-        if (configured_wine != Path(wine).resolve()
-                or not info.get('LSSupportsGameMode')
-                or info.get('LSApplicationCategoryType') != 'public.app-category.games'
-                or not binary.is_file()):
-            raise ValueError
+        selected_wine = Path(wine).resolve()
+        if configured_wine != selected_wine:
+            raise ValueError(f'Configured Wine executable {configured_wine} differs from selected executable {selected_wine}.')
+        if not info.get('LSSupportsGameMode') or info.get('LSApplicationCategoryType') != 'public.app-category.games':
+            raise ValueError('Host app metadata is missing the Game Mode opt-in or games category.')
+        if not binary.is_file():
+            raise ValueError(f'Host executable is missing: {binary}')
         runtime = (binary.parent / config['ntdll']).resolve()
-        if runtime.resolve() != Path(wine).resolve().parent.parent / 'lib/wine/x86_64-unix/ntdll.so':
-            raise ValueError
-        if hashlib.sha256(runtime.read_bytes()).hexdigest() != config['sha256']:
-            raise ValueError
-        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(bundle)],
-                       check=True, capture_output=True)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError, plistlib.InvalidFileException):
-        raise RuntimeError('The Minecraft Game Mode host is missing or does not match this runtime. Run python3 scripts/build-game-host.py, or launch with --no-game-mode.') from None
+        expected_runtime = selected_wine.parent.parent / 'lib/wine/x86_64-unix/ntdll.so'
+        if runtime != expected_runtime:
+            raise ValueError(f'Configured Wine library {runtime} differs from expected library {expected_runtime}.')
+        stage = 'checking Wine runtime SHA-256'
+        digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
+        if digest != config['sha256']:
+            raise ValueError(f'Wine runtime SHA-256 mismatch: expected {config["sha256"]}, found {digest}.')
+        stage = 'verifying host code signature'
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', '--verbose=2', str(bundle)],
+                       check=True, capture_output=True, text=True)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError, plistlib.InvalidFileException) as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            detail = (error.stderr or error.stdout or '').strip()
+            if isinstance(detail, bytes):
+                detail = detail.decode('utf-8', errors='replace')
+            detail = f'codesign exited {error.returncode}: {detail or "no diagnostic output"}'
+        else:
+            detail = str(error)
+        packaged = (ROOT / 'bundle.json').is_file() or (ROOT.name == 'backend' and ROOT.parent.name == 'Resources')
+        recovery = ('Reinstall a fresh copy of Blockintosh from the release archive and include this full error when reporting the issue.'
+                    if packaged else 'Run python3 scripts/build-game-host.py, or launch with --no-game-mode.')
+        raise RuntimeError(f'The Minecraft Game Mode host failed validation ({bundle.name}; {stage}): {detail}\n{recovery}') from None
     return binary

@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHO = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
@@ -37,7 +38,38 @@ def validate_links(folder):
             raise RuntimeError('Runtime link escapes the bundle or is broken: ' + str(path))
 
 
-def relocate_libraries(folder, mappings, minimum_os=None):
+def minimum_os_for(binary, folder, minimum_os, game_minimum_os=None):
+    """The separately gated Wine/GPTK runtime may exceed the launcher minimum."""
+    runtime_paths = ('runtime/wine', 'runtime/downloads/gptk-4.0-3')
+    if game_minimum_os and any(Path(binary).is_relative_to(Path(folder) / path) for path in runtime_paths):
+        return game_minimum_os
+    return minimum_os
+
+
+def package_python_libraries(destination):
+    """Use pinned macOS 15 bottles without changing the build machine's libraries."""
+    libraries = {}
+    records = json.loads((ROOT / 'sources.lock.json').read_text())['launcher_native_libraries']
+    for record in records:
+        source = ROOT / 'artifacts' / record['archive']
+        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != record['sha256']:
+            raise RuntimeError('Download the pinned launcher library archive to ' + str(source) + ': ' + record['url'])
+        with tarfile.open(source) as archive:
+            for name, member in {**record['libraries'], **record['notices']}.items():
+                entry = archive.getmember(member)
+                if not entry.isfile():
+                    raise RuntimeError('Pinned launcher library member is not a regular file: ' + member)
+                target = destination / ('python/lib' if name in record['libraries'] else 'licenses') / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.extractfile(entry) as stream:
+                    target.write_bytes(stream.read())
+                if name in record['libraries']:
+                    target.chmod(0o755)
+                    libraries[name] = target
+    return libraries
+
+
+def relocate_libraries(folder, mappings, minimum_os=None, game_minimum_os=None, python_libraries=None):
     """Vendor absolute non-system dependencies and rewrite only copied Mach-O files."""
     queue = [path for path in folder.rglob('*') if is_macho(path)]
     vendored = {}
@@ -51,6 +83,10 @@ def relocate_libraries(folder, mappings, minimum_os=None):
         changes = []
         for line in dependencies:
             dependency = line.strip().split(' (compatibility version', 1)[0]
+            replacement = (python_libraries or {}).get(Path(dependency).name) if binary.is_relative_to(folder / 'python') else None
+            if replacement:
+                changes += ['-change', dependency, '@loader_path/' + os.path.relpath(replacement, binary.parent)]
+                continue
             if not dependency.startswith('/') or dependency.startswith(('/usr/lib/', '/System/Library/')):
                 continue
             source = Path(dependency).resolve()
@@ -72,13 +108,14 @@ def relocate_libraries(folder, mappings, minimum_os=None):
             changes += ['-change', dependency, replacement]
         # Remove absolute dylib identities as well as absolute load commands.
         identity = run(['/usr/bin/otool', '-D', binary], capture_output=True, text=True).stdout.splitlines()[1:]
-        if identity and identity[0].startswith('/'):
+        if identity and (identity[0].startswith('/') or binary in (python_libraries or {}).values()):
             changes += ['-id', '@loader_path/' + binary.name]
         commands = run(['/usr/bin/otool', '-l', binary], capture_output=True, text=True).stdout.splitlines()
-        if minimum_os:
+        required_minimum = minimum_os_for(binary, folder, minimum_os, game_minimum_os)
+        if required_minimum:
             required = re.findall(r'^\s*minos (\d+(?:\.\d+)*)', '\n'.join(commands), re.M)
             for value in required:
-                if tuple(map(int, value.split('.'))) > tuple(map(int, minimum_os.split('.'))):
+                if tuple(map(int, value.split('.'))) > tuple(map(int, required_minimum.split('.'))):
                     raise RuntimeError(str(binary) + ' requires macOS ' + value + '; revise release.json or use a compatible runtime.')
         for index, line in enumerate(commands):
             if line.strip() == 'cmd LC_RPATH':
@@ -91,17 +128,34 @@ def relocate_libraries(folder, mappings, minimum_os=None):
     return processed
 
 
+def runtime_tree_sha256(folder):
+    """Pin every shipped file/link without storing thousands of lock entries."""
+    folder = Path(folder)
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob('*')):
+        relative = path.relative_to(folder)
+        if 'prefix' in relative.parts or path.name == '.DS_Store':
+            continue  # These are excluded from the packaged engine.
+        if path.is_symlink():
+            value = b'link\0' + os.readlink(path).encode()
+        elif path.is_file():
+            with path.open('rb') as stream:
+                value = b'file\0' + hashlib.file_digest(stream, 'sha256').digest()
+        else:
+            continue
+        digest.update(relative.as_posix().encode() + b'\0' + value + b'\0')
+    return digest.hexdigest()
+
+
 def verify_runtime_inputs(runtime_source, lock=None):
     """Reject changed or mixed runtime inputs before relocation/signing."""
     lock = lock or json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads']
-    driver = lock['mcsoda_11_0_4'].get('mouse_driver')
-    if driver and hashlib.sha256((ROOT / driver['patch']).read_bytes()).hexdigest() != driver['patch_sha256']:
-        raise RuntimeError('Pinned McSoda mouse driver patch has changed.')
-    for name, digest in (driver or {}).get('additional_patches', {}).items():
-        if hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest:
-            raise RuntimeError('Pinned McSoda driver patch has changed: ' + name)
+    engine = Path(runtime_source) / 'containers/wine_installations/10000073'
+    expected = lock['gamehub_wine_11'].get('tree_sha256')
+    if expected and runtime_tree_sha256(engine) != expected:
+        raise RuntimeError('Pinned runtime input tree has changed: ' + str(engine))
     for relative, hashes in (
-            ('engines/mcsoda-11.0-4', lock['mcsoda_11_0_4']['input_sha256']),
+            ('containers/wine_installations/10000073', lock['gamehub_wine_11']['input_sha256']),
             ('downloads/gptk-4.0-3', lock['gptk_4_beta_3']['sha256'])):
         for name, digest in hashes.items():
             source = Path(runtime_source) / relative / name
@@ -129,11 +183,15 @@ def package(destination, runtime_source, python_source):
     shutil.copytree(ROOT / 'news', destination / 'news')
     (destination / 'docs').mkdir()
     shutil.copy2(ROOT / 'docs/beta-release.md', destination / 'docs/beta-release.md')
-    shutil.copy2(ROOT / 'docs/mcsoda-mouse.md', destination / 'docs/mcsoda-mouse.md')
+    shutil.copy2(ROOT / 'docs/gptk3-fallback.md', destination / 'docs/gptk3-fallback.md')
+    shutil.copy2(ROOT / 'docs/gptk4-macos27-ui.md', destination / 'docs/gptk4-macos27-ui.md')
+    shutil.copy2(ROOT / 'docs/frame-pacing.md', destination / 'docs/frame-pacing.md')
+    shutil.copy2(ROOT / 'docs/gamehub-wine.md', destination / 'docs/gamehub-wine.md')
     shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
     shutil.copytree(ROOT / 'patches', destination / 'patches')
     for origin, relative in (
             (ROOT / 'upstream/xodus/target/release/xodus-cli', 'upstream/xodus/target/release/xodus-cli'),
+            (ROOT / 'artifacts/libBlockintoshMetal.dylib', 'artifacts/libBlockintoshMetal.dylib'),
             (ROOT / 'artifacts/gdk-build/xgameruntime.dll', 'artifacts/gdk-build/xgameruntime.dll'),
             (ROOT / 'artifacts/gdk-runtime/xgameruntime.dll.threading', 'artifacts/gdk-runtime/xgameruntime.dll.threading'),
             *((ROOT / 'artifacts/winrt-build' / (name + '.dll'), 'artifacts/winrt-build/' + name + '.dll')
@@ -148,7 +206,7 @@ def package(destination, runtime_source, python_source):
             if source.is_file():
                 shutil.copy2(source, destination / 'licenses' / (project + '-' + name))
 
-    source_engine = runtime_source / 'engines/mcsoda-11.0-4'
+    source_engine = runtime_source / 'containers/wine_installations/10000073'
     # Keep Wine's built-in Windows module paths below MAX_PATH even when macOS
     # launches the app from a deep App Translocation directory.
     engine = destination / 'runtime/wine'
@@ -183,7 +241,8 @@ def package(destination, runtime_source, python_source):
     mappings = [(source_engine.resolve(), engine), (source_graphics.resolve(), graphics),
                 (framework_source.resolve(), framework)]
     release = json.loads((ROOT / 'release.json').read_text())
-    relocate_libraries(destination, mappings, release['minimumMacOS'])
+    python_libraries = package_python_libraries(destination)
+    relocate_libraries(destination, mappings, release['minimumMacOS'], release['minimumGameMacOS'], python_libraries)
     validate_links(destination)
     nested_bundles = [path for path in destination.rglob('*')
                       if path.is_dir() and not path.is_symlink() and path.suffix in ('.app', '.framework')]
@@ -192,7 +251,7 @@ def package(destination, runtime_source, python_source):
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', engine,
          '--output-root', destination / 'artifacts', '--relative-runtime'])
-    (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': 'mcsoda-11.0-4', 'graphics': 'gptk-4.0-3',
+    (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': '10000073', 'graphics': 'gptk-4.0-3',
         'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
         'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')
     interpreter = framework / 'Versions/Current/bin/python3'

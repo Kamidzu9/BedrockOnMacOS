@@ -22,6 +22,9 @@ typedef HRESULT (WINAPI *create_d3d11_fn)(IDXGIAdapter *, D3D_DRIVER_TYPE, HMODU
 typedef HRESULT (WINAPI *create_d3d12_fn)(IUnknown *, D3D_FEATURE_LEVEL, REFIID, void **);
 typedef HRESULT (WINAPI *serialize_root_fn)(const D3D12_ROOT_SIGNATURE_DESC *,
     D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
+#ifdef TEST_MSAA_PIXELS
+#include "graphics_msaa_probe.h"
+#endif
 #ifdef TEST_ROV_PIXELS
 #include "graphics_rov_probe.h"
 #endif
@@ -35,6 +38,20 @@ static void probe_root_cbv(ID3D12Device *device, HMODULE module) {
     D3D12_ROOT_SIGNATURE_DESC root_desc = {0};
     root_desc.NumParameters = 1;
     root_desc.pParameters = &parameter;
+#ifdef TEST_MSAA_PIXELS
+    D3D12_DESCRIPTOR_RANGE texture_range = {.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV,.NumDescriptors=1,.BaseShaderRegister=0,.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
+    D3D12_ROOT_PARAMETER parameters[3] = {parameter, {0}, {0}};
+    parameters[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    parameters[1].DescriptorTable.NumDescriptorRanges=1;
+    parameters[1].DescriptorTable.pDescriptorRanges=&texture_range;
+    parameters[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+    parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
+    parameters[2].Descriptor.ShaderRegister=1;
+    parameters[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_STATIC_SAMPLER_DESC sampler={.Filter=D3D12_FILTER_MIN_MAG_MIP_POINT,.AddressU=D3D12_TEXTURE_ADDRESS_MODE_CLAMP,.AddressV=D3D12_TEXTURE_ADDRESS_MODE_CLAMP,.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP,.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS,.MaxLOD=D3D12_FLOAT32_MAX,.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL};
+    root_desc.NumParameters=3;root_desc.pParameters=parameters;
+    root_desc.NumStaticSamplers=1;root_desc.pStaticSamplers=&sampler;
+#endif
     root_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     ID3DBlob *blob = NULL, *error = NULL;
     ID3D12RootSignature *root = NULL;
@@ -63,6 +80,28 @@ static void probe_root_cbv(ID3D12Device *device, HMODULE module) {
             int direct_ok = probe_indirect_pixels(device, root, signature, 0);
             int indirect_ok = probe_indirect_pixels(device, root, signature, 1);
             render_success = direct_ok && indirect_ok;
+#ifdef TEST_MSAA_PIXELS
+            for (unsigned samples = 1; samples <= 4; samples *= 2) {
+                for (int blend = 0; blend < 2; ++blend) {
+                    int ok = probe_msaa_pixels(device, root, samples, blend, UINT_MAX, 0, 0);
+                    render_success = ok && render_success;
+                    if (samples > 1) {
+                        ok = probe_msaa_pixels(device, root, samples, blend, 1, 0, 0);
+                        render_success = ok && render_success;
+                        ok = probe_msaa_pixels(device, root, samples, blend, 2, 0, 0);
+                        render_success = ok && render_success;
+                        ok = probe_msaa_pixels(device, root, samples, blend, UINT_MAX, 1, 0);
+                        render_success = ok && render_success;
+                    }
+                    ok = probe_msaa_pixels(device, root, samples, blend, UINT_MAX, 0, 1);
+                    render_success = ok && render_success;
+                    if (samples > 1) {
+                        ok = probe_msaa_pixels(device, root, samples, blend, UINT_MAX, 1, 1);
+                        render_success = ok && render_success;
+                    }
+                }
+            }
+#endif
         }
     }
     printf("BEDROCK_ROOT_CBV_SIGNATURE %s\n", SUCCEEDED(hr) ? "supported" : "unsupported");

@@ -25,6 +25,23 @@ class LauncherTests(unittest.TestCase):
         self.original = b'gfx_vsync:1\r\ngfx_max_framerate:0\r\ngfx_max_framerate_advanced:0\r\nkeep:untouched\r\n'
         self.path.write_bytes(self.original)
 
+    def test_game_os_check_precedes_account_or_game_access(self):
+        with patch.object(service, 'require_game_macos', side_effect=RuntimeError('gameplay requires macOS 26.4')), \
+                patch.object(service, 'game_record') as record, patch.object(service.accounts, 'resolve') as account:
+            with self.assertRaisesRegex(RuntimeError, 'gameplay requires macOS 26.4'):
+                service.launch_check('default', self.path.parent)
+        record.assert_not_called()
+        account.assert_not_called()
+
+    def test_launch_check_honors_shortcut_renderer_override(self):
+        with patch.object(service, 'require_game_macos') as gate, \
+                patch.object(service, 'game_record', return_value=None), \
+                patch.object(service.graphics_backend, 'read_backend') as stored:
+            with self.assertRaisesRegex(RuntimeError, 'complete installed Minecraft'):
+                service.launch_check('default', self.path.parent, 'd3dmetal-gptk3')
+        gate.assert_called_once_with('d3dmetal-gptk3')
+        stored.assert_not_called()
+
     def test_active_game_blocks_video_edit(self):
         with patch.object(service, 'game_running', return_value=True):
             with self.assertRaisesRegex(RuntimeError, 'Close Minecraft'):
@@ -62,6 +79,7 @@ class LauncherTests(unittest.TestCase):
             self.assertNotIn('"complete"', output.getvalue())
 
         with patch.object(service.display, 'enabled', return_value=True), \
+                patch.object(service.graphics_backend, 'metal3_fallback', return_value=True), \
                 patch.object(service, 'DATA', self.path.parent), \
                 patch.object(service, 'ARTIFACTS', self.path.parent), \
                 patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(prefix)}}), \
@@ -88,7 +106,7 @@ class LauncherTests(unittest.TestCase):
         for flag in ('--setup-only', '--winrt', '--native-gameinput', '--install-gameinput'):
             self.assertIn(flag, setup)
         self.assertNotIn('--repair-gameinput', setup)
-        self.assertEqual(options, {'env': {'BOM_XODUS_PROFILE': 'default', 'BOM_HIDPI': '1'}, 'check': True})
+        self.assertEqual(options, {'env': {'BOM_XODUS_PROFILE': 'default', 'BOM_HIDPI': '1', 'BOM_METAL3_FALLBACK': '1'}, 'check': True})
         xbox_prepare.assert_not_called()
         presence.assert_not_called()
         events = [json.loads(line)['phase'] for line in output.getvalue().splitlines() if line.startswith('{')]
@@ -155,8 +173,8 @@ class LauncherTests(unittest.TestCase):
             service.apply_graphics(self.path.parent, False, 120)
         changed = self.path.read_bytes()
         self.assertIn(b'gfx_vsync:0\r\n', changed)
-        self.assertIn(b'gfx_max_framerate:120\r\n', changed)
-        self.assertIn(b'gfx_max_framerate_advanced:120\r\n', changed)
+        self.assertIn(b'gfx_max_framerate:0\r\n', changed)
+        self.assertIn(b'gfx_max_framerate_advanced:0\r\n', changed)
         self.assertIn(b'keep:untouched\r\n', changed)
         self.assertEqual(next(self.path.parent.glob('options.before-launcher-*')).read_bytes(), self.original)
 
@@ -182,13 +200,13 @@ class LauncherTests(unittest.TestCase):
             service.apply_graphics(prefix, False, 144, 'preview')
         self.assertEqual(paths['release'].read_bytes(), self.original)
         self.assertFalse(service.read_graphics(prefix, 'preview')['vsync'])
-        self.assertEqual(service.read_graphics(prefix, 'preview')['fps'], 144)
+        self.assertEqual(service.read_graphics(prefix, 'preview')['fps'], 0)
         self.assertTrue(service.read_graphics(prefix, 'release')['vsync'])
         # Preview is now newest, but Release must still target its own options.
         with patch.object(service, 'game_running', return_value=False):
             service.apply_graphics(prefix, False, 60, 'release')
-        self.assertEqual(service.read_graphics(prefix, 'preview')['fps'], 144)
-        self.assertEqual(service.read_graphics(prefix, 'release')['fps'], 60)
+        self.assertEqual(service.read_graphics(prefix, 'preview')['fps'], 0)
+        self.assertEqual(service.read_graphics(prefix, 'release')['fps'], 0)
 
     def test_missing_preview_options_never_falls_back_to_release(self):
         prefix = self.path.parent / 'prefix'

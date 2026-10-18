@@ -21,26 +21,28 @@ struct AccountsPage: View {
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             } aside: {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
                     if model.xboxSigningIn { signInPanel }
                     else {
                         LauncherPanel(title: "PLAYING AS") {
-                            PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath, skin: model.showingSkin, size: 62, online: model.xbox.linked)
-                            Text(model.effectiveAccountName).font(.system(size: 20, weight: .bold))
-                            LauncherNote("Profile: " + (model.selectedProfile?.name ?? "Default"))
-                            LauncherMetric(title: "Global selection", value: model.globalAccount?.name ?? "Offline", symbol: "person.2")
-                            Toggle("Show me online while playing", isOn: Binding(get: { model.xboxPresence }, set: model.setXboxPresence))
-                                .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)
-                            LauncherNote("Saved for this profile’s next launch. Xbox shows Minecraft while playing; Offline account selection keeps presence off.")
+                            HStack(spacing: 12) {
+                                PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath, skin: model.showingSkin, size: 46, online: model.xbox.linked)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(model.effectiveAccountName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                    LauncherNote(model.selectedProfile?.name ?? "Default")
+                                }
+                            }
+                            LauncherDivider()
+                            LauncherToggle(title: "Show me online", detail: "Share Minecraft presence on the next launch. Offline play keeps presence off.",
+                                           isOn: Binding(get: { model.xboxPresence }, set: model.setXboxPresence)).disabled(!model.canOperate)
                             if !model.xboxMessage.isEmpty { LauncherNote(model.xboxMessage) }
+                            LauncherDetails(title: "Account details") {
+                                LauncherDetail(title: "Global selection", value: model.globalAccount?.name ?? "Offline")
+                                LauncherNote("Use the same Microsoft account for Xbox and Store sign-in. The Store checks your Minecraft license for downloads and play.")
+                                LauncherNote("Profiles can follow the global account, select another saved account or play offline.")
+                                LauncherNote(model.showingSkin ? "Showing this profile’s selected classic skin." : "Xbox pictures are cached after sign-in. A selected classic skin appears when its texture is available locally.")
+                            }
                         }
-                    }
-                    LauncherPanel(title: "ACCOUNT DETAILS") {
-                        LauncherNote("Use the same Microsoft account for Xbox and Store sign-in. The Store verifies your Minecraft license when downloading or launching.")
-                        LauncherNote("Profiles can follow the global selection, use a saved account, or play offline.")
-                        DisclosureGroup("About account pictures") {
-                            LauncherNote(model.showingSkin ? "Showing the selected classic skin from this profile's local Minecraft files." : "Xbox gamerpics are cached after sign-in. Bedrock skins appear when the selected classic skin texture is available locally.").padding(.top, 8)
-                        }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                     }
                 }
             }

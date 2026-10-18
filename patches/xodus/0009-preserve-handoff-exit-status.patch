@@ -1,0 +1,41 @@
+--- a/crates/xodus-cli/src/commands/run.rs
++++ b/crates/xodus-cli/src/commands/run.rs
+@@ -1,5 +1,6 @@
+ use std::collections::HashMap;
+ use std::os::fd::{AsFd, FromRawFd, IntoRawFd};
++use std::os::unix::process::ExitStatusExt;
+ use std::path::Path;
+ use std::process::ExitCode;
+ 
+@@ -223,6 +224,7 @@
+     .expect("failed to install Ctrl+C handler");
+ 
+     let status = wn.wait().await.unwrap();
++    eprintln!("BOM_XODUS_HANDOFF_EXIT code={:?} signal={:?}", status.code(), status.signal());
+ 
+     for (_, fd) in fds {
+         // These descriptors were created by this runner and kept alive only
+@@ -231,5 +233,21 @@
+     }
+     cleanup().await;
+ 
+-    ExitCode::from(status.code().map(|c| c as u8).unwrap_or(0))
+-}
++    ExitCode::from(child_exit_status(status))
++}
++
++fn child_exit_status(status: std::process::ExitStatus) -> u8 {
++    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(1)) as u8
++}
++
++#[cfg(test)]
++mod exit_status_tests {
++    use super::*;
++
++    #[test]
++    fn preserves_handoff_exit_and_signal_status() {
++        assert_eq!(child_exit_status(std::process::ExitStatus::from_raw(37 << 8)), 37);
++        assert_eq!(child_exit_status(std::process::ExitStatus::from_raw(11)), 139);
++        assert_eq!(child_exit_status(std::process::ExitStatus::from_raw(15)), 143);
++    }
++}

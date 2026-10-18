@@ -388,12 +388,14 @@ struct ModDetailPage: View {
                         else { fileLibrary.launcherTransition() }
                     }.launcherAnimation(value: tab)
                 } aside: {
-                    VStack(spacing: 22) {
+                    VStack(spacing: 20) {
                         LauncherPanel(title: "YOUR MINECRAFT") {
-                            LauncherMetric(title: "Install destination", value: destination, symbol: "square.stack.3d.up")
-                            LauncherMetric(title: "Selected version", value: model.selectedBuild?.version ?? "No build selected")
-                            if !currentPacks.isEmpty { LauncherMetric(title: "Library", value: "\(currentPacks.count) installed packs", symbol: "checkmark.circle") }
-                            LauncherNote("Choose a file for your Minecraft version. After importing, activate packs in your world’s settings.")
+                            Text(model.selectedBuild?.version ?? "No build selected").font(.system(size: 17, weight: .semibold))
+                            LauncherNote(destination)
+                            if !currentPacks.isEmpty { LauncherDetail(title: "In your library", value: "\(currentPacks.count) packs") }
+                            LauncherDetails(title: "Installing this add-on") {
+                                LauncherNote("Choose a file for your Minecraft version, then activate imported packs in your world’s settings.")
+                            }
                             if model.running { LauncherNote("Close Minecraft before installing content.") }
                             if model.busy {
                                 HStack(spacing: 10) { ProgressView().controlSize(.small); Text(model.status).font(.system(size: 10)).foregroundStyle(LauncherTheme.mint) }
@@ -404,10 +406,10 @@ struct ModDetailPage: View {
                         }
                         if let detail {
                             LauncherPanel(title: "PROJECT DETAILS") {
-                                LauncherMetric(title: "Downloads", value: detail.downloadCount.formatted(), symbol: "arrow.down.circle")
-                                if let date = modDate(detail.dateModified) { LauncherMetric(title: "Updated", value: date, symbol: "calendar") }
-                                if !detail.categories.isEmpty { LauncherMetric(title: "Categories", value: detail.categories.joined(separator: ", "), symbol: "tag") }
-                                LauncherMetric(title: "Creator", value: detail.authors.joined(separator: ", "), symbol: "person")
+                                LauncherDetail(title: "Downloads", value: detail.downloadCount.formatted())
+                                if let date = modDate(detail.dateModified) { LauncherDetail(title: "Updated", value: date) }
+                                if !detail.categories.isEmpty { LauncherDetail(title: "Categories", value: detail.categories.joined(separator: ", ")) }
+                                LauncherDetail(title: "Creator", value: detail.authors.joined(separator: ", "))
                             }
                         }
                     }
@@ -601,16 +603,19 @@ private struct InstalledPackPage: View {
                 }
             } aside: {
                 LauncherPanel(title: "IN YOUR LIBRARY") {
-                    LauncherMetric(title: "Version", value: pack.version, symbol: "tag")
-                    LauncherMetric(title: "Profile", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
-                    LauncherMetric(title: "Content type", value: pack.kindLabel, symbol: "shippingbox")
-                    if let minimum = pack.minimumGameVersion, !minimum.isEmpty { LauncherMetric(title: "Minimum Minecraft", value: minimum) }
-                    Button { model.reveal(pack.path) } label: { Label("OPEN PACK FOLDER", systemImage: "folder") }
-                    Button("REMOVE PACK", role: .destructive) { confirmingRemoval = true }
+                    LauncherDetail(title: "Version", value: pack.version)
+                    LauncherDetail(title: "Profile", value: model.selectedProfile?.name ?? "Default")
+                    LauncherDetail(title: "Content type", value: pack.kindLabel)
+                    if let minimum = pack.minimumGameVersion, !minimum.isEmpty { LauncherDetail(title: "Minimum Minecraft", value: minimum) }
+                    LauncherDivider()
+                    LauncherAction(title: "Open pack folder", symbol: "folder") { model.reveal(pack.path) }
+                    LauncherAction(title: "Remove pack", symbol: "trash", role: .destructive) { confirmingRemoval = true }
                         .disabled(!model.canOperate || pack.isLinked)
                     if pack.isLinked { LauncherNote("This pack uses a symbolic link. Manage its link and source files in Finder.") }
-                    LauncherNote("Remove this pack from this profile and edition. Existing worlds are kept; worlds using this pack may need it reinstalled.")
-                    LauncherNote("Pack ID: " + pack.uuid).textSelection(.enabled)
+                    LauncherDetails(title: "Pack details") {
+                        LauncherNote("Removing affects only this profile and edition. Worlds are kept; worlds using the pack may need it reinstalled.")
+                        LauncherNote("Pack ID: " + pack.uuid).textSelection(.enabled)
+                    }
                 }
             }
         }.onExitCommand(perform: back)

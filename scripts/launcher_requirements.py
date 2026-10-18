@@ -1,10 +1,25 @@
 """Check the translation layer before starting the x64 game runtime."""
 import platform
 import subprocess
+import json
+from launcher_paths import ROOT
 
 ROSETTA_MESSAGE = ('Rosetta 2 is required to run Minecraft on this Apple-silicon Mac. '
                    'Open Terminal and run: softwareupdate --install-rosetta '
                    'Then follow Apple’s prompts and retry in Blockintosh.')
+
+
+def require_game_macos(backend='d3dmetal'):
+    if platform.system() != 'Darwin':
+        return
+    release = json.loads((ROOT / 'release.json').read_text())
+    minimum = release.get('minimumGameMacOSByBackend', {}).get(backend, release['minimumGameMacOS'])
+    current = platform.mac_ver()[0]
+    if not current or tuple(map(int, current.split('.'))) < tuple(map(int, minimum.split('.'))):
+        renderer = 'GPTK 3' if backend == 'd3dmetal-gptk3' else 'GPTK 4'
+        fallback = (' Install and select GPTK 3 in Settings → Runtime → Advanced compatibility for macOS 15.4+.'
+                    if backend == 'd3dmetal' else '')
+        raise RuntimeError(f'Minecraft gameplay requires macOS {minimum} or later with the {renderer} renderer.' + fallback)
 
 
 def require_rosetta():

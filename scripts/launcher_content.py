@@ -16,10 +16,30 @@ import time
 import uuid
 import unicodedata
 import zipfile
+from launcher_content_migration import migrated_sources
 
 MAX_ARCHIVE_BYTES = 16 * 1024**3
 MAX_ARCHIVE_ENTRIES = 100_000
 MAX_PACK_LANG_BYTES = 8 * 1024**2
+
+
+def read_pack_manifest(path):
+    """Read Bedrock JSON comments without changing strings or the pack's files."""
+    path = Path(path)
+    text = path.read_text(encoding='utf-8-sig')
+    # Match strings first so URLs, escaped quotes and comment markers in display
+    # text survive. Whitespace preserves token boundaries and error positions.
+    tokens = r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*[\s\S]*?\*/'
+    text = re.sub(tokens, lambda match: match[0] if match[0].startswith('"') else
+                  re.sub(r'[^\r\n]', ' ', match[0]), text)
+    try:
+        manifest = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f'Invalid pack manifest.json at line {error.lineno}, '
+                           f'column {error.colno}: {error.msg}.') from error
+    if not isinstance(manifest, dict):
+        raise RuntimeError('Invalid pack manifest.json: expected a JSON object.')
+    return manifest
 
 
 def content_roots(prefix, edition=None):
@@ -38,11 +58,12 @@ def content_roots(prefix, edition=None):
     for package in packages:
         patterns.append('*/AppData/Local/Packages/' + package + '/LocalState/games/com.mojang')
     roots = set()
+    migrated = migrated_sources(prefix)
     for pattern in patterns:
         for path in users.glob(pattern):
             try:
                 resolved = path.resolve()
-                if resolved.is_relative_to(prefix) and path.is_dir():
+                if resolved.is_relative_to(prefix) and path.is_dir() and not any(resolved.is_relative_to(old) for old in migrated):
                     roots.add(resolved)
             except OSError:
                 continue
@@ -63,6 +84,8 @@ def shared_content(prefix, edition=None):
     name = 'Minecraft Bedrock Preview' if edition == 'preview' else 'Minecraft Bedrock'
     paths = list((Path(prefix) / 'drive_c/users').glob(
         '*/AppData/Roaming/' + name + '/Users/Shared/games/com.mojang'))
+    migrated = migrated_sources(prefix)
+    paths = [p for p in paths if not any(p.resolve().is_relative_to(old) for old in migrated)]
     if len(paths) == 1:
         return paths[0]
     latest = latest_options(prefix, edition)
@@ -196,7 +219,7 @@ def installed_packs(prefix):
                 try:
                     if not folder.is_dir():
                         continue
-                    manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf-8-sig'))
+                    manifest = read_pack_manifest(folder / 'manifest.json')
                     header = manifest['header']
                     if not isinstance(header, dict):
                         continue
@@ -395,7 +418,7 @@ def import_content(prefix, source, edition=None):
                 raise RuntimeError('The archive must contain one complete Bedrock world (level.dat and db).')
             is_template = extension == '.mctemplate'
             if (roots[0] / 'manifest.json').is_file():
-                manifest = json.loads((roots[0] / 'manifest.json').read_text(encoding='utf-8-sig'))
+                manifest = read_pack_manifest(roots[0] / 'manifest.json')
                 is_template = is_template or any(m.get('type') == 'world_template' for m in manifest.get('modules', []) if isinstance(m, dict))
             plans = [(roots[0], 'world_templates' if is_template else 'minecraftWorlds', source.stem)]
         else:
@@ -405,7 +428,7 @@ def import_content(prefix, source, edition=None):
                 folder = path.parent
                 if any(folder.is_relative_to(parent) for parent in claimed):
                     continue
-                manifest = json.loads(path.read_text(encoding='utf-8-sig'))
+                manifest = read_pack_manifest(path)
                 if (not isinstance(manifest, dict) or not isinstance(manifest.get('header'), dict)
                         or not isinstance(manifest.get('modules'), list) or not manifest['modules']):
                     raise RuntimeError('A pack has an invalid manifest.')
@@ -421,13 +444,13 @@ def import_content(prefix, source, edition=None):
             target_root = content_destination(prefix, subfolder, edition)
             target_root.mkdir(parents=True, exist_ok=True)
             if (folder / 'manifest.json').is_file():
-                header = json.loads((folder / 'manifest.json').read_text(encoding='utf-8-sig')).get('header', {})
+                header = read_pack_manifest(folder / 'manifest.json').get('header', {})
                 pack_uuid = header.get('uuid')
                 if pack_uuid:
                     for existing in target_root.glob('*/manifest.json'):
                         try:
-                            current = json.loads(existing.read_text(encoding='utf-8-sig')).get('header', {})
-                        except (OSError, ValueError):
+                            current = read_pack_manifest(existing).get('header', {})
+                        except (OSError, ValueError, RuntimeError):
                             continue
                         if str(current.get('uuid', '')).casefold() == str(pack_uuid).casefold():
                             raise RuntimeError('This pack UUID is already installed: ' + str(name) + '. Reveal the existing pack in Add-ons before importing another version.')

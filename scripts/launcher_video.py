@@ -1,0 +1,155 @@
+"""Persist launcher frame pacing and apply it after runtime data recovery."""
+import json
+from pathlib import Path
+import re
+import time
+
+import launcher_content as content
+import launcher_graphics as graphics
+
+SETTING = 'videoSettings'
+ENVIRONMENT = 'BOM_VIDEO_SETTINGS'
+HELPER = Path(__file__).resolve().parents[1] / 'artifacts/libBlockintoshMetal.dylib'
+HELPER_ENVIRONMENT = 'BOM_METAL_FRAME_PACING_LIBRARY'
+
+
+def clear_helper_injection(env):
+    libraries = [p for p in env.get('DYLD_INSERT_LIBRARIES', '').split(':')
+                 if p and Path(p).name != HELPER.name]
+    if libraries:
+        env['DYLD_INSERT_LIBRARIES'] = ':'.join(libraries)
+    else:
+        env.pop('DYLD_INSERT_LIBRARIES', None)
+
+
+def wine_environment(environment):
+    """Inject only at the final x64 Wine/host spawn, after native bootstrap."""
+    env = dict(environment)
+    helper = env.pop(HELPER_ENVIRONMENT, None)
+    clear_helper_injection(env)
+    if helper is not None:
+        if Path(helper).resolve() != HELPER.resolve() or not HELPER.is_file():
+            raise RuntimeError('The selected Metal frame-pacing helper is missing or changed.')
+        env['DYLD_INSERT_LIBRARIES'] = ':'.join(filter(None, [env.get('DYLD_INSERT_LIBRARIES'), str(HELPER)]))
+    return env
+
+
+def validate(value):
+    if (not isinstance(value, dict) or set(value) != {'vsync', 'fps'} or
+            type(value['vsync']) is not bool or type(value['fps']) is not int or
+            not 0 <= value['fps'] <= 1000):
+        raise RuntimeError('The saved frame-pacing setting is invalid.')
+    return dict(value)
+
+
+def validate_preferences(value):
+    if not isinstance(value, dict) or any(edition not in ('release', 'preview') for edition in value):
+        raise RuntimeError('The saved frame-pacing settings are invalid.')
+    return {edition: validate(setting) for edition, setting in value.items()}
+
+
+def preferences(identifier):
+    return validate_preferences(graphics.read_settings(identifier).get(SETTING, {}))
+
+
+def saved(identifier, edition):
+    return preferences(identifier).get(edition) if identifier is not None else None
+
+
+def save(identifier, edition, setting):
+    if edition not in ('release', 'preview'):
+        raise RuntimeError('Unknown Minecraft edition.')
+    graphics.save_settings(identifier, {SETTING: {**preferences(identifier), edition: validate(setting)}})
+
+
+def native_limit(setting, backend):
+    setting = validate(setting)
+    graphics.require_supported(backend)
+    # Bedrock's basic slider can normalize custom values above 60. Pace the
+    # native Metal layer and leave both game-side limiters Unlimited.
+    return 0
+
+
+def rewrite(original, setting, backend):
+    limit = native_limit(setting, backend)
+    newline = '\r\n' if b'\r\n' in original else '\n'
+    text = original.decode('utf-8')
+    changes = {'gfx_vsync': '1' if setting['vsync'] else '0',
+               'gfx_max_framerate': str(limit), 'gfx_max_framerate_advanced': str(limit)}
+    for key, value in changes.items():
+        if not re.search(r'^' + key + ':', text, re.M):
+            if key == 'gfx_max_framerate_advanced':
+                continue  # Older game versions have only the basic limiter.
+            raise RuntimeError('Missing expected video setting: ' + key)
+        text = re.sub(r'^' + key + r':[^\r\n]*', key + ':' + value, text, flags=re.M)
+    return text.replace('\r\n', '\n').replace('\n', newline).encode('utf-8')
+
+
+def apply_files(paths, setting, backend):
+    """Validate every target before publishing; retain original options backups."""
+    edits = []
+    for path in dict.fromkeys(map(Path, paths)):
+        original = path.read_bytes()
+        updated = rewrite(original, setting, backend)
+        if updated != original:
+            edits.append((path, original, updated))
+    published = []
+    try:
+        for path, original, updated in edits:
+            backup = path.with_name(f'options.before-launcher-{time.time_ns()}.txt')
+            backup.write_bytes(original)
+            temporary = path.with_name('.options-launcher.tmp')
+            try:
+                temporary.write_bytes(updated)
+                temporary.replace(path)
+                published.append((path, original))
+            finally:
+                temporary.unlink(missing_ok=True)
+    except BaseException:
+        for path, original in reversed(published):
+            temporary = path.with_name('.options-launcher-rollback.tmp')
+            try:
+                temporary.write_bytes(original)
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
+        raise
+    return len(edits)
+
+
+def configure_launch(identifier, env):
+    env.pop(ENVIRONMENT, None)
+    settings = preferences(identifier)
+    if settings:
+        env[ENVIRONMENT] = json.dumps(settings, separators=(',', ':'))
+
+
+def prepare(prefix, edition, backend, env):
+    # An inherited renderer cap must never override this profile, including
+    # Unlimited and profiles that have never applied launcher frame pacing.
+    for name in ('D3DM_MAX_FPS', 'BOM_METAL_VSYNC', 'BOM_METAL_MAX_FPS'):
+        env.pop(name, None)
+    env.pop(HELPER_ENVIRONMENT, None)
+    clear_helper_injection(env)
+    payload = json.loads(env.pop(ENVIRONMENT, '{}'))
+    if not isinstance(payload, dict):
+        raise RuntimeError('Invalid launch frame-pacing settings.')
+    if edition not in payload:
+        return
+    setting = validate(payload[edition])
+    native_limit(setting, backend)
+    paths = content.options_files(prefix, edition)
+    if not paths:
+        raise RuntimeError('Launch this Minecraft edition once before applying saved frame pacing.')
+    helper = HELPER
+    if not helper.is_file():
+        raise RuntimeError('The Metal frame-pacing helper is missing. Rebuild the launcher.')
+    changed = apply_files(paths, setting, backend)
+    # Xodus and the handoff interpreter are ARM-native. Carry an inert path
+    # through them; wine-handoff adds DYLD injection only to the x64 child.
+    env[HELPER_ENVIRONMENT] = str(helper)
+    env['BOM_METAL_VSYNC'] = '1' if setting['vsync'] else '0'
+    env['BOM_METAL_MAX_FPS'] = str(setting['fps'])
+    print('Frame pacing: VSync ' + ('on' if setting['vsync'] else 'off') + ', ' +
+          (str(setting['fps']) + ' FPS limit' if setting['fps'] else 'Unlimited') +
+          '; applied to ' + str(len(paths)) + ' options file(s), ' + str(changed) + ' updated.', flush=True)

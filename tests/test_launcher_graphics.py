@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import launcher_graphics as graphics
+import launcher_gptk as gptk3
 import launcher_profiles as profiles
 import launcher_profile_lifecycle as lifecycle
 import launcher_accounts as accounts
@@ -25,7 +26,7 @@ class GraphicsTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
-        for module in (profiles, accounts):
+        for module in (profiles, accounts, gptk3):
             scope = patch.object(module, 'DATA', self.data)
             scope.start(); self.addCleanup(scope.stop)
         self.profile = profiles.create_profile('Graphics test')
@@ -62,36 +63,63 @@ class GraphicsTests(unittest.TestCase):
         runtime_compat.save(False)
         self.assertFalse(runtime_compat.enabled())
 
-    def test_experimental_environment_never_inherits_d3dmetal(self):
+    def test_each_renderer_uses_its_complete_pair_and_clears_inherited_graphics(self):
         for backend in graphics.BACKENDS:
             plan = graphics.runtime_plan(backend, self.data)
             for name in plan['missing']:
+                if name == 'GPTK 3.0 stable version metadata':
+                    continue
                 path = Path(name); path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'component')
+            if backend == 'd3dmetal-gptk3':
+                import plistlib
+                (gptk3.installed_root() / gptk3.VERSION_PLIST).write_bytes(plistlib.dumps({'CFBundleVersion': '3.0'}))
             env = {'WINE_GPTK_LIBD3DSHARED_PATH': 'old-gptk', 'WINEDLLPATH': 'old-gptk',
                    'WINE_SONAME_LIBVULKAN': 'old-vulkan', 'VK_ICD_FILENAMES': 'inherited-driver', 'KEEP': 'yes'}
             configured = graphics.apply_environment(backend, env, self.data)
             self.assertEqual(env['KEEP'], 'yes')
             self.assertNotIn('VK_ICD_FILENAMES', env)
-            if backend == 'd3dmetal':
-                self.assertIn('CX_APPLEGPTK_LIBD3DSHARED_PATH', env)
-                self.assertNotIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
-                self.assertEqual(env['WINEDLLPATH_PREPEND'], env['WINEDLLPATH'])
-                self.assertNotIn('WINE_SONAME_LIBVULKAN', env)
-            else:
-                self.assertNotIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
-                self.assertNotIn('gptk', env['WINEDLLPATH'])
-                self.assertIn('WINE_SONAME_LIBVULKAN', env)
-                self.assertTrue(configured['experimental'])
-            if backend == 'dxvk':
-                self.assertIn('vkd3d-proton', env['WINEDLLPATH'])
-            if backend == 'dxmt':
-                self.assertIn('d3d12,d3d12core=b', configured['overrides'])
+            self.assertIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
+            self.assertNotIn('CX_APPLEGPTK_LIBD3DSHARED_PATH', env)
+            self.assertEqual(env['WINEDLLPATH_PREPEND'], env['WINEDLLPATH'])
+            self.assertNotIn('WINE_SONAME_LIBVULKAN', env)
+            pair = Path(env['WINEDLLPATH']).parent
+            self.assertEqual(Path(env['WINE_GPTK_LIBD3DSHARED_PATH']).parent.parent, pair)
+            self.assertEqual(pair, gptk3.installed_root() if backend.endswith('gptk3') else self.data / 'downloads/gptk-4.0-3')
 
     def test_missing_components_fail_before_changing_environment(self):
         env = {'KEEP': 'yes'}
         with self.assertRaisesRegex(RuntimeError, 'Missing D3DMETAL'):
             graphics.apply_environment('d3dmetal', env, self.data)
         self.assertEqual(env, {'KEEP': 'yes'})
+
+    def test_macos27_uses_gptk4_metal3_without_mixing_runtime_generations(self):
+        for version in ('27.0.1', '28.0'):
+            with patch.object(graphics.platform, 'mac_ver', return_value=(version, (), 'arm64')):
+                plan = graphics.runtime_plan('d3dmetal', self.data)
+            self.assertEqual(plan['environment']['D3DM_MTL4'], '0')
+            self.assertIn('Metal 3 compatibility', plan['description'])
+            self.assertTrue(all('gptk-4.0-3' in path for path in plan['components']))
+            self.assertIn('gptk-4.0-3', plan['environment']['WINE_GPTK_LIBD3DSHARED_PATH'])
+        for version in ('26.5.2', ''):
+            with patch.object(graphics.platform, 'mac_ver', return_value=(version, (), 'arm64')):
+                self.assertNotIn('D3DM_MTL4', graphics.runtime_plan('d3dmetal', self.data)['environment'])
+
+    def test_inherited_metal4_cannot_reenable_corrupt_ui_on_normal_launch(self):
+        with patch.object(graphics.platform, 'mac_ver', return_value=('27.0.1', (), 'arm64')):
+            plan = graphics.runtime_plan('d3dmetal', self.data)
+            for name in plan['missing']:
+                path = Path(name); path.parent.mkdir(parents=True, exist_ok=True); path.touch()
+            env = {'D3DM_MTL4': '1'}
+            graphics.apply_environment('d3dmetal', env, self.data)
+            self.assertEqual(env['D3DM_MTL4'], '0')
+            graphics.apply_environment('d3dmetal', env, self.data, metal4=True)
+            self.assertEqual(env['D3DM_MTL4'], '1')
+        with patch.object(graphics.platform, 'mac_ver', return_value=('26.5.2', (), 'arm64')):
+            graphics.apply_environment('d3dmetal', env, self.data)
+            self.assertNotIn('D3DM_MTL4', env)
+        self.assertNotIn('D3DM_MTL4', graphics.runtime_plan('d3dmetal-gptk3')['environment'])
+        with self.assertRaisesRegex(ValueError, 'requires GPTK 4'):
+            graphics.runtime_plan('d3dmetal-gptk3', metal4=True)
 
     def test_native_components_are_staged_per_launch_without_changing_prefix(self):
         plan = {'native': {name: str(self.data / name) for name in ('dxgi.dll', 'd3d12.dll', 'd3d12core.dll')}}

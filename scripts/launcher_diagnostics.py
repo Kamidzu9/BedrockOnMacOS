@@ -1,0 +1,107 @@
+"""Persistent beta launch evidence, with an explicit environment allowlist."""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+import uuid
+
+from launcher_paths import DATA
+
+DEFAULT_DEBUG_CHANNELS = '-all,+seh'
+GRAPHICS_ENVIRONMENT = (
+    'BOM_GRAPHICS_BACKEND', 'BOM_METAL3_FALLBACK', 'BOM_HIDPI',
+    'D3DM_MTL4', 'MTL_HUD_ENABLED', 'D3DM_MAX_FPS',
+    'BOM_METAL_VSYNC', 'BOM_METAL_MAX_FPS', 'DYLD_INSERT_LIBRARIES',
+    'WINEDLLPATH', 'WINEDLLPATH_PREPEND', 'WINEDLLOVERRIDES',
+    'WINE_GPTK_LIBD3DSHARED_PATH', 'CX_APPLEGPTK_LIBD3DSHARED_PATH',
+    'CX_ACTIVE_GRAPHICS_BACKEND', 'BOM_GAME_HOST_EXEC', 'WINEDEBUG',
+)
+
+
+def logs_directory(data=None):
+    return Path(data if data is not None else DATA) / 'logs/launches'
+
+
+def new_launch(env, *, profile, engine, backend, data=None):
+    directory = logs_directory(data)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    path = directory / ('launch-' + stamp + '-' + uuid.uuid4().hex[:8] + '.log')
+    for target in (path, path.with_suffix('.events.jsonl')):
+        with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w'):
+            pass
+    result = dict(env, BOM_LAUNCH_LOG=str(path), BOM_LAUNCH_EVENTS=str(path.with_suffix('.events.jsonl')))
+    message = 'Persistent launch log: ' + str(path)
+    print(message, flush=True)
+    with path.open('a') as output:
+        output.write(message + '\n')
+        output.write(json.dumps({'type': 'launch', 'time': stamp, 'profile': profile,
+                                'engine': engine, 'selectedGraphics': backend}) + '\n')
+    return result
+
+
+def exit_status(returncode):
+    """POSIX shell status; retain negative signal return codes separately."""
+    return 128 - returncode if returncode < 0 else returncode
+
+
+def record(event, env):
+    event = {'time': datetime.now(timezone.utc).isoformat(), **event}
+    payload = json.dumps(event, ensure_ascii=True)
+    if env.get('BOM_LAUNCH_EVENTS'):
+        try:
+            descriptor = os.open(env['BOM_LAUNCH_EVENTS'], os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+            with os.fdopen(descriptor, 'a') as output:
+                output.write(payload + '\n')
+        except OSError as error:
+            print('Could not save launch event: ' + str(error), file=sys.stderr, flush=True)
+    print('BOM_DIAGNOSTIC ' + payload, flush=True)
+
+
+def record_graphics(command, cwd, env):
+    record({'type': 'child-graphics', 'attempt': env.get('BOM_LAUNCH_ATTEMPT'),
+            'executable': str(command[0]), 'cwd': str(cwd),
+            'environment': {key: env.get(key) for key in GRAPHICS_ENVIRONMENT}}, env)
+
+
+def record_exit(stage, returncode, env):
+    event = {'type': 'process-exit', 'stage': stage, 'returncode': returncode,
+             'shellStatus': exit_status(returncode), 'attempt': env.get('BOM_LAUNCH_ATTEMPT')}
+    if returncode < 0:
+        try:
+            event['signal'] = signal.Signals(-returncode).name
+        except ValueError:
+            event['signal'] = str(-returncode)
+    record(event, env)
+
+
+def wine_returncode(env):
+    """Read only this attempt's final Wine status, never a previous retry's."""
+    path = env.get('BOM_LAUNCH_EVENTS')
+    if not path:
+        return None
+    result = None
+    try:
+        with open(path) as source:
+            for line in source:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue  # An interrupted diagnostic write must not hide Xodus's status.
+                if (isinstance(event, dict) and event.get('type') == 'process-exit' and event.get('stage') == 'wine' and
+                        event.get('attempt') == env.get('BOM_LAUNCH_ATTEMPT') and type(event.get('returncode')) is int):
+                    result = event['returncode']
+    except OSError:
+        pass
+    return result
+
+
+def finish_xodus(result, env):
+    record_exit('xodus', result.returncode, env)
+    wine_code = wine_returncode(env)
+    code = wine_code if wine_code is not None and wine_code != 0 else result.returncode
+    if code:
+        import subprocess
+        raise subprocess.CalledProcessError(code, result.args)

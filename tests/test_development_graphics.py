@@ -11,14 +11,14 @@ import launcher_profiles as profiles
 import launcher_paths as paths
 
 class PromotedGraphicsTests(unittest.TestCase):
-    def test_only_current_stack_is_exposed_in_both_launchers(self):
+    def test_current_stack_and_optional_stable_are_exposed_in_both_launchers(self):
         for packaged in (True, False):
             with patch.object(paths, 'PACKAGED', packaged):
-                self.assertEqual([x['id'] for x in graphics.available_backends()], ['d3dmetal'])
+                self.assertEqual([x['id'] for x in graphics.available_backends()], ['d3dmetal', 'd3dmetal-gptk3'])
                 plan = graphics.runtime_plan('d3dmetal')
                 self.assertFalse(plan['experimental'])
                 self.assertIn('gptk-4.0-3', plan['components'][0])
-                self.assertIn('CX_APPLEGPTK_LIBD3DSHARED_PATH', plan['environment'])
+                self.assertIn('WINE_GPTK_LIBD3DSHARED_PATH', plan['environment'])
 
     def test_retired_preferences_fall_back_without_mutating_data(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
@@ -46,8 +46,8 @@ class PromotedGraphicsTests(unittest.TestCase):
                 graphics.apply_environment('d3dmetal', env, Path(folder))
             self.assertEqual(env, {'KEEP': 'yes'})
 
-    def test_storage_id_resolves_only_to_mcsoda(self):
+    def test_storage_id_resolves_to_gamehub_wine_11(self):
         with patch.object(paths, 'PACKAGED', False):
-            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'engines/mcsoda-11.0-4')
+            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'containers/wine_installations/10000073')
         with patch.object(paths, 'PACKAGED', True):
             self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'wine')

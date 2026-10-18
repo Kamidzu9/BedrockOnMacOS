@@ -84,6 +84,7 @@ struct BackendStatus: Codable {
     let graphicsBackend: String
     let graphicsBackends: [GraphicsBackend]
     let highDPI: Bool?
+    var metal3Fallback: Bool? = nil
     let runtimeCompatibilityRetry: Bool
     let xboxPresence: Bool
     let xodusAvailable: Bool
@@ -91,6 +92,7 @@ struct BackendStatus: Codable {
     let removedProfiles: [RemovedProfile]
     let selectedProfile: String
     let contentPath: String?
+    var launchLogsPath: String? = nil
     let skinPath: String?
     let worlds: [SavedWorld]
     let worldActivity: [WorldSaveDay]
@@ -190,6 +192,7 @@ final class LauncherModel: ObservableObject {
     private var contentLoading = false
     private var statusLoading = false
     @Published var contentPath: String?
+    @Published var launchLogsPath: String?
     @Published var skinPath: String?
     private var picturesLoading = false
     private var attemptedPictures = Set<String>()
@@ -226,6 +229,7 @@ final class LauncherModel: ObservableObject {
     @Published var downloadVersion = "latest"
     @Published var engine: String { didSet { if !preview { UserDefaults.standard.set(engine, forKey: "engine") } } }
     @Published private(set) var highDPI = false
+    @Published private(set) var metal3Fallback = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
     @Published private(set) var graphicsBackend = "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
@@ -266,6 +270,8 @@ final class LauncherModel: ObservableObject {
     }
     @Published var busy = false
     @Published private(set) var buildDownload: BuildDownloadProgress?
+    @Published private(set) var gptk3Download: BuildDownloadProgress?
+    var gptk3Installed: Bool { graphicsBackends.contains { $0.id == "d3dmetal-gptk3" && $0.available } }
     @Published var loadingCatalogue = false
     @Published var status = "Checking installation…"
     @Published var error: String?
@@ -405,12 +411,14 @@ final class LauncherModel: ObservableObject {
             profileAccountChoice = result.profileAccount
             store = result.store
             contentPath = result.contentPath
+            launchLogsPath = result.launchLogsPath
             skinPath = result.skinPath
             installed = result.installed
             running = result.running
             updateGameSession(result.gameSession)
             graphicsByEdition = result.graphicsByEdition
             highDPI = result.highDPI ?? false
+            metal3Fallback = result.metal3Fallback ?? (ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27)
             graphicsBackend = result.graphicsBackend
             graphicsBackends = result.graphicsBackends
             runtimeCompatibilityRetry = result.runtimeCompatibilityRetry
@@ -602,7 +610,9 @@ final class LauncherModel: ObservableObject {
         busy = true; status = "Checking runtime requirements…"
         Task {
             do {
-                let check = try await request(["runtime-check"], as: RuntimeCheck.self)
+                let backendIndex = arguments.firstIndex(of: "--graphics-backend")
+                let backend = backendIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } ?? graphicsBackend
+                let check = try await request(["runtime-check", "--graphics-backend", backend], as: RuntimeCheck.self)
                 guard check.ready else { throw NSError(domain: "Runtime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Runtime requirements are not ready."]) }
                 busy = false
                 runOperation(arguments, label: label)
@@ -640,6 +650,13 @@ final class LauncherModel: ObservableObject {
                 readBuildDownload(task, pipe: pipe)
                 return
             }
+            if arguments.first == "install-gptk3" {
+                gptk3Download = .preparing
+                process = task
+                try task.run()
+                readGPTK3Download(task, pipe: pipe)
+                return
+            }
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
                 guard !data.isEmpty else { handle.readabilityHandler = nil; return }
@@ -655,8 +672,8 @@ final class LauncherModel: ObservableObject {
                     self.discordInstalling = false
                     self.discordEditor = false
                     if !self.running { self.discordGameStartedAt = nil }
-                    self.status = completed.terminationStatus == 0 ? "Completed" : "Operation failed"
-                    if completed.terminationStatus != 0 { self.error = "The operation failed. See Activity for details." }
+                    self.status = completed.terminationStatus == 0 ? "Completed" : "Operation failed (exit \(completed.terminationStatus))"
+                    if completed.terminationStatus != 0 { self.error = "The operation failed (exit \(completed.terminationStatus)). See Activity for details." }
                     await self.refresh()
                     self.updateDiscordPresence()
                 }
@@ -666,6 +683,7 @@ final class LauncherModel: ObservableObject {
         } catch {
             busy = false
             buildDownload = nil
+            gptk3Download = nil
             process = nil
             discordLaunching = false
             discordInstalling = false
@@ -673,6 +691,36 @@ final class LauncherModel: ObservableObject {
             updateDiscordPresence()
             self.error = error.localizedDescription
         }
+    }
+
+    private func readGPTK3Download(_ task: Process, pipe: Pipe) {
+        Task {
+            await Task.detached {
+                var output = BuildDownloadOutput()
+                while true {
+                    let data = pipe.fileHandleForReading.availableData
+                    for (event, text) in output.append(data, final: data.isEmpty) {
+                        await self.receiveGPTK3Download(event, text: text)
+                    }
+                    if data.isEmpty { break }
+                }
+                task.waitUntilExit()
+            }.value
+            process = nil; outputPipe = nil; busy = false; gptk3Download = nil
+            let succeeded = task.terminationStatus == 0
+            status = succeeded ? "GPTK 3 ready for this profile" : "GPTK 3 installation failed"
+            if !succeeded { error = "GPTK 3 could not be installed. See Activity for details, then retry in Settings." }
+            await refresh()
+        }
+    }
+
+    private func receiveGPTK3Download(_ event: BuildDownloadProgress?, text: String) {
+        if let event {
+            let changed = gptk3Download?.phase != event.phase
+            gptk3Download = event
+            status = event.phase == "downloading" ? "Downloading GPTK 3…" : event.phase == "verifying" ? "Verifying GPTK 3…" : "Preparing GPTK 3…"
+            if changed { appendLog(status + "\n") }
+        } else { appendLog(text) }
     }
 
     private func readBuildDownload(_ task: Process, pipe: Pipe) {
@@ -817,7 +865,7 @@ final class LauncherModel: ObservableObject {
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
             do {
-                let check = try await request(["launch-check", "--game-dir", game], as: LaunchCheck.self)
+                let check = try await request(["launch-check", "--game-dir", game, "--graphics-backend", backend], as: LaunchCheck.self)
                 busy = false
                 guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
                 store = check.store
@@ -884,6 +932,14 @@ final class LauncherModel: ObservableObject {
     func selectGraphicsBackend(_ identifier: String) {
         guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
+    }
+    func installGPTK3() {
+        guard canOperate, supportedRuntime else { return }
+        run(["install-gptk3", "--agree-to-license"], label: "Installing GPTK 3 compatibility renderer")
+    }
+    func setMetal3Fallback(_ enabled: Bool) {
+        guard canOperate, supportedRuntime else { return }
+        run(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
     }
     func setHighDPI(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }

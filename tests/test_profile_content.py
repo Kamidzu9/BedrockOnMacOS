@@ -51,7 +51,7 @@ class ProfileTests(unittest.TestCase):
 class ContentTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.prefix = self.root / 'prefix'
         self.shared = self.prefix / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang'
         (self.shared / 'minecraftpe').mkdir(parents=True)
@@ -117,6 +117,59 @@ class ContentTests(unittest.TestCase):
         output = content.import_content(self.prefix, addon)
         self.assertEqual(Path(output[0]).parent, self.shared / 'behavior_packs')
         self.assertTrue((Path(output[0]) / 'functions/test.mcfunction').is_file())
+
+    def test_commented_pack_import_listing_and_duplicate_detection(self):
+        manifest = {'header': {'name': 'Developer Art', 'uuid': 'commented-pack',
+                               'description': 'https://example.com/pack /* literal */ "quoted" \\path'},
+                    'modules': [{'type': 'resources'}], 'subpacks': []}
+        text = json.dumps(manifest, ensure_ascii=False, indent=2).replace(
+            '"subpacks": []', '"subpacks": [\n// {"folder_name": "disabled"},\n]')
+        data = ('\ufeff/* Pack author comment */\n' + text + '\n// End of manifest').replace('\n', '\r\n').encode('utf-8')
+        source = self.archive('commented.mcpack', [('manifest.json', data), ('textures/example.txt', 'texture')])
+        destination = Path(content.import_content(self.prefix, source)[0])
+        self.assertEqual(destination.parent, self.shared / 'resource_packs')
+        self.assertEqual((destination / 'manifest.json').read_bytes(), data)
+        pack = content.installed_packs(self.prefix)[0]
+        self.assertEqual(pack['name'], manifest['header']['name'])
+        self.assertEqual(pack['description'], manifest['header']['description'])
+        self.assertEqual(pack['uuid'], 'commented-pack')
+        with self.assertRaisesRegex(RuntimeError, 'UUID is already installed'):
+            content.import_content(self.prefix, source)
+        self.assertEqual(len(list(destination.parent.iterdir())), 1)
+        content.remove_pack(self.prefix, str(destination), 'release')
+        self.assertFalse(destination.exists())
+
+    def test_nested_addon_accepts_comments_in_each_pack(self):
+        resource = '{"header": {"name": "Resources"}, /* comment\nwith a newline */ "modules": [{"type": "resources"}]}'
+        behavior = '{"header": {"name": "Behavior"}, // comment\n"modules": [{"type": "data"}]}'
+        pack = self.archive('inside.mcpack', [('manifest.json', resource)])
+        addon = self.archive('commented.mcaddon', [('inside.mcpack', pack.read_bytes()),
+                                                  ('behavior/manifest.json', behavior)])
+        paths = content.import_content(self.prefix, addon)
+        self.assertEqual({Path(path).parent.name for path in paths}, {'resource_packs', 'behavior_packs'})
+        self.assertEqual(len(content.installed_packs(self.prefix)), 2)
+
+    def test_commented_world_template_is_classified(self):
+        data = '{/* Template */ "header": {"name": "Template"}, "modules": [{"type": "world_template"}]}'
+        source = self.archive('template.mcworld', [('manifest.json', data), ('level.dat', 'level'), ('db/data.ldb', 'db')])
+        paths = content.import_content(self.prefix, source)
+        self.assertEqual(Path(paths[0]).parent, self.shared / 'world_templates')
+
+    def test_malformed_commented_manifest_does_not_partially_import_addon(self):
+        good = '{"header": {"name": "Valid"}, "modules": [{"type": "resources"}]}'
+        for bad in ('{/* unterminated', '{"header": /* comment */ }', '[]',
+                    '{"header": {"name": "Bad"}, "modules": [1/* no token joining */2]}'):
+            with self.subTest(manifest=bad):
+                source = self.archive('invalid.mcaddon', [('good/manifest.json', good), ('bad/manifest.json', bad)])
+                with self.assertRaisesRegex(RuntimeError, 'Invalid pack manifest.json'):
+                    content.import_content(self.prefix, source)
+                self.assertFalse((self.shared / 'resource_packs').exists())
+                self.assertFalse(any(self.shared.glob('.import-*')))
+
+    def test_invalid_manifest_reports_original_line_and_column(self):
+        source = self.archive('invalid.mcpack', [('manifest.json', '{\n/* comment\nmore comment */\n"header": }')])
+        with self.assertRaisesRegex(RuntimeError, 'manifest.json at line 4, column 11'):
+            content.import_content(self.prefix, source)
 
     def test_invalid_second_pack_does_not_partially_import_addon(self):
         manifest = {'header': {'name': 'Example'}, 'modules': [{'type': 'resources'}]}

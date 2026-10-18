@@ -11,22 +11,20 @@ import launcher_news as news
 
 
 class NewsTests(unittest.TestCase):
-    def test_beta_news_keeps_first_release_below_current_changes(self):
+    def test_beta_news_contains_only_064_release_notes(self):
         article = json.loads((Path(__file__).resolve().parents[1] / 'news/launcher.json').read_text())
         blocks = article['blocks']
-        first_release = next(index for index, block in enumerate(blocks)
-                             if block['text'] == '0.6.0-beta — First release')
         release = json.loads((Path(__file__).resolve().parents[1] / 'release.json').read_text())
         self.assertIn(release['version'], article['title'])
-        self.assertTrue(any('Discord Rich Presence' in block['text'] for block in blocks[:first_release]))
-        self.assertTrue(any('Repair' in block['text'] for block in blocks[:first_release]))
-        history = blocks[first_release + 1:]
-        self.assertTrue(any(block['text'].startswith('Welcome to the first Blockintosh beta.')
-                            for block in history))
-        self.assertEqual([block['text'] for block in history if block['kind'] == 'heading'], [
-            'Play and manage your builds', 'Accounts and friends', 'Profiles and recovery',
-            'Worlds and add-ons', 'Home, settings and activity', 'Included runtime and local storage',
-            'First beta boundaries'])
+        headings = [block['text'] for block in blocks if block['kind'] == 'heading']
+        self.assertTrue(headings)
+        for heading in headings:
+            self.assertTrue(heading.startswith('Build '))
+            build = int(heading.removeprefix('Build ').split(':', 1)[0])
+            self.assertGreaterEqual(build, 29)  # First 0.6.4 build.
+            self.assertLessEqual(build, int(release['build']))
+        self.assertTrue(any('GameHub Wine 11 is the default runtime' in block['text'] for block in blocks))
+        self.assertFalse(any('Earlier release notes below' in block['text'] for block in blocks))
 
     def article(self, id=1, title='Minecraft: Bedrock Edition 26.52', date='2026-10-01T12:00:00Z', **values):
         return {'id': id, 'title': title, 'created_at': date, 'body': '<h2>Fixes</h2><p>A changelog paragraph with more than fifty characters of information.</p><ul><li>Fixed a crash.</li></ul>', **values}

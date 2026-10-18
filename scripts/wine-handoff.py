@@ -8,6 +8,8 @@ import subprocess
 import struct
 import sys
 import launcher_graphics
+import launcher_video
+import launcher_diagnostics as diagnostics
 
 def plist(command):
     return plistlib.loads(subprocess.run(command, check=True, capture_output=True).stdout)
@@ -85,13 +87,13 @@ if len(sys.argv) != 2 or sys.argv[1].casefold() not in entries:
     raise SystemExit("No mapped main executable selected.")
 env = dict(os.environ)
 env.pop("WINE_DLL_FILE_MAP", None)
+bridge = None
 if env.get('BOM_METAL_COMPATIBILITY_LIBRARY'):
     if not env.get('BOM_EXPERIMENTAL_VKD3D_RUNTIME'):
         raise SystemExit('Metal compatibility injection requires the explicit experimental runtime.')
     bridge = Path(env['BOM_METAL_COMPATIBILITY_LIBRARY']).resolve()
     if not bridge.is_file():
         raise SystemExit('Missing Metal compatibility library.')
-    env['DYLD_INSERT_LIBRARIES'] = ':'.join(filter(None, [env.get('DYLD_INSERT_LIBRARIES'), str(bridge)]))
     print('Metal attachment compatibility:', bridge, flush=True)
 print("Licensed main image staged on verified RAM disk.", flush=True)
 if env.get("BOM_INSPECT_RVAS"):
@@ -127,5 +129,10 @@ if editor_uri:
     command.append(editor_uri)
 from launcher_file_picker import native_file_picker
 with native_file_picker(env) as picker_env:
-    result = subprocess.run(command, cwd=stage, env=picker_env)
-sys.exit(result.returncode)
+    wine_env = launcher_video.wine_environment(picker_env)
+    if bridge is not None:
+        wine_env['DYLD_INSERT_LIBRARIES'] = ':'.join(filter(None, [wine_env.get('DYLD_INSERT_LIBRARIES'), str(bridge)]))
+    diagnostics.record_graphics(command, stage, wine_env)
+    result = subprocess.run(command, cwd=stage, env=wine_env)
+    diagnostics.record_exit('wine', result.returncode, wine_env)
+sys.exit(diagnostics.exit_status(result.returncode))

@@ -1,0 +1,73 @@
+# Frame pacing in build 27
+
+The reported 0.6.3-beta build 25 failure had two causes. The launcher treated
+Minecraft's saved options as the requested preference, and the Mac graphics
+layer could retain display synchronization despite `gfx_vsync:0`.
+
+An isolated run of Release 1.26.5203.0 reproduced Minecraft rewriting
+`gfx_max_framerate:144` to `60` and `gfx_max_framerate_advanced:144` to `0`.
+VSync remained `0`. This establishes the options normalization and the launcher
+reset mechanism independently of the affected M4/macOS 27.0.1 system.
+
+Settings → Performance → Apply Frame Pacing now saves VSync and the requested
+limit in the profile's `launch-settings.json`, separately for Release and
+Preview. Status reads that preference after exit. Existing profiles without a
+saved preference continue reading game options until the user applies a choice.
+Reapply the desired FPS once after upgrading; an older game-normalized `60`
+does not retain enough information to recover the user's previous request.
+
+Before Play, Editor and shortcut launches, the launcher passes only the selected
+profile's saved preferences to the child runtime. After AppData recovery, the
+child reapplies VSync and sets both game-side limiters to Unlimited in every
+existing options file for the selected edition, including Shared and account
+folders. This covers sign-in/account changes and seeds newly cloned account
+options from Shared. Original files receive backups only when changed. Every
+target is validated before editing; publication failures roll earlier edits back.
+Profile archives preserve preferences; old archives default to no override.
+
+As of 0.6.4, the launcher-owned `libBlockintoshMetal.dylib` applies
+`BOM_METAL_VSYNC` and `BOM_METAL_MAX_FPS` to GameHub's WineMetalLayer through
+public Objective-C/CAMetalLayer methods. It leaves other Metal layers alone.
+The helper is injected only for an explicit saved preference, including
+Unlimited, and follows Play, Editor, shortcuts and the native Game Mode host.
+It sleeps between frames using a monotonic clock, preserves cadence across
+scheduler oversleep and resets after a missed interval without a catch-up burst.
+The timing lock is released before asking CAMetalLayer for a drawable.
+No override retains upstream behavior; stale inherited caps are cleared.
+The same path supports GPTK 4 and optional GPTK 3.
+
+Build it with `python3 scripts/build-metal-frame-pacing.py`; the app builder
+runs this automatically and packages it beside the other native helpers.
+GameHub Wine's driver and core remain unchanged. The original build 27 driver
+implementation has been retired in favor of `native/metal_frame_pacing.m`.
+
+Regression tests cover persistence after a simulated game rewrite, edition and
+profile isolation, account changes, launch environment handoff, Unlimited,
+older options without the advanced limiter, validation and rollback, and profile
+archive compatibility. `scripts/probe-frame-pacing.py` uses a real D3D11 swapchain
+with Present(0) in a disposable prefix. Both GPTK pairs have been measured at
+approximately 30, 60, 120 and 144 FPS; VSync-on restores this test display's
+approximately 60 Hz cadence. Higher caps remain ceilings subject to available
+rendering throughput. The exact M4/macOS 27.0.1 gameplay report remains a retest
+on the affected system.
+
+## 0.6.4 build 30: keep native bootstrap free of x64 injection
+
+A saved pacing preference in build 29 placed the x86_64 helper in
+DYLD_INSERT_LIBRARIES before launching ARM-native Xodus. dyld rejected that
+library before Xodus could run. Prefix setup and Repair succeeded because
+they never passed through this game-launch branch.
+
+Preparation now carries BOM_METAL_FRAME_PACING_LIBRARY as an inert path through
+Xodus and the ARM Python handoff. The handoff starts the native picker bridge
+with a clean environment and adds DYLD_INSERT_LIBRARIES only to the final x64
+Wine or Game Mode host child. Experimental Metal compatibility injection follows
+the same boundary. Inherited instances of this helper are cleared during
+preparation, including profiles without a saved override; unrelated injection
+libraries are preserved.
+
+Tests cover both final launchers, unchanged parent/picker environments, stale
+relay/injection cleanup and exact helper selection. The relocated package check
+now actually starts native Xodus and bundled Python with a saved pacing setting,
+then loads the helper into the x64 Game Mode host. Direct Wine probes alone did
+not exercise the native bootstrap boundary.

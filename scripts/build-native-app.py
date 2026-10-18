@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from build_icons import compile_icon
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -19,6 +20,8 @@ parser.add_argument('--metadata-only', action='store_true', help='Refresh releas
 parser.add_argument('--output', type=Path, help='Write the app to a separate candidate path')
 parser.add_argument('--runtime-source', type=Path, default=ROOT / 'artifacts/runtime')
 parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
+parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
+parser.add_argument('--compiled-icon-cache', type=Path, help='Reuse source-matched, checksum-pinned compiled artwork')
 args = parser.parse_args()
 release = json.loads((ROOT / 'release.json').read_text())
 if release['channel'] not in ('release', 'beta', 'development'):
@@ -30,7 +33,7 @@ if args.metadata_only:
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     info.update(CFBundleShortVersionString=release['version'], CFBundleVersion=release['build'],
                 BlockintoshReleaseChannel='development' if args.development else release['channel'],
-                LSMinimumSystemVersion='14.0' if args.development else release['minimumMacOS'])
+                LSMinimumSystemVersion=release['minimumMacOS'])
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     shutil.copy2(ROOT / 'news/launcher.json', contents / 'Resources/launcher-news.json')
     backend = contents / 'Resources/backend'
@@ -51,29 +54,34 @@ if args.metadata_only:
     print(output)
     raise SystemExit(0)
 env = dict(os.environ)
+if args.compiled_icon_cache:
+    env['BOM_COMPILED_ICON_CACHE'] = str(args.compiled_icon_cache.resolve())
 env.pop('SDKROOT', None)
 # Honor the selected Xcode; override an inherited stale CLT SDK path.
-SDK = subprocess.run(['/usr/bin/xcrun', '--sdk', 'macosx', '--show-sdk-path'],
+SDK = subprocess.run(['/usr/bin/xcrun', '--sdk', args.sdk, '--show-sdk-path'],
                      env=env, check=True, capture_output=True, text=True).stdout.strip()
 env['SDKROOT'] = SDK
 package = ROOT / 'native/BedrockOnMacOS'
 scratch = ROOT / 'artifacts/native-build'
-subprocess.run(['/usr/bin/xcrun', 'swift', 'build', '--package-path', str(package),
-                '--scratch-path', str(scratch), '-c', 'release'], env=env, check=True)
+swift_build = ['/usr/bin/xcrun', 'swift', 'build', '--package-path', str(package),
+               '--scratch-path', str(scratch), '--sdk', SDK, '--build-system', 'native', '-c', 'release']
+subprocess.run(swift_build, env=env, check=True)
+products = Path(subprocess.run([*swift_build, '--show-bin-path'], env=env, check=True,
+                              capture_output=True, text=True).stdout.strip())
 picker = ROOT / 'artifacts/BlockintoshFilePicker.app/Contents'
 (picker / 'MacOS').mkdir(parents=True, exist_ok=True)
-shutil.copy2(scratch / 'release/BlockintoshFilePicker', picker / 'MacOS/BlockintoshFilePicker')
+shutil.copy2(products / 'BlockintoshFilePicker', picker / 'MacOS/BlockintoshFilePicker')
 (picker / 'Info.plist').write_bytes(plistlib.dumps({
     'CFBundleIdentifier': 'dev.bedrockonmacos.filepicker', 'CFBundleName': 'Blockintosh File Picker',
     'CFBundleExecutable': 'BlockintoshFilePicker', 'CFBundlePackageType': 'APPL',
-    'LSUIElement': True, 'LSMinimumSystemVersion': '14.0'}))
+    'LSUIElement': True, 'LSMinimumSystemVersion': release['minimumMacOS']}))
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(picker.parent)], check=True)
 staging = Path(tempfile.mkdtemp(prefix='.native-app-', dir=ROOT / 'artifacts'))
 bundle = staging / output.name / 'Contents'
 (bundle / 'MacOS').mkdir(parents=True, exist_ok=True)
 (bundle / 'Resources').mkdir(exist_ok=True)
-shutil.copy2(scratch / 'release/BedrockOnMacOS', bundle / 'MacOS/BedrockOnMacOS')
-shutil.copy2(scratch / 'release/BedrockCredentials', bundle / 'MacOS/BedrockCredentials')
+shutil.copy2(products / 'BedrockOnMacOS', bundle / 'MacOS/BedrockOnMacOS')
+shutil.copy2(products / 'BedrockCredentials', bundle / 'MacOS/BedrockCredentials')
 resources = package / 'Sources/BedrockOnMacOS/Resources'
 for asset in resources.iterdir():
     if asset.is_file():
@@ -81,10 +89,7 @@ for asset in resources.iterdir():
 shutil.copy2(ROOT / 'news/launcher.json', bundle / 'Resources/launcher-news.json')
 # Compile the Composer design, including appearance variants and a legacy ICNS.
 icon_info = scratch / 'app-icon-info.plist'
-subprocess.run(['/usr/bin/xcrun', 'actool', str(resources / 'blockintosh.icon'),
-                '--compile', str(bundle / 'Resources'), '--platform', 'macosx',
-                '--minimum-deployment-target', '14.0', '--app-icon', 'blockintosh',
-                '--output-partial-info-plist', str(icon_info)], env=env, check=True)
+compile_icon(resources / 'blockintosh.icon', bundle / 'Resources', 'blockintosh', icon_info, env=env)
 compiled_icon = bundle / 'Resources/blockintosh.icns'
 if not compiled_icon.is_file() or not (bundle / 'Resources/Assets.car').is_file() or not icon_info.is_file():
     raise RuntimeError('Icon Composer compilation did not produce the required app icon assets.')
@@ -95,7 +100,7 @@ info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Bl
         'CFBundleDisplayName': 'Blockintosh', 'CFBundleExecutable': 'BedrockOnMacOS',
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
         'CFBundleVersion': release['build'], 'BlockintoshReleaseChannel': 'development' if args.development else release['channel'],
-        'LSMinimumSystemVersion': '14.0' if args.development else release['minimumMacOS'], 'NSHighResolutionCapable': True}
+        'LSMinimumSystemVersion': release['minimumMacOS'], 'NSHighResolutionCapable': True}
 info.update(plistlib.loads(icon_info.read_bytes()))
 info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
 extensions = ('mcworld', 'mcpack', 'mcaddon', 'mctemplate', 'mcskin', 'bomprofile')
@@ -109,13 +114,14 @@ info['UTImportedTypeDeclarations'] = [
      'UTTypeTagSpecification': {'public.filename-extension': [extension]}}
     for extension, identifier in zip(extensions, identifiers)]
 (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
+subprocess.run([sys.executable, str(ROOT / 'scripts/build-metal-frame-pacing.py')], env=env, check=True)
 if args.development:
     info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.development',
                 CFBundleName='Blockintosh Development', CFBundleDisplayName='Blockintosh Development')
     (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
     (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
     # Development uses the same pinned runtime as the beta.
-    for relative in ('engines/mcsoda-11.0-4', 'downloads/gptk-4.0-3'):
+    for relative in ('containers/wine_installations/10000073', 'downloads/gptk-4.0-3'):
         target = ROOT / 'artifacts/runtime' / relative
         if not target.exists():
             shutil.copytree(args.runtime_source / relative, target, symlinks=True,

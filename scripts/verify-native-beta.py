@@ -42,6 +42,8 @@ def verify(app, game=None):
         run(['/usr/bin/codesign', '--verify', '--deep', '--strict', moved])
         backend = moved / 'Contents/Resources/backend'
         minimum = plistlib.loads((moved / 'Contents/Info.plist').read_bytes())['LSMinimumSystemVersion']
+        release = json.loads((backend / 'release.json').read_text())
+        assert minimum == release['minimumMacOS']
         python = backend / 'python/Python.framework/Versions/Current/bin/python3'
         env = dict(os.environ, PATH=str(python.parent) + ':/usr/bin:/bin:/usr/sbin:/sbin',
                    BOM_DATA_DIR=str(scratch / 'player-data'),
@@ -64,8 +66,9 @@ def verify(app, game=None):
                     if dependency.startswith('/') and not dependency.startswith(('/usr/lib/', '/System/Library/')):
                         raise RuntimeError('External native dependency: ' + dependency)
                 commands = run(['/usr/bin/otool', '-l', path]).stdout.splitlines()
+                required_minimum = packaging.minimum_os_for(path, backend, minimum, release['minimumGameMacOS'])
                 for required in re.findall(r'^\s*minos (\d+(?:\.\d+)*)', '\n'.join(commands), re.M):
-                    if tuple(map(int, required.split('.'))) > tuple(map(int, minimum.split('.'))):
+                    if tuple(map(int, required.split('.'))) > tuple(map(int, required_minimum.split('.'))):
                         raise RuntimeError('App minimum macOS is lower than a bundled dependency: ' + str(path))
                 for index, line in enumerate(commands):
                     if line.strip() == 'cmd LC_RPATH':
@@ -76,6 +79,8 @@ def verify(app, game=None):
         probe = '''import json,sys,ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket,olefile
 sys.path.insert(0, sys.argv[1])
 import launcher_paths as paths, launcher_graphics as graphics, launcher_service as service, launcher_discord as discord
+import launcher_game_host as game_host
+import launcher_requirements as requirements
 from threading_runtime import verify_delegate
 assert paths.PACKAGED
 assert graphics.runtime_plan('d3dmetal')['available']
@@ -83,6 +88,23 @@ assert not service.installed_games()
 assert discord.activity({'enabled': True, 'showLauncher': True, 'launcherStartedAt': 100})['details'] == 'In the launcher'
 assert paths.default_prefix('gamehub-x64').is_relative_to(paths.DATA)
 verify_delegate()
+for format in (lzma.FORMAT_XZ, lzma.FORMAT_ALONE):
+    payload = b'Blockintosh compression dependency round trip' * 100
+    assert lzma.decompress(lzma.compress(payload, format=format)) == payload
+original_version = requirements.platform.mac_ver
+try:
+    requirements.platform.mac_ver = lambda: ('14.7.8', (), '')
+    try:
+        requirements.require_game_macos()
+    except RuntimeError as error:
+        assert 'gameplay requires macOS 26.4' in str(error)
+    else:
+        raise AssertionError('Old macOS gameplay was not blocked')
+finally:
+    requirements.platform.mac_ver = original_version
+# Use the same Python preflight as Play, in addition to the native --verify probe.
+for bundle in (game_host.BUNDLE, game_host.PREVIEW_BUNDLE):
+    game_host.executable(paths.engine_root('gamehub-x64') / 'bin/wine', bundle)
 print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'data':str(paths.DATA),'tlsRoots':ssl.create_default_context().cert_store_stats()}))
 '''
         print(run([python, '-B', '-c', probe, backend / 'scripts'], env=env).stdout, end='', flush=True)
@@ -101,6 +123,32 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
         print(run([probe, renderer], env=env).stdout, end='', flush=True)
         for host in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app'):
             print(run([backend / 'artifacts' / host / 'Contents/MacOS/MinecraftGameHost', '--verify'], env=env).stdout, end='', flush=True)
+        # Exercise saved pacing through native bootstrap as well as x64 Wine.
+        # Direct Wine probes alone missed the ARM Xodus/Python dyld failure.
+        handoff_probe = '''import json,os,subprocess,sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import launcher_video as video
+from launcher_file_picker import native_file_picker
+prefix = Path(sys.argv[2])
+backend = Path(sys.argv[1]).parent
+options = prefix / 'drive_c/users/crossover/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang/minecraftpe/options.txt'
+options.parent.mkdir(parents=True)
+options.write_text('gfx_vsync:1\\ngfx_max_framerate:60\\n')
+env = dict(os.environ, **{video.ENVIRONMENT: json.dumps({'release': {'vsync': True, 'fps': 0}})})
+video.prepare(prefix, 'release', 'd3dmetal', env)
+subprocess.run([str(backend / 'upstream/xodus/target/release/xodus-cli'), '--help'], env=env, stdout=subprocess.DEVNULL, check=True, timeout=30)
+subprocess.run([sys.executable, '-B', '-c', 'pass'], env=env, check=True, timeout=30)
+assert str(video.HELPER) not in env.get('DYLD_INSERT_LIBRARIES', '')
+with native_file_picker(env) as picker_env:
+    child = video.wine_environment(picker_env)
+    assert str(video.HELPER) in child['DYLD_INSERT_LIBRARIES']
+    subprocess.run([str(backend / 'artifacts/MinecraftGameHost.app/Contents/MacOS/MinecraftGameHost'), '--verify'], env=child, check=True, timeout=30)
+    assert str(video.HELPER) not in picker_env.get('DYLD_INSERT_LIBRARIES', '')
+print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host loading verified')
+'''
+        print(run([python, '-B', '-c', handoff_probe, backend / 'scripts', scratch / 'handoff-prefix'],
+                  env=env).stdout, end='', flush=True)
         if game:
             try:
                 result = run([python, '-B', backend / 'scripts/launcher_service.py', 'setup',
@@ -127,7 +175,7 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
                 gptk = backend / 'runtime/downloads/gptk-4.0-3'
                 probe_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all',
                     CX_ACTIVE_GRAPHICS_BACKEND='d3dmetal',
-                    CX_APPLEGPTK_LIBD3DSHARED_PATH=str(gptk / 'external/libd3dshared.dylib'),
+                    WINE_GPTK_LIBD3DSHARED_PATH=str(gptk / 'external/libd3dshared.dylib'),
                     WINEDLLPATH_PREPEND=str(gptk / 'wine'), WINEDLLPATH=str(gptk / 'wine'),
                     WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree,mshtml=d;d3d11,d3d12,d3d12core,dxgi=b;xgameruntime=n,b',
                     GST_PLUGIN_SYSTEM_PATH_1_0=str(wine.parent.parent / 'lib/gstreamer-1.0'),
@@ -151,7 +199,7 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
                     for name in ('GameInput.dll', 'GameInputRedist.dll', 'xgameruntime.dll')]
                 expected = {path: hashlib.sha256(path.read_bytes()).hexdigest()
                             for path in targets if path.is_file()}
-                world = prefix / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang/minecraftWorlds/RuntimeRepairFixture'
+                world = prefix / 'drive_c/users/crossover/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang/minecraftWorlds/RuntimeRepairFixture'
                 world.mkdir(parents=True)
                 fixture = b'isolated runtime repair world fixture'
                 (world / 'level.dat').write_bytes(fixture)
@@ -200,9 +248,11 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
                         resize_log = scratch / ('resize-' + high_dpi + '.log')
                         result = run([wine, resize_probe, 'Z:' + str(resize_log).replace('/', '\\'),
                                       '12', 'metal', 'auto'],
-                                     env=dict(probe_env, WINEDEBUG='-all,+macdrv'), timeout=90)
+                                     env=dict(probe_env, WINEDEBUG='-all,+macdrv',
+                                                  DYLD_INSERT_LIBRARIES=str(backend / 'artifacts/libBlockintoshMetal.dylib'),
+                                                  BOM_METAL_GEOMETRY_TRACE='1'), timeout=90)
                         buffers = re.findall(r'BACKBUFFER size=(\d+),(\d+)', resize_log.read_text())
-                        frames = re.findall(r'client surface .* frame \(0,0\)-\((\d+),(\d+)\)',
+                        frames = re.findall(r'BOM_METAL_VIEW size=(\d+),(\d+)',
                                             result.stdout + result.stderr)
                         if len(set(buffers)) != 4 or any(pair not in frames for pair in buffers):
                             raise RuntimeError('D3DMetal native view did not follow backbuffer resizing: ' + str(buffers))

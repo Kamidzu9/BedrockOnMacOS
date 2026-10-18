@@ -101,17 +101,15 @@ final class DiscordPresence: ObservableObject {
 struct DiscordSettingsView: View {
     @ObservedObject var presence: DiscordPresence
     var body: some View {
-        LauncherPanel(title: "DISCORD RICH PRESENCE") {
-            Toggle("Share activity on Discord", isOn: $presence.enabled)
-                .toggleStyle(.switch).controlSize(.mini)
+        LauncherPanel(title: "DISCORD") {
+            LauncherToggle(title: "Share activity", isOn: $presence.enabled)
             Text(presence.status).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                 .accessibilityLabel("Discord status: " + presence.status)
-            Toggle("Show launcher activity", isOn: $presence.showLauncher)
-                .toggleStyle(.switch).controlSize(.mini).disabled(!presence.enabled)
-            Toggle("Share detected game activity", isOn: $presence.shareActivity)
-                .toggleStyle(.switch).controlSize(.mini).disabled(!presence.enabled)
-            LauncherNote("Shows Minecraft edition, version and elapsed time while playing. Detected activity can include Singleplayer, LAN, servers and Realms. Applies immediately to all profiles, including Offline play.")
-            LauncherNote("Discord desktop must be running with activity sharing enabled.")
+            LauncherDetails(title: "Activity preferences") {
+                LauncherToggle(title: "Show launcher", isOn: $presence.showLauncher).disabled(!presence.enabled)
+                LauncherToggle(title: "Share game activity", isOn: $presence.shareActivity).disabled(!presence.enabled)
+                LauncherNote("Share edition, version, elapsed time and detected game activity across all profiles. Discord desktop must be open with activity sharing enabled.")
+            }
         }
     }
 }

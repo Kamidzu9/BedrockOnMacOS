@@ -21,7 +21,7 @@ struct BuildsPage: View {
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             } aside: {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
                     LauncherPanel(title: "INSTALL A BUILD") {
                         HStack(spacing: 6) {
                             LauncherChoice(title: "RELEASE", selected: model.edition == "release") { setEdition("release") }
@@ -39,12 +39,14 @@ struct BuildsPage: View {
                             Button(action: model.install) { Label("INSTALL BUILD", systemImage: "arrow.down.circle.fill") }
                                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                         }
-                        LauncherNote("Downloads use your Microsoft Store account and Minecraft license. Installation also prepares the selected profile’s runtime.")
+                        LauncherDetails(title: "About installation") {
+                            LauncherNote("Downloads require your Microsoft Store account and Minecraft license. The selected profile’s runtime is prepared automatically.")
+                        }
                     }
                     LauncherPanel(title: "READY TO LAUNCH") {
-                        LauncherMetric(title: "Selected build", value: model.selectedBuild?.version ?? "No build selected")
-                        LauncherMetric(title: "Profile", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
-                        Button("GO TO PLAY") { navigate(.play) }.disabled(model.selectedBuild == nil)
+                        Text(model.selectedBuild?.version ?? "No build selected").font(.system(size: 17, weight: .semibold))
+                        LauncherNote(model.selectedProfile?.name ?? "Default")
+                        LauncherAction(title: "Go to Play", symbol: "play") { navigate(.play) }.disabled(model.selectedBuild == nil)
                     }
                 }
             }
@@ -85,92 +87,62 @@ struct BuildsPage: View {
 struct SettingsPage: View {
     @EnvironmentObject private var model: LauncherModel
     var body: some View {
-        LauncherPageShell(title: "Make it yours", subtitle: "Settings for " + (model.selectedProfile?.name ?? "Default")) {
-            Text("NEXT LAUNCH").font(.system(size: 8, weight: .heavy)).tracking(1.3)
-                .foregroundStyle(.black).padding(.horizontal, 15).padding(.vertical, 10).background(LauncherTheme.mint, in: Capsule())
+        LauncherPageShell(title: "Settings", subtitle: "Preferences for " + (model.selectedProfile?.name ?? "Default")) {
+            EmptyView()
         } content: {
             LauncherColumns {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
+                    VideoSettingsView().id(model.selectedProfileID + model.engine)
                     LauncherPanel(title: "RUNTIME") {
-                        VStack(spacing: 8) {
-                            engineRow("gamehub-x64", title: "McSoda Wine", subtitle: "11.0-4 · macOS · Rosetta", symbol: "cpu")
-                        }.disabled(!model.canOperate)
+                        LauncherDetail(title: "Wine", value: "GameHub 11 · Rosetta")
+                        LauncherDetail(title: "Graphics", value: model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4")
                         if !model.supportedRuntime {
-                            LauncherNote("Your saved runtime is no longer supported. Select McSoda Wine to use its separate data folder. Existing runtime files and saves are retained.")
+                            LauncherAction(title: "Use GameHub Wine", symbol: "cpu") { model.switchRuntime("gamehub-x64") }
+                                .disabled(!model.canOperate)
+                            LauncherNote("Existing runtime files and saves are retained.")
                         }
-                        Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
-                        Text("GRAPHICS BACKEND").font(.system(size: 8, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
-                        VStack(spacing: 8) {
-                            backendRow("d3dmetal", title: "D3DMetal", subtitle: "GPTK 4 beta 3 · D3D11/12")
+                        LauncherDivider()
+                        LauncherDetails(title: "Advanced compatibility") {
+                            GPTKCompatibilityView()
+                            LauncherDivider()
+                            LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
+                                           isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
+                                .disabled(!model.canOperate || !model.supportedRuntime)
+                            LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
                         }
-                        LauncherNote("McSoda Wine and D3DMetal are included with the launcher. Existing profiles and saves keep their current locations.")
-                        Rectangle().fill(.white.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
-                        Toggle("Gaming Services compatibility retry", isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
-                            .toggleStyle(.switch).controlSize(.mini).disabled(!model.canOperate)
-                        LauncherNote("Applies to Release and Preview in all profiles. Retry once when a build requests a newer Gaming Services revision. Experimental; an unsupported GDK interface still requires a runtime update.")
                     }
-                    LauncherPanel(title: "APP & CONTENT") {
-                        LauncherMetric(title: "Version", value: LauncherRelease.label, symbol: "app.badge")
-                        Button("Set up sign-in & Rosetta") { model.onboardingPresented = true }
+                    LauncherPanel(title: "APP & STORAGE") {
+                        LauncherDetail(title: "Version", value: LauncherRelease.label)
+                        LauncherAction(title: "Sign-in & Rosetta setup", symbol: "person.badge.key") { model.onboardingPresented = true }
                             .disabled(!model.canOperate || model.directLaunch)
-                        Button("Open content") { if let path = model.contentPath { model.reveal(path) } }.disabled(model.contentPath == nil)
+                        LauncherAction(title: "Open content folder", symbol: "folder") { if let path = model.contentPath { model.reveal(path) } }
+                            .disabled(model.contentPath == nil)
                         if LauncherRelease.isPackaged {
-                            LauncherNote("Wine and the launcher backend are included in the app. Downloads, profiles, worlds and backups are saved in Application Support.")
+                            LauncherNote("Your profiles, worlds and backups are stored in Application Support.")
                         } else {
-                            Button("Choose source folder", action: model.chooseWorkspace).disabled(!model.canOperate)
-                            LauncherNote(model.workspace).textSelection(.enabled)
+                            LauncherDetails(title: "Development workspace") {
+                                LauncherAction(title: "Choose source folder", symbol: "folder.badge.gearshape", action: model.chooseWorkspace)
+                                    .disabled(!model.canOperate)
+                                LauncherNote(model.workspace).textSelection(.enabled)
+                            }
                         }
                     }
                 }
             } aside: {
-                VStack(spacing: 22) {
-                    VideoSettingsView().id(model.selectedProfileID + model.engine)
+                VStack(spacing: 20) {
                     DiscordSettingsView(presence: model.discordPresence)
-                    LauncherPanel(title: "LAUNCH SHORTCUT") {
-                        LauncherMetric(title: "Profile", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
-                        Button("CREATE SHORTCUT", action: model.createShortcut).buttonStyle(MintButtonStyle())
-                            .disabled(!model.canOperate || model.selectedBuild == nil)
-                        LauncherNote("Open your selected build from Finder, or add the shortcut to Steam.")
-                        Button("Prepare runtime", action: model.prepareProfile).disabled(!model.canOperate || model.selectedBuild == nil)
+                    LauncherPanel(title: "QUICK LAUNCH") {
+                        Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
+                            .font(.system(size: 17, weight: .semibold))
+                        LauncherNote(model.selectedProfile?.name ?? "Default")
+                        Button(action: model.createShortcut) {
+                            Label("Create shortcut", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
+                        }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
+                        LauncherNote("Launch from Finder or add the shortcut to Steam.")
                     }
                 }
             }
         }
-    }
-    private func engineRow(_ id: String, title: String, subtitle: String, symbol: String) -> some View {
-        Button { model.switchRuntime(id) } label: {
-            HStack(spacing: 13) {
-                Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(model.engine == id ? LauncherTheme.mint : LauncherTheme.muted)
-                    .frame(width: 38, height: 38).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-                    Text(subtitle).font(.system(size: 9)).foregroundStyle(LauncherTheme.muted)
-                }
-                Spacer()
-                Image(systemName: model.engine == id ? "checkmark.circle.fill" : "circle").foregroundStyle(model.engine == id ? LauncherTheme.mint : LauncherTheme.muted.opacity(0.4))
-            }.padding(12).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 15))
-                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(model.engine == id ? LauncherTheme.mint.opacity(0.3) : .clear))
-        }.buttonStyle(.plain).accessibilityAddTraits(model.engine == id ? .isSelected : [])
-    }
-    private func backendRow(_ id: String, title: String, subtitle: String) -> some View {
-        let selected = model.graphicsBackend == id
-        let available = model.graphicsBackends.first(where: { $0.id == id })?.available == true
-        let detail = available ? subtitle : "Runtime components not installed"
-        return Button { model.selectGraphicsBackend(id) } label: {
-            HStack(spacing: 13) {
-                Image(systemName: "display").font(.system(size: 18)).foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
-                    .frame(width: 38, height: 38).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-                    Text(detail).font(.system(size: 9)).foregroundStyle(LauncherTheme.muted)
-                }
-                Spacer()
-                Image(systemName: selected ? "checkmark.circle.fill" : available ? "circle" : "lock.circle")
-                    .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted.opacity(0.6))
-            }.padding(12).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 15))
-                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(selected ? LauncherTheme.mint.opacity(0.3) : .clear))
-        }.buttonStyle(LauncherCapabilityButtonStyle()).disabled(!available || !model.canOperate || !model.supportedRuntime)
-            .accessibilityLabel(title + ". " + detail).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -180,22 +152,38 @@ private struct VideoSettingsView: View {
     @State private var proposedFPS = 0
     private let limits = [0, 30, 60, 90, 120, 144, 165, 240]
     var body: some View {
-        LauncherPanel(title: "PERFORMANCE") {
-            Toggle("HiDPI (Retina resolution)", isOn: Binding(get: { model.highDPI }, set: model.setHighDPI))
-                .toggleStyle(.switch).controlSize(.mini).disabled(!model.supportedRuntime)
-            LauncherNote("Applies to this profile on the next launch. Uses higher display resolution on Retina screens and may reduce performance.")
-            Toggle("Metal performance HUD", isOn: $model.metalHUD).toggleStyle(.switch).controlSize(.mini)
-            Toggle("Minecraft VSync", isOn: $proposedVSync).toggleStyle(.switch).controlSize(.mini)
-            LauncherMenu(title: "Frame limit", value: proposedFPS == 0 ? "Unlimited" : "\(proposedFPS) FPS") {
-                ForEach(limits, id: \.self) { value in LauncherMenuOption(value == 0 ? "Unlimited" : "\(value) FPS", selected: proposedFPS == value) { proposedFPS = value } }
-                if !limits.contains(proposedFPS) { Text("\(proposedFPS) FPS") }
+        LauncherPanel(title: "DISPLAY & PERFORMANCE") {
+            LauncherToggle(title: "HiDPI resolution", detail: "Render at Retina resolution. Higher resolution may reduce performance.",
+                           isOn: Binding(get: { model.highDPI }, set: model.setHighDPI))
+                .disabled(!model.supportedRuntime)
+            LauncherDivider()
+            LauncherToggle(title: "Use Metal 3 fallback", detail: "Recommended on macOS Golden Gate: Metal 4 can cause a purple or transparent Minecraft UI in Simple and Fancy graphics. Applies on the next launch.",
+                           isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback))
+                .disabled(!model.supportedRuntime || model.graphicsBackend == "d3dmetal-gptk3")
+            LauncherDivider()
+            LauncherToggle(title: "VSync", detail: "Match presentation to your display’s refresh rate.", isOn: $proposedVSync).disabled(!model.videoAvailable)
+            HStack(alignment: .center, spacing: 20) {
+                Text("Frame limit").font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 0)
+                LauncherMenu(title: "", value: proposedFPS == 0 ? "Unlimited" : "\(proposedFPS) FPS") {
+                    ForEach(limits, id: \.self) { value in LauncherMenuOption(value == 0 ? "Unlimited" : "\(value) FPS", selected: proposedFPS == value) { proposedFPS = value } }
+                    if !limits.contains(proposedFPS) { Text("\(proposedFPS) FPS") }
+                }.fixedSize().frame(width: 150, alignment: .trailing)
+                    .accessibilityLabel("Frame limit")
             }.disabled(!model.videoAvailable)
-            Button("APPLY FRAME PACING") { model.applyVideo(vsync: proposedVSync, fps: proposedFPS) }
-                .buttonStyle(MintButtonStyle()).disabled(!model.canOperate || !model.videoAvailable)
-            LauncherNote(model.videoAvailable ? "Applies to the selected \(model.selectedBuild?.edition == "preview" ? "Preview" : "Release") build. Changes back up the game's saved options." : "Launch the selected Minecraft edition once to create its video settings.")
-            DisclosureGroup("About frame pacing") {
-                LauncherNote("Close Minecraft before applying. Wine or macOS may still cap presentation; check the HUD after launching.").padding(.top, 8)
-            }.foregroundStyle(LauncherTheme.muted).font(.system(size: 10))
+            HStack(spacing: 12) {
+                Button("Apply frame pacing") { model.applyVideo(vsync: proposedVSync, fps: proposedFPS) }
+                    .buttonStyle(MintButtonStyle()).disabled(!model.videoAvailable)
+                Text(model.selectedBuild?.edition == "preview" ? "Preview" : "Release")
+                    .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+            }
+            if !model.videoAvailable {
+                LauncherNote("Launch this Minecraft edition once to create its video settings.")
+            }
+            LauncherDetails(title: "About these settings") {
+                LauncherNote("Settings stay with this profile. HiDPI and Metal 3 apply on the next launch; frame pacing is saved separately for Release and Preview.")
+                LauncherNote("Close Minecraft before applying. Original options are backed up. A frame limit is a ceiling; performance depends on the scene and graphics settings.")
+            }
         }.disabled(!model.canOperate)
             .onAppear { proposedVSync = model.vsync; proposedFPS = model.fps }
             .onChange(of: model.videoAvailable) {
@@ -211,6 +199,9 @@ struct ActivityPage: View {
     var body: some View {
         LauncherPageShell(title: "Launcher activity", subtitle: "Output from sign-in, installation, and play") {
             Button { model.copyLog() } label: { Label("COPY LOG", systemImage: "doc.on.doc") }.buttonStyle(MintButtonStyle())
+            Button { if let path = model.launchLogsPath { model.reveal(path) } } label: {
+                Label("OPEN LAUNCH LOGS", systemImage: "folder")
+            }.buttonStyle(MintButtonStyle()).disabled(model.launchLogsPath == nil)
             Button("Clear") { model.log = "" }
         } content: {
             LauncherColumns {
@@ -224,16 +215,18 @@ struct ActivityPage: View {
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             } aside: {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
                     LauncherPanel(title: "CURRENT SESSION") {
-                        LauncherMetric(title: "Status", value: model.status, symbol: model.running ? "play.fill" : "checkmark.circle")
-                        LauncherMetric(title: "Profile", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
-                        LauncherMetric(title: "Build", value: model.selectedBuild?.version ?? "Not installed")
-                        LauncherMetric(title: "Account", value: model.effectiveAccountName, symbol: "person.crop.circle")
-                    }
-                    LauncherPanel(title: "SESSION DETAILS") {
-                        LauncherNote("Close Minecraft from its game window. Keep the launcher open until it finishes releasing the RAM disk.")
-                        Text(model.engine).font(.system(size: 9, design: .monospaced)).foregroundStyle(LauncherTheme.muted)
+                        Text(model.status).font(.system(size: 16, weight: .semibold))
+                        LauncherDivider()
+                        LauncherDetail(title: "Profile", value: model.selectedProfile?.name ?? "Default")
+                        LauncherDetail(title: "Build", value: model.selectedBuild?.version ?? "Not installed")
+                        LauncherDetail(title: "Account", value: model.effectiveAccountName)
+                        LauncherDetails(title: "Session details") {
+                            LauncherNote("Complete launch output is saved to disk. Open launch logs to share the .log and matching .events.jsonl files when reporting a crash. Clear only clears this view.")
+                            LauncherNote("GameHub Wine 11 · Rosetta")
+                            LauncherNote("Close Minecraft from its game window. Keep Blockintosh open until the RAM disk is released.")
+                        }
                     }
                 }
             }

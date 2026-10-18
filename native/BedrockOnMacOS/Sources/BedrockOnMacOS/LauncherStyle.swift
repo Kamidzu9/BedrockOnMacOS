@@ -283,16 +283,99 @@ struct LauncherStatus: View {
 
 struct LauncherPanel<Content: View>: View {
     let title: String
+    var badge: String? = nil
     @ViewBuilder var content: Content
     var body: some View {
-        DashboardSection(title: title) {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text(title).font(.system(size: 9, weight: .bold)).tracking(1.2)
+                    .foregroundStyle(LauncherTheme.muted)
+                Spacer(minLength: 0)
+                if let badge { Text(badge).font(.system(size: 9, weight: .medium)).foregroundStyle(LauncherTheme.mint) }
+            }
             VStack(alignment: .leading, spacing: 16) { content }
                 .font(.system(size: 11, weight: .medium))
-                .frame(maxWidth: .infinity, alignment: .leading).padding(18)
-                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                .padding(10).background(.black, in: RoundedRectangle(cornerRadius: 28))
-                .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.07)))
         }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+        .background(LauncherTheme.surface.opacity(0.97), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.07)))
+    }
+}
+
+struct LauncherDivider: View {
+    var body: some View { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
+}
+
+struct LauncherToggle: View {
+    let title: String
+    var detail: String? = nil
+    @Binding var isOn: Bool
+    var body: some View {
+        HStack(alignment: .center, spacing: 20) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.system(size: 12, weight: .semibold))
+                if let detail { LauncherNote(detail) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+            Toggle(title, isOn: $isOn)
+                .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                .fixedSize()
+                .accessibilityHint(detail ?? "")
+        }
+    }
+}
+
+struct LauncherDetail: View {
+    let title: String
+    let value: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title).foregroundStyle(LauncherTheme.muted)
+            Spacer(minLength: 0)
+            Text(value).fontWeight(.medium).multilineTextAlignment(.trailing).lineLimit(3)
+        }.font(.system(size: 11)).accessibilityElement(children: .combine)
+    }
+}
+
+struct LauncherAction: View {
+    let title: String
+    var symbol = "chevron.right"
+    var role: ButtonRole? = nil
+    let action: () -> Void
+    var body: some View {
+        Button(role: role, action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 12)).frame(width: 16)
+                Text(title)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).opacity(0.5)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(LauncherRowButtonStyle(destructive: role == .destructive))
+    }
+}
+
+struct LauncherRowButtonStyle: ButtonStyle {
+    var destructive = false
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 11, weight: .medium))
+            .foregroundStyle(destructive ? LauncherTheme.sand : LauncherTheme.mint)
+            .padding(.vertical, 9).padding(.horizontal, 10)
+            .background(.white.opacity(configuration.isPressed ? 0.09 : hovered ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .opacity(enabled ? 1 : 0.4).onHover { hovered = $0 }
+    }
+}
+
+struct LauncherDetails<Content: View>: View {
+    var title = "Details"
+    @ViewBuilder var content: Content
+    var body: some View {
+        DisclosureGroup(title) {
+            VStack(alignment: .leading, spacing: 12) { content }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+        }.font(.system(size: 11, weight: .medium)).foregroundStyle(LauncherTheme.muted)
     }
 }
 

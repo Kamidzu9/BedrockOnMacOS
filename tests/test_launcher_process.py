@@ -13,6 +13,46 @@ from launcher_process import run_streamed
 
 
 class RuntimeProcessTests(unittest.TestCase):
+    def test_persistent_output_is_byte_complete_beyond_old_drain_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'launch.log'
+            path.write_bytes(b'launch header\n')
+            payload = b'x' * (3 * 1024 * 1024) + b'\xff\nlast stderr byte'
+            script = "import os,sys; os.write(1,b'x'*(3*1024*1024)); os.write(2,b'\\xff\\nlast stderr byte'); sys.exit(42)"
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                code = run_streamed([sys.executable, '-c', script],
+                                    env=dict(os.environ, BOM_LAUNCH_LOG=str(path)))
+            self.assertEqual(code, 42)
+            self.assertEqual(path.read_bytes(), b'launch header\n' + payload)
+            self.assertTrue(output.getvalue().endswith('last stderr byte'))
+
+    def test_persistent_log_retains_late_descendant_output_without_blocking(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'launch.log'; path.touch()
+            marker = Path(temporary) / 'finished'
+            script = ("import os,time,pathlib; pid=os.fork(); "
+                      "time.sleep(1.0) if pid==0 else None; "
+                      "os.write(2,b'late Wine service output\\n') if pid==0 else None; "
+                      f"pathlib.Path({str(marker)!r}).touch() if pid==0 else None; os._exit(0)")
+            with contextlib.redirect_stdout(io.StringIO()):
+                started = time.monotonic()
+                self.assertEqual(run_streamed([sys.executable, '-c', script],
+                    env=dict(os.environ, BOM_LAUNCH_LOG=str(path))), 0)
+                self.assertLess(time.monotonic() - started, 0.9)
+            deadline = time.monotonic() + 5
+            while not marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(marker.exists())
+            self.assertEqual(path.read_bytes(), b'late Wine service output\n')
+
+    def test_persistent_process_preserves_signal_returncode(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'launch.log'; path.touch()
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = run_streamed([sys.executable, '-c', 'import os,signal; os.kill(os.getpid(),signal.SIGTERM)'],
+                                    env=dict(os.environ, BOM_LAUNCH_LOG=str(path)))
+            self.assertEqual(code, -15)
+
     def test_split_utf8_final_line_and_nonzero_exit_are_preserved(self):
         script = "import os,sys; os.write(1, b'caf\\xc3'); os.write(1, b'\\xa9\\nfinal output'); sys.exit(7)"
         lines = []

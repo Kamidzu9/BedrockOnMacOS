@@ -12,7 +12,7 @@ struct ProfilesPage: View {
             Button("RESTORE ARCHIVE", action: model.restoreProfile).buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
         } content: {
             LauncherColumns {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
                     DashboardSection(title: "PLAYER SPACES") {
                         DashboardFrame {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
@@ -52,7 +52,7 @@ struct ProfilesPage: View {
                     }
                 }
             } aside: {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
                     LauncherPanel(title: "PROFILE ACCOUNT") {
                         HStack(spacing: 10) {
                             PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath, skin: model.showingSkin, size: 42, online: model.xbox.linked)
@@ -67,26 +67,25 @@ struct ProfilesPage: View {
                             ForEach(model.accounts) { account in LauncherMenuOption(account.name, selected: model.profileAccountChoice == account.id) { model.assignAccount(account.id) } }
                         }.disabled(!model.canOperate)
                         LauncherNote(model.store.label)
-                        Button("Microsoft Store sign-in") { model.run(["login"], label: "Signing in for " + (model.selectedProfile?.name ?? "profile")) }.disabled(!model.canOperate)
+                        LauncherAction(title: "Microsoft Store sign-in", symbol: "bag") { model.run(["login"], label: "Signing in for " + (model.selectedProfile?.name ?? "profile")) }.disabled(!model.canOperate)
                     }
-                    LauncherPanel(title: "MANAGE PROFILE") {
-                        LauncherMetric(title: "Selected", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
-                        HStack(spacing: 8) {
-                            Button("Prepare", action: model.prepareProfile)
-                            Button("Repair", action: model.repairProfile)
+                    LauncherPanel(title: "PROFILE TOOLS") {
+                        Text(model.selectedProfile?.name ?? "Default").font(.system(size: 17, weight: .semibold))
+                        LauncherAction(title: "Archive profile", symbol: "archivebox", action: model.archiveProfile).disabled(!model.canOperate)
+                        LauncherDivider()
+                        LauncherDetails(title: "Runtime tools") {
+                            LauncherAction(title: "Prepare runtime", symbol: "checkmark.circle", action: model.prepareProfile)
+                            LauncherAction(title: "Repair runtime", symbol: "wrench.and.screwdriver", action: model.repairProfile)
+                            LauncherNote("Prepare installs GameInput. Repair backs up Minecraft data before checking runtime files.")
                         }.disabled(!model.canOperate || model.selectedBuild == nil)
-                        Button("Archive profile", action: model.archiveProfile).disabled(!model.canOperate)
                         if model.selectedProfileID != "default" {
-                            LauncherField(placeholder: "New profile name", text: $renamedName)
-                            HStack {
-                                Button("Rename") { model.renameProfile(name: renamedName); renamedName = "" }
+                            LauncherDetails(title: "Rename or remove") {
+                                LauncherField(placeholder: "New profile name", text: $renamedName)
+                                LauncherAction(title: "Rename profile", symbol: "pencil") { model.renameProfile(name: renamedName); renamedName = "" }
                                     .disabled(!model.canOperate || renamedName.trimmingCharacters(in: .whitespaces).isEmpty)
-                                Button("Remove", role: .destructive, action: model.removeProfile).disabled(!model.canOperate)
+                                LauncherAction(title: "Remove profile", symbol: "trash", role: .destructive, action: model.removeProfile).disabled(!model.canOperate)
                             }
                         }
-                        DisclosureGroup("About profile tools") {
-                            LauncherNote("Prepare installs GameInput. Repair backs up Minecraft data and verifies runtime files. Archives include every runtime; restoring creates a new Offline profile.").padding(.top, 8)
-                        }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                     }
                 }
             }
@@ -117,18 +116,15 @@ struct WorldsPage: View {
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             } aside: {
-                VStack(spacing: 22) {
-                    LauncherPanel(title: "WORLD TOOLS") {
-                        LauncherMetric(title: "Active profile", value: model.selectedProfile?.name ?? "Default", symbol: "square.stack.3d.up")
-                        LauncherMetric(title: "Saved worlds", value: "\(model.worlds.count)", symbol: "globe.americas")
-                        Button("OPEN BACKUPS", action: model.openBackups).buttonStyle(MintButtonStyle())
-                        if let path = model.contentPath { Button("Open content folder") { model.reveal(path) } }
-                    }
-                    LauncherPanel(title: "IMPORT & EXPORT") {
-                        Image(systemName: "shippingbox").font(.system(size: 28, weight: .light)).foregroundStyle(LauncherTheme.mint)
-                        LauncherNote("Bring in worlds, packs, addons, templates, and skins.")
-                        LauncherNote("Backups and exports create .mcworld archives. Importing an archive creates a new world and keeps the existing save.")
-                        Text("CLOSE MINECRAFT BEFORE CHANGING SAVES").font(.system(size: 7, weight: .heavy)).tracking(0.7).foregroundStyle(LauncherTheme.sand)
+                LauncherPanel(title: "WORLD STORAGE") {
+                    Text(model.selectedProfile?.name ?? "Default").font(.system(size: 17, weight: .semibold))
+                    Button(action: model.openBackups) { Label("Open backups", systemImage: "archivebox").frame(maxWidth: .infinity) }
+                        .buttonStyle(MintButtonStyle())
+                    if let path = model.contentPath { LauncherAction(title: "Open content folder", symbol: "folder") { model.reveal(path) } }
+                    LauncherDivider()
+                    LauncherNote("Close Minecraft before changing saves.").foregroundStyle(LauncherTheme.sand)
+                    LauncherDetails(title: "Import & export") {
+                        LauncherNote("Import worlds, packs, add-ons, templates and skins. World backups and exports use .mcworld archives; importing keeps the existing save.")
                     }
                 }
             }

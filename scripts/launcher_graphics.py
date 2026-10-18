@@ -1,13 +1,16 @@
 """Profile graphics selection, separate from runtime and saved game options."""
 import json
 from pathlib import Path
+import platform
+import subprocess
 
 import launcher_profiles as profiles
+import launcher_gptk as gptk3
 from launcher_paths import RUNTIME_ROOT
 
 # Retired IDs are accepted only when reading preferences/old shortcuts.
 RETIRED_BACKENDS = ('dxvk', 'dxmt', 'd3dmetal-gptk4b3')
-BACKENDS = ('d3dmetal',)
+BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
 DEFAULT = 'd3dmetal'
 
 
@@ -28,23 +31,60 @@ def canonical_backend(backend):
     return DEFAULT if backend in RETIRED_BACKENDS else backend
 
 
-def runtime_plan(backend, root=None, *, d3d11_only=False):
-    """Use the pinned GPTK 4 beta 3 stack without changing player prefixes."""
+def default_metal3_fallback():
+    major = platform.mac_ver()[0].split('.')[0]
+    return major.isdigit() and int(major) >= 27
+
+
+def metal3_fallback(identifier):
+    value = read_settings(identifier).get('metal3Fallback', default_metal3_fallback())
+    if not isinstance(value, bool):
+        raise RuntimeError('The profile Metal 3 fallback setting is invalid.')
+    return value
+
+
+def save_metal3_fallback(identifier, enabled):
+    if not isinstance(enabled, bool):
+        raise ValueError('Metal 3 fallback must be enabled or disabled.')
+    save_settings(identifier, {'metal3Fallback': enabled})
+
+
+def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None):
+    """Select a complete GPTK pair without changing player prefixes."""
     require_supported(backend)
-    gptk = Path(root or RUNTIME_ROOT) / 'downloads/gptk-4.0-3'
+    stable = backend == 'd3dmetal-gptk3'
+    if stable and metal4:
+        raise ValueError('The Metal 4 diagnostic requires GPTK 4.')
+    # GPTK 4 beta 3 defaults to Metal 4 on macOS 27. Its Simple/Fancy UI
+    # output is corrupt there. Apple's documented switch retains the complete
+    # GPTK 4 pair but selects its working Metal 3 backend for every game launch.
+    # A game can change graphics modes without restarting, so do not decide
+    # this from options.txt. A saved per-profile choice can override the default.
+    metal3_compatibility = not stable and not metal4 and (default_metal3_fallback() if metal3_fallback is None else metal3_fallback)
+    gptk = gptk3.installed_root() if stable else Path(root or RUNTIME_ROOT) / 'downloads/gptk-4.0-3'
     required = [gptk / 'wine/x86_64-windows' / name
                 for name in ('d3d11.dll', 'd3d12.dll', 'd3d12core.dll', 'dxgi.dll')]
     required += [gptk / 'external/libd3dshared.dylib',
                  gptk / 'external/D3DMetal.framework/Versions/A/D3DMetal']
+    missing = gptk3.missing_components(gptk) if stable else [str(path) for path in required if not path.is_file()]
     overrides = ['d3d11,dxgi=b', 'd3d12,d3d12core=d'] if d3d11_only else ['d3d11,d3d12,d3d12core,dxgi=b']
-    return {'id': backend, 'available': all(path.is_file() for path in required),
-            'experimental': False, 'description': 'D3DMetal · GPTK 4 beta 3 · D3D11/12',
+    if stable and not d3d11_only and not (gptk / 'wine/x86_64-windows/d3d12core.dll').is_file():
+        # GPTK 3 can expose D3D12 directly, without a split core module. Do not
+        # let Wine's unrelated VKD3D core join that renderer.
+        overrides = ['d3d11,d3d12,dxgi=b', 'd3d12core=d']
+    environment = {'CX_ACTIVE_GRAPHICS_BACKEND': 'd3dmetal',
+                   'WINEDLLPATH_PREPEND': str(gptk / 'wine'),
+                   'WINE_GPTK_LIBD3DSHARED_PATH': str(gptk / 'external/libd3dshared.dylib')}
+    if metal3_compatibility:
+        environment['D3DM_MTL4'] = '0'
+    elif metal4 or (not stable and metal3_fallback is False and default_metal3_fallback()):
+        environment['D3DM_MTL4'] = '1'
+    return {'id': backend, 'available': not missing,
+            'experimental': False, 'description': 'D3DMetal · GPTK ' + ('3.0 stable' if stable else '4 beta 3') + ' · D3D11/12' + (' · Metal 3 compatibility' if metal3_compatibility else ''),
             'components': [str(gptk / 'wine')],
-            'environment': {'CX_ACTIVE_GRAPHICS_BACKEND': 'd3dmetal',
-                            'WINEDLLPATH_PREPEND': str(gptk / 'wine'),
-                            'CX_APPLEGPTK_LIBD3DSHARED_PATH': str(gptk / 'external/libd3dshared.dylib')},
+            'environment': environment,
             'overrides': overrides, 'native': {},
-            'missing': [str(path) for path in required if not path.is_file()]}
+            'missing': missing}
 
 
 def stage_native(plan, directory):
@@ -69,19 +109,36 @@ def available_backends():
             for plan in [runtime_plan(backend)]]
 
 
-def apply_environment(backend, env, root=None, *, d3d11_only=False):
-    plan = runtime_plan(backend, root, d3d11_only=d3d11_only)
+def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None):
+    plan = runtime_plan(backend, root, d3d11_only=d3d11_only, metal4=metal4, metal3_fallback=metal3_fallback)
     if plan['missing']:
         raise RuntimeError('Missing ' + backend.upper() + ' component: ' + plan['missing'][0])
     # Clear inherited overrides before selecting the pinned renderer.
     for key in ('CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
                 'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', 'BOM_EXPERIMENTAL_VKD3D_RUNTIME',
-                'BOM_METAL_COMPATIBILITY_LIBRARY'):
+                'BOM_METAL_COMPATIBILITY_LIBRARY', 'D3DM_MTL4'):
         env.pop(key, None)
     env.update(plan['environment'])
     env['WINEDLLPATH'] = ':'.join(plan['components'])
     return plan
+
+
+def prepare_session(wine, prefix, env, backend):
+    """Restart only the selected prefix when switching renderer generations."""
+    require_supported(backend)
+    prefix = Path(prefix)
+    marker = prefix / '.blockintosh-graphics.json'
+    previous = json.loads(marker.read_text()) if marker.is_file() else {'backend': DEFAULT}
+    current = {'backend': backend, 'metalMode': env.get('D3DM_MTL4', 'default')}
+    if previous.get('backend', DEFAULT) != backend or previous.get('metalMode', 'default') != current['metalMode']:
+        server = Path(wine).parent / 'wineserver'
+        for flag in ('-k', '-w'):
+            result = subprocess.run([str(server), flag], env=env, capture_output=True, timeout=25)
+            if result.returncode and not (flag == '-k' and result.returncode == 1):
+                raise RuntimeError('The selected Wine session could not restart for its graphics backend.')
+    prefix.mkdir(parents=True, exist_ok=True)
+    profiles.atomic_json(marker, current)
 
 
 def settings_path(identifier):

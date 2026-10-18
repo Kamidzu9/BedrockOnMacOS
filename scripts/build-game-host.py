@@ -6,9 +6,10 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+from build_icons import compile_icon
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = ROOT / 'artifacts/runtime/engines/mcsoda-11.0-4'
+ENGINE = ROOT / 'artifacts/runtime/containers/wine_installations/10000073'
 RUNTIME = ENGINE / 'lib/wine/x86_64-unix/ntdll.so'
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 RESOURCES = ROOT / 'native/MinecraftGameHost/Resources'
@@ -33,10 +34,7 @@ def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, 
     (resources / 'WineRuntime.plist').write_bytes(plistlib.dumps({
         'wine': wine_path, 'ntdll': runtime_path, 'sha256': digest}))
     icon_info = resources / 'app-icon-info.plist'
-    subprocess.run(['xcrun', 'actool', str(RESOURCES / (icon_name + '.icon')),
-                    '--compile', str(resources), '--platform', 'macosx',
-                    '--minimum-deployment-target', '14.0', '--app-icon', icon_name,
-                    '--output-partial-info-plist', str(icon_info)], check=True)
+    compile_icon(RESOURCES / (icon_name + '.icon'), resources, icon_name, icon_info)
     compiled_icon = resources / (icon_name + '.icns')
     if not compiled_icon.is_file() or not (resources / 'Assets.car').is_file() or not icon_info.is_file():
         raise RuntimeError('Icon Composer compilation did not produce the required game container icon assets.')

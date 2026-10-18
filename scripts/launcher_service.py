@@ -26,14 +26,17 @@ import launcher_accounts as accounts
 import launcher_profile_lifecycle as lifecycle
 import launcher_pictures as pictures
 import launcher_graphics as graphics_backend
+import launcher_gptk
 import launcher_display as display
+import launcher_video as video
 import launcher_friends
 import launcher_notifications
 import launcher_runtime_compat as runtime_compat
 import launcher_presence as presence
 import launcher_game_session as game_session
 import launcher_onboarding as onboarding
-from launcher_requirements import require_rosetta
+import launcher_diagnostics as diagnostics
+from launcher_requirements import require_game_macos, require_rosetta
 from launcher_process import run_streamed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -98,7 +101,7 @@ def download_build(edition, version, env):
     return destination
 
 
-def game_command(game, prefix, engine, backend, debug_channels='-all'):
+def game_command(game, prefix, engine, backend, debug_channels=diagnostics.DEFAULT_DEBUG_CHANNELS):
     return [sys.executable, '-u', str(ROOT / 'scripts/launch-experiment.py'),
             '--game-dir', str(Path(game).resolve()), '--prefix', str(prefix),
             '--engine', engine, '--graphics', backend, '--winrt', '--native-gameinput',
@@ -120,7 +123,8 @@ def install_build(edition, version, prefix, engine, backend, env):
     print('Installed and runtime ready:', destination, flush=True)
 
 
-def launch_check(profile, game):
+def launch_check(profile, game, backend=None):
+    require_game_macos(backend or graphics_backend.read_backend(profile))
     require_rosetta()
     if game_record(Path(game).resolve()) is None:
         raise RuntimeError('Select a complete installed Minecraft build.')
@@ -135,40 +139,30 @@ def options_path(prefix, edition='release'):
     return latest_options(prefix, edition)
 
 
-def read_graphics(prefix, edition='release'):
+def read_graphics(prefix, edition='release', identifier=None):
     path = options_path(prefix, edition)
     if path is None:
         return {'available': False}
     values = dict(line.split(':', 1) for line in path.read_text().splitlines() if ':' in line)
-    return {'available': True, 'path': str(path), 'vsync': values.get('gfx_vsync') == '1',
-            'fps': int(values.get('gfx_max_framerate', '0')),
+    requested = video.saved(identifier, edition)
+    return {'available': True, 'path': str(path), 'vsync': requested['vsync'] if requested else values.get('gfx_vsync') == '1',
+            'fps': requested['fps'] if requested else int(values.get('gfx_max_framerate', '0')),
             'advancedFPS': int(values.get('gfx_max_framerate_advanced', '0'))}
 
 
-def apply_graphics(prefix, vsync, fps, edition='release'):
+def apply_graphics(prefix, vsync, fps, edition='release', identifier=None):
     if game_running():
         raise RuntimeError('Close Minecraft before changing its saved video settings.')
     path = options_path(prefix, edition)
     if path is None:
         raise RuntimeError('Minecraft video settings were not found in this prefix.')
-    original = path.read_bytes()
-    newline = '\r\n' if b'\r\n' in original else '\n'
-    text = original.decode('utf-8')
-    changes = {'gfx_vsync': '1' if vsync else '0', 'gfx_max_framerate': str(fps),
-               'gfx_max_framerate_advanced': str(fps)}
-    for key, value in changes.items():
-        if not re.search(r'^' + re.escape(key) + ':', text, re.M):
-            raise RuntimeError('Missing expected video setting: ' + key)
-        text = re.sub(r'^' + re.escape(key) + r':[^\r\n]*', key + ':' + value, text, flags=re.M)
-    backup = path.with_name(f'options.before-launcher-{time.time_ns()}.txt')
-    backup.write_bytes(original)
-    temporary = path.with_name('.options-launcher.tmp')
-    try:
-        temporary.write_bytes(text.replace('\r\n', '\n').replace('\n', newline).encode('utf-8'))
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-    print('Video settings saved for the next launch. Backup:', backup, flush=True)
+    setting = video.validate({'vsync': vsync, 'fps': fps})
+    backend = graphics_backend.read_backend(identifier) if identifier is not None else graphics_backend.DEFAULT
+    paths = list(dict.fromkeys([path, *video.content.options_files(prefix, edition)]))
+    video.apply_files(paths, setting, backend)
+    if identifier is not None:
+        video.save(identifier, edition, setting)
+    print('Frame pacing saved for ' + edition + ' and will be reapplied before launch. Original options backups retained.', flush=True)
 
 
 def indexed_versions(payload, edition):
@@ -223,7 +217,8 @@ def main():
         if command == 'login':
             parsed.add_argument('--expected-store-scope')
     commands.add_parser('content-status')
-    commands.add_parser('runtime-check')
+    runtime_check = commands.add_parser('runtime-check')
+    runtime_check.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
     commands.add_parser('onboarding-status')
     setup_login = commands.add_parser('onboarding-login')
     setup_login.add_argument('--expected-store-scope', required=True)
@@ -255,6 +250,7 @@ def main():
     remove.add_argument('--edition', choices=PRODUCTS, required=True)
     check = commands.add_parser('launch-check')
     check.add_argument('--game-dir', type=Path, required=True)
+    check.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
     for name in ('account-select', 'profile-account', 'xbox-login', 'xbox-logout', 'account-store-login'):
         command = commands.add_parser(name)
         command.add_argument('--account', required=True)
@@ -288,15 +284,20 @@ def main():
         if name == 'play':
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
-            command.add_argument('--debug-channels', default='-all',
-                                 choices=('-all', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
+            command.add_argument('--debug-channels', default=diagnostics.DEFAULT_DEBUG_CHANNELS,
+                                 choices=('-all', '-all,+seh', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
         if name == 'shortcut':
             command.add_argument('--destination', type=Path, required=True)
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
     backend = commands.add_parser('graphics-backend')
     backend.add_argument('--backend', choices=graphics_backend.BACKENDS, required=True)
+    gptk_install = commands.add_parser('install-gptk3')
+    gptk_install.add_argument('--source', type=Path, help='Developer import of an existing official image')
+    gptk_install.add_argument('--agree-to-license', action='store_true')
     display_setting = commands.add_parser('display-setting')
     display_setting.add_argument('--hidpi', choices=('on', 'off'), required=True)
+    metal3_setting = commands.add_parser('metal3-setting')
+    metal3_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     compatibility = commands.add_parser('runtime-compatibility', aliases=['preview-compatibility'])
     compatibility.add_argument('--enabled', choices=('on', 'off'), required=True)
     commands.add_parser('discord-presence', help='Launcher-owned local Discord IPC worker')
@@ -325,6 +326,7 @@ def main():
         raise RuntimeError('Managed profiles must use their own prefix.')
     prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
     if args.command == 'runtime-check':
+        require_game_macos(args.graphics_backend or graphics_backend.read_backend(args.profile))
         require_rosetta()
         print(json.dumps({'ready': True}))
     elif args.command == 'onboarding-status':
@@ -340,10 +342,12 @@ def main():
         game_state = game_session.snapshot(prefix, saves)
         skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
         print(json.dumps({'installed': games, 'running': game_state['running'], 'gameSession': game_state,
-                          'graphics': read_graphics(prefix),
-                          'graphicsByEdition': {edition: read_graphics(prefix, edition) for edition in PRODUCTS},
+                          'graphics': read_graphics(prefix, identifier=args.profile),
+                          'graphicsByEdition': {edition: read_graphics(prefix, edition, args.profile) for edition in PRODUCTS},
                           'graphicsBackend': graphics_backend.read_backend(args.profile),
+                          'launchLogsPath': str(diagnostics.logs_directory(DATA)) if diagnostics.logs_directory(DATA).is_dir() else None,
                           'highDPI': display.enabled(args.profile),
+                          'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
                           'graphicsBackends': graphics_backend.available_backends(),
                           'runtimeCompatibilityRetry': runtime_compat.enabled(),
                           'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
@@ -365,7 +369,7 @@ def main():
     elif args.command == 'mods-detail':
         print(json.dumps(launcher_mods.details(args.project)))
     elif args.command == 'launch-check':
-        print(json.dumps(launch_check(args.profile, args.game_dir)))
+        print(json.dumps(launch_check(args.profile, args.game_dir, args.graphics_backend)))
     elif args.command == 'friends':
         print(json.dumps(launcher_friends.friends(args.profile)))
     elif args.command == 'social-watch':
@@ -392,6 +396,7 @@ def main():
             if game_running():
                 raise RuntimeError('Close the current Minecraft session first.')
             if args.command in ('play', 'setup', 'repair', 'download'):
+                require_game_macos(args.graphics_backend or graphics_backend.read_backend(args.profile))
                 require_rosetta()
             if args.command == 'onboarding-login':
                 print(json.dumps(onboarding.sign_in(args.profile, args.expected_store_scope, XODUS)))
@@ -432,13 +437,27 @@ def main():
             elif args.command == 'profile-recover':
                 print(json.dumps(lifecycle.recover_profile(args.id)))
             elif args.command == 'graphics':
-                apply_graphics(prefix, args.vsync == 'on', args.fps, args.edition)
+                apply_graphics(prefix, args.vsync == 'on', args.fps, args.edition, args.profile)
             elif args.command == 'display-setting':
                 display.save(args.profile, args.hidpi == 'on')
                 print('HiDPI ' + ('enabled' if args.hidpi == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
+            elif args.command == 'metal3-setting':
+                graphics_backend.save_metal3_fallback(args.profile, args.enabled == 'on')
+                print('Metal 3 fallback ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
             elif args.command == 'graphics-backend':
+                plan = graphics_backend.runtime_plan(args.backend)
+                if not plan['available']:
+                    raise RuntimeError('Install the selected graphics runtime in Settings first.')
                 graphics_backend.save_backend(args.profile, args.backend)
                 print('Graphics backend saved for this profile: ' + args.backend, flush=True)
+            elif args.command == 'install-gptk3':
+                if args.source:
+                    destination = launcher_gptk.install(args.source)
+                else:
+                    destination = launcher_gptk.download_and_install(args.agree_to_license,
+                        emit=lambda event: print(json.dumps(event), flush=True))
+                graphics_backend.save_backend(args.profile, 'd3dmetal-gptk3')
+                print('GPTK 3.0 installed and selected for this profile: ' + str(destination), flush=True)
             elif args.command in ('runtime-compatibility', 'preview-compatibility'):
                 runtime_compat.save(args.enabled == 'on')
                 print('Gaming Services compatibility retry ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for all profiles and both editions.', flush=True)
@@ -474,6 +493,7 @@ def main():
                     raise RuntimeError('The selected account changed. Press Play again to sign in for the current account.')
                 env = accounts.scope_environment(scope)
                 env['BOM_HIDPI'] = '1' if display.enabled(args.profile) else '0'
+                env['BOM_METAL3_FALLBACK'] = '1' if graphics_backend.metal3_fallback(args.profile) else '0'
                 if scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
                     raise RuntimeError('Rebuild native Xodus before using saved-account Store sign-in.')
                 if args.command in ('login', 'account-store-login'):
@@ -487,12 +507,15 @@ def main():
                     install_build(args.edition, args.version, prefix, engine, selected_backend, env)
                 else:
                     selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
-                    if args.command == 'play' and not launch_check(args.profile, args.game_dir)['ready']:
+                    if args.command == 'play' and not launch_check(args.profile, args.game_dir, selected_backend)['ready']:
                         raise RuntimeError('Microsoft Store sign-in is still required for this profile. Sign in with the account that owns Minecraft, then press Play again.')
+                    if args.command == 'play':
+                        env = diagnostics.new_launch(env, profile=args.profile, engine=engine,
+                                                     backend=selected_backend, data=DATA)
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
                     command = game_command(args.game_dir, prefix, engine, selected_backend,
-                                           getattr(args, 'debug_channels', '-all'))
+                                           getattr(args, 'debug_channels', diagnostics.DEFAULT_DEBUG_CHANNELS))
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')
@@ -502,6 +525,7 @@ def main():
                         command.append('--setup-only')
                     online = False
                     if args.command == 'play':
+                        video.configure_launch(args.profile, env)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)
                             run_streamed(game_command(args.game_dir, prefix, engine, selected_backend) + ['--setup-only'],
@@ -528,12 +552,20 @@ def main():
                             xbox.clear_registry(prefix, engine)
 
 
-if __name__ == '__main__':
+def cli():
     try:
         main()
-    except (RuntimeError, ValueError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+        return 0
+    except subprocess.CalledProcessError as error:
+        print('Launch child process returned exit status ' + str(error.returncode) + '.', file=sys.stderr)
+        return diagnostics.exit_status(error.returncode)
+    except (RuntimeError, ValueError, OSError, zipfile.BadZipFile) as error:
         print(str(error), file=sys.stderr)
-        raise SystemExit(1)
+        return 1
     except KeyboardInterrupt:
         print('Operation interrupted.', file=sys.stderr)
-        raise SystemExit(130)
+        return 130
+
+
+if __name__ == '__main__':
+    raise SystemExit(cli())

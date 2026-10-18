@@ -1,0 +1,92 @@
+"""Keep raw process evidence independent from wrapper exit codes and secrets."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import launcher_diagnostics as diagnostics
+import launcher_service as service
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.env = diagnostics.new_launch({'PRIVATE_TOKEN': 'do-not-record'}, profile='test',
+                                             engine='gamehub-x64', backend='d3dmetal-gptk3', data=self.root)
+        self.env['BOM_LAUNCH_ATTEMPT'] = 'current'
+
+    def events(self):
+        return [json.loads(line) for line in Path(self.env['BOM_LAUNCH_EVENTS']).read_text().splitlines()]
+
+    def test_logs_are_unique_private_and_metadata_does_not_dump_parent_environment(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            other = diagnostics.new_launch(self.env, profile='other', engine='gamehub-x64', backend='d3dmetal', data=self.root)
+        self.assertNotEqual(self.env['BOM_LAUNCH_LOG'], other['BOM_LAUNCH_LOG'])
+        path = Path(self.env['BOM_LAUNCH_LOG'])
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        self.assertIn('d3dmetal-gptk3', path.read_text())
+        self.assertNotIn('do-not-record', path.read_text())
+
+    def test_graphics_snapshot_records_final_values_and_explicit_unset_only(self):
+        env = dict(self.env, D3DM_MTL4='0', DYLD_INSERT_LIBRARIES='/test/helper', WINEDEBUG='-all,+seh')
+        with contextlib.redirect_stdout(io.StringIO()):
+            diagnostics.record_graphics(['/test/GameHost', 'game.exe'], '/test/stage', env)
+        event = self.events()[0]
+        self.assertEqual(event['environment']['D3DM_MTL4'], '0')
+        self.assertEqual(event['environment']['DYLD_INSERT_LIBRARIES'], '/test/helper')
+        self.assertIsNone(event['environment']['MTL_HUD_ENABLED'])
+        self.assertNotIn('PRIVATE_TOKEN', event['environment'])
+        self.assertEqual(event['executable'], '/test/GameHost')
+
+    def test_raw_wine_signal_overrides_xodus_success_and_old_attempt_is_ignored(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            diagnostics.record_exit('wine', 77, dict(self.env, BOM_LAUNCH_ATTEMPT='previous'))
+            self.assertIsNone(diagnostics.wine_returncode(self.env))
+            diagnostics.record_exit('wine', -11, self.env)
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                diagnostics.finish_xodus(subprocess.CompletedProcess(['xodus'], 0), self.env)
+        self.assertEqual(failure.exception.returncode, -11)
+        wine = self.events()[1]
+        self.assertEqual(wine['signal'], 'SIGSEGV')
+        self.assertEqual(wine['shellStatus'], 139)
+        self.assertEqual(self.events()[-1]['returncode'], 0)
+
+    def test_xodus_failure_without_a_wine_child_and_after_wine_success_survives(self):
+        for launched in (False, True):
+            with self.subTest(launched=launched), contextlib.redirect_stdout(io.StringIO()):
+                if launched: diagnostics.record_exit('wine', 0, self.env)
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    diagnostics.finish_xodus(subprocess.CompletedProcess(['xodus'], 42), self.env)
+                self.assertEqual(failure.exception.returncode, 42)
+
+    def test_service_cli_preserves_child_status_and_signal_mapping(self):
+        for raw, expected in ((37, 37), (-11, 139), (-15, 143)):
+            with self.subTest(raw=raw), patch.object(service, 'main', side_effect=subprocess.CalledProcessError(raw, ['child'])), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(service.cli(), expected)
+
+    def test_diagnostic_write_failure_or_partial_event_does_not_hide_process_status(self):
+        Path(self.env['BOM_LAUNCH_EVENTS']).write_text('{partial')
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                diagnostics.finish_xodus(subprocess.CompletedProcess(['xodus'], 37), self.env)
+        self.assertEqual(failure.exception.returncode, 37)
+        with patch.object(diagnostics.os, 'open', side_effect=OSError('disk full')), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            diagnostics.record_exit('wine', -11, self.env)
+
+    def test_beta_play_defaults_enable_seh_with_runtime_diagnostics(self):
+        command = service.game_command(self.root, self.root, 'gamehub-x64', 'd3dmetal')
+        self.assertIn('--debug-channels=-all,+seh,+bomruntime', command)

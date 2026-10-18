@@ -19,6 +19,7 @@ from launcher_content import safe_extract
 import launcher_content as content
 import launcher_display as display
 import launcher_graphics as graphics
+import launcher_video as video
 import launcher_presence as presence
 
 EXTENSION = '.bomprofile'
@@ -93,6 +94,8 @@ def archive_profile(identifier, destination, *, prefix_override=None, engine=Non
             archive.writestr('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 1,
                 'name': record['name'], 'graphicsBackend': graphics.read_backend(identifier),
                 'xboxPresence': presence.enabled(identifier), 'highDPI': display.enabled(identifier),
+                'metal3Fallback': graphics.read_settings(identifier).get('metal3Fallback'),
+                'videoSettings': video.preferences(identifier),
                 'createdAt': datetime.now(timezone.utc).isoformat()}))
             count, size = 1, 0
             for folder, relative in data_roots(record):
@@ -149,6 +152,10 @@ def restore_profile(source, name=None):
         high_dpi = manifest.get('highDPI', False)
         if not isinstance(high_dpi, bool):
             raise RuntimeError('The archive contains an invalid HiDPI setting.')
+        metal3 = manifest.get('metal3Fallback')
+        if metal3 is not None and not isinstance(metal3, bool):
+            raise RuntimeError('The archive contains an invalid Metal 3 fallback setting.')
+        frame_pacing = video.validate_preferences(manifest.get('videoSettings', {}))
         backend = manifest.get('graphicsBackend', graphics.DEFAULT)
         if backend in graphics.RETIRED_BACKENDS:
             backend = graphics.DEFAULT
@@ -187,7 +194,8 @@ def restore_profile(source, name=None):
                 path.rename(target)
         profiles.atomic_json(output / 'profile.json', {'id': identifier, 'name': restored_name})
         profiles.atomic_json(output / 'launch-settings.json', {'graphicsBackend': backend,
-            'xboxPresence': online_presence, 'highDPI': high_dpi})
+            'xboxPresence': online_presence, 'highDPI': high_dpi, 'videoSettings': frame_pacing,
+            **({'metal3Fallback': metal3} if metal3 is not None else {})})
         # Never import credential references or silently inherit the selected
         # account. Save Offline before publication; roll it back on failure.
         previous = accounts.state()

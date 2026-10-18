@@ -1,5 +1,13 @@
 # Third-party source notices
 
+The packaged Python backend uses the prebuilt Homebrew arm64 Sequoia
+bottles of OpenSSL 3.6.2 and XZ Utils 5.8.4. Their download checksums and exact
+library/notice members are pinned under launcher_native_libraries in
+sources.lock.json. The OpenSSL Apache-2.0 license and liblzma COPYING,
+COPYING.0BSD and AUTHORS notices are included in the bundle's licenses directory.
+These private copies replace build-machine dependencies requiring newer macOS;
+the checksum-pinned Wine and GPTK inputs remain unchanged.
+
 The PE stack-reserve adjustment in scripts/wine-handoff.py is adapted from
 BedrockOnLinux bol/fixups.py, MIT licensed. Its source checkout retains the
 upstream LICENSE.
@@ -30,29 +38,28 @@ patches/winegdk/0007-native-picker-completion.patch are adapted from the pinned
 BedrockOnLinux winegdk-native5/0002 patch, retaining its LGPL-2.1-or-later notices.
 The Swift NSOpenPanel/NSSavePanel helper and Python per-launch bridge are local sources.
 
-The 0.6.3-beta build 20 runtime is McSoda 11.0-4 from Bottles, replacing
-GameHub Wine. Its LGPL-2.1 notice is retained in licenses/McSoda-LGPL-2.1.txt
-and runtime/wine/share/mcsoda/COPYING.LIB. Corresponding build recipes and
-macOS patches are pinned to bottlesdevs/wine commit
-5cf808c6e2259ffbb8d55e8d4049948d198b8019:
-https://github.com/bottlesdevs/wine/tree/5cf808c6e2259ffbb8d55e8d4049948d198b8019
-The runner's share/mcsoda/SOURCES.json identifies its Valve Wine base and
-CrossOver 26.3.0 FOSS inputs; sources.lock.json retains those references.
-Upstream McSoda is built without D3DMetal. Blockintosh adds the complete Apple
-GPTK 4 beta 3 redistributable from the locally downloaded evaluation image.
-Its License.rtf, Acknowledgements.rtf, Read Me.rtf and framework notices are
-preserved under runtime/downloads/gptk-4.0-3. Apple components remain subject
-to those terms. FEX, Minecraft, profiles and credentials are excluded.
+The 0.6.4-beta runtime is GameHub Wine 11 x64, installation 10000073
+(wine-11.0-g72ab2268eb34-dirty). Its unchanged input files and manifest are
+pinned in sources.lock.json. The Wine LGPL-2.1 notice is retained in
+licenses/Wine-LGPL-2.1.txt. Corresponding GameHub Wine source/build materials
+and redistribution terms remain a public-release requirement.
 
-Build 22 rebuilds McSoda's Mac driver only with the local LGPL Wine derivative
-patch patches/mcsoda/0001-separate-relative-raw-mouse-motion.patch. Original
-source notices are retained. The beta source archive includes the exact
-prepared driver source and upstream recipe/source inputs; docs/mcsoda-mouse.md
-describes the component rebuild against unchanged pinned McSoda core binaries.
-sources.lock.json records the original component, patched input and source hashes.
-Build 23 adds the local LGPL Wine derivative patch
-patches/mcsoda/0002-update-d3dmetal-surfaces-on-resize.patch to the same driver.
-It retains the upstream runtime core and corresponding source/rebuild materials.
+Blockintosh adds the complete Apple GPTK 4 beta 3 redistributable from the
+locally downloaded evaluation image. License.rtf, Acknowledgements.rtf,
+Read Me.rtf and framework notices remain under runtime/downloads/gptk-4.0-3.
+Apple components remain subject to those terms. The optional GPTK 3 installer
+uses the checksum-pinned NorseGaud/siliconcellar-renderers r1 mirror, extracting
+only the complete framework, bridge and matched Direct3D components. The
+Apple license, acknowledgements and readme PDFs are pinned to Sikarugir
+revision 9bfd1b8292747687266462ab6e2fe1561d14a730 and retained in licenses/
+and the installed renderer. The original framework LICENSE also remains intact.
+The in-launcher flow displays Apple's license before the optional download.
+Minecraft, profiles and credentials are excluded.
+
+Native frame pacing is implemented by the launcher-owned
+native/metal_frame_pacing.m, built as libBlockintoshMetal.dylib. It uses public
+Objective-C/CAMetalLayer methods and does not modify the Wine runtime binaries.
+See docs/gamehub-wine.md and docs/frame-pacing.md.
 
 The independently downloaded Gcenx Wine runtime and the Microsoft GameInput
 redistributable from the licensed game remain local external inputs. They

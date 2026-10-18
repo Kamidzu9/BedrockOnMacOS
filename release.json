@@ -1,6 +1,10 @@
 {
-  "version": "0.6.3",
+  "version": "0.6.4",
   "channel": "beta",
-  "build": "24",
-  "minimumMacOS": "26.4"
+  "build": "35",
+  "minimumMacOS": "15.0",
+  "minimumGameMacOS": "26.4",
+  "minimumGameMacOSByBackend": {
+    "d3dmetal-gptk3": "15.4"
+  }
 }

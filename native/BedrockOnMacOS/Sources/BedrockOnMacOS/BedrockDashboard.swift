@@ -6,7 +6,7 @@ struct BedrockDashboard: View {
     @State var selectedNews: NewsArticle? = nil
     @Environment(\.scenePhase) private var scenePhase
     private var runtimeName: String {
-        model.supportedRuntime ? "MCSODA 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
+        model.supportedRuntime ? "GAMEHUB 11 · ROSETTA" : "RUNTIME SELECTION NEEDED"
     }
     private var recentWorlds: [SavedWorld] { model.worlds.sorted { $0.modified > $1.modified } }
 
@@ -34,9 +34,7 @@ struct BedrockDashboard: View {
                         DashboardSection(title: "NEWS") {
                             DashboardNews(open: { selectedNews = $0 }).frame(height: 248)
                         }.frame(width: newsWidth)
-                        DashboardSection(title: "SOCIAL") {
-                            session.frame(height: 286)
-                        }.frame(maxWidth: .infinity)
+                        session.frame(height: 300).frame(maxWidth: .infinity)
                     }.padding(.top, 40).launcherEntrance(delay: 0.07)
                     HStack(alignment: .top, spacing: gap) {
                         DashboardSection(title: "WORLD ACTIVITY") {
@@ -122,16 +120,8 @@ struct BedrockDashboard: View {
     }
 
     private var session: some View {
-        DashboardFrame(padding: 14) {
+        LauncherPanel(title: "XBOX FRIENDS", badge: model.friendsState == "ready" ? "\(model.friends.filter(\.isOnline).count) online" : nil) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 6) {
-                    Text("XBOX FRIENDS").font(.system(size: 8, weight: .heavy)).tracking(0.5).foregroundStyle(LauncherTheme.mint)
-                    Spacer(minLength: 0)
-                    if model.friendsState == "ready" {
-                        Text("\(model.friends.filter(\.isOnline).count) ONLINE")
-                            .font(.system(size: 7, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
-                    }
-                }.padding(.horizontal, 2).padding(.top, 2)
                 let visible = model.friends
                 if model.friendsState == "ready" && !visible.isEmpty {
                     ScrollView {
@@ -145,8 +135,7 @@ struct BedrockDashboard: View {
                                     }
                                     Spacer(minLength: 0)
                                     Circle().fill(!friend.isOnline ? LauncherTheme.muted.opacity(0.5) : friend.away ? LauncherTheme.sand : LauncherTheme.mint).frame(width: 5, height: 5)
-                                }.padding(.horizontal, 10).padding(.vertical, 9)
-                                    .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 11))
+                                }.padding(.vertical, 7)
                                     .accessibilityElement(children: .combine)
                                     .accessibilityLabel(friend.name + ". " + friend.presence + (!friend.isOnline ? ". Offline" : friend.away ? ". Away" : ". Online"))
                                     .help(friend.isOnline && friend.bedrock ? "Join from Minecraft’s Friends tab. Joining from Blockintosh is not available with this runtime." : friend.presence)

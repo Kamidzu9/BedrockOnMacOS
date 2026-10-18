@@ -16,9 +16,12 @@ def main():
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backend', choices=graphics.BACKENDS, action='append')
+    parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: opt back into GPTK 4 Metal 4 instead of the macOS 27 compatibility backend')
     parser.add_argument('--api', choices=('d3d11', 'd3d12'), action='append')
     parser.add_argument('--execute-indirect', action='store_true', help='Verify root-CBV changes with direct and indirect draws and GPU pixel readback (D3D12 only)')
     parser.add_argument('--indirect-feature-level', choices=('12_1','11_1','11_0'), default='12_1', help='Feature level for the diagnostic pixel test; Bedrock still requires 12_1')
+    parser.add_argument('--msaa-pixel-shader', type=Path, help='Local diagnostic DXIL sprite shader using cb1, t0, s0; requires --msaa-pixels')
+    parser.add_argument('--msaa-pixels', action='store_true', help='Check MSAA sample masks, alpha blending and resolve through pixel readback (requires --execute-indirect)')
     parser.add_argument('--rov-pixels', action='store_true', help='Verify rasterizer-ordered texture writes at one and four samples through D3D12')
     parser.add_argument('--vkd3d-debug', choices=('none', 'err', 'warn', 'fixme', 'info', 'trace'), default='info')
     parser.add_argument('--without-native-staging', action='store_true', help='Reproduce the old WINEDLLPATH-only launch')
@@ -35,10 +38,16 @@ def main():
     parser.add_argument('--allow-no-transform-feedback', action='store_true', help='Opt into the local VKD3D experiment; does not implement missing stream-output support')
     parser.add_argument('--output', type=Path, default=root / 'artifacts/graphics-investigation')
     args = parser.parse_args()
+    if args.gptk4_metal4 and args.backend != ['d3dmetal']:
+        parser.error('--gptk4-metal4 requires --backend d3dmetal')
     if args.execute_indirect and args.api != ['d3d12']:
         parser.error('--execute-indirect requires --api d3d12')
     if args.indirect_feature_level != '12_1' and not args.execute_indirect:
         parser.error('--indirect-feature-level requires --execute-indirect')
+    if args.msaa_pixel_shader and (not args.msaa_pixels or not args.msaa_pixel_shader.is_file()):
+        parser.error('--msaa-pixel-shader requires --msaa-pixels and an existing local file')
+    if args.msaa_pixels and not args.execute_indirect:
+        parser.error('--msaa-pixels requires --execute-indirect')
     if args.rov_pixels and not args.execute_indirect:
         parser.error('--rov-pixels requires --execute-indirect')
     if args.dxgi_dll and (args.wine_dxgi or args.builtin_dllpath):
@@ -66,16 +75,20 @@ def main():
         server = wine.parent / 'wineserver'
     compiler = shutil.which('x86_64-w64-mingw32-gcc')
     if not compiler or not wine.is_file() or not server.is_file():
-        raise SystemExit('Install the diagnostic compiler and McSoda x64 runtime first.')
+        raise SystemExit('Install the diagnostic compiler and GameHub Wine 11 x64 runtime first.')
     binary = output / 'graphics_probe.exe'
     subprocess.run([compiler, str(root / 'tests/graphics_probe.c'), '-o', str(binary),
                     '-DINDIRECT_TEST_FEATURE_LEVEL=D3D_FEATURE_LEVEL_' + args.indirect_feature_level,
                     *(['-DTEST_ROV_PIXELS=1'] if args.rov_pixels else []),
+                    *(['-DTEST_MSAA_PIXELS=1'] if args.msaa_pixels else []),
                     '-Wall', '-Wextra', '-Wno-cast-function-type', '-luuid'], check=True)
     prefix = Path(tempfile.mkdtemp(prefix='device-probe-prefix-', dir=output))
     records = []
     env = dict(os.environ)
     env['WINEPREFIX'] = str(prefix)
+    env.pop('BOM_MSAA_PIXEL_SHADER', None)
+    if args.msaa_pixel_shader:
+        env['BOM_MSAA_PIXEL_SHADER'] = 'Z:' + str(args.msaa_pixel_shader.resolve()).replace('/', '\\')
     env['WINEDEBUG'] = '+loaddll,+seh,+dxvk,+d3d11'
     env['DXVK_LOG_LEVEL'] = 'info'
     env['DXVK_LOG_PATH'] = str(output)
@@ -84,7 +97,7 @@ def main():
     fex_initialized = False
     try:
         for backend in args.backend or graphics.BACKENDS:
-            plan = graphics.apply_environment(backend, env, d3d11_only=args.d3d11_only)
+            plan = graphics.apply_environment(backend, env, d3d11_only=args.d3d11_only, metal4=args.gptk4_metal4)
             if args.allow_no_transform_feedback:
                 env['BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK'] = '1'
             if args.wine_dxgi:
@@ -108,7 +121,7 @@ def main():
                 env['WINEDLLPATH'] = str(args.builtin_dllpath.resolve())
                 plan['native'] = {}
                 plan['overrides'] = ['dxgi=b', 'd3d12,d3d12core,libvkd3d-1,libvkd3d-utils-1,libvkd3d-shader-1=b']
-            if backend != 'd3dmetal':
+            if plan['environment'].get('CX_ACTIVE_GRAPHICS_BACKEND') != 'd3dmetal':
                 version = {'1.4.2': 'MoltenVK-1.4.2-USE_METAL_PRIVATE_API',
                            '1.4.1': 'MoltenVK-v1.4.1', '1.2.1': 'MoltenVK-v1.2.1'}[args.moltenvk]
                 molten = graphics.RUNTIME_ROOT / 'downloads' / version / 'external/libMoltenVK.dylib'
@@ -168,12 +181,15 @@ def main():
                           'wineDllPath': env['WINEDLLPATH'], 'components': provenance,
                           'vulkanDriverManifest': env.get('VK_DRIVER_FILES'),
                           'fex': args.fex,
-                          'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/graphics_indirect_probe.h', root / 'tests/graphics_rov_probe.h', root / 'tests/graphics_rov_shaders.h', root / 'tests/graphics_rov_shaders.LICENSE')},
+                          'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/graphics_indirect_probe.h', root / 'tests/graphics_msaa_probe.h', root / 'tests/graphics_rov_probe.h', root / 'tests/graphics_rov_shaders.h', root / 'tests/graphics_rov_shaders.LICENSE')},
                           'runnerSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                           'executeIndirectPixelTest': args.execute_indirect,
                           'rovPixelTest': args.rov_pixels,
+                          'msaaPixelTest': args.msaa_pixels,
+                          'msaaPixelShader': ({'path':str(args.msaa_pixel_shader.resolve()), 'sha256':hashlib.sha256(args.msaa_pixel_shader.read_bytes()).hexdigest()} if args.msaa_pixel_shader else None),
                           'experimentalKosmicKrisp': env.get('MESA_KK_EXPERIMENTAL'),
                           'metalValidation': env.get('MTL_DEBUG_LAYER'),
+                          'gptkMetal4': env.get('D3DM_MTL4'),
                           'indirectTestFeatureLevel': args.indirect_feature_level,
                           'vkd3dConfig': env.get('VKD3D_CONFIG'),
                           'metalPresentMode': env.get('MVK_PRESENT_MODE'),

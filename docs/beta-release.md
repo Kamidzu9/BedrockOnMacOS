@@ -1,10 +1,13 @@
-# Blockintosh 0.6.3-beta preparation
+# Blockintosh 0.6.4-beta preparation
 
-`release.json` owns the app version, build number and release channel. The
+`release.json` owns the app version, build number, release channel and separate
+launcher/gameplay macOS requirements. Build 35 is version 0.6.4-beta, with a
+macOS 15.0 launcher minimum. Gameplay requires macOS 15.4+ with optional
+GPTK 3 or macOS 26.4+ with the included GPTK 4. The
 lower-right rail displays `VERSION-CHANNEL`; the B / M mark and duplicate
-page footers are removed. The home screen’s Blockintosh article is the first
-beta's feature overview and support boundary below the 0.6.2 and 0.6.1 changes, authored
-in `news/launcher.json`.
+page footers are removed. The home screen’s Blockintosh article contains only
+the 0.6.4 release notes, authored in `news/launcher.json`. Earlier release history
+remains in the project documentation.
 
 ## Build
 
@@ -12,7 +15,28 @@ in `news/launcher.json`.
 python3 scripts/build-native-app.py
 ```
 
-Use `--output artifacts/beta-0.6.3/Blockintosh-Beta.app` to retain a versioned
+If the installed Command Line Tools lack `actool`, an explicit
+`--compiled-icon-cache /path/to/cache` can reuse previously compiled artwork
+whose Icon Composer sources have not changed. Each icon's cache folder contains
+`Assets.car`, its named `.icns`, `app-icon-info.plist`, and a `manifest.json`
+with `sourceSHA256` and per-file `sha256` entries. Source or compiled-file changes
+stop the build before copying any cached icon. This preserves appearance variants;
+it does not substitute a generated PNG icon. The normal path still uses `actool`.
+
+`--sdk macosx26.5` or an absolute installed SDK path can select a compatible SDK
+when the current SDK requires unavailable SwiftUI macro plugins. The builder uses
+SwiftPM's native build system and asks it for the actual binary output directory.
+Build 35 retains the updated Icon Composer source from build 32 in `Resources/blockintosh.icon`.
+Compile it with the selected Xcode so its light, dark and tintable icon stacks,
+glass lighting and translucency are retained. The earlier build-28 icon cache
+does not match this source and must not be used for this candidate:
+
+```sh
+python3 scripts/build-native-app.py \
+  --output artifacts/beta-0.6.4-build35/Blockintosh-Beta.app
+```
+
+Use `--output artifacts/beta-0.6.4-build35/Blockintosh-Beta.app` to retain a versioned
 candidate separately from the default development output.
 
 The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
@@ -22,18 +46,28 @@ Failed staging folders remain under `artifacts/.native-app-*` for diagnosis.
 
 The builder needs Xcode, the prepared launcher authentication environment,
 built Xodus/GDK/WinRT DLLs and the pinned threading delegate. Its default Wine
-and D3DMetal **build inputs** are the checksum-pinned McSoda 11.0-4 runner at
-`artifacts/runtime/engines/mcsoda-11.0-4` and GPTK 4 beta 3 at
+and D3DMetal **build inputs** are the checksum-pinned GameHub Wine 11 runner at
+`artifacts/runtime/containers/wine_installations/10000073` and GPTK 4 beta 3 at
 `artifacts/runtime/downloads/gptk-4.0-3`. Override those inputs with
 `--runtime-source /path/to/runtime` and
 `--python-source /path/to/framework-python` when preparing another machine.
 No component is downloaded by this build script.
 
+Build 33 uses checksum-pinned Homebrew arm64 Sequoia bottles for Python's
+OpenSSL 3.6.2 and XZ 5.8.4 libraries. Download the two archives listed under
+`launcher_native_libraries` in `sources.lock.json` to their named paths in
+`artifacts/` before building. Packaging copies only the named libraries and
+notices, relocates their dependencies, and audits their macOS minimums. No
+OpenSSL or XZ compilation or changes to the machine's Homebrew installation
+are needed. Wine and GPTK retain their original pinned libraries.
+
 Release metadata and offline news can be refreshed without rebuilding code via
 `python3 scripts/build-native-app.py --metadata-only`; this recomputes the backend
 inventory and re-signs/verifies the existing candidate. Use a full build for code
-or runtime changes. Packaging rejects a native dependency whose declared macOS
-minimum exceeds `release.json`.
+or runtime changes. Packaging rejects native launcher/backend dependencies whose
+declared macOS minimum exceeds `minimumMacOS`. The Wine and GPTK runtime trees
+are audited against `minimumGameMacOS`; runtime preparation and gameplay check
+that requirement before starting Wine, including Editor and direct shortcuts.
 
 The completed app contains:
 
@@ -46,7 +80,7 @@ The completed app contains:
   closing the game cleans up the bridge and any open picker.
 - Backend scripts, Xodus CLI, patched GDK/WinRT modules and the verified GDK
   threading delegate.
-- McSoda Wine 11.0-4 x64 and the complete GPTK 4 beta 3 D3DMetal redistributable.
+- GameHub Wine 11 x64 and the complete GPTK 4 beta 3 D3DMetal redistributable.
 - Python.framework, the standard library, authentication/WebSocket packages,
   native library dependencies and a CA certificate store. Copied Mach-O
   dependencies are relocated before signing; bundle symlinks cannot escape.
@@ -106,15 +140,17 @@ existing shortcuts created by older launchers retain their old dependencies.
 This output is a **local beta candidate**, not a public release approval.
 Developer ID signing/notarization, clean supported-Mac installation and actual
 gameplay with the relocated payload still need verification. Rosetta is required
-for the x64 game runtime. **This candidate requires macOS 26.4+**: the copied
-D3DMetal framework links `libdxccontainer.dylib`, whose Mach-O minimum OS is
-26.4. The native UI itself targets macOS 14+, but that does not establish
-compatibility for the included renderer. Packaging/isolated setup were checked
-on macOS 26.5.2. Supporting older macOS versions requires a compatible renderer
-build and gameplay testing; lowering the app’s minimum version alone is not a fix.
+for the x64 game runtime. **The launcher requires macOS 15+, while Minecraft
+runtime preparation and gameplay require macOS 15.4+ with GPTK 3 or 26.4+ with GPTK 4**. The copied D3DMetal
+framework links `libdxccontainer.dylib`, whose Mach-O minimum OS is 26.4; several
+Wine libraries require macOS 15. The launcher checks the game requirement and
+shows a clear error on older systems. The Metal 3 setting uses the same GPTK
+payload and does not lower its operating-system requirement. Testing on an
+actual macOS 15 system remains outstanding. Supporting gameplay on older macOS
+versions requires compatible runtime components and gameplay testing.
 
 Before public distribution, complete component redistribution review for the
-McSoda Wine build, Apple D3DMetal/GPTK and GDK threading delegate; retain
+GameHub Wine build, Apple D3DMetal/GPTK and GDK threading delegate; retain
 the exact corresponding source/build inputs and required license materials
 for shipped Xodus/Wine derivatives. Source revision records and patches alone
 are not a completed release source package. The local bundle’s inventory
@@ -420,7 +456,7 @@ relaunch testing remain pending.
 
 Only the Mac driver is rebuilt; the upstream McSoda core is preserved. The
 local patch and input hashes are pinned in `sources.lock.json`. Exact prepared
-source accompanies the source archive. See [driver rebuild notes](mcsoda-mouse.md).
+source accompanies the source archive. See [current runtime notes](gamehub-wine.md).
 
 ## Build 23: D3DMetal window resizing
 
@@ -449,3 +485,162 @@ The ZIP, matching source archive, checksums and release record are retained
 in that directory. See [onboarding](onboarding.md) for implementation and
 validation details. Live Microsoft authentication and a Rosetta installation
 on a clean Mac remain interactive checks.
+
+
+## Build 25: Wine user-folder data recovery
+
+McSoda uses `crossover` while the former GameHub runtime used `steamuser`.
+Minecraft reads the current Windows AppData folder, while the launcher had
+continued listing saves from both locations. Both folders on the development
+Mac are owned by the same macOS user; this regression was a path mismatch.
+
+Prepare and Play now query the actual runtime AppData path and publish a
+staged union of legacy Minecraft data into that directory before Minecraft
+starts. Release/Preview and account directories remain separate. Conflicting
+world databases stay whole in separate folders. Legacy trees remain untouched;
+the previous destination is retained in `.blockintosh-content-backups` inside
+the prefix. Completion markers make recovery idempotent and let the launcher
+follow the same data tree as Minecraft. Copy failures do not replace live data;
+publication failure rolls the destination back.
+
+Validation: recovery regression tests, existing profile/content/lifecycle/service
+checks, and a native Windows AppData/FindFirstFile probe under McSoda. The probe
+reproduced hidden legacy saves, then found both old and new worlds in Release
+and Preview after recovery, with original bytes unchanged. Actual Minecraft
+world-list confirmation remains a user gameplay check.
+
+Build 25 artifacts are in `artifacts/beta-0.6.3-build25`.
+
+## Build 26: optional GPTK 3.0 stable graphics
+
+Settings offers Install GPTK 3 beneath the included GPTK 4 beta 3. Select Apple's
+stable 3.0 evaluation image or mounted volume to install the complete matched
+redistributable and notices outside the app, then select it per profile.
+Switching generations restarts the selected Wine session; profile data stays in
+place. GPTK 4 remains the default. See [installation and validation](gptk3-fallback.md).
+
+This provides a fallback for reported purple/transparent Fancy and Simple UI.
+The supplied screenshot shows GPTK 4 beta 2; the candidate includes beta 3.
+The exact M2/macOS 27.0.1 gameplay issue has not been reproduced locally.
+Build 26 is a checkpoint for the first reported issue; the second issue is pending.
+
+## Build 27: persistent FPS limits and native Metal VSync
+
+Frame pacing is saved per profile and edition, displayed independently of
+Minecraft's normalized options, and reapplied before each launch after data
+recovery. The Mac driver now applies the requested VSync and FPS ceiling to
+its Metal layer with both GPTK 4 and optional GPTK 3. Both game-side frame limits
+are left Unlimited, avoiding Minecraft's rewrite of custom values to 60.
+Apply the desired choice once after updating. Existing choices cannot be
+recovered after an older build/game has already normalized them to 60.
+
+An isolated Minecraft run reproduced 144 → 60 in the basic option and 144 → 0
+in the advanced option. Native swapchain probes establish presentation above
+60 with VSync off and restoration of display cadence with it on. Profile,
+edition, account-switch, backup/rollback and archive regressions are covered.
+See [frame-pacing implementation and checks](frame-pacing.md). The exact
+M4/macOS 27.0.1 gameplay case remains an affected-device retest. The GPTK 3
+installer fallback from build 26 remains included.
+
+## Build 28: GPTK 4 UI compatibility on macOS 27
+
+The purple/semitransparent Simple/Fancy menu regression is now reproduced on
+M1/macOS 27.0.1 with GPTK 4 beta 3. Selecting GPTK 4's documented Metal 3
+backend restores normal colors and opacity with the same game and profile.
+Build 28 applies this automatically on macOS 27 and later while retaining the
+complete GPTK 4 pair. Players can choose Simple, Fancy or Vibrant Visuals;
+GPTK 3 remains optional. Recreate previously exported direct-launch apps.
+
+This is a validated backend compatibility mitigation, not a patch inside
+Apple's proprietary Metal 4 renderer. The precise failing API/shader remains
+unidentified. See [controlled reproduction and diagnostic entry points](gptk4-macos27-ui.md).
+
+## 0.6.4 build 29: return to GameHub Wine 11
+
+The current runtime is GameHub 10000073; the build 20–28 sections above are
+historical. Runtime binaries remain unchanged and are checksum-pinned in full.
+The retired runtime, its build script and its driver patches are no longer
+packaged. GPTK 4 beta 3, optional GPTK 3, the macOS 27 compatibility switch,
+onboarding, GameInput registration/repair, save recovery and profile settings
+remain in place.
+
+HiDPI retains the 0.6.3 per-profile RetinaMode registry setup, selected-prefix
+restart, UI, archive and launch propagation. GameHub's own client-surface
+integration handles D3DMetal resizing. Native frame pacing now uses the
+launcher-owned helper, without replacing any Wine driver or core binaries.
+
+Minecraft AppData is explicitly bound to the existing profile user folder.
+Recovered profiles follow their latest recovery marker; existing crossover
+profiles retain crossover, older steamuser-only profiles retain steamuser, and
+fresh profiles use crossover. Windows may still report steamuser as its login
+name; both the APPDATA environment and Windows known-folder API use the retained
+Minecraft data location. Legacy data recovery remains non-destructive.
+See [GameHub compatibility](gamehub-wine.md).
+
+## 0.6.4 settings and card refresh
+
+The separate GPTK 3 installation and selection controls have been removed from
+Settings. Display & Performance now includes a per-profile “Use Metal 3 fallback”
+switch with a Golden Gate purple/transparent UI explanation. The default remains
+on for macOS 27+. Explicit on/off choices reach Play, Editor and shortcuts and
+survive profile archives; the selected prefix restarts when the Metal mode changes.
+
+Display controls occupy the wide column. Launcher panels now use a single surface,
+consistent spacing and aligned toggle rows; side cards use compact details and
+quiet action rows. Secondary account, runtime and content help is expandable.
+
+## 0.6.4 build 30: repair saved-pacing startup
+
+Build 29 could abort ARM-native Xodus before game startup when VSync or a frame
+limit was saved: the x64 Metal helper was injected too early. Build 30 relays
+its path without injection through native bootstrap and applies it only to the
+final Wine/Game Mode process. The native file picker also keeps a clean launch
+environment. Existing settings and data are retained. Relocated package checks
+now cover native Xodus/Python with saved pacing and x64 host loading.
+
+## 0.6.4 build 33: pack imports and launcher minimum
+
+Pack manifests now accept line and block comments while preserving strings and
+the original pack files. Import, installed-pack metadata and duplicate UUID
+detection use the same parser. This fixes Bedrock Developer Art failing at line
+59 and applies to nested `.mcaddon` packages and world-template manifests too.
+Malformed manifests still fail before any part of an add-on is installed, with
+the manifest line and column included in the error.
+
+The launcher minimum is now macOS 15.0. The unchanged GameHub Wine 11/GPTK 4
+beta 3 payload has a separate macOS 26.4 requirement, enforced before runtime
+preparation or gameplay. The dependency audit retains the macOS 15 limit for
+Python and all other launcher dependencies, allowing only the gated Wine/GPTK
+trees to use the game minimum. This does not claim macOS 15 gameplay support.
+
+The in-launcher article includes the complete build-32 notes and the build-33
+import fix and operating-system requirements. It contains only 0.6.4 changes.
+Recreate existing shortcuts to include the new backend and runtime checks.
+
+## 0.6.4 build 34: GPTK 3 inside the launcher
+
+Runtime → Advanced compatibility now downloads and prepares an optional GPTK
+3.0 renderer, with a built-in PDF license view, explicit agreement and progress
+in Settings and Activity. The 15.6 MB renderer-only mirror, exact archive hash,
+size and license-notice hashes are pinned in sources.lock.json. Only the
+renderer is installed; GameHub Wine remains unchanged.
+
+The staged copy retains the whole framework, bridge library, paired PE modules
+and native bridge symlinks. Validation checks required links and actual native
+OS requirements before publication. Installation selects GPTK 3 only after
+success; network, archive, notice and validation failures retain the profile's
+previous selection. Retry remains inside Settings.
+
+Backend selection remains per profile, including Play, Editor, preparation and
+new shortcuts. OS preflight now checks that selected renderer instead of always
+requiring GPTK 4's minimum. GPTK 3 requires macOS 15.4 based on its shader compiler;
+GPTK 4 keeps the macOS 26.4 requirement. The launcher itself requires macOS 15.
+See [GPTK 3 installation and compatibility](gptk3-fallback.md).
+
+## Build 35 diagnostics
+
+Build 35 adds default Wine SEH output, persistent complete launch logs, a final
+child graphics snapshot and raw Wine/Xodus exit events. Activity opens the saved
+log folder. The Python wrappers preserve child status, and the pinned Xodus
+handoff patch maps signals to a nonzero shell status. See
+[launch diagnostics](launch-diagnostics.md) for collection and interpretation.

@@ -123,6 +123,9 @@ int main(int argc, char **argv)
         if (FAILED(hr)) return 4;
         resize_pending = TRUE;
     }
+    /* Device creation can take several seconds on a cold renderer. Start the
+     * resize schedule afterward so its initial size is actually presented. */
+    start = GetTickCount();
     unsigned auto_step = 0;
     while (GetTickCount() - start < duration)
     {

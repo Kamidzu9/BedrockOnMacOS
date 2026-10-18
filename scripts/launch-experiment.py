@@ -4,11 +4,17 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import uuid
+import launcher_diagnostics as diagnostics
 from prefix_setup import configure_registry, install_dll, install_gameinput, ensure_gameinput_registration
 from threading_runtime import verify_delegate
 import launcher_graphics
 import launcher_display
-from launcher_requirements import require_rosetta, runtime_os_error
+import launcher_user_paths
+import launcher_engine
+import launcher_content_migration
+import launcher_video
+from launcher_requirements import require_game_macos, require_rosetta, runtime_os_error
 import launcher_game_host
 from launcher_paths import RUNTIME_ROOT, engine_root, default_prefix
 
@@ -22,6 +28,7 @@ def main():
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
     parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
     parser.add_argument("--graphics", type=launcher_graphics.canonical_backend, choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal GPTK 4 beta 3")
+    parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: reproduce the macOS 27 Metal 4 regression; requires GPTK 4 and an explicit test prefix')
     parser.add_argument('--experimental-vkd3d-runtime', type=Path, help='Matched DXGI/D3D12/MoltenVK diagnostic bundle; requires an explicit isolated prefix')
     parser.add_argument('--metal-compatibility-library', type=Path, help='Explicit experimental Metal attachment bridge; requires --experimental-vkd3d-runtime')
     api = parser.add_mutually_exclusive_group()
@@ -40,6 +47,9 @@ def main():
     parser.add_argument("--editor", action="store_true", help="Launch Bedrock Editor using protocol activation")
     parser.add_argument("--game-mode", action="store_true", help="Run Minecraft inside the native macOS Game Mode app host")
     parser.add_argument("--hidpi", choices=("on", "off"), default="on" if os.environ.get("BOM_HIDPI") == "1" else "off", help="Render at Retina pixel resolution")
+    parser.add_argument('--metal3-fallback', choices=('on', 'off'),
+                        default={'1': 'on', '0': 'off'}.get(os.environ.get('BOM_METAL3_FALLBACK')),
+                        help='Use Metal 3 to avoid purple/transparent UI on Golden Gate')
     parser.add_argument("--metal-hud", action="store_true", help="Enable Apple Metal Performance HUD for this launch")
     parser.add_argument("--debugger", action="store_true", help="Launch under the selected engine's WineDbg")
     parser.add_argument("--debugger-commands", type=Path, help="WineDbg command file (implies --debugger)")
@@ -66,9 +76,13 @@ def main():
     engine = engine_root(args.engine)
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else "d3dmetal")
+    if args.gptk4_metal4 and (not args.prefix or graphics != 'd3dmetal'):
+        parser.error('--gptk4-metal4 requires an explicit test prefix and GPTK 4 graphics')
     if graphics != "builtin":
         launcher_graphics.require_supported(graphics)
-    if fex and graphics == "d3dmetal":
+    if graphics in launcher_graphics.BACKENDS:
+        require_game_macos(graphics)
+    if fex and graphics in launcher_graphics.BACKENDS:
         raise SystemExit("The installed D3DMetal Unix library is x86_64; it cannot serve this native ARM64 engine.")
     game = (args.game_dir or ROOT / "artifacts/Minecraft").expanduser().resolve()
     gdk = ROOT / "artifacts/gdk-build/xgameruntime.dll"
@@ -77,7 +91,7 @@ def main():
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
-    # The native Game Mode host bypasses McSoda's shell wrapper.
+    # The native Game Mode host loads Wine directly.
     env['GST_PLUGIN_SYSTEM_PATH_1_0'] = str(wine.parent.parent / 'lib/gstreamer-1.0')
     env['GST_PLUGIN_SCANNER'] = str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner')
     # Never inherit Editor mode from a previous launch or the parent shell.
@@ -91,7 +105,7 @@ def main():
     env.pop('BOM_GAME_HOST_EXEC', None)
     if args.game_mode:
         if args.wine or args.engine != 'gamehub-x64' or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
-            parser.error('--game-mode requires a normal McSoda x64 Minecraft launch')
+            parser.error('--game-mode requires a normal GameHub Wine 11 x64 Minecraft launch')
         env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
     env["WINEPREFIX"] = str((args.prefix or default_prefix(args.engine)).resolve())
@@ -164,7 +178,9 @@ def main():
         components.append(runtime / "downloads/FEX-0826/wine")
         overrides += ["libarm64ecfex=n,b", "libwow64fex=n,b"]
     if graphics != "builtin":
-        plan = launcher_graphics.apply_environment(graphics, env, runtime, d3d11_only=args.disable_d3d12)
+        fallback = None if args.metal3_fallback is None else args.metal3_fallback == 'on'
+        plan = launcher_graphics.apply_environment(graphics, env, runtime, d3d11_only=args.disable_d3d12,
+                                                  metal4=args.gptk4_metal4, metal3_fallback=fallback)
         components.extend(Path(path) for path in plan['components'])
         overrides.extend(plan['overrides'])
         print('Graphics stack:', plan['description'], flush=True)
@@ -216,8 +232,14 @@ def main():
         for name, module in modules.items():
             entries[r"Software\Microsoft\WindowsRuntime\ActivatableClassId" + "\\" + name] = {
                 "DllPath": "C:\\windows\\system32\\" + module + ".dll", "ThreadingModel": "Both"}
+    retained_user = launcher_user_paths.user_directory(env["WINEPREFIX"])
+    launcher_engine.prepare(wine, env["WINEPREFIX"], env)
+    if graphics != "builtin":
+        launcher_graphics.prepare_session(wine, env["WINEPREFIX"], env, graphics)
+    roaming = launcher_user_paths.apply(wine, env["WINEPREFIX"], env, user=retained_user)
     configure_registry(wine, env["WINEPREFIX"], env, entries)
     launcher_display.apply(wine, env["WINEPREFIX"], env, args.hidpi == "on")
+    launcher_content_migration.prepare(wine, env["WINEPREFIX"], env, roaming=roaming)
     # GDK initialization searches the system runtime location, not the game directory.
     system = Path(env["WINEPREFIX"]) / "drive_c/windows/system32"
     if not system.is_dir():
@@ -259,6 +281,9 @@ def main():
     if args.setup_only:
         print("Prefix setup verified; Minecraft was not launched.", flush=True)
         return
+    edition = 'preview' if launcher_game_host.bundle_for_game(game) == launcher_game_host.PREVIEW_BUNDLE else 'release'
+    if not args.gameinput_probe and not args.winrt_probe and graphics in launcher_graphics.BACKENDS:
+        launcher_video.prepare(env['WINEPREFIX'], edition, graphics, env)
     print("Starting licensed Minecraft" + (" with Metal HUD enabled." if args.metal_hud else "."), flush=True)
     if args.gameinput_probe:
         probe = ROOT / "artifacts/gameinput_probe.exe"
@@ -274,9 +299,11 @@ def main():
                        env=env, check=True, timeout=120)
         print(log.read_text(), end="")
         raise SystemExit(0)
-    subprocess.run([str(ROOT / "upstream/xodus/target/release/xodus-cli"), "run",
+    env['BOM_LAUNCH_ATTEMPT'] = uuid.uuid4().hex
+    result = subprocess.run([str(ROOT / "upstream/xodus/target/release/xodus-cli"), "run",
                     str(game), str(ROOT / "scripts/wine-handoff.py")],
-                   env=env, check=True)
+                   env=env)
+    diagnostics.finish_xodus(result, env)
 
 
 if __name__ == "__main__":
@@ -292,4 +319,5 @@ if __name__ == "__main__":
     except subprocess.TimeoutExpired:
         raise SystemExit("Wine command timed out; see the last reported setup or probe stage.")
     except subprocess.CalledProcessError as error:
-        raise SystemExit(f"Child command failed (exit {error.returncode}): {error.cmd[0]}")
+        print(f"Child command failed (raw return code {error.returncode}, exit status {diagnostics.exit_status(error.returncode)}): {error.cmd[0]}", file=sys.stderr)
+        raise SystemExit(diagnostics.exit_status(error.returncode))

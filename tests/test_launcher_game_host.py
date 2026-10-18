@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 import plistlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,7 +35,7 @@ class GameHostTests(unittest.TestCase):
             self.assertEqual(host.executable(self.wine, self.bundle), self.bundle / 'Contents/MacOS/MinecraftGameHost')
             verify.assert_called_once()
         self.runtime.write_bytes(b'updated-runtime')
-        with patch.object(host.subprocess, 'run') as verify, self.assertRaises(RuntimeError):
+        with patch.object(host.subprocess, 'run') as verify, self.assertRaisesRegex(RuntimeError, 'Wine runtime SHA-256 mismatch: expected .* found '):
             host.executable(self.wine, self.bundle)
         verify.assert_not_called()
 
@@ -52,10 +53,42 @@ class GameHostTests(unittest.TestCase):
                              moved / 'Minecraft.app/Contents/MacOS/MinecraftGameHost')
 
     def test_other_engine_or_redirected_library_is_rejected(self):
-        with self.assertRaises(RuntimeError): host.executable(self.root / 'other/bin/wine', self.bundle)
+        with self.assertRaisesRegex(RuntimeError, 'Configured Wine executable .* differs from selected executable'):
+            host.executable(self.root / 'other/bin/wine', self.bundle)
         redirected = self.root / 'other-ntdll.so'; redirected.write_bytes(b'runtime')
         self.config['ntdll'] = str(redirected); self.config_path.write_bytes(plistlib.dumps(self.config))
-        with self.assertRaises(RuntimeError): host.executable(self.wine, self.bundle)
+        with self.assertRaisesRegex(RuntimeError, 'Configured Wine library .* differs from expected library'):
+            host.executable(self.wine, self.bundle)
+
+    def test_signature_failure_preserves_codesign_diagnostic(self):
+        failure = subprocess.CalledProcessError(1, ['codesign'], stderr='a sealed resource is missing or invalid\n')
+        with patch.object(host.subprocess, 'run', side_effect=failure), self.assertRaises(RuntimeError) as raised:
+            host.executable(self.wine, self.bundle)
+        self.assertIn('verifying host code signature', str(raised.exception))
+        self.assertIn('codesign exited 1: a sealed resource is missing or invalid', str(raised.exception))
+
+    def test_packaged_failure_does_not_tell_players_to_build_developer_tools(self):
+        (self.root / 'bundle.json').write_text('{}')
+        self.runtime.write_bytes(b'changed-runtime')
+        with patch.object(host, 'ROOT', self.root), self.assertRaises(RuntimeError) as raised:
+            host.executable(self.wine, self.bundle)
+        self.assertIn('Wine runtime SHA-256 mismatch', str(raised.exception))
+        self.assertIn('Reinstall a fresh copy of Blockintosh', str(raised.exception))
+        self.assertNotIn('build-game-host.py', str(raised.exception))
+        self.assertNotIn('--no-game-mode', str(raised.exception))
+
+    def test_missing_manifest_and_executable_are_distinguished(self):
+        (self.bundle / 'Contents/MacOS/MinecraftGameHost').unlink()
+        with self.assertRaisesRegex(RuntimeError, 'Host executable is missing'):
+            host.executable(self.wine, self.bundle)
+        self.config_path.unlink()
+        with self.assertRaisesRegex(RuntimeError, 'reading WineRuntime.plist'):
+            host.executable(self.wine, self.bundle)
+
+    def test_invalid_plist_root_reports_metadata_failure(self):
+        self.config_path.write_bytes(plistlib.dumps([]))
+        with self.assertRaisesRegex(RuntimeError, 'Host property lists must contain dictionaries'):
+            host.executable(self.wine, self.bundle)
 
     def test_missing_bundle_has_actionable_recovery(self):
         with self.assertRaisesRegex(RuntimeError, 'build-game-host.py'):
