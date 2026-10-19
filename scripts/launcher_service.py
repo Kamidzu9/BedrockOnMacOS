@@ -269,6 +269,7 @@ def main():
     restore.add_argument('--source', type=Path, required=True)
     restore.add_argument('--name')
     commands.add_parser('profile-remove')
+    commands.add_parser('reset-launcher')
     recover = commands.add_parser('profile-recover')
     recover.add_argument('--id', required=True)
     versions = commands.add_parser('catalogue')
@@ -438,6 +439,14 @@ def main():
                 print(json.dumps(lifecycle.restore_profile(args.source, args.name)))
             elif args.command == 'profile-remove':
                 print(json.dumps(lifecycle.remove_profile(args.profile)))
+            elif args.command == 'reset-launcher':
+                summary = lifecycle.reset_launcher()
+                print('Launcher settings reset to defaults. Xbox accounts removed: '
+                      + (', '.join(summary['accounts']) or 'none')
+                      + '. Microsoft Store credentials cleared for '
+                      + str(len(summary['storeScopes'])) + ' account namespaces.', flush=True)
+                print('Worlds, add-ons and world backups kept for: '
+                      + ', '.join(summary['profiles']), flush=True)
             elif args.command == 'profile-recover':
                 print(json.dumps(lifecycle.recover_profile(args.id)))
             elif args.command == 'graphics':

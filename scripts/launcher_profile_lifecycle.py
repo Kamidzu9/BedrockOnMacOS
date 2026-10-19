@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import stat
 import uuid
@@ -23,6 +24,10 @@ import launcher_video as video
 import launcher_presence as presence
 
 EXTENSION = '.bomprofile'
+# Launcher-wide state a reset clears. Profile folders, their Wine prefixes
+# (worlds and add-ons), DATA/backups and removed-profiles are never touched.
+RESET_DATA = ('launcher-settings.json', 'account-selection.json', 'accounts',
+              'game-sessions', 'world-activity', 'logs')
 
 
 def local_folder(path, boundary):
@@ -259,3 +264,39 @@ def recover_profile(identifier):
 def repair_backup(identifier, *, prefix_override=None, engine=None):
     destination = profiles.DATA / 'backups' / identifier / ('before-runtime-repair-' + str(uuid.uuid4()) + EXTENSION)
     return archive_profile(identifier, destination, prefix_override=prefix_override, engine=engine)
+
+
+def reset_launcher():
+    """Clear launcher settings and every saved credential, keeping player data.
+
+    Worlds, add-ons and world backups live in the profile prefixes and in
+    DATA/backups, so this removes neither. Each saved Xbox identity is signed
+    out (Keychain entry, pre-auth cache and prefix refresh tokens), the saved
+    Microsoft Store credentials are deleted per namespace, and per-profile and
+    app-wide preference files are removed so defaults apply on the next launch.
+    """
+    import launcher_xbox as xbox
+    value = accounts.state()
+    records = profiles.profiles()
+    # Collect credential namespaces before sign-out rewrites the selection.
+    scopes = {record['id'] for record in records}
+    scopes.update(account['storeScope'] for account in value['accounts'])
+    scopes.update(value.get('storeProfiles', {}).values())
+    if value.get('storeGlobal'):
+        scopes.add(value['storeGlobal'])
+    signed_out = []
+    for account in list(value['accounts']):
+        xbox.sign_out(account['id'])
+        signed_out.append(account['id'])
+    cleared = sorted(scope for scope in scopes if accounts.store_forget(scope))
+    for record in records:
+        stop_profile(record)  # Scrub any refresh token left in a prefix registry.
+        local_folder(graphics.settings_path(record['id']), profiles.DATA).unlink(missing_ok=True)
+    for name in RESET_DATA:
+        target = local_folder(profiles.DATA / name, profiles.DATA)
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink(missing_ok=True)
+    return {'accounts': signed_out, 'storeScopes': cleared,
+            'profiles': [record['name'] for record in records]}

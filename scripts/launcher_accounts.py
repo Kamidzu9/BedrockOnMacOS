@@ -5,6 +5,7 @@ credentials keep their original Keychain services and cache directories.
 """
 import json
 import os
+import subprocess
 import uuid
 from launcher_profiles import DATA, atomic_json, find_profile, profiles
 from launcher_pictures import cached_gamerpic
@@ -184,18 +185,31 @@ def scope_environment(scope):
     return env
 
 
-def store_status(scope):
-    import subprocess
+def store_request(action, scope, timeout=5):
     from launcher_profiles import ROOT
     helper = os.environ.get('BOM_CREDENTIAL_HELPER', str(ROOT / 'artifacts/BedrockOnMacOS.app/Contents/MacOS/BedrockCredentials'))
+    result = subprocess.run([helper], input=json.dumps({'action': action, 'account': valid_id(scope)}),
+                            text=True, capture_output=True, timeout=timeout)
+    payload = json.loads(result.stdout)
+    if result.returncode or not isinstance(payload, dict): raise ValueError
+    return payload
+
+
+def store_status(scope):
     try:
-        result = subprocess.run([helper], input=json.dumps({'action': 'store-status', 'account': valid_id(scope)}),
-                                text=True, capture_output=True, timeout=5)
-        payload = json.loads(result.stdout)
-        if result.returncode or not isinstance(payload, dict): raise ValueError
+        payload = store_request('store-status', scope)
         return {'saved': payload.get('saved') is True, 'available': payload.get('available') is True}
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return {'saved': False, 'available': False}
+
+
+def store_forget(scope):
+    """Delete this scope's saved Microsoft Store credentials from the Keychain."""
+    try:
+        store_request('store-delete', scope, timeout=20)
+        return True
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
 
 
 def status(profile):

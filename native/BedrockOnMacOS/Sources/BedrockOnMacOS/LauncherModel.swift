@@ -1029,6 +1029,29 @@ final class LauncherModel: ObservableObject {
             await refresh()
         }
     }
+    func resetLauncher() {
+        guard canOperate else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Reset Blockintosh settings?"
+        alert.informativeText = "Launcher preferences, saved Xbox accounts and saved Microsoft Store sign-in are erased, and you will need to sign in again. Your worlds, add-ons and world backups are kept."
+        alert.addButton(withTitle: "Reset launcher")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        // Clear this app's own preferences, then let the backend clear stored
+        // settings and credentials. The development source folder is not a
+        // preference: losing it would leave this launcher without a backend.
+        let sourceFolder = workspace
+        if let domain = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
+        if !LauncherRelease.isPackaged { UserDefaults.standard.set(sourceFolder, forKey: "workspace") }
+        selectedProfileID = "default"
+        engine = "gamehub-x64"
+        metalHUD = true
+        selectedPath = ""
+        run(["reset-launcher"], label: "Resetting launcher settings")
+    }
     func recoverProfile(_ profile: RemovedProfile) {
         selectProfileOperation(["profile-recover", "--id", profile.id], label: "Recovering profile")
     }

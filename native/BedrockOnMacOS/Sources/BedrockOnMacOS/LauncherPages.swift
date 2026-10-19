@@ -117,6 +117,12 @@ struct SettingsPage: View {
                             .disabled(!model.canOperate || model.directLaunch)
                         LauncherAction(title: "Open content folder", symbol: "folder") { if let path = model.contentPath { model.reveal(path) } }
                             .disabled(model.contentPath == nil)
+                        LauncherDivider()
+                        LauncherDetails(title: "Reset launcher") {
+                            LauncherAction(title: "Reset settings & sign-out", symbol: "arrow.counterclockwise", role: .destructive) { model.resetLauncher() }
+                                .disabled(!model.canOperate)
+                            LauncherNote("Restores every launcher preference to its default and erases saved Xbox accounts and Microsoft Store sign-in. Your worlds, add-ons and world backups are kept. Close Minecraft first, then quit and reopen Blockintosh.")
+                        }
                         if LauncherRelease.isPackaged {
                             LauncherNote("Your profiles, worlds and backups are stored in Application Support.")
                         } else {

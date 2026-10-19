@@ -18,9 +18,19 @@ func query(_ account: String) -> [String: Any] {
 let data = FileHandle.standardInput.readDataToEndOfFile()
 guard data.count < 65536, let request = try? JSONDecoder().decode(Request.self, from: data)
 else { fail("Invalid credential request.") }
-if request.action == "store-status" {
+if request.action == "store-status" || request.action == "store-delete" {
     guard request.account == "default" || (UUID(uuidString: request.account)?.uuidString.lowercased() == request.account) else { fail("Invalid Store namespace.") }
     let service = request.account == "default" ? "Xodus Service" : "Xodus Service / BedrockOnMacOS / " + request.account
+    // Reset removes only this namespace's Store credentials; game data lives on disk.
+    if request.action == "store-delete" {
+        for name in ["user-DA", "user-tokens"] {
+            let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: name]
+            let status = SecItemDelete(item as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { fail("Keychain delete failed (\(status)).") }
+        }
+        print("{}")
+        exit(0)
+    }
     let context = LAContext()
     context.interactionNotAllowed = true
     var saved = true

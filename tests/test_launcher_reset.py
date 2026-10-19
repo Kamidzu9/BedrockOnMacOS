@@ -1,0 +1,88 @@
+"""Launcher reset clears settings and credentials without touching player data."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import launcher_accounts as accounts
+import launcher_graphics as graphics
+import launcher_profile_lifecycle as lifecycle
+import launcher_profiles as profiles
+import launcher_service as service
+import launcher_xbox as xbox
+
+
+class ResetTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name) / 'data'
+        for module in (profiles, accounts, service, xbox):
+            scope = patch.object(module, 'DATA', self.data)
+            scope.start(); self.addCleanup(scope.stop)
+        scope = patch.object(lifecycle, 'stop_profile')
+        self.stop = scope.start(); self.addCleanup(scope.stop)
+        scope = patch.object(xbox, 'sign_out')
+        self.sign_out = scope.start(); self.addCleanup(scope.stop)
+        scope = patch.object(accounts, 'store_forget', return_value=True)
+        self.store_forget = scope.start(); self.addCleanup(scope.stop)
+
+        self.profile = profiles.create_profile('Adventure')
+        self.world = (Path(self.profile['prefixes']['gamehub-x64'])
+                      / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users'
+                      / '12345/games/com.mojang/minecraftWorlds/Save')
+        self.world.mkdir(parents=True)
+        (self.world / 'level.dat').write_bytes(b'world metadata')
+        self.backup = self.data / 'backups' / self.profile['id'] / 'Save.mcworld'
+        self.backup.parent.mkdir(parents=True)
+        self.backup.write_bytes(b'world backup')
+
+        graphics.save_backend(self.profile['id'], graphics.DEFAULT)
+        profiles.atomic_json(self.data / 'launcher-settings.json', {'runtimeCompatibilityRetry': True})
+        self.account = '11111111-2222-3333-4444-555555555555'
+        accounts.save({'version': 1, 'accounts': [{'id': self.account, 'storeScope': self.account}],
+                       'selected': self.account, 'profiles': {}, 'removed': []})
+        account_file = self.data / 'accounts' / self.account / 'account.json'
+        account_file.parent.mkdir(parents=True)
+        profiles.atomic_json(account_file, {'linked': True, 'prepared': True, 'gamertag': 'Player'})
+        for name in ('game-sessions', 'world-activity', 'logs/launches'):
+            (self.data / name).mkdir(parents=True)
+            (self.data / name / 'entry.json').write_text('{}')
+
+    def test_reset_keeps_player_data_and_clears_credentials(self):
+        summary = lifecycle.reset_launcher()
+
+        # Player data survives.
+        assert (self.world / 'level.dat').read_bytes() == b'world metadata'
+        assert self.backup.read_bytes() == b'world backup'
+        assert [p['name'] for p in profiles.profiles()] == ['Default', 'Adventure']
+        assert summary['profiles'] == ['Default', 'Adventure']
+
+        # Credentials are cleared, in both the Keychain and the prefixes.
+        self.sign_out.assert_called_once_with(self.account)
+        assert summary['accounts'] == [self.account]
+        assert set(self.store_forget.call_args_list[i][0][0] for i in range(self.store_forget.call_count)) \
+            == {'default', self.profile['id'], self.account}
+        assert self.stop.call_count == 2
+
+        # Settings are back to their defaults.
+        for name in lifecycle.RESET_DATA:
+            assert not (self.data / name).exists(), name
+        assert graphics.read_settings(self.profile['id']) == {}
+        assert not graphics.settings_path('default').exists()
+        assert accounts.state() == {'version': 1, 'accounts': [], 'selected': None,
+                                    'profiles': {}, 'removed': []}
+
+    def test_reset_refuses_symlinked_launcher_state(self):
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / 'launcher-settings.json').unlink()
+        (self.data / 'launcher-settings.json').symlink_to(Path(tempfile.mkdtemp()) / 'elsewhere.json')
+        with self.assertRaises(RuntimeError):
+            lifecycle.reset_launcher()
+
+
+if __name__ == '__main__':
+    unittest.main()
