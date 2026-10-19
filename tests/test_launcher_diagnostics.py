@@ -87,6 +87,6 @@ class DiagnosticsTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             diagnostics.record_exit('wine', -11, self.env)
 
-    def test_beta_play_defaults_enable_seh_with_runtime_diagnostics(self):
+    def test_beta_play_keeps_exception_warnings_without_throw_trace_flood(self):
         command = service.game_command(self.root, self.root, 'gamehub-x64', 'd3dmetal')
-        self.assertIn('--debug-channels=-all,+seh,+bomruntime', command)
+        self.assertIn('--debug-channels=-all,err+seh,warn+seh,+bomruntime', command)

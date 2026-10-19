@@ -12,7 +12,7 @@ def build(output):
     output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-dynamiclib', '-fobjc-arc',
                     '-mmacosx-version-min=14.0', '-Wall', '-Wextra', '-Werror',
-                    '-framework', 'Foundation', '-framework', 'QuartzCore',
+                    '-framework', 'Foundation', '-framework', 'QuartzCore', '-framework', 'AppKit',
                     '-Wl,-headerpad_max_install_names',
                     ROOT / 'native/metal_frame_pacing.m', '-o', output], check=True)
     subprocess.run(['codesign', '--force', '--sign', '-', output], check=True)

@@ -14,7 +14,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--engine", type=Path, default=engine_root("gamehub-x64"))
 args = parser.parse_args()
 engine = args.engine.expanduser().resolve()
-subprocess.run([sys.executable, str(ROOT / "scripts/prepare-sources.py"), "--gdk"], check=True)
+subprocess.run([sys.executable, str(ROOT / "scripts/prepare-sources.py"), "--gdk-only"], check=True)
 source = ROOT / "upstream/WineGDK"
 work = ROOT / "artifacts/gdk-build"
 work.mkdir(parents=True, exist_ok=True)
@@ -74,3 +74,9 @@ run([compiler, "-O2", "-D__WINESRC__", "-I", module,
      "-I", work / "include", "-I", headers, ROOT / "tests/gdk_threading_probe.c",
      "-o", work / "gdk_threading_probe.exe"])
 print(work / "xgameruntime.dll")
+run([compiler, "-O2", "-D__WINESRC__", "-D__WINE_USE_MSVCRT",
+     "-I", generated, "-I", work / "include", "-I", module,
+     "-I", engine / "include", "-I", headers,
+     ROOT / "tests/gdk_http_certificate_probe.c",
+     "-L", generated, "-lntdll", "-lwinhttp", "-lcrypt32", "-lole32",
+     "-o", work / "gdk_http_certificate_probe.exe"])

@@ -285,7 +285,7 @@ def main():
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
             command.add_argument('--debug-channels', default=diagnostics.DEFAULT_DEBUG_CHANNELS,
-                                 choices=('-all', '-all,+seh', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
+                                 choices=(diagnostics.DEFAULT_DEBUG_CHANNELS, '-all', '-all,+seh', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
         if name == 'shortcut':
             command.add_argument('--destination', type=Path, required=True)
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')

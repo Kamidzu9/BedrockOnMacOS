@@ -142,7 +142,8 @@
     "0001-json-failed-output-cleanup.patch": "7f8a00bbcc984fe2271fdee07345af2d1b7e5dce66a256e7331f05dc7441b031",
     "0002-preview-runtime-version-range.patch": "35389f80b16b61eb56988589e1d18e8c3c530d10f28f714da60db48d550c9295",
     "0003-host-refreshed-microsoft-sign-in.patch": "9c198f5359d00b5c2572eedc52c2babb4f99df0f792a156795fed4da9fed4da0",
-    "0004-bedrock-xsapi-initialization.patch": "b3024a0575b4e6cb690a1649c1d227b224d764c908e07089d9dc0ad28a20ba19"
+    "0004-bedrock-xsapi-initialization.patch": "b3024a0575b4e6cb690a1649c1d227b224d764c908e07089d9dc0ad28a20ba19",
+    "0005-missing-server-certificate.patch": "6b2f20c19ac33a1f2c9d4d62e02dcc3a64614fbb65e07827b313afb86d435472"
   },
   "launcher_native_libraries": [
     {

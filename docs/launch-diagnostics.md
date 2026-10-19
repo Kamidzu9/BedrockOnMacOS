@@ -1,3 +1,8 @@
+Current 0.6.5 defaults to `-all,err+seh,warn+seh,+bomruntime`, preserving exception
+warnings/errors without the routine C++ throw trace flood. Full SEH tracing is
+still available explicitly. Final graphics snapshots now include synchronization,
+Windows profile/AppData/temp paths and Metal surface configuration.
+
 # Beta launch diagnostics
 
 Build 35 enables Wine SEH exception output by default (`-all,+seh,+bomruntime`).
@@ -41,3 +46,8 @@ An earlier attempt's Wine exit cannot override the current attempt. Failure
 before Wine starts has an Xodus exit and no Wine exit or child graphics snapshot.
 These diagnostics help identify the tester's failure; they do not establish
 that their crash is fixed.
+
+Metal presentation diagnostics include `BOM_METAL_WINDOW`: native macOS
+fullscreen, full display coverage, window/layer opacity and drawable dimensions.
+These fields are read on the AppKit main thread and logged only when changed.
+They describe configuration, not the compositor’s actual Direct/Composited choice.

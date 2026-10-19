@@ -40,3 +40,23 @@ class EngineTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'update failed'):
                     engine.prepare(root / 'runtime/bin/wine', root / 'prefix', {})
             self.assertFalse((root / 'prefix/.blockintosh-engine.json').exists())
+
+    def test_sync_change_stops_the_selected_server_without_rerunning_wineboot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            core = root / 'runtime/lib/wine/x86_64-unix/ntdll.so'
+            core.parent.mkdir(parents=True); core.write_bytes(b'core')
+            wine, prefix = root / 'runtime/bin/wine', root / 'prefix'
+            with patch.object(engine.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run:
+                engine.prepare(wine, prefix, {'WINEMSYNC': '1'})
+                run.reset_mock()
+                self.assertTrue(engine.prepare(wine, prefix, {'WINEMSYNC': '0'}))
+                self.assertEqual([call.args[0][1:] for call in run.call_args_list], [['-k'], ['-w']])
+                run.reset_mock()
+                self.assertFalse(engine.prepare(wine, prefix, {'WINEMSYNC': '0'}))
+                run.assert_not_called()
+                self.assertTrue(engine.prepare(wine, prefix, {'WINEMSYNC': '1'}))
+                self.assertEqual([call.args[0][1:] for call in run.call_args_list], [['-k'], ['-w']])
+                run.reset_mock()
+                self.assertFalse(engine.prepare(wine, prefix, {'WINEMSYNC': '1'}))
+                run.assert_not_called()

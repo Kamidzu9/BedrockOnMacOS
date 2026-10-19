@@ -19,7 +19,10 @@ def prepare(wine, prefix, env):
     marker = prefix / '.blockintosh-engine.json'
     if marker.is_symlink():
         raise RuntimeError('The profile runtime marker must not be a symbolic link.')
-    if marker.is_file() and json.loads(marker.read_text()).get('coreSHA256') == digest:
+    previous = json.loads(marker.read_text()) if marker.is_file() else {}
+    sync_mode = 'msync' if env.get('WINEMSYNC') == '1' else 'server'
+    core_changed = previous.get('coreSHA256') != digest
+    if not core_changed and previous.get('synchronization') == sync_mode:
         return False
     server = wine.parent / 'wineserver'
 
@@ -33,9 +36,10 @@ def prepare(wine, prefix, env):
     stop()
     # wineboot may reset shell-folder defaults during an engine upgrade. Run
     # it first; launcher_user_paths then restores this profile's actual AppData.
-    with tempfile.TemporaryFile() as log:
-        subprocess.run([str(wine), 'wineboot', '-u'], env=env, stdout=log,
-                       stderr=log, timeout=90, check=True)
-    stop()
-    profiles.atomic_json(marker, {'coreSHA256': digest})
+    if core_changed:
+        with tempfile.TemporaryFile() as log:
+            subprocess.run([str(wine), 'wineboot', '-u'], env=env, stdout=log,
+                           stderr=log, timeout=90, check=True)
+        stop()
+    profiles.atomic_json(marker, {'coreSHA256': digest, 'synchronization': sync_mode})
     return True

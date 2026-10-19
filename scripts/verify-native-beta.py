@@ -51,7 +51,7 @@ def verify(app, game=None):
                    BOM_DATA_DIR=str(scratch / 'player-data'),
                    BOM_CREDENTIAL_HELPER=str(moved / 'Contents/MacOS/BedrockCredentials'),
                    PYTHONHOME=str(python.parent.parent), PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1',
-                   SSL_CERT_FILE=str(backend / 'python/cert.pem'), WINEMSYNC='1')
+                   SSL_CERT_FILE=str(backend / 'python/cert.pem'), WINEMSYNC='0')
         for key in ('PYTHONPATH', 'VIRTUAL_ENV', 'BOM_ROOT', 'WINEDLLPATH', 'DYLD_LIBRARY_PATH'):
             env.pop(key, None)
         inventory = json.loads((backend / 'payload-sha256.json').read_text())
@@ -168,6 +168,14 @@ print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host
                 if (current.st_ino, current.st_mtime_ns) != (previous.st_ino, previous.st_mtime_ns):
                     raise RuntimeError('Repeated setup unexpectedly replaced GameInput.')
                 print('Repeated setup reused the completed prefix and GameInput installation', flush=True)
+                paths_probe = scratch / 'profile-paths-probe.exe'
+                run(['x86_64-w64-mingw32-gcc', ROOT / 'tests/profile_paths_probe.c', '-o', paths_probe, '-lshell32'])
+                paths_log = scratch / 'profile-paths.log'
+                run([wine, paths_probe, r'C:\users\crossover', 'Z:' + str(paths_log).replace('/', '\\')],
+                    env=dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all'), timeout=60)
+                if 'RESULT failures=0' not in paths_log.read_text():
+                    raise RuntimeError('Windows profile paths or write access differ: ' + paths_log.read_text())
+                print('Windows USERPROFILE, Known Folders and temp write access verified after Wine restart', flush=True)
                 # Exercise the relocated renderer and native loader, beyond hash-only checks.
                 compiler = shutil.which('x86_64-w64-mingw32-gcc')
                 if not compiler:
@@ -254,7 +262,13 @@ print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host
                                       '12', 'metal', 'auto'],
                                      env=dict(probe_env, WINEDEBUG='-all,+macdrv',
                                                   DYLD_INSERT_LIBRARIES=str(backend / 'artifacts/libBlockintoshMetal.dylib'),
+                                                  BOM_METAL_OPAQUE='1', BOM_METAL_SURFACE_TRACE='1',
                                                   BOM_METAL_GEOMETRY_TRACE='1'), timeout=90)
+                        if 'BOM_METAL_SURFACE opaque=1 transaction=0' not in result.stdout + result.stderr:
+                            raise RuntimeError('D3DMetal surface did not use opaque asynchronous presentation.')
+                        if not re.search(r'BOM_METAL_WINDOW nativeFullscreen=[01] coversScreen=[01] windowOpaque=1 layerOpaque=1',
+                                         result.stdout + result.stderr):
+                            raise RuntimeError('Native Metal window-state diagnostics did not report an opaque window and layer.')
                         buffers = re.findall(r'BACKBUFFER size=(\d+),(\d+)', resize_log.read_text())
                         frames = re.findall(r'BOM_METAL_VIEW size=(\d+),(\d+)',
                                             result.stdout + result.stderr)

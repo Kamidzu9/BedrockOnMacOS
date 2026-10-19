@@ -134,6 +134,13 @@ def prepare(prefix, edition, backend, env):
     payload = json.loads(env.pop(ENVIRONMENT, '{}'))
     if not isinstance(payload, dict):
         raise RuntimeError('Invalid launch frame-pacing settings.')
+    # Presentation setup is needed even when this profile has no saved cap.
+    if backend in graphics.BACKENDS:
+        if not HELPER.is_file():
+            raise RuntimeError('The native Metal helper is missing. Rebuild the launcher.')
+        env[HELPER_ENVIRONMENT] = str(HELPER)
+        env['BOM_METAL_OPAQUE'] = '1'
+        env['BOM_METAL_SURFACE_TRACE'] = '1'
     if edition not in payload:
         return
     setting = validate(payload[edition])

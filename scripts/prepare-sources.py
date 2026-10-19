@@ -14,8 +14,11 @@ def git(path, *args, check=True):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--gdk", action="store_true", help="Also prepare the WineGDK module source")
+parser.add_argument("--gdk-only", action="store_true", help="Prepare WineGDK and its patch source without touching Xodus")
 args = parser.parse_args()
-for name in (("BedrockOnLinux", "xodus", "WineGDK") if args.gdk else ("BedrockOnLinux", "xodus")):
+names = (("BedrockOnLinux", "WineGDK") if args.gdk_only else
+         (("BedrockOnLinux", "xodus", "WineGDK") if args.gdk else ("BedrockOnLinux", "xodus")))
+for name in names:
     spec = lock[name]
     target = ROOT / "upstream" / name
     if not target.exists():
@@ -33,6 +36,10 @@ for name in (("BedrockOnLinux", "xodus", "WineGDK") if args.gdk else ("BedrockOn
     if name == "WineGDK":
         git(target, "sparse-checkout", "set", "include", "dlls/xgameruntime",
             "dlls/combase", "dlls/ntdll/unix", "dlls/twinapi.appcore", "dlls/wintypes", "dlls/windows.ui.core.textinput", "dlls/gameinput", "dlls/windows.web", "dlls/windows.storage")
+
+if args.gdk_only:
+    print("Pinned WineGDK source and community patch source ready.")
+    raise SystemExit(0)
 
 target = ROOT / "upstream/xodus"
 patches = ROOT / "upstream/BedrockOnLinux/third_party/xodus/patches"

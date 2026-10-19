@@ -1,7 +1,7 @@
 # Blockintosh 0.6.5-beta preparation
 
 `release.json` owns the app version, build number, release channel and separate
-launcher/gameplay macOS requirements. Build 36 is version 0.6.5-beta, with a
+launcher/gameplay macOS requirements. Build 40 is version 0.6.5-beta, with a
 macOS 15.0 launcher minimum. Gameplay requires macOS 15.4+ with optional
 GPTK 3 or macOS 26.4+ with the included GPTK 4. The
 lower-right rail displays `VERSION-CHANNEL`; the B / M mark and duplicate
@@ -27,17 +27,17 @@ it does not substitute a generated PNG icon. The normal path still uses `actool`
 `--sdk macosx26.5` or an absolute installed SDK path can select a compatible SDK
 when the current SDK requires unavailable SwiftUI macro plugins. The builder uses
 SwiftPM's native build system and asks it for the actual binary output directory.
-Build 36 retains the updated Icon Composer source from build 32 in `Resources/blockintosh.icon`.
+Build 40 retains the updated Icon Composer source from build 32 in `Resources/blockintosh.icon`.
 Compile it with the selected Xcode so its light, dark and tintable icon stacks,
 glass lighting and translucency are retained. The earlier build-28 icon cache
 does not match this source and must not be used for this candidate:
 
 ```sh
 python3 scripts/build-native-app.py \
-  --output artifacts/beta-0.6.5-build36/Blockintosh-Beta.app
+  --output artifacts/beta-0.6.5-build40/Blockintosh-Beta.app
 ```
 
-Use `--output artifacts/beta-0.6.5-build36/Blockintosh-Beta.app` to retain a versioned
+Use `--output artifacts/beta-0.6.5-build40/Blockintosh-Beta.app` to retain a versioned
 candidate separately from the default development output.
 
 The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
@@ -647,11 +647,30 @@ handoff patch maps signals to a nonzero shell status. See
 [launch diagnostics](launch-diagnostics.md) for collection and interpretation.
 
 
-## 0.6.5 build 36: community mcSoda
+## 0.6.5: community mcSoda and launch stability
 
-Both launchers now use koels-net/mcsoda v0.1.1-blockintosh, pinned to recipe
-commit `2bbf72092abeaf189443aa89b561451ee626bbd7`. See [mcSoda](mcsoda.md)
-for the patch audit, archive checksum, setup command and validation notes.
-Existing profile storage IDs remain stable. The Game Mode hosts must be rebuilt
-for this Wine core; hosts from 0.6.4 cannot be reused. Historical runtime
-observations above describe their original builds, not validation of this release.
+The release notes combine all 0.6.5 changes into one article.
+
+- Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11. The complete
+  runtime is pinned to recipe commit `2bbf72092abeaf189443aa89b561451ee626bbd7`;
+  native Game Mode hosts match its Wine core.
+- Community raw-input and D3DMetal surface-lifecycle patches retain native
+  GameInput relative mouse input and resize tracking.
+- Windows Profile, AppData, Local AppData, LocalLow and temp paths use the
+  retained player-data directory. Owner access is checked and repaired for
+  locally owned data; linked add-on targets remain untouched.
+- Default SEH output retains warnings/errors without routine exception tracing.
+- A missing server certificate returns a failed TLS/network HRESULT instead of
+  crashing in GDK networking, including when WinHTTP fails without an error code.
+- Metal surfaces are opaque and use asynchronous presentation, including
+  profiles without saved pacing. Native fullscreen permits Direct presentation;
+  macOS determines the actual presentation mode.
+- Existing profiles, accounts, worlds, HiDPI, GPTK 4, optional GPTK 3, Metal 3
+  fallback, frame pacing and persistent launch logs remain available.
+
+The launcher supports macOS 15.0+, GPTK 3 gameplay supports 15.4+, and GPTK 4
+requires 26.4+. Older supported operating systems still require validation on
+those systems. See [mcSoda](mcsoda.md) for the patch audit and probe evidence.
+
+The user confirmed the freeze and crash fixes. Direct presentation verification
+is tracked separately from gameplay stability.

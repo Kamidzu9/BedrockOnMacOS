@@ -80,3 +80,12 @@ Community mcSoda uses a plain CAMetalLayer with WineMetalView as its delegate.
 The helper recognizes that view as well as the former WineMetalLayer, while
 leaving unrelated Metal layers alone. Disposable GPTK 4 D3D11 presentation
 checks measured 30.535 FPS for a 30 FPS ceiling and 118.860 FPS for 120 FPS.
+
+
+## Opaque Metal presentation
+
+The helper now also loads for profiles without a saved cap, configuring only
+Wine's Metal layer. It declares the layer opaque and disables transaction-bound
+presentation, while unset VSync/FPS preferences retain upstream timing. Surface
+properties are recorded once per change. macOS selects Direct presentation when
+fullscreen and display conditions allow it; windowed mode can remain Composited.

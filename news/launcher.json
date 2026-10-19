@@ -1,18 +1,34 @@
 {
-  "id": "blockintosh-0.6.5-beta-build36",
-  "title": "Blockintosh 0.6.5 Beta - Build 36",
-  "summary": "0.6.5-beta Build 36: community mcSoda runtime with high-polling-rate mouse fixes and retained profile data.",
-  "publishedAt": "2026-10-19T08:40:50.901464Z",
+  "id": "blockintosh-0.6.5-beta-build40",
+  "title": "Blockintosh 0.6.5 Beta",
+  "summary": "0.6.5-beta: Community mcSoda, launch stability, consistent Wine user directories and improved Metal presentation.",
+  "publishedAt": "2026-10-19T14:01:48.280136Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "Build 36: Community mcSoda runtime"
+      "text": "What’s new in 0.6.5"
     },
     {
       "kind": "bullet",
       "text": "Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11 in both launchers. The complete runtime is checksum-pinned and the Game Mode hosts are rebuilt for its Wine core."
+    },
+    {
+      "kind": "bullet",
+      "text": "A missing server certificate now returns a TLS/network error instead of crashing during Xbox networking initialization. This also handles a failed certificate query that provides no Windows error code."
+    },
+    {
+      "kind": "bullet",
+      "text": "Wine profile, AppData, Local AppData and Temp paths now agree with the retained player-data directory. Local data access is checked before launch; missing owner permissions are repaired without changing linked add-ons."
+    },
+    {
+      "kind": "bullet",
+      "text": "Routine C++ exception tracing is no longer enabled by default. Exception warnings and errors, persistent logs and launch settings remain available."
+    },
+    {
+      "kind": "bullet",
+      "text": "The native Metal helper declares game surfaces opaque and disables transaction-bound presentation, including profiles without saved frame pacing. Fullscreen Direct mode is selected by macOS; it is not guaranteed by this setting."
     },
     {
       "kind": "bullet",

@@ -17,12 +17,7 @@ class NewsTests(unittest.TestCase):
         release = json.loads((Path(__file__).resolve().parents[1] / 'release.json').read_text())
         self.assertIn(release['version'], article['title'])
         headings = [block['text'] for block in blocks if block['kind'] == 'heading']
-        self.assertTrue(headings)
-        for heading in headings:
-            self.assertTrue(heading.startswith('Build '))
-            build = int(heading.removeprefix('Build ').split(':', 1)[0])
-            self.assertGreaterEqual(build, 36)  # First 0.6.5 build.
-            self.assertLessEqual(build, int(release['build']))
+        self.assertEqual(headings, ['What’s new in ' + release['version']])
         self.assertTrue(any('Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11' in block['text'] for block in blocks))
         self.assertFalse(any('Earlier release notes below' in block['text'] for block in blocks))
 

@@ -104,9 +104,10 @@ installed package distributions retain their license files. No dependency
 binaries are committed.
 
 The standalone windows.web JSON runtime is built from the pinned LGPL
-WineGDK source. patches/gdk/0001-json-failed-output-cleanup.patch is a local
-LGPL-2.1-or-later WineGDK derivative. Corresponding source is the pinned
-xgameruntime module with the listed BedrockOnLinux follow-ups and this patch;
+WineGDK source. The local patches in patches/gdk/, including the missing
+server-certificate guard, are LGPL-2.1-or-later WineGDK derivatives. Their
+checksums are recorded in sources.lock.json. Corresponding source is the pinned
+xgameruntime module with the listed BedrockOnLinux follow-ups and these patches;
 original notices are retained. No GameHub engine installation is modified.
 
 

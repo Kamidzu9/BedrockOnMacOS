@@ -58,7 +58,7 @@ def main():
     parser.add_argument("--trace-timeout", type=int, choices=range(1, 601), metavar='1..600', help="Stop the diagnostic game after this many seconds (requires --startup-trace)")
     parser.add_argument("--inspect-rva", action="append", default=[], help="Disassemble START:STOP RVAs from the RAM copy, up to 16 KiB per range")
     parser.add_argument("--trace-rva", action="append", type=lambda value: int(value, 0), default=[], help="One-shot function breakpoint RVA in the licensed main image")
-    parser.add_argument("--debug-channels", default="+loaddll,+seh,+process")
+    parser.add_argument("--debug-channels", default=diagnostics.DEFAULT_DEBUG_CHANNELS)
     args = parser.parse_args()
     require_rosetta()
     if args.metal_compatibility_library and (not args.experimental_vkd3d_runtime or not args.metal_compatibility_library.resolve().is_file()):
@@ -92,9 +92,7 @@ def main():
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
     if args.engine == 'gamehub-x64' and args.wine is None:
-        # Match the community runner's msync default while bypassing its
-        # graphics wrapper (our complete GPTK selection is applied below).
-        env['WINEMSYNC'] = '1'
+        env['WINEMSYNC'] = '0'
     # The native Game Mode host loads Wine directly.
     env['GST_PLUGIN_SYSTEM_PATH_1_0'] = str(wine.parent.parent / 'lib/gstreamer-1.0')
     env['GST_PLUGIN_SCANNER'] = str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner')

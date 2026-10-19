@@ -1,7 +1,11 @@
 """Keep Minecraft's AppData location stable across Wine runner changes."""
 import json
+import os
 from pathlib import Path
+import re
+import stat
 import subprocess
+import tempfile
 
 from launcher_content_migration import MARKER, local_path
 from prefix_setup import configure_registry
@@ -20,6 +24,27 @@ def user_directory(prefix):
             markers.append(marker)
     if markers:
         return max(markers, key=lambda p: p.stat().st_mtime_ns).parents[3]
+    # Honor the persisted AppData binding, including runners that used the
+    # macOS login name. Do not let an empty, newly created user win selection.
+    registry = prefix / 'user.reg'
+    if registry.is_file():
+        match = re.search(r'^"AppData"="C:\\\\users\\\\([^"\\]+)\\\\AppData\\\\Roaming"$',
+                          registry.read_text(errors='replace'), re.M | re.I)
+        if match:
+            candidate = local_path(users / match[1], prefix)
+            if candidate.is_dir():
+                return candidate
+    populated = []
+    for candidate in users.glob('*'):
+        if candidate.name.lower() in ('public', 'default', 'default user') or not candidate.is_dir():
+            continue
+        for edition in ('Minecraft Bedrock', 'Minecraft Bedrock Preview'):
+            data = candidate / 'AppData/Roaming' / edition
+            if data.is_dir():
+                local_path(data, prefix)
+                populated.append((data.stat().st_mtime_ns, candidate))
+    if populated:
+        return max(populated, key=lambda item: item[0])[1]
     for name in ('crossover', 'steamuser'):
         candidate = users / name
         if candidate.exists() or candidate.is_symlink():
@@ -27,22 +52,92 @@ def user_directory(prefix):
     return local_path(users / 'crossover', prefix)
 
 
+def ensure_access(path, prefix, *, recursive=False):
+    """Restore owner access only to local player data owned by this user."""
+    pending = [local_path(path, prefix)]
+    repaired = 0
+    while pending:
+        current = pending.pop()
+        metadata = current.lstat()
+        if stat.S_ISLNK(metadata.st_mode):
+            continue  # A linked add-on does not authorize editing its target.
+        directory = stat.S_ISDIR(metadata.st_mode)
+        if not directory and not stat.S_ISREG(metadata.st_mode):
+            raise RuntimeError('Unexpected player data file: ' + str(current))
+        required = stat.S_IRUSR | stat.S_IWUSR | (stat.S_IXUSR if directory else 0)
+        if metadata.st_uid == os.getuid() and metadata.st_mode & required != required:
+            current.chmod(stat.S_IMODE(metadata.st_mode) | required)
+            repaired += 1
+        access = os.R_OK | os.W_OK | (os.X_OK if directory else 0)
+        if not os.access(current, access):
+            raise RuntimeError('Blockintosh cannot read/write this profile’s data: ' + str(current))
+        if directory and recursive:
+            pending.extend(current.iterdir())
+    return repaired
+
+
+def profile_sid(wine, env):
+    # The ProfileList binding overrides USERPROFILE during Wine startup. Ask
+    # the selected runner for its token SID; never change other users' entries.
+    with tempfile.TemporaryFile(mode='w+t') as output, tempfile.TemporaryFile(mode='w+t') as errors:
+        subprocess.run([str(wine), 'whoami.exe', '/user', '/fo', 'csv', '/nh'],
+                       env=env, stdout=output, stderr=errors, timeout=30, check=True)
+        output.seek(0)
+        matches = set(re.findall(r'S-1-5-21-\d+-\d+-\d+-\d+', output.read(), re.I))
+    if len(matches) != 1:
+        raise RuntimeError('Could not identify the selected Wine profile’s user SID.')
+    return matches.pop()
+
+
 def apply(wine, prefix, env, *, user=None):
     prefix = Path(prefix).resolve()
     user = user_directory(prefix) if user is None else local_path(user, prefix)
     if user.parent != prefix / 'drive_c/users':
         raise RuntimeError('The selected user must be inside this profile’s users directory.')
-    windows = 'C:\\users\\' + user.name + '\\AppData\\'
+    windows_user = 'C:\\users\\' + user.name
+    windows = windows_user + '\\AppData\\'
+    # Both environment-based and Known Folder callers must use this profile.
+    environment = {'USERPROFILE': windows_user, 'HOMEDRIVE': 'C:',
+                   'HOMEPATH': '\\users\\' + user.name,
+                   'APPDATA': windows + 'Roaming', 'LOCALAPPDATA': windows + 'Local',
+                   'TEMP': windows + 'Local\\Temp', 'TMP': windows + 'Local\\Temp'}
+    # Prepare/validate disk access before changing registry or launch values.
+    local_path(user, prefix).mkdir(parents=True, exist_ok=True, mode=0o700)
+    repaired = ensure_access(user, prefix)
+    appdata = local_path(user / 'AppData', prefix)
+    appdata.mkdir(exist_ok=True, mode=0o700)
+    repaired += ensure_access(appdata, prefix)
+    for relative in ('Roaming', 'Local', 'Local/Temp', 'LocalLow'):
+        folder = local_path(appdata / relative, prefix)
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        repaired += ensure_access(folder, prefix)
+        with tempfile.TemporaryFile(dir=folder):
+            pass  # Also catches ACL/volume restrictions that mode bits miss.
+    for candidate in (prefix / 'drive_c/users').glob('*'):
+        if not candidate.is_dir() or candidate.name.lower() in ('public', 'default', 'default user'):
+            continue
+        for edition in ('Minecraft Bedrock', 'Minecraft Bedrock Preview'):
+            data = candidate / 'AppData/Roaming' / edition
+            if data.exists():
+                repaired += ensure_access(data, prefix, recursive=True)
     entries = {'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\' + folder:
-               {'AppData': windows + 'Roaming', 'Local AppData': windows + 'Local'}
+               {'AppData': windows + 'Roaming', 'Local AppData': windows + 'Local',
+                '{5E6C858F-0E22-4760-9AFE-EA3317B67173}': windows_user,
+                '{A520A1A4-1780-4FF6-BD18-167343C5AF16}': windows + 'LocalLow'}
                for folder in ('Shell Folders', 'User Shell Folders')}
+    entries['Volatile Environment'] = environment
+    sid = profile_sid(wine, env)
+    machine_entries = {'Software\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\' + sid:
+                       {'ProfileImagePath': windows_user}}
+    machine_changed = configure_registry(wine, prefix, env, machine_entries)
     changed = configure_registry(wine, prefix, env, entries, hive='HKEY_CURRENT_USER')
-    for folder in ('Roaming', 'Local'):
-        local_path(user / 'AppData' / folder, prefix).mkdir(parents=True, exist_ok=True)
-    if changed:
+    if changed or machine_changed:
         for flag in ('-k', '-w'):
             result = subprocess.run([str(Path(wine).parent / 'wineserver'), flag],
                                     env=env, capture_output=True, timeout=25)
             if result.returncode and not (flag == '-k' and result.returncode == 1):
                 raise RuntimeError('The selected Wine session could not restart for its user paths.')
+    env.update(environment)
+    print('Wine user paths: ' + windows_user + '; AppData, Local AppData and Temp access verified.' +
+          (f' Restored owner access on {repaired} data entries.' if repaired else ''), flush=True)
     return user / 'AppData/Roaming'

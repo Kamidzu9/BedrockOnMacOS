@@ -1,0 +1,21 @@
+--- a/dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c
++++ b/dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c
+@@ -175,9 +175,17 @@
+ 
+     if ( !WinHttpQueryOption( inetRequest, WINHTTP_OPTION_SERVER_CERT_CONTEXT, context, &certContextSize ) )
+     {
+-        status = HRESULT_FROM_WIN32( GetLastError() );
++        DWORD error = GetLastError();
++        status = HRESULT_FROM_WIN32( error ? error : ERROR_WINHTTP_SECURE_FAILURE );
+         goto _CLEANUP;
+     }
++    /* A response/connection failure can leave no certificate available. Never
++     * report success and dereference it while building the certificate chain. */
++    if ( !*context )
++    {
++        WARN( "WinHTTP returned no server certificate\n" );
++        status = HRESULT_FROM_WIN32( ERROR_WINHTTP_SECURE_FAILURE );
++    }
+ 
+ _CLEANUP:
+     return status;
