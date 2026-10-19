@@ -937,6 +937,19 @@ final class LauncherModel: ObservableObject {
         guard canOperate, supportedRuntime else { return }
         run(["install-gptk3", "--agree-to-license"], label: "Installing GPTK 3 compatibility renderer")
     }
+    /// Install GPTK 3 from an image the player downloaded themselves, for when
+    /// the automatic download cannot reach the mirror.
+    func installGPTK3FromImage() {
+        guard canOperate, supportedRuntime else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [UTType.diskImage]
+        panel.allowsOtherFileTypes = false
+        panel.message = "Choose Evaluation environment for Windows games 3.0.dmg, or its mounted volume."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        run(["install-gptk3", "--source", url.path], label: "Installing GPTK 3 from the selected image")
+    }
     func setMetal3Fallback(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
         run(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")

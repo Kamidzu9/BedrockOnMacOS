@@ -1,10 +1,12 @@
 import SwiftUI
 import PDFKit
+import UniformTypeIdentifiers
 
 struct GPTKCompatibilityView: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var showingLicense = false
     @State private var agreed = false
+    @State private var choosingImage = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -19,6 +21,14 @@ struct GPTKCompatibilityView: View {
                     agreed = false
                     showingLicense = true
                 }.disabled(!model.canOperate || !model.supportedRuntime)
+                LauncherDetails(title: "Install from a downloaded image") {
+                    LauncherNote("Use this when the automatic download cannot reach the mirror. Download Apple's Evaluation environment for Windows games 3.0 image yourself, then select the .dmg or its mounted volume. The same license applies.")
+                    LauncherAction(title: "Choose GPTK 3 image…", symbol: "folder.badge.plus") {
+                        agreed = false
+                        choosingImage = true
+                        showingLicense = true
+                    }.disabled(!model.canOperate || !model.supportedRuntime)
+                }
             }
             if let progress = model.gptk3Download {
                 ProgressView(value: progress.fraction).tint(LauncherTheme.mint)
@@ -34,11 +44,12 @@ struct GPTKCompatibilityView: View {
                 GPTKLicensePDF(url: licenseURL).frame(maxWidth: .infinity, maxHeight: .infinity)
                 Toggle("I have read and agree to Apple’s GPTK license", isOn: $agreed).toggleStyle(.checkbox)
                 HStack {
-                    Button("Cancel") { showingLicense = false }.keyboardShortcut(.cancelAction)
+                    Button("Cancel") { showingLicense = false; choosingImage = false }.keyboardShortcut(.cancelAction)
                     Spacer()
-                    Button("Agree & install GPTK 3") {
+                    Button(choosingImage ? "Agree & choose image" : "Agree & install GPTK 3") {
                         showingLicense = false
-                        model.installGPTK3()
+                        if choosingImage { model.installGPTK3FromImage() } else { model.installGPTK3() }
+                        choosingImage = false
                     }.buttonStyle(MintButtonStyle())
                         .disabled(!agreed || !model.canOperate || !FileManager.default.fileExists(atPath: licenseURL.path))
                 }
