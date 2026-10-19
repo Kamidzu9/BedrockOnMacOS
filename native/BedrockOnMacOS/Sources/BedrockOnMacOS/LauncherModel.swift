@@ -1034,7 +1034,7 @@ final class LauncherModel: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "Reset Blockintosh settings?"
-        alert.informativeText = "Launcher preferences, saved Xbox accounts and saved Microsoft Store sign-in are erased, and you will need to sign in again. Your worlds, add-ons and world backups are kept."
+        alert.informativeText = "Launcher preferences, saved Xbox accounts, saved Microsoft Store sign-in and the prepared Wine runtime are erased, and setup starts again from the beginning. Your worlds, add-ons and world backups are kept."
         alert.addButton(withTitle: "Reset launcher")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -1050,7 +1050,11 @@ final class LauncherModel: ObservableObject {
         engine = "gamehub-x64"
         metalHUD = true
         selectedPath = ""
+        notificationInbox.selectAccount(nil, workspace: sourceFolder)
+        discordPresence.reset()
         run(["reset-launcher"], label: "Resetting launcher settings")
+        // First-run setup is where a reset launcher belongs.
+        onboardingPresented = true
     }
     func recoverProfile(_ profile: RemovedProfile) {
         selectProfileOperation(["profile-recover", "--id", profile.id], label: "Recovering profile")

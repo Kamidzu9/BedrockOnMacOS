@@ -121,7 +121,7 @@ struct SettingsPage: View {
                         LauncherDetails(title: "Reset launcher") {
                             LauncherAction(title: "Reset settings & sign-out", symbol: "arrow.counterclockwise", role: .destructive) { model.resetLauncher() }
                                 .disabled(!model.canOperate)
-                            LauncherNote("Restores every launcher preference to its default and erases saved Xbox accounts and Microsoft Store sign-in. Your worlds, add-ons and world backups are kept. Close Minecraft first, then quit and reopen Blockintosh.")
+                            LauncherNote("Restores every launcher preference to its default, erases saved Xbox accounts and Microsoft Store sign-in, and clears the prepared Wine runtime so first-run setup starts again. Your worlds, add-ons and world backups are kept. Close Minecraft first.")
                         }
                         if LauncherRelease.isPackaged {
                             LauncherNote("Your profiles, worlds and backups are stored in Application Support.")

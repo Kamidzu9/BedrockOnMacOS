@@ -24,10 +24,14 @@ import launcher_video as video
 import launcher_presence as presence
 
 EXTENSION = '.bomprofile'
-# Launcher-wide state a reset clears. Profile folders, their Wine prefixes
-# (worlds and add-ons), DATA/backups and removed-profiles are never touched.
-RESET_DATA = ('launcher-settings.json', 'account-selection.json', 'accounts',
-              'game-sessions', 'world-activity', 'logs')
+# A reset clears everything in the launcher's Application Support directory
+# except the player's own content: the Minecraft data roots inside each Wine
+# prefix (worlds, add-ons, skins), the world and profile archives in backups,
+# and the downloaded runtimes a reinstall would otherwise have to fetch again.
+# Profile identities are kept so the preserved worlds stay reachable.
+RESET_KEEP = ('profiles', 'default', 'removed-profiles', 'backups', 'runtimes',
+              'operation.lock', '.runtime-compatibility.lock')
+PROFILE_KEEP = ('profile.json', 'prefixes')
 
 
 def local_folder(path, boundary):
@@ -266,14 +270,63 @@ def repair_backup(identifier, *, prefix_override=None, engine=None):
     return archive_profile(identifier, destination, prefix_override=prefix_override, engine=engine)
 
 
-def reset_launcher():
-    """Clear launcher settings and every saved credential, keeping player data.
+def remove_local(path):
+    path = local_folder(path, profiles.DATA)  # Refuses links and paths outside DATA.
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
 
-    Worlds, add-ons and world backups live in the profile prefixes and in
-    DATA/backups, so this removes neither. Each saved Xbox identity is signed
-    out (Keychain entry, pre-auth cache and prefix refresh tokens), the saved
-    Microsoft Store credentials are deleted per namespace, and per-profile and
-    app-wide preference files are removed so defaults apply on the next launch.
+
+def scrub_prefix(prefix):
+    """Delete a Wine prefix's runtime state, keeping its Minecraft content.
+
+    The worlds, add-ons and skins are moved aside, the prefix is deleted, and
+    the content is restored at its original location so the next launch
+    rebuilds the runtime around it. If restoring fails, the content stays in
+    the reported staging directory instead of being deleted.
+    """
+    prefix = Path(prefix)
+    if not prefix.absolute().is_relative_to(profiles.DATA):
+        return False  # Development prefixes live in the source workspace.
+    prefix = local_folder(prefix, profiles.DATA)
+    if prefix.is_symlink() or not prefix.is_dir():
+        return False
+    resolved = prefix.resolve()
+    staging = prefix.parent / ('.reset-' + uuid.uuid4().hex)
+    staging.mkdir(mode=0o700)
+    held = []
+    try:
+        for index, root in enumerate(content.content_roots(prefix)):
+            if not root.is_relative_to(resolved):
+                continue
+            destination = staging / str(index)
+            root.rename(destination)
+            held.append((destination, root.relative_to(resolved)))
+        shutil.rmtree(prefix)
+        prefix.mkdir(parents=True, mode=0o700)
+        for source, relative in held:
+            destination = prefix / relative
+            destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            source.rename(destination)
+    except BaseException as error:
+        if any(staging.iterdir()):
+            raise RuntimeError('The reset stopped partway. Your Minecraft worlds and '
+                               'add-ons were kept in ' + str(staging) + '.') from error
+        raise
+    staging.rmdir()
+    return True
+
+
+def reset_launcher():
+    """Reset the launcher to a first-run state, keeping the player's content.
+
+    Every saved Xbox identity is signed out (Keychain entry, pre-auth cache and
+    the refresh tokens left in each prefix), the saved Microsoft Store
+    credentials are deleted per namespace, each Wine prefix is reduced to its
+    Minecraft worlds, add-ons and skins, and everything else in the launcher's
+    Application Support directory is deleted except the profile identities, the
+    archives in backups and the downloaded runtimes.
     """
     import launcher_xbox as xbox
     value = accounts.state()
@@ -289,14 +342,20 @@ def reset_launcher():
         xbox.sign_out(account['id'])
         signed_out.append(account['id'])
     cleared = sorted(scope for scope in scopes if accounts.store_forget(scope))
+    prefixes = 0
     for record in records:
-        stop_profile(record)  # Scrub any refresh token left in a prefix registry.
-        local_folder(graphics.settings_path(record['id']), profiles.DATA).unlink(missing_ok=True)
-    for name in RESET_DATA:
-        target = local_folder(profiles.DATA / name, profiles.DATA)
-        if target.is_dir():
-            shutil.rmtree(target)
-        else:
-            target.unlink(missing_ok=True)
-    return {'accounts': signed_out, 'storeScopes': cleared,
+        stop_profile(record)  # Stop Wine and scrub prefix refresh tokens first.
+        for path in record['prefixes'].values():
+            prefixes += scrub_prefix(path)
+        folder = profiles.DATA / ('profiles/' + record['id'] if record['managed'] else 'default')
+        for entry in sorted(folder.glob('*')) if folder.is_dir() else ():
+            if entry.name not in PROFILE_KEEP:
+                remove_local(entry)
+    # Recoverable profiles keep their content on the same terms.
+    for prefix in sorted((profiles.DATA / 'removed-profiles').glob('*/prefixes/*')):
+        prefixes += scrub_prefix(prefix)
+    for entry in sorted(profiles.DATA.iterdir()):
+        if entry.name not in RESET_KEEP:
+            remove_local(entry)
+    return {'accounts': signed_out, 'storeScopes': cleared, 'prefixes': prefixes,
             'profiles': [record['name'] for record in records]}

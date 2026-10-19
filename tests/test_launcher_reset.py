@@ -51,6 +51,12 @@ class ResetTests(unittest.TestCase):
         for name in ('game-sessions', 'world-activity', 'logs/launches'):
             (self.data / name).mkdir(parents=True)
             (self.data / name / 'entry.json').write_text('{}')
+        # Wine runtime state the reset is expected to delete.
+        self.registry = Path(self.profile['prefixes']['gamehub-x64']) / 'system.reg'
+        self.registry.write_text('WINE REGISTRY Version 2\n')
+        self.pack = self.world.parents[1] / 'behavior_packs/Addon/manifest.json'
+        self.pack.parent.mkdir(parents=True)
+        self.pack.write_text('{}')
 
     def test_reset_keeps_player_data_and_clears_credentials(self):
         summary = lifecycle.reset_launcher()
@@ -68,9 +74,14 @@ class ResetTests(unittest.TestCase):
             == {'default', self.profile['id'], self.account}
         assert self.stop.call_count == 2
 
-        # Settings are back to their defaults.
-        for name in lifecycle.RESET_DATA:
+        # Settings and runtime state are gone; player content is not.
+        for name in ('launcher-settings.json', 'account-selection.json', 'accounts',
+                     'game-sessions', 'world-activity', 'logs'):
             assert not (self.data / name).exists(), name
+        assert not self.registry.exists()
+        assert self.pack.read_text() == '{}'
+        assert summary['prefixes'] == 1
+        assert not list(Path(self.profile['prefixes']['gamehub-x64']).parent.glob('.reset-*'))
         assert graphics.read_settings(self.profile['id']) == {}
         assert not graphics.settings_path('default').exists()
         assert accounts.state() == {'version': 1, 'accounts': [], 'selected': None,

@@ -25,6 +25,13 @@ final class DiscordPresence: ObservableObject {
     private var retryAfter = Date.distantPast
     private let writer = DispatchQueue(label: "dev.blockintosh.discord-input", qos: .utility)
 
+    /// Restore the shipped defaults after a launcher reset.
+    func reset() {
+        enabled = true
+        showLauncher = true
+        shareActivity = true
+    }
+
     private func changed(_ key: String, _ value: Any) {
         UserDefaults.standard.set(value, forKey: key)
         retryAfter = .distantPast

@@ -445,7 +445,8 @@ def main():
                       + (', '.join(summary['accounts']) or 'none')
                       + '. Microsoft Store credentials cleared for '
                       + str(len(summary['storeScopes'])) + ' account namespaces.', flush=True)
-                print('Worlds, add-ons and world backups kept for: '
+                print('Runtime state cleared from ' + str(summary['prefixes'])
+                      + ' Wine prefixes. Worlds, add-ons and archived backups kept for: '
                       + ', '.join(summary['profiles']), flush=True)
             elif args.command == 'profile-recover':
                 print(json.dumps(lifecycle.recover_profile(args.id)))
