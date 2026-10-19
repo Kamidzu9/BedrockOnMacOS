@@ -3,9 +3,10 @@ import os
 from pathlib import Path
 import subprocess
 import launcher_game_host
+from launcher_paths import engine_root
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = ROOT / 'artifacts/runtime/containers/wine_installations/10000073'
+ENGINE = engine_root('gamehub-x64')
 host = launcher_game_host.executable(ENGINE / 'bin/wine')
 work = ROOT / 'artifacts/gdk-build'
 subprocess.run(['x86_64-w64-mingw32-gcc', str(ROOT / 'tests/gdk_load_probe.c'),

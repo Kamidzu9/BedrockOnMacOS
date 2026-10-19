@@ -13,6 +13,7 @@ import importlib.util
 import plistlib
 import re
 import zipfile
+from launcher_paths import ENGINE_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('packaging', ROOT / 'scripts/package-native-backend.py')
@@ -43,13 +44,14 @@ def verify(app, game=None):
         backend = moved / 'Contents/Resources/backend'
         minimum = plistlib.loads((moved / 'Contents/Info.plist').read_bytes())['LSMinimumSystemVersion']
         release = json.loads((backend / 'release.json').read_text())
+        assert json.loads((backend / 'bundle.json').read_text())['engine'] == ENGINE_VERSION
         assert minimum == release['minimumMacOS']
         python = backend / 'python/Python.framework/Versions/Current/bin/python3'
         env = dict(os.environ, PATH=str(python.parent) + ':/usr/bin:/bin:/usr/sbin:/sbin',
                    BOM_DATA_DIR=str(scratch / 'player-data'),
                    BOM_CREDENTIAL_HELPER=str(moved / 'Contents/MacOS/BedrockCredentials'),
                    PYTHONHOME=str(python.parent.parent), PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1',
-                   SSL_CERT_FILE=str(backend / 'python/cert.pem'))
+                   SSL_CERT_FILE=str(backend / 'python/cert.pem'), WINEMSYNC='1')
         for key in ('PYTHONPATH', 'VIRTUAL_ENV', 'BOM_ROOT', 'WINEDLLPATH', 'DYLD_LIBRARY_PATH'):
             env.pop(key, None)
         inventory = json.loads((backend / 'payload-sha256.json').read_text())
@@ -62,6 +64,8 @@ def verify(app, game=None):
             if packaging.is_macho(path):
                 loads = run(['/usr/bin/otool', '-L', path]).stdout.splitlines()[1:]
                 for line in loads:
+                    if ' (compatibility version' not in line:
+                        continue
                     dependency = line.strip().split(' (compatibility version', 1)[0]
                     if dependency.startswith('/') and not dependency.startswith(('/usr/lib/', '/System/Library/')):
                         raise RuntimeError('External native dependency: ' + dependency)

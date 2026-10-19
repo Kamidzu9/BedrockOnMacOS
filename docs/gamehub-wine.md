@@ -1,5 +1,8 @@
 # GameHub Wine 11 in 0.6.4
 
+Historical notes for 0.6.4. Version 0.6.5 replaces this runtime with
+[community mcSoda](mcsoda.md).
+
 Both launchers use GameHub's Wine 11 x64 installation `10000073`
 (`wine-11.0-g72ab2268eb34-dirty`). Development reads
 `artifacts/runtime/containers/wine_installations/10000073`; packaging copies

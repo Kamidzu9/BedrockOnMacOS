@@ -1,17 +1,18 @@
-# Blockintosh 0.6.4-beta preparation
+# Blockintosh 0.6.5-beta preparation
 
 `release.json` owns the app version, build number, release channel and separate
-launcher/gameplay macOS requirements. Build 35 is version 0.6.4-beta, with a
+launcher/gameplay macOS requirements. Build 36 is version 0.6.5-beta, with a
 macOS 15.0 launcher minimum. Gameplay requires macOS 15.4+ with optional
 GPTK 3 or macOS 26.4+ with the included GPTK 4. The
 lower-right rail displays `VERSION-CHANNEL`; the B / M mark and duplicate
 page footers are removed. The home screen’s Blockintosh article contains only
-the 0.6.4 release notes, authored in `news/launcher.json`. Earlier release history
+the 0.6.5 release notes, authored in `news/launcher.json`. Earlier release history
 remains in the project documentation.
 
 ## Build
 
 ```sh
+python3 scripts/setup-mcsoda.py
 python3 scripts/build-native-app.py
 ```
 
@@ -26,17 +27,17 @@ it does not substitute a generated PNG icon. The normal path still uses `actool`
 `--sdk macosx26.5` or an absolute installed SDK path can select a compatible SDK
 when the current SDK requires unavailable SwiftUI macro plugins. The builder uses
 SwiftPM's native build system and asks it for the actual binary output directory.
-Build 35 retains the updated Icon Composer source from build 32 in `Resources/blockintosh.icon`.
+Build 36 retains the updated Icon Composer source from build 32 in `Resources/blockintosh.icon`.
 Compile it with the selected Xcode so its light, dark and tintable icon stacks,
 glass lighting and translucency are retained. The earlier build-28 icon cache
 does not match this source and must not be used for this candidate:
 
 ```sh
 python3 scripts/build-native-app.py \
-  --output artifacts/beta-0.6.4-build35/Blockintosh-Beta.app
+  --output artifacts/beta-0.6.5-build36/Blockintosh-Beta.app
 ```
 
-Use `--output artifacts/beta-0.6.4-build35/Blockintosh-Beta.app` to retain a versioned
+Use `--output artifacts/beta-0.6.5-build36/Blockintosh-Beta.app` to retain a versioned
 candidate separately from the default development output.
 
 The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
@@ -46,8 +47,8 @@ Failed staging folders remain under `artifacts/.native-app-*` for diagnosis.
 
 The builder needs Xcode, the prepared launcher authentication environment,
 built Xodus/GDK/WinRT DLLs and the pinned threading delegate. Its default Wine
-and D3DMetal **build inputs** are the checksum-pinned GameHub Wine 11 runner at
-`artifacts/runtime/containers/wine_installations/10000073` and GPTK 4 beta 3 at
+and D3DMetal **build inputs** are the checksum-pinned community mcSoda v0.1.1 runner at
+`artifacts/runtime/engines/mcsoda-v0.1.1-blockintosh` and GPTK 4 beta 3 at
 `artifacts/runtime/downloads/gptk-4.0-3`. Override those inputs with
 `--runtime-source /path/to/runtime` and
 `--python-source /path/to/framework-python` when preparing another machine.
@@ -80,7 +81,7 @@ The completed app contains:
   closing the game cleans up the bridge and any open picker.
 - Backend scripts, Xodus CLI, patched GDK/WinRT modules and the verified GDK
   threading delegate.
-- GameHub Wine 11 x64 and the complete GPTK 4 beta 3 D3DMetal redistributable.
+- Community mcSoda x64 and the complete GPTK 4 beta 3 D3DMetal redistributable.
 - Python.framework, the standard library, authentication/WebSocket packages,
   native library dependencies and a CA certificate store. Copied Mach-O
   dependencies are relocated before signing; bundle symlinks cannot escape.
@@ -143,14 +144,14 @@ gameplay with the relocated payload still need verification. Rosetta is required
 for the x64 game runtime. **The launcher requires macOS 15+, while Minecraft
 runtime preparation and gameplay require macOS 15.4+ with GPTK 3 or 26.4+ with GPTK 4**. The copied D3DMetal
 framework links `libdxccontainer.dylib`, whose Mach-O minimum OS is 26.4; several
-Wine libraries require macOS 15. The launcher checks the game requirement and
+Wine deployment declarations are adjusted to macOS 15.4 and re-signed. The launcher checks the game requirement and
 shows a clear error on older systems. The Metal 3 setting uses the same GPTK
 payload and does not lower its operating-system requirement. Testing on an
 actual macOS 15 system remains outstanding. Supporting gameplay on older macOS
 versions requires compatible runtime components and gameplay testing.
 
 Before public distribution, complete component redistribution review for the
-GameHub Wine build, Apple D3DMetal/GPTK and GDK threading delegate; retain
+Community mcSoda build, Apple D3DMetal/GPTK and GDK threading delegate; retain
 the exact corresponding source/build inputs and required license materials
 for shipped Xodus/Wine derivatives. Source revision records and patches alone
 are not a completed release source package. The local bundle’s inventory
@@ -644,3 +645,13 @@ child graphics snapshot and raw Wine/Xodus exit events. Activity opens the saved
 log folder. The Python wrappers preserve child status, and the pinned Xodus
 handoff patch maps signals to a nonzero shell status. See
 [launch diagnostics](launch-diagnostics.md) for collection and interpretation.
+
+
+## 0.6.5 build 36: community mcSoda
+
+Both launchers now use koels-net/mcsoda v0.1.1-blockintosh, pinned to recipe
+commit `2bbf72092abeaf189443aa89b561451ee626bbd7`. See [mcSoda](mcsoda.md)
+for the patch audit, archive checksum, setup command and validation notes.
+Existing profile storage IDs remain stable. The Game Mode hosts must be rebuilt
+for this Wine core; hosts from 0.6.4 cannot be reused. Historical runtime
+observations above describe their original builds, not validation of this release.

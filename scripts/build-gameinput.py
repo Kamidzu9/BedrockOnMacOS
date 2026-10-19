@@ -1,13 +1,13 @@
 """Build the pinned WineGDK GameInput implementation for isolated Wine tests."""
 import argparse
+from launcher_paths import engine_root
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--engine", type=Path, default=Path.home() /
-    "Library/Application Support/com.gamemac.www/wine-engine/containers/wine_installations/10000073")
+parser.add_argument("--engine", type=Path, default=engine_root("gamehub-x64"))
 args = parser.parse_args()
 engine = args.engine.expanduser().resolve()
 subprocess.run([sys.executable, str(ROOT / "scripts/prepare-sources.py"), "--gdk"], check=True)

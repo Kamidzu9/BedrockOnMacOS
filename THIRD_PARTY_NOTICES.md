@@ -6,7 +6,7 @@ library/notice members are pinned under launcher_native_libraries in
 sources.lock.json. The OpenSSL Apache-2.0 license and liblzma COPYING,
 COPYING.0BSD and AUTHORS notices are included in the bundle's licenses directory.
 These private copies replace build-machine dependencies requiring newer macOS;
-the checksum-pinned Wine and GPTK inputs remain unchanged.
+Wine and GPTK inputs are pinned separately as described below.
 
 The PE stack-reserve adjustment in scripts/wine-handoff.py is adapted from
 BedrockOnLinux bol/fixups.py, MIT licensed. Its source checkout retains the
@@ -38,11 +38,24 @@ patches/winegdk/0007-native-picker-completion.patch are adapted from the pinned
 BedrockOnLinux winegdk-native5/0002 patch, retaining its LGPL-2.1-or-later notices.
 The Swift NSOpenPanel/NSSavePanel helper and Python per-launch bridge are local sources.
 
-The 0.6.4-beta runtime is GameHub Wine 11 x64, installation 10000073
-(wine-11.0-g72ab2268eb34-dirty). Its unchanged input files and manifest are
-pinned in sources.lock.json. The Wine LGPL-2.1 notice is retained in
-licenses/Wine-LGPL-2.1.txt. Corresponding GameHub Wine source/build materials
-and redistribution terms remain a public-release requirement.
+The 0.6.5-beta runtime is community mcSoda v0.1.1-blockintosh, from
+https://github.com/koels-net/mcsoda/releases/tag/v0.1.1-blockintosh .
+The complete archive, runtime tree and core components are pinned in
+sources.lock.json, along with the source/build recipe commit
+2bbf72092abeaf189443aa89b561451ee626bbd7. Wine and CrossOver msync retain
+LGPL-2.1-or-later terms; licenses/Wine-LGPL-2.1.txt is included. The community
+recipe includes its patch sources and dependency provenance. No locally rebuilt
+driver from the former mcSoda 11.0-4 is substituted. Installation lowers the
+Mach-O deployment declarations to macOS 15.4, rewrites native library paths
+and identities to internal relative paths, and ad-hoc signs the results. Both
+original release component hashes and prepared runtime hashes are retained.
+These metadata changes do not rebuild Wine or replace compiled code.
+The runtime also includes
+DXMT, MoltenVK, wine-mono, wine-gecko, FreeType, SDL2, GnuTLS and its dependencies;
+retain their installed notices and corresponding source/build materials with
+redistribution. The community recipe tracks a Valve branch rather than pinning
+its Wine base commit; complete corresponding-source provenance remains a public
+release requirement. This release does not use GameHub Wine 11.
 
 Blockintosh adds the complete Apple GPTK 4 beta 3 redistributable from the
 locally downloaded evaluation image. License.rtf, Acknowledgements.rtf,
@@ -59,7 +72,7 @@ Minecraft, profiles and credentials are excluded.
 Native frame pacing is implemented by the launcher-owned
 native/metal_frame_pacing.m, built as libBlockintoshMetal.dylib. It uses public
 Objective-C/CAMetalLayer methods and does not modify the Wine runtime binaries.
-See docs/gamehub-wine.md and docs/frame-pacing.md.
+See docs/mcsoda.md and docs/frame-pacing.md.
 
 The independently downloaded Gcenx Wine runtime and the Microsoft GameInput
 redistributable from the licensed game remain local external inputs. They

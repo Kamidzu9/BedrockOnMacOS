@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from launcher_paths import ENGINE_VERSION, ENGINE_LOCK
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHO = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
@@ -82,6 +83,8 @@ def relocate_libraries(folder, mappings, minimum_os=None, game_minimum_os=None, 
         dependencies = run(['/usr/bin/otool', '-L', binary], capture_output=True, text=True).stdout.splitlines()[1:]
         changes = []
         for line in dependencies:
+            if ' (compatibility version' not in line:
+                continue  # Ignore per-architecture headers from universal dylibs.
             dependency = line.strip().split(' (compatibility version', 1)[0]
             replacement = (python_libraries or {}).get(Path(dependency).name) if binary.is_relative_to(folder / 'python') else None
             if replacement:
@@ -150,12 +153,13 @@ def runtime_tree_sha256(folder):
 def verify_runtime_inputs(runtime_source, lock=None):
     """Reject changed or mixed runtime inputs before relocation/signing."""
     lock = lock or json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads']
-    engine = Path(runtime_source) / 'containers/wine_installations/10000073'
-    expected = lock['gamehub_wine_11'].get('tree_sha256')
+    relative_engine = 'engines/' + ENGINE_VERSION
+    engine = Path(runtime_source) / relative_engine
+    expected = lock[ENGINE_LOCK].get('tree_sha256')
     if expected and runtime_tree_sha256(engine) != expected:
         raise RuntimeError('Pinned runtime input tree has changed: ' + str(engine))
     for relative, hashes in (
-            ('containers/wine_installations/10000073', lock['gamehub_wine_11']['input_sha256']),
+            (relative_engine, lock[ENGINE_LOCK]['input_sha256']),
             ('downloads/gptk-4.0-3', lock['gptk_4_beta_3']['sha256'])):
         for name, digest in hashes.items():
             source = Path(runtime_source) / relative / name
@@ -186,7 +190,7 @@ def package(destination, runtime_source, python_source):
     shutil.copy2(ROOT / 'docs/gptk3-fallback.md', destination / 'docs/gptk3-fallback.md')
     shutil.copy2(ROOT / 'docs/gptk4-macos27-ui.md', destination / 'docs/gptk4-macos27-ui.md')
     shutil.copy2(ROOT / 'docs/frame-pacing.md', destination / 'docs/frame-pacing.md')
-    shutil.copy2(ROOT / 'docs/gamehub-wine.md', destination / 'docs/gamehub-wine.md')
+    shutil.copy2(ROOT / 'docs/mcsoda.md', destination / 'docs/mcsoda.md')
     shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
     shutil.copytree(ROOT / 'patches', destination / 'patches')
     for origin, relative in (
@@ -206,7 +210,7 @@ def package(destination, runtime_source, python_source):
             if source.is_file():
                 shutil.copy2(source, destination / 'licenses' / (project + '-' + name))
 
-    source_engine = runtime_source / 'containers/wine_installations/10000073'
+    source_engine = runtime_source / 'engines' / ENGINE_VERSION
     # Keep Wine's built-in Windows module paths below MAX_PATH even when macOS
     # launches the app from a deep App Translocation directory.
     engine = destination / 'runtime/wine'
@@ -251,7 +255,7 @@ def package(destination, runtime_source, python_source):
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', engine,
          '--output-root', destination / 'artifacts', '--relative-runtime'])
-    (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': '10000073', 'graphics': 'gptk-4.0-3',
+    (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': ENGINE_VERSION, 'graphics': 'gptk-4.0-3',
         'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
         'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')
     interpreter = framework / 'Versions/Current/bin/python3'

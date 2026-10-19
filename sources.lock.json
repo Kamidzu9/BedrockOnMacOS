@@ -87,23 +87,6 @@
         "wine/x86_64-windows/nvngx-on-metalfx.dll": "2e522873d2dec412c29f73096f1c1dc6bd8016dc40fd76fbeddd2eb7e226d3cb"
       }
     },
-    "gamehub_wine_11": {
-      "source": "GameHub local Wine installation 10000073",
-      "version": "wine-11.0-g72ab2268eb34-dirty",
-      "input_sha256": {
-        "manifest.json": "e4b756bdee302edb8b259de0160972d299598761df0e42d614b7c3cf14f5b92a",
-        "bin/wine": "3cc0c76c7bcb24be414eb3fc72c546c937cfb5e74c404146fbae9219d2d0cfab",
-        "bin/wineserver": "39b26857027bc2011222a566d04d343feceb434b82a68369d69cc434bcc03ad6",
-        "lib/wine/x86_64-unix/wine": "51f73d98042cf32c73e8c2f35f51be2cd2afe5679128262ca386a1077827c6d5",
-        "lib/wine/x86_64-unix/ntdll.so": "b38262136b56ef5469a1555c42895443259f77a6a700c997745d3df15f6a4ca8",
-        "lib/wine/x86_64-unix/win32u.so": "6e20c83d4be2ab2b26753a586a6d886718ae051aa0076623ac1d13e63babcc20",
-        "lib/wine/x86_64-unix/winemac.so": "f2ffbe6a2ffb6adbc3219a362f07b15aa303302f3a487757c9d1d4e81b1fa6cb",
-        "lib/wine/x86_64-windows/ntdll.dll": "f0af67814a093859e43b3308dc3e4de0e133d3ca07ed2816e6fbd7d6241e6029",
-        "lib/wine/x86_64-windows/kernel32.dll": "30774643a1192acd6d292c57eaa4d7c715a94f59437f5d17f092c4b3ce8216e5",
-        "lib/wine/x86_64-windows/winemac.drv": "0091c68483c173c5c021ce928d1067c7c7f3169473c167a0c7761b6e7817df68"
-      },
-      "tree_sha256": "572e2bb519cf252a4239515a01087c8092cc4f6a8b4f7acbd27d63163d5169fb"
-    },
     "gptk_3_stable": {
       "url": "https://github.com/NorseGaud/siliconcellar-renderers/releases/download/r1/d3dmetal-3.0.tar.xz",
       "bytes": 15636324,
@@ -116,6 +99,37 @@
         "GPTK3-Read-Me.pdf": "80c0f016a1f8a3e2bfd8037e3a51f679291018cab9eafcd8806fd0e6d73303bd"
       },
       "minimumMacOS": "15.4"
+    },
+    "mcsoda_community": {
+      "url": "https://github.com/koels-net/mcsoda/releases/download/v0.1.1-blockintosh/mcsoda-wine-macos-x86_64-v0.1.1-blockintosh.tar.xz",
+      "bytes": 276825204,
+      "sha256": "4064b9bc853a5fb2d324215150b1f6a60d9eddbe1e51faafcf4d2c94ed0ce787",
+      "version": "wine-11.0",
+      "engine": "mcsoda-v0.1.1-blockintosh",
+      "source_commit": "2bbf72092abeaf189443aa89b561451ee626bbd7",
+      "input_sha256": {
+        "lib/wine/x86_64-unix/ntdll.so": "10f04f7bcf7c2c8a28a40d86c5c59047d68c56f0cb1130efdce17fdb14d073b8",
+        "bin/wine": "4842ce63cdf5784e5445ef9790858f217f129ca1060ae852c3404579ff22a81b",
+        "bin/wineserver": "3d30d5a221fa6c6ee7a1a2ba9c2f8c7e95a2e62d68e2555361bba70e0fdf25e3",
+        "lib/wine/x86_64-unix/win32u.so": "246749436263866fcee3ba06d824ab0458e03555c2745c778fc403cd3da1a5b8",
+        "lib/wine/x86_64-unix/winemac.so": "259d77cbe9cec4e0ebbb3d1b0ea4e75f25bdc5a54073012018539cda57d3a11c",
+        "lib/wine/x86_64-windows/ntdll.dll": "54c649f04a6e6ec88e2e62b6478dcf6ead05574ce2603539cad42ff89c1ec10c",
+        "lib/wine/x86_64-windows/kernel32.dll": "25bbdf0b30c59de771e009db72cc73e1ceddabfd51506aad07b6384290365e45",
+        "lib/wine/x86_64-windows/winemac.drv": "e17dea660809485a0a246fd0e7fd57f4a287cd2bea71c3216819cec56b230356"
+      },
+      "tree_sha256": "1aa93603e5aad2bf83981918611b2061aab4338cfb7a935f4e370287d08c477b",
+      "minimumMacOS": "15.4",
+      "release_input_sha256": {
+        "lib/wine/x86_64-unix/ntdll.so": "bc911b00ec8eea8f887c9d333d42aa295b258c6834797c0a68d1bf49d7cf27a2",
+        "bin/wine": "41f4380989827526b373dc4de38b6cfbfd6a1998a88a7e791285a7888906463f",
+        "bin/wineserver": "d9ba37973f26ab1214eebe4754540c43f3fd976c90199956cb697fd3d2f83727",
+        "lib/wine/x86_64-unix/win32u.so": "6745c84f6efeac9d9e701bb172aea122770dea9834fd3b40b663b816ea032206",
+        "lib/wine/x86_64-unix/winemac.so": "c7f6f10c06dbfa50da2d6ca77be6977882b54ebdf13d53a32c2186cd53195b6d",
+        "lib/wine/x86_64-windows/ntdll.dll": "54c649f04a6e6ec88e2e62b6478dcf6ead05574ce2603539cad42ff89c1ec10c",
+        "lib/wine/x86_64-windows/kernel32.dll": "25bbdf0b30c59de771e009db72cc73e1ceddabfd51506aad07b6384290365e45",
+        "lib/wine/x86_64-windows/winemac.drv": "e17dea660809485a0a246fd0e7fd57f4a287cd2bea71c3216819cec56b230356"
+      },
+      "deploymentTarget": "15.4"
     }
   },
   "local_xodus_patches": {
@@ -158,5 +172,10 @@
         "launcher-liblzma-AUTHORS": "xz/5.8.4/AUTHORS"
       }
     }
-  ]
+  ],
+  "mcsoda": {
+    "url": "https://github.com/koels-net/mcsoda.git",
+    "commit": "2bbf72092abeaf189443aa89b561451ee626bbd7",
+    "tag": "v0.1.1-blockintosh"
+  }
 }

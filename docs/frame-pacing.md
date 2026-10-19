@@ -25,8 +25,9 @@ options from Shared. Original files receive backups only when changed. Every
 target is validated before editing; publication failures roll earlier edits back.
 Profile archives preserve preferences; old archives default to no override.
 
-As of 0.6.4, the launcher-owned `libBlockintoshMetal.dylib` applies
-`BOM_METAL_VSYNC` and `BOM_METAL_MAX_FPS` to GameHub's WineMetalLayer through
+As of 0.6.5, the launcher-owned `libBlockintoshMetal.dylib` applies
+`BOM_METAL_VSYNC` and `BOM_METAL_MAX_FPS` to community mcSoda's CAMetalLayer backed by WineMetalView (and the earlier
+WineMetalLayer) through
 public Objective-C/CAMetalLayer methods. It leaves other Metal layers alone.
 The helper is injected only for an explicit saved preference, including
 Unlimited, and follows Play, Editor, shortcuts and the native Game Mode host.
@@ -38,7 +39,7 @@ The same path supports GPTK 4 and optional GPTK 3.
 
 Build it with `python3 scripts/build-metal-frame-pacing.py`; the app builder
 runs this automatically and packages it beside the other native helpers.
-GameHub Wine's driver and core remain unchanged. The original build 27 driver
+The pacing helper does not patch Wine's compiled code. The original build 27 driver
 implementation has been retired in favor of `native/metal_frame_pacing.m`.
 
 Regression tests cover persistence after a simulated game rewrite, edition and
@@ -71,3 +72,11 @@ relay/injection cleanup and exact helper selection. The relocated package check
 now actually starts native Xodus and bundled Python with a saved pacing setting,
 then loads the helper into the x64 Game Mode host. Direct Wine probes alone did
 not exercise the native bootstrap boundary.
+
+
+## 0.6.5 community runtime
+
+Community mcSoda uses a plain CAMetalLayer with WineMetalView as its delegate.
+The helper recognizes that view as well as the former WineMetalLayer, while
+leaving unrelated Metal layers alone. Disposable GPTK 4 D3D11 presentation
+checks measured 30.535 FPS for a 30 FPS ceiling and 118.860 FPS for 120 FPS.

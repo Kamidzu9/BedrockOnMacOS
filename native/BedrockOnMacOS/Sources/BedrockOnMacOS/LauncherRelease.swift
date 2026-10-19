@@ -1,7 +1,7 @@
 import Foundation
 
 enum LauncherRelease {
-    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.4" }
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.5" }
     static var channel: String { Bundle.main.object(forInfoDictionaryKey: "BlockintoshReleaseChannel") as? String ?? "development" }
     static var label: String { version + "-" + channel }
     static var backend: URL? { Bundle.main.resourceURL?.appendingPathComponent("backend").standardizedFileURL }

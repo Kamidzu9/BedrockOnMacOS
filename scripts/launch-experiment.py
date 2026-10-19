@@ -91,6 +91,10 @@ def main():
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
+    if args.engine == 'gamehub-x64' and args.wine is None:
+        # Match the community runner's msync default while bypassing its
+        # graphics wrapper (our complete GPTK selection is applied below).
+        env['WINEMSYNC'] = '1'
     # The native Game Mode host loads Wine directly.
     env['GST_PLUGIN_SYSTEM_PATH_1_0'] = str(wine.parent.parent / 'lib/gstreamer-1.0')
     env['GST_PLUGIN_SCANNER'] = str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner')
@@ -105,7 +109,7 @@ def main():
     env.pop('BOM_GAME_HOST_EXEC', None)
     if args.game_mode:
         if args.wine or args.engine != 'gamehub-x64' or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
-            parser.error('--game-mode requires a normal GameHub Wine 11 x64 Minecraft launch')
+            parser.error('--game-mode requires a normal community mcSoda x64 Minecraft launch')
         env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
     env["WINEPREFIX"] = str((args.prefix or default_prefix(args.engine)).resolve())

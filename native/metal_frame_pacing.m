@@ -1,9 +1,17 @@
-/* Launcher-owned pacing for GameHub's unchanged WineMetalLayer. */
+/* Launcher-owned pacing for Wine's Metal-backed views. */
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+
+static BOOL is_wine_layer(CAMetalLayer *layer)
+{
+    if (!strcmp(class_getName(object_getClass(layer)), "WineMetalLayer")) return YES;
+    // Community mcSoda uses a plain CAMetalLayer backed by WineMetalView.
+    id delegate = layer.delegate;
+    return delegate && !strcmp(class_getName(object_getClass(delegate)), "WineMetalView");
+}
 
 @interface CAMetalLayer (BlockintoshPacing)
 - (id<CAMetalDrawable>) bom_nextDrawable;
@@ -21,7 +29,7 @@
 
 - (void)bom_setDisplaySyncEnabled:(BOOL)enabled
 {
-    if (!strcmp(class_getName(object_getClass(self)), "WineMetalLayer")) {
+    if (is_wine_layer(self)) {
         const char *value = getenv("BOM_METAL_VSYNC");
         if (value && !strcmp(value, "0")) enabled = NO;
         else if (value && !strcmp(value, "1")) enabled = YES;
@@ -31,7 +39,7 @@
 
 - (id<CAMetalDrawable>)bom_nextDrawable
 {
-    if (!strcmp(class_getName(object_getClass(self)), "WineMetalLayer")) {
+    if (is_wine_layer(self)) {
         /* Also apply after construction: Wine need not call the setter itself. */
         [self setDisplaySyncEnabled:self.displaySyncEnabled];
         const char *value = getenv("BOM_METAL_MAX_FPS");
@@ -54,7 +62,7 @@
     /* Never hold the timing lock while waiting for the GPU. */
     id<CAMetalDrawable> drawable = [self bom_nextDrawable];
     if (getenv("BOM_METAL_GEOMETRY_TRACE") &&
-        !strcmp(class_getName(object_getClass(self)), "WineMetalLayer")) {
+        is_wine_layer(self)) {
         static char sizeKey;
         CGSize size = CGSizeMake(self.bounds.size.width * self.contentsScale,
                                  self.bounds.size.height * self.contentsScale);

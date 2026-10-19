@@ -7,9 +7,10 @@ import plistlib
 import shutil
 import subprocess
 from build_icons import compile_icon
+from launcher_paths import engine_root
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = ROOT / 'artifacts/runtime/containers/wine_installations/10000073'
+ENGINE = engine_root('gamehub-x64')
 RUNTIME = ENGINE / 'lib/wine/x86_64-unix/ntdll.so'
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 RESOURCES = ROOT / 'native/MinecraftGameHost/Resources'

@@ -1,106 +1,30 @@
 {
-  "id": "blockintosh-0.6.4-beta-build35",
-  "title": "Blockintosh 0.6.4 Beta - Build 35",
-  "summary": "0.6.4-beta Build 35: persistent crash logs, Wine exception diagnostics, final child graphics settings and preserved process exit codes.",
-  "publishedAt": "2026-10-18T12:55:42.168160Z",
+  "id": "blockintosh-0.6.5-beta-build36",
+  "title": "Blockintosh 0.6.5 Beta - Build 36",
+  "summary": "0.6.5-beta Build 36: community mcSoda runtime with high-polling-rate mouse fixes and retained profile data.",
+  "publishedAt": "2026-10-19T08:40:50.901464Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "Build 35: Beta crash diagnostics"
+      "text": "Build 36: Community mcSoda runtime"
     },
     {
       "kind": "bullet",
-      "text": "Wine SEH exception diagnostics are enabled by default for beta launches, alongside runtime diagnostics."
+      "text": "Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11 in both launchers. The complete runtime is checksum-pinned and the Game Mode hosts are rebuilt for its Wine core."
     },
     {
       "kind": "bullet",
-      "text": "Complete Xodus, Wine and Game Mode host output is saved to a persistent per-launch file. Use Activity → Open launch logs to collect the log and matching structured events; clearing Activity keeps the saved files."
+      "text": "The community Mac driver delivers NSEvent relative raw input for native GameInput, including high-polling-rate mice, and registers D3DMetal surfaces with Wine for resizing."
     },
     {
       "kind": "bullet",
-      "text": "Launch diagnostics record the graphics environment actually passed to the child, including GPTK selection, Metal mode, DLL overrides, HiDPI, HUD and frame pacing."
+      "text": "Existing profiles, accounts and save locations carry over. HiDPI, GPTK 4, optional GPTK 3, Metal 3 fallback, frame pacing and persistent crash logs remain available."
     },
     {
       "kind": "bullet",
-      "text": "Wine and Xodus exit codes and signals are recorded separately. Child failures keep their exit status through the Python wrappers; a signalled Xodus handoff no longer reports success."
-    },
-    {
-      "kind": "heading",
-      "text": "Build 34: Install GPTK 3 in the launcher"
-    },
-    {
-      "kind": "bullet",
-      "text": "Settings → Runtime → Advanced compatibility now offers Install & use GPTK 3 for older macOS versions or compatibility issues with GPTK 4. Read Apple’s license, download, verify and prepare the renderer entirely inside the launcher, with visible progress."
-    },
-    {
-      "kind": "bullet",
-      "text": "GPTK 3 is selected per profile and applies to Play, The Editor, runtime preparation and new shortcuts. Switch Use GPTK 3 off to return to the included GPTK 4. Saves, accounts and video settings stay in place."
-    },
-    {
-      "kind": "bullet",
-      "text": "The launcher requires macOS 15+. GPTK 3 gameplay requires macOS 15.4+; GPTK 4 gameplay requires macOS 26.4+. Both renderers require Apple Silicon and Rosetta 2."
-    },
-    {
-      "kind": "heading",
-      "text": "Build 33: Pack imports and macOS launcher target"
-    },
-    {
-      "kind": "bullet",
-      "text": "Fixed .mcpack and .mcaddon imports failing on comments in manifest.json, including Bedrock Developer Art. Commented manifests are now read consistently during import, installed-pack listing and duplicate detection; pack files remain unchanged."
-    },
-    {
-      "kind": "bullet",
-      "text": "The launcher deployment target is macOS 15+. The included GPTK 4 beta 3 renderer has a dependency requiring macOS 26.4; gameplay on earlier versions is not supported by this renderer."
-    },
-    {
-      "kind": "heading",
-      "text": "Build 32: GameHub Wine 11 and launcher improvements"
-    },
-    {
-      "kind": "bullet",
-      "text": "GameHub Wine 11 is the default runtime. mcSoda has been removed."
-    },
-    {
-      "kind": "bullet",
-      "text": "HiDPI is retained, including Play, The Editor and shortcuts."
-    },
-    {
-      "kind": "bullet",
-      "text": "Existing data stays in place: worlds, accounts, add-ons, video settings and profile save locations."
-    },
-    {
-      "kind": "bullet",
-      "text": "Metal 3 fallback is now in Settings. Recommended for Golden Gate users experiencing purple or transparent Minecraft UI with Metal 4. Saved per profile and applies on the next launch."
-    },
-    {
-      "kind": "bullet",
-      "text": "GPTK 4 beta 3 remains included. Removed the separate GPTK 3 fallback controls."
-    },
-    {
-      "kind": "bullet",
-      "text": "FPS limits and VSync are retained separately for Release and Preview. Fixed the startup crash when frame pacing was configured."
-    },
-    {
-      "kind": "bullet",
-      "text": "Cleaner launcher UI: simpler side cards, expandable secondary help and aligned Settings controls."
-    },
-    {
-      "kind": "bullet",
-      "text": "Updated app icon with light, dark and monochrome/Liquid Glass support."
-    },
-    {
-      "kind": "bullet",
-      "text": "Launcher news now shows only the 0.6.4 changelogs."
-    },
-    {
-      "kind": "paragraph",
-      "text": "Updating: Recreate existing shortcuts to include the new runtime."
-    },
-    {
-      "kind": "paragraph",
-      "text": "Requires: Apple Silicon (M1 or later) and Rosetta 2. Launcher: macOS 15+. Gameplay: macOS 15.4+ with GPTK 3, or 26.4+ with GPTK 4."
+      "text": "Existing macOS requirements are preserved: macOS 15 for the launcher, macOS 15.4 for GPTK 3 gameplay, and macOS 26.4 for GPTK 4. Wine deployment declarations are adjusted during installation and the runtime is re-signed."
     }
   ]
 }

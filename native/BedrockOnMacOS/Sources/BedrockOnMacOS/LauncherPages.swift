@@ -94,10 +94,10 @@ struct SettingsPage: View {
                 VStack(spacing: 20) {
                     VideoSettingsView().id(model.selectedProfileID + model.engine)
                     LauncherPanel(title: "RUNTIME") {
-                        LauncherDetail(title: "Wine", value: "GameHub 11 · Rosetta")
+                        LauncherDetail(title: "Wine", value: "mcSoda · Rosetta")
                         LauncherDetail(title: "Graphics", value: model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4")
                         if !model.supportedRuntime {
-                            LauncherAction(title: "Use GameHub Wine", symbol: "cpu") { model.switchRuntime("gamehub-x64") }
+                            LauncherAction(title: "Use community mcSoda", symbol: "cpu") { model.switchRuntime("gamehub-x64") }
                                 .disabled(!model.canOperate)
                             LauncherNote("Existing runtime files and saves are retained.")
                         }
@@ -224,7 +224,7 @@ struct ActivityPage: View {
                         LauncherDetail(title: "Account", value: model.effectiveAccountName)
                         LauncherDetails(title: "Session details") {
                             LauncherNote("Complete launch output is saved to disk. Open launch logs to share the .log and matching .events.jsonl files when reporting a crash. Clear only clears this view.")
-                            LauncherNote("GameHub Wine 11 · Rosetta")
+                            LauncherNote("mcSoda · Rosetta")
                             LauncherNote("Close Minecraft from its game window. Keep Blockintosh open until the RAM disk is released.")
                         }
                     }

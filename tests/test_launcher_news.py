@@ -11,7 +11,7 @@ import launcher_news as news
 
 
 class NewsTests(unittest.TestCase):
-    def test_beta_news_contains_only_064_release_notes(self):
+    def test_beta_news_contains_current_release_notes(self):
         article = json.loads((Path(__file__).resolve().parents[1] / 'news/launcher.json').read_text())
         blocks = article['blocks']
         release = json.loads((Path(__file__).resolve().parents[1] / 'release.json').read_text())
@@ -21,9 +21,9 @@ class NewsTests(unittest.TestCase):
         for heading in headings:
             self.assertTrue(heading.startswith('Build '))
             build = int(heading.removeprefix('Build ').split(':', 1)[0])
-            self.assertGreaterEqual(build, 29)  # First 0.6.4 build.
+            self.assertGreaterEqual(build, 36)  # First 0.6.5 build.
             self.assertLessEqual(build, int(release['build']))
-        self.assertTrue(any('GameHub Wine 11 is the default runtime' in block['text'] for block in blocks))
+        self.assertTrue(any('Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11' in block['text'] for block in blocks))
         self.assertFalse(any('Earlier release notes below' in block['text'] for block in blocks))
 
     def article(self, id=1, title='Minecraft: Bedrock Edition 26.52', date='2026-10-01T12:00:00Z', **values):

@@ -14,6 +14,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from launcher_paths import ENGINE_VERSION, ENGINE_LOCK
 spec = importlib.util.spec_from_file_location('package_backend', ROOT / 'scripts/package-native-backend.py')
 packaging = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packaging)
@@ -85,11 +87,11 @@ class PackagingTests(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            wine = root / 'containers/wine_installations/10000073/bin/wine'
+            wine = root / 'engines' / ENGINE_VERSION / 'bin/wine'
             graphics = root / 'downloads/gptk-4.0-3/external/libd3dshared.dylib'
             wine.parent.mkdir(parents=True); graphics.parent.mkdir(parents=True)
             wine.write_bytes(b'wine'); graphics.write_bytes(b'graphics')
-            lock = {'gamehub_wine_11': {'input_sha256': {'bin/wine': hashlib.sha256(b'wine').hexdigest()}},
+            lock = {ENGINE_LOCK: {'input_sha256': {'bin/wine': hashlib.sha256(b'wine').hexdigest()}},
                     'gptk_4_beta_3': {'sha256': {'external/libd3dshared.dylib': hashlib.sha256(b'graphics').hexdigest()}}}
             packaging.verify_runtime_inputs(root, lock)
             graphics.write_bytes(b'wrong renderer')

@@ -1,15 +1,14 @@
 # BedrockOnMacOS
 
-**Blockintosh 0.6.2-beta preparation:** `python3 scripts/build-native-app.py`
-now creates `artifacts/Blockintosh-Beta.app` with the launcher backend, Python,
-Wine and required runtime components inside the app. The home news article
-keeps earlier changelogs below the Discord presence, Editor and native picker changes;
-installed-pack details support recoverable removal.
-The old corner/footer marks are replaced by one `0.6.2-beta` label. Player
-data stays outside the bundle. See [beta packaging and release boundaries](docs/beta-release.md)
-for build inputs, storage, migration and remaining distribution checks. The
-development investigation and earlier launcher milestones below describe
-the source-checkout workflow.
+**Blockintosh 0.6.5-beta:** both launchers use the community-patched
+[mcSoda v0.1.1-blockintosh](https://github.com/koels-net/mcsoda/releases/tag/v0.1.1-blockintosh).
+Run `python3 scripts/setup-mcsoda.py` before `python3 scripts/build-native-app.py`.
+The packaged app includes the backend, Python, Wine and required runtime
+components. Existing profiles and saves keep their paths. macOS requirements
+remain 15.0 for the launcher, 15.4 for GPTK 3 gameplay and 26.4 for GPTK 4.
+See the [patch audit and runtime setup](docs/mcsoda.md) and
+[beta packaging](docs/beta-release.md). Earlier investigation results below
+refer to the runtimes used at the time.
 
 Experimental work toward running Minecraft Bedrock for Windows/GDK on
 Apple Silicon using a macOS Wine engine. **A singleplayer world, working inputs and Vibrant Visuals have been
@@ -76,7 +75,7 @@ Continue with the runtime probes or game launch:
     python3 scripts/launch-experiment.py --winrt --native-gameinput
 
 The build helpers require Homebrew's x86_64-w64-mingw32-gcc and the installed
-GameHub x64 engine's WIDL/winebuild tools. Modules are compiled in isolated
+community mcSoda engine's WIDL/winebuild tools. Modules are compiled in isolated
 copies of pinned WineGDK source. Prefix registry updates and added DLLs are
 experimental setup, not an installer for an existing GameHub game.
 
@@ -89,8 +88,9 @@ A subsequent owner-tested VSync-off screenshot measures 124.62 FPS, 8.02 ms
 frame interval and 5.12 ms GPU time at 1440×767. Its graphics mode was not
 separately recorded. These are snapshots; sustained performance is unmeasured.
 
-The default engine is GameHub 10000073 (Wine 11 x64 through Rosetta), with
-its installed GPTK 4.0 D3DMetal component. Select --engine gamehub-fex for
+The default engine is community mcSoda v0.1.1-blockintosh (Wine 11 x64 through Rosetta), with
+the pinned GPTK 4 beta 3 D3DMetal component. Install it with
+`python3 scripts/setup-mcsoda.py`; see [mcSoda integration](docs/mcsoda.md). Select --engine gamehub-fex for
 native ARM64EC/FEX or --engine gamehub-10 for Wine 10. FEX uses built-in
 graphics because installed D3DMetal has an x64 Unix library. A real-game
 FEX test faulted; passing module probes do not establish gameplay.
@@ -365,7 +365,7 @@ BedrockOnLinux features, and prepare a distributable macOS app.
   profile archive/restore, recoverable removal and in-place runtime repair
   are implemented in 0.5.0.
 - Add runtime discovery, installation and update management. The current
-  launcher depends on GameHub's locally installed Wine/GPTK runtime.
+  launcher uses the pinned community mcSoda runtime and separate GPTK renderer.
 - Port controller navigation, accessibility polish, release notes and
   self-update support. Launcher-owned Discord Rich Presence is implemented;
   live application/artwork validation remains part of release checks.

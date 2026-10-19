@@ -75,7 +75,7 @@ def main():
         server = wine.parent / 'wineserver'
     compiler = shutil.which('x86_64-w64-mingw32-gcc')
     if not compiler or not wine.is_file() or not server.is_file():
-        raise SystemExit('Install the diagnostic compiler and GameHub Wine 11 x64 runtime first.')
+        raise SystemExit('Install the diagnostic compiler and community mcSoda x64 runtime first.')
     binary = output / 'graphics_probe.exe'
     subprocess.run([compiler, str(root / 'tests/graphics_probe.c'), '-o', str(binary),
                     '-DINDIRECT_TEST_FEATURE_LEVEL=D3D_FEATURE_LEVEL_' + args.indirect_feature_level,

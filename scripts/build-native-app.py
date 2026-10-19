@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from build_icons import compile_icon
+from launcher_paths import ENGINE_VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -44,7 +45,9 @@ if args.metadata_only:
             shutil.copy2(ROOT / name, backend / name)
         shutil.copy2(ROOT / 'news/launcher.json', backend / 'news/launcher.json')
         (backend / 'docs').mkdir(exist_ok=True)
-        shutil.copy2(ROOT / 'docs/beta-release.md', backend / 'docs/beta-release.md')
+        for name in ('beta-release.md', 'gptk3-fallback.md', 'gptk4-macos27-ui.md',
+                     'frame-pacing.md', 'mcsoda.md', 'discord-presence.md'):
+            shutil.copy2(ROOT / 'docs' / name, backend / 'docs' / name)
         inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                      for path in sorted(backend.rglob('*'))
                      if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}
@@ -121,7 +124,7 @@ if args.development:
     (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
     (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
     # Development uses the same pinned runtime as the beta.
-    for relative in ('containers/wine_installations/10000073', 'downloads/gptk-4.0-3'):
+    for relative in ('engines/' + ENGINE_VERSION, 'downloads/gptk-4.0-3'):
         target = ROOT / 'artifacts/runtime' / relative
         if not target.exists():
             shutil.copytree(args.runtime_source / relative, target, symlinks=True,

@@ -46,8 +46,8 @@ class PromotedGraphicsTests(unittest.TestCase):
                 graphics.apply_environment('d3dmetal', env, Path(folder))
             self.assertEqual(env, {'KEEP': 'yes'})
 
-    def test_storage_id_resolves_to_gamehub_wine_11(self):
+    def test_storage_id_resolves_to_community_mcsoda(self):
         with patch.object(paths, 'PACKAGED', False):
-            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'containers/wine_installations/10000073')
+            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'engines' / paths.ENGINE_VERSION)
         with patch.object(paths, 'PACKAGED', True):
             self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'wine')

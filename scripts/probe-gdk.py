@@ -1,5 +1,6 @@
-"""Load the experimental GDK DLL in an isolated GameHub Wine prefix."""
+"""Load the experimental GDK DLL in an isolated mcSoda Wine prefix."""
 import argparse
+from launcher_paths import engine_root
 import os
 from pathlib import Path
 import shutil
@@ -7,12 +8,12 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 work = ROOT / "artifacts/gdk-build"
-engine = Path.home() / "Library/Application Support/com.gamemac.www/wine-engine/containers/wine_installations/10000073"
+engine = engine_root("gamehub-x64")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--fex", action="store_true", help="Use native ARM64EC Wine and FEX")
 args = parser.parse_args()
 if args.fex:
-    engine = engine.parent / "10000074"
+    engine = engine_root("gamehub-fex")
 compiler = shutil.which("x86_64-w64-mingw32-gcc")
 if not compiler or not (work / "xgameruntime.dll").is_file():
     raise SystemExit("Build the isolated GDK DLL first.")
