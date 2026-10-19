@@ -40,5 +40,34 @@ def require_rosetta():
         raise RuntimeError(ROSETTA_MESSAGE)
 
 
+def require_loadable_runtime(wine, env=None):
+    """Fail with the real reason when the selected Wine runner cannot load.
+
+    A runner built against a newer SDK can import a symbol its declared
+    deployment target does not guarantee. Wine then reports the last path it
+    searched, which is usually an unrelated renderer directory, so probe the
+    runner first and surface its own loader error instead.
+    """
+    try:
+        result = subprocess.run([str(wine), '--version'], env=env, capture_output=True,
+                                text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('The selected Wine runtime did not respond. Retry in Blockintosh.') from None
+    except OSError as error:
+        raise RuntimeError(runtime_os_error(error)) from None
+    if not result.returncode:
+        return
+    output = (result.stderr or result.stdout or '').strip()
+    detail = next((line.strip() for line in output.splitlines()
+                   if 'Symbol not found' in line or 'Library not loaded' in line), '')
+    if 'Symbol not found' in detail:
+        raise RuntimeError('This Blockintosh runtime needs a newer macOS than ' + platform.mac_ver()[0]
+                           + '. Its Wine runner requires ' + detail.split(':', 1)[-1].strip()
+                           + ', which this macOS version does not provide. Update macOS, or install a '
+                             'Blockintosh build whose runtime supports this version.')
+    summary = detail or (output.splitlines()[0] if output else 'no diagnostic output')
+    raise RuntimeError('The selected Wine runtime could not start: ' + summary)
+
+
 def runtime_os_error(error):
     return ROSETTA_MESSAGE if error.errno == 86 else 'Could not start the runtime: ' + str(error)

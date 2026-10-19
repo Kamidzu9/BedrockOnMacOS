@@ -61,3 +61,34 @@ class RequirementsTests(unittest.TestCase):
                 patch.object(requirements.subprocess, 'run') as run:
             requirements.require_rosetta()
         run.assert_not_called()
+
+
+class LoadableRuntimeTests(unittest.TestCase):
+    """A runner that imports a symbol this macOS lacks must say so plainly."""
+
+    JACK = ("wine: could not load ntdll.so: dlopen(/Applications/Blockintosh-Beta 2.app/Contents/"
+            "Resources/backend/runtime/wine/bin/../lib/wine/x86_64-unix/ntdll.so, 0x0002): "
+            "Symbol not found: _pipe2\n"
+            "  Referenced from: <36514E63> .../ntdll.so\n"
+            "  Expected in: <1412F0E1> /usr/lib/libSystem.B.dylib\n")
+
+    def test_missing_symbol_reports_macos_not_the_renderer_path(self):
+        result = SimpleNamespace(returncode=1, stdout='', stderr=self.JACK)
+        with patch.object(requirements.subprocess, 'run', return_value=result):
+            with self.assertRaises(RuntimeError) as caught:
+                requirements.require_loadable_runtime('/wine')
+        message = str(caught.exception)
+        assert '_pipe2' in message
+        assert 'newer macOS' in message
+        assert 'gptk' not in message.lower()
+
+    def test_working_runner_passes(self):
+        result = SimpleNamespace(returncode=0, stdout='wine-11.0\n', stderr='')
+        with patch.object(requirements.subprocess, 'run', return_value=result):
+            requirements.require_loadable_runtime('/wine')
+
+    def test_other_failure_still_surfaces_its_first_line(self):
+        result = SimpleNamespace(returncode=1, stdout='', stderr='wine: something else broke\n')
+        with patch.object(requirements.subprocess, 'run', return_value=result):
+            with self.assertRaisesRegex(RuntimeError, 'something else broke'):
+                requirements.require_loadable_runtime('/wine')

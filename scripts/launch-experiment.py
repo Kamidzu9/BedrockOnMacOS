@@ -14,7 +14,7 @@ import launcher_user_paths
 import launcher_engine
 import launcher_content_migration
 import launcher_video
-from launcher_requirements import require_game_macos, require_rosetta, runtime_os_error
+from launcher_requirements import require_game_macos, require_loadable_runtime, require_rosetta, runtime_os_error
 import launcher_game_host
 from launcher_paths import RUNTIME_ROOT, engine_root, default_prefix
 
@@ -234,6 +234,7 @@ def main():
         for name, module in modules.items():
             entries[r"Software\Microsoft\WindowsRuntime\ActivatableClassId" + "\\" + name] = {
                 "DllPath": "C:\\windows\\system32\\" + module + ".dll", "ThreadingModel": "Both"}
+    require_loadable_runtime(wine, env)
     retained_user = launcher_user_paths.user_directory(env["WINEPREFIX"])
     launcher_engine.prepare(wine, env["WINEPREFIX"], env)
     if graphics != "builtin":
