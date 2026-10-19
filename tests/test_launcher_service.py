@@ -22,6 +22,8 @@ class LauncherTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'options.txt'
+        data = patch.object(service, 'DATA', self.path.parent)
+        data.start(); self.addCleanup(data.stop)
         self.original = b'gfx_vsync:1\r\ngfx_max_framerate:0\r\ngfx_max_framerate_advanced:0\r\nkeep:untouched\r\n'
         self.path.write_bytes(self.original)
 
@@ -106,7 +108,14 @@ class LauncherTests(unittest.TestCase):
         for flag in ('--setup-only', '--winrt', '--native-gameinput', '--install-gameinput'):
             self.assertIn(flag, setup)
         self.assertNotIn('--repair-gameinput', setup)
-        self.assertEqual(options, {'env': {'BOM_XODUS_PROFILE': 'default', 'BOM_HIDPI': '1', 'BOM_METAL3_FALLBACK': '1'}, 'check': True})
+        setup_env = options['env']
+        log = Path(setup_env['BOM_LAUNCH_LOG'])
+        self.assertTrue(log.is_file())
+        self.assertEqual(json.loads(log.read_text().splitlines()[1])['profile'], 'selected')
+        self.assertTrue(Path(setup_env['BOM_LAUNCH_EVENTS']).is_file())
+        self.assertEqual({key: value for key, value in setup_env.items() if not key.startswith('BOM_LAUNCH_')},
+                         {'BOM_XODUS_PROFILE': 'default', 'BOM_HIDPI': '1', 'BOM_METAL3_FALLBACK': '1'})
+        self.assertTrue(options['check'])
         xbox_prepare.assert_not_called()
         presence.assert_not_called()
         events = [json.loads(line)['phase'] for line in output.getvalue().splitlines() if line.startswith('{')]
@@ -262,7 +271,8 @@ class LauncherTests(unittest.TestCase):
                     patch.object(service.xbox, 'prepare_launch', return_value=({}, False)) as prepare, \
                     patch.object(service.runtime_compat, 'enabled', return_value=False), \
                     patch.object(service.runtime_compat, 'launch') as launch, \
-                    patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)] + (['--editor'] if editor else [])):
+                    patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)] +
+                                 (['--editor', '--debug-channels=' + service.diagnostics.WINRT_DEBUG_CHANNELS] if editor else [])):
                 service.main()
                 check.assert_called_once()
                 prepare.assert_called_once()
@@ -270,6 +280,8 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual('--editor' in command, editor)
                 self.assertIn('--game-mode', command)
                 self.assertIn('--native-gameinput', command)
+                channels = service.diagnostics.WINRT_DEBUG_CHANNELS if editor else service.diagnostics.DEFAULT_DEBUG_CHANNELS
+                self.assertIn('--debug-channels=' + channels + ',+bomruntime', command)
 
     def test_editor_cannot_bypass_store_sign_in(self):
         with patch.object(service, 'DATA', self.path.parent), \

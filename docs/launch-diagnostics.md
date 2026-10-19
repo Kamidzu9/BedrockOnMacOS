@@ -1,5 +1,5 @@
-Current 0.6.5 defaults to `-all,err+seh,warn+seh,+bomruntime`, preserving exception
-warnings/errors without the routine C++ throw trace flood. Full SEH tracing is
+Current 0.6.5 defaults to `-all,err+all,warn+seh,+bomruntime`, preserving Wine errors
+and exception warnings without the routine C++ throw trace flood. Full SEH tracing is
 still available explicitly. Final graphics snapshots now include synchronization,
 Windows profile/AppData/temp paths and Metal surface configuration.
 
@@ -14,7 +14,10 @@ After reproducing a crash, open **Activity → Open launch logs** and collect th
 newest `.log` and matching `.events.jsonl` file. They are stored in
 `~/Library/Application Support/BedrockOnMacOS/logs/launches/` (or the selected
 `BOM_DATA_DIR` during development). The log's exact path also appears in Activity.
-Each Play/Editor operation creates a separate pair, with private file permissions.
+Each Play/Editor, Prepare runtime, Repair, and post-download runtime setup operation
+creates a separate pair, with private file permissions. Setup and repair logs use
+`setup-` and `repair-` filename prefixes in the same directory. The header records
+the app version/build, macOS version and process architecture.
 Clearing Activity or quitting the launcher does not remove them.
 
 The launcher sends the launch worker's stdout and stderr directly to the log,
@@ -46,6 +49,42 @@ An earlier attempt's Wine exit cannot override the current attempt. Failure
 before Wine starts has an Xodus exit and no Wine exit or child graphics snapshot.
 These diagnostics help identify the tester's failure; they do not establish
 that their crash is fixed.
+
+## Runtime setup failures
+
+Setup helpers use `-all,err+all,warn+seh` independently of the game's selected
+debug channels. Wine initialization (`wineboot -u`), user identification
+(`whoami.exe`), registry imports, and GameInput runtime/service registration
+report their stage, timeout, and raw exit status. Wine initialization output and
+user-identification stderr now reach Activity and the persistent log. Captured
+user-identification stdout is also shown if that helper fails or times out.
+Previously these two helpers discarded output in temporary files, leaving only
+the executable path and a generic exit status. Failed initialization still does
+not write the runtime-complete marker, so preparation remains retryable.
+
+The October 19 reports show two different paths. The setup failures stop after
+the Runtime/Graphics/Prefix line, before registry or game startup output. The
+older diagnostics cannot identify the exact Wine helper or its underlying error.
+The longer game log reaches `BOM_RUNTIME_INITIALIZED`, handles a
+`hresult_class_not_registered` exception, then raises `hresult_not_implemented`
+and terminates through the unimplemented `combase.RoFailFastWithErrorContext`
+export. The fatal export is an error-reporting endpoint; the log does not name
+the original unsupported WinRT call. Its Metal 3 fallback value is `0` (off).
+These logs do not establish a graphics crash or a Gaming Services version mismatch.
+
+To identify that WinRT call on a developer reproduction, the service's Play
+command accepts
+`--debug-channels=-all,err+all,warn+seh,+combase,+wintypes,+twinapi,+textinput,+coreinputview`.
+This records activation classes and the companion modules' stub diagnostics.
+Keep the complete log and matching event file; a copied debugger excerpt can
+omit the API failure preceding fail-fast.
+
+Local verification on Apple M1 / macOS 27.0.1 passed fresh and repeated complete
+runtime setup using the launcher's Python environment and the licensed game's
+GameInput payload in a disposable prefix. The companion WinRT lifecycle probe
+reported zero failures against the current community mcSoda runner. These checks
+exercise preparation and the probed APIs; they do not reproduce either tester's
+Minecraft crash or establish M2 Pro / M4 Pro gameplay compatibility.
 
 Metal presentation diagnostics include `BOM_METAL_WINDOW`: native macOS
 fullscreen, full display coverage, window/layer opacity and drawable dimensions.

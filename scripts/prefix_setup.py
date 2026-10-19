@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import launcher_setup
 
 
 def quoted(value):
@@ -117,9 +118,9 @@ def install_gameinput(wine, prefix, installer, env, *, repair=False):
     # location so service paths cannot retain a literal %SystemDrive% directory.
     print('Registering the Microsoft GameInput runtime (timeout: 60 seconds)...', flush=True)
     try:
-        subprocess.run([str(wine), 'regsvr32', '/s',
-                        r'C:\Program Files\Microsoft GameInput\x64\GameInputRedist.dll'],
-                       env=env, cwd=prefix, check=True, timeout=60)
+        launcher_setup.run([str(wine), 'regsvr32', '/s',
+                            r'C:\Program Files\Microsoft GameInput\x64\GameInputRedist.dll'],
+                           env=env, cwd=prefix, timeout=60, stage='GameInput runtime registration')
     except subprocess.TimeoutExpired as error:
         raise SystemExit('GameInput runtime registration timed out. Close Blockintosh and retry Repair.') from error
     except subprocess.CalledProcessError as error:
@@ -128,8 +129,9 @@ def install_gameinput(wine, prefix, installer, env, *, repair=False):
     if service.is_file():
         print('Registering the Microsoft GameInput service (timeout: 60 seconds)...', flush=True)
         try:
-            subprocess.run([str(wine), r'C:\Program Files\Microsoft GameInput\x64\GameInputRedistService.exe',
-                            '/serviceconfig'], env=env, cwd=prefix, check=True, timeout=60)
+            launcher_setup.run([str(wine), r'C:\Program Files\Microsoft GameInput\x64\GameInputRedistService.exe',
+                                '/serviceconfig'], env=env, cwd=prefix, timeout=60,
+                               stage='GameInput service registration')
         except subprocess.TimeoutExpired as error:
             raise SystemExit('GameInput service registration timed out. Close Blockintosh and retry Repair.') from error
         except subprocess.CalledProcessError as error:
@@ -173,8 +175,8 @@ def configure_registry(wine, prefix, env, entries, *, hive="HKEY_LOCAL_MACHINE")
     registration.write_text(registration_text(entries, hive=hive), encoding="utf-16")
     print("Applying prefix registry setup (timeout: 60 seconds)...", flush=True)
     try:
-        subprocess.run([str(wine), "reg", "import", "Z:" + str(registration).replace("/", "\\")],
-                       env=env, check=True, timeout=60)
+        launcher_setup.run([str(wine), "reg", "import", "Z:" + str(registration).replace("/", "\\")],
+                           env=env, timeout=60, stage='Registry import (' + hive + ')')
     except subprocess.TimeoutExpired as error:
         raise SystemExit("Wine registry setup timed out before Minecraft launched. "
                          "Close any game using this experimental prefix and retry.") from error

@@ -89,4 +89,21 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_beta_play_keeps_exception_warnings_without_throw_trace_flood(self):
         command = service.game_command(self.root, self.root, 'gamehub-x64', 'd3dmetal')
-        self.assertIn('--debug-channels=-all,err+seh,warn+seh,+bomruntime', command)
+        self.assertIn('--debug-channels=-all,err+all,warn+seh,+bomruntime', command)
+
+    def test_setup_and_repair_logs_record_build_and_os_context(self):
+        for operation in ('setup', 'repair'):
+            with self.subTest(operation=operation), contextlib.redirect_stdout(io.StringIO()):
+                env = diagnostics.new_launch({'PRIVATE_TOKEN': 'do-not-record'}, profile='selected',
+                                             engine='gamehub-x64', backend='d3dmetal',
+                                             data=self.root, operation=operation)
+                path = Path(env['BOM_LAUNCH_LOG'])
+                self.assertTrue(path.name.startswith(operation + '-'))
+                rows = path.read_text().splitlines()
+                self.assertEqual(json.loads(rows[1])['type'], operation)
+                self.assertEqual(json.loads(rows[1])['profile'], 'selected')
+                context = json.loads(rows[2])
+                self.assertEqual(context['type'], 'runtime-context')
+                self.assertTrue(context['build'])
+                self.assertIn('macOS', context)
+                self.assertNotIn('do-not-record', path.read_text())

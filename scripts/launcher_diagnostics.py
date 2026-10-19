@@ -3,13 +3,15 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import platform
 import signal
 import sys
 import uuid
 
-from launcher_paths import DATA
+from launcher_paths import DATA, ROOT
 
-DEFAULT_DEBUG_CHANNELS = '-all,err+seh,warn+seh'
+DEFAULT_DEBUG_CHANNELS = '-all,err+all,warn+seh'
+WINRT_DEBUG_CHANNELS = DEFAULT_DEBUG_CHANNELS + ',+combase,+wintypes,+twinapi,+textinput,+coreinputview'
 GRAPHICS_ENVIRONMENT = (
     'BOM_GRAPHICS_BACKEND', 'BOM_METAL3_FALLBACK', 'BOM_HIDPI',
     'D3DM_MTL4', 'MTL_HUD_ENABLED', 'D3DM_MAX_FPS',
@@ -25,21 +27,30 @@ def logs_directory(data=None):
     return Path(data if data is not None else DATA) / 'logs/launches'
 
 
-def new_launch(env, *, profile, engine, backend, data=None):
+def new_launch(env, *, profile, engine, backend, data=None, operation='launch'):
+    if operation not in ('launch', 'setup', 'repair'):
+        raise ValueError('Unsupported runtime log operation')
     directory = logs_directory(data)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
-    path = directory / ('launch-' + stamp + '-' + uuid.uuid4().hex[:8] + '.log')
+    path = directory / (operation + '-' + stamp + '-' + uuid.uuid4().hex[:8] + '.log')
     for target in (path, path.with_suffix('.events.jsonl')):
         with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w'):
             pass
     result = dict(env, BOM_LAUNCH_LOG=str(path), BOM_LAUNCH_EVENTS=str(path.with_suffix('.events.jsonl')))
-    message = 'Persistent launch log: ' + str(path)
+    message = 'Persistent ' + ('launch' if operation == 'launch' else 'runtime ' + operation) + ' log: ' + str(path)
     print(message, flush=True)
     with path.open('a') as output:
         output.write(message + '\n')
-        output.write(json.dumps({'type': 'launch', 'time': stamp, 'profile': profile,
+        output.write(json.dumps({'type': operation, 'time': stamp, 'profile': profile,
                                 'engine': engine, 'selectedGraphics': backend}) + '\n')
+        try:
+            release = json.loads((ROOT / 'release.json').read_text())
+        except (OSError, ValueError):
+            release = {}
+        output.write(json.dumps({'type': 'runtime-context', 'version': release.get('version'),
+                                'build': release.get('build'), 'macOS': platform.mac_ver()[0],
+                                'architecture': platform.machine()}) + '\n')
     return result
 
 

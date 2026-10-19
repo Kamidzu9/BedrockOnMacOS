@@ -108,10 +108,12 @@ def game_command(game, prefix, engine, backend, debug_channels=diagnostics.DEFAU
             '--debug-channels=' + debug_channels + ',+bomruntime', '--install-gameinput']
 
 
-def install_build(edition, version, prefix, engine, backend, env):
+def install_build(edition, version, prefix, engine, backend, env, *, profile='default'):
     destination = download_build(edition, version, env)
     install_progress('runtime')
     print('Preparing runtime for the selected profile…', flush=True)
+    env = diagnostics.new_launch(env, profile=profile, engine=engine, backend=backend,
+                                 data=DATA, operation='setup')
     command = game_command(destination, prefix, engine, backend) + ['--setup-only']
     try:
         run_streamed(command, env=env, check=True)
@@ -285,7 +287,9 @@ def main():
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
             command.add_argument('--debug-channels', default=diagnostics.DEFAULT_DEBUG_CHANNELS,
-                                 choices=(diagnostics.DEFAULT_DEBUG_CHANNELS, '-all', '-all,+seh', '-all,+seh,+loaddll', '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
+                                 choices=(diagnostics.DEFAULT_DEBUG_CHANNELS, diagnostics.WINRT_DEBUG_CHANNELS,
+                                          '-all,err+seh,warn+seh', '-all', '-all,+seh', '-all,+seh,+loaddll',
+                                          '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
         if name == 'shortcut':
             command.add_argument('--destination', type=Path, required=True)
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
@@ -504,14 +508,16 @@ def main():
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
                 elif args.command == 'download':
                     selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
-                    install_build(args.edition, args.version, prefix, engine, selected_backend, env)
+                    install_build(args.edition, args.version, prefix, engine, selected_backend, env,
+                                  profile=args.profile)
                 else:
                     selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
                     if args.command == 'play' and not launch_check(args.profile, args.game_dir, selected_backend)['ready']:
                         raise RuntimeError('Microsoft Store sign-in is still required for this profile. Sign in with the account that owns Minecraft, then press Play again.')
-                    if args.command == 'play':
+                    if args.command in ('play', 'setup', 'repair'):
                         env = diagnostics.new_launch(env, profile=args.profile, engine=engine,
-                                                     backend=selected_backend, data=DATA)
+                                                     backend=selected_backend, data=DATA,
+                                                     operation='launch' if args.command == 'play' else args.command)
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
                     command = game_command(args.game_dir, prefix, engine, selected_backend,

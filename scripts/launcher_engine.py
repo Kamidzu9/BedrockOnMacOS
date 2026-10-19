@@ -3,9 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-import tempfile
 
 import launcher_profiles as profiles
+import launcher_setup
 
 
 def prepare(wine, prefix, env):
@@ -37,9 +37,8 @@ def prepare(wine, prefix, env):
     # wineboot may reset shell-folder defaults during an engine upgrade. Run
     # it first; launcher_user_paths then restores this profile's actual AppData.
     if core_changed:
-        with tempfile.TemporaryFile() as log:
-            subprocess.run([str(wine), 'wineboot', '-u'], env=env, stdout=log,
-                           stderr=log, timeout=90, check=True)
+        launcher_setup.run([str(wine), 'wineboot', '-u'], env=env,
+                           stage='Wine prefix initialization (wineboot -u)', timeout=90)
         stop()
     profiles.atomic_json(marker, {'coreSHA256': digest, 'synchronization': sync_mode})
     return True

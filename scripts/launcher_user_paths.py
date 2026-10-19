@@ -6,6 +6,7 @@ import re
 import stat
 import subprocess
 import tempfile
+import launcher_setup
 
 from launcher_content_migration import MARKER, local_path
 from prefix_setup import configure_registry
@@ -79,9 +80,10 @@ def ensure_access(path, prefix, *, recursive=False):
 def profile_sid(wine, env):
     # The ProfileList binding overrides USERPROFILE during Wine startup. Ask
     # the selected runner for its token SID; never change other users' entries.
-    with tempfile.TemporaryFile(mode='w+t') as output, tempfile.TemporaryFile(mode='w+t') as errors:
-        subprocess.run([str(wine), 'whoami.exe', '/user', '/fo', 'csv', '/nh'],
-                       env=env, stdout=output, stderr=errors, timeout=30, check=True)
+    with tempfile.TemporaryFile(mode='w+t') as output:
+        launcher_setup.run([str(wine), 'whoami.exe', '/user', '/fo', 'csv', '/nh'],
+                           env=env, stdout=output, timeout=30,
+                           stage='Wine user identification (whoami.exe)')
         output.seek(0)
         matches = set(re.findall(r'S-1-5-21-\d+-\d+-\d+-\d+', output.read(), re.I))
     if len(matches) != 1:
