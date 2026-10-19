@@ -12,6 +12,32 @@ def git(path, *args, check=True):
     return subprocess.run(["git", "-C", str(path), *args], check=check,
                           capture_output=True, text=True)
 
+
+def applied_record(target):
+    """Patches already applied to this checkout, by name and content digest.
+
+    A reverse check alone cannot answer this: once a later patch edits the
+    same lines, reversing an earlier one no longer applies, so re-running this
+    script would try to apply it a second time and fail.
+    """
+    path = target / ".bom-applied-patches.json"
+    try:
+        value = json.loads(path.read_text())
+        return (path, value if isinstance(value, dict) else {})
+    except (OSError, ValueError):
+        return (path, {})
+
+
+def apply_patch(target, path, digest, applied):
+    record, value = applied
+    if value.get(path.name) == digest:
+        return
+    if git(target, "apply", "--reverse", "--check", str(path), check=False).returncode != 0:
+        git(target, "apply", "--check", str(path))
+        git(target, "apply", str(path))
+    value[path.name] = digest
+    record.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--gdk", action="store_true", help="Also prepare the WineGDK module source")
 parser.add_argument("--gdk-only", action="store_true", help="Prepare WineGDK and its patch source without touching Xodus")
@@ -42,23 +68,20 @@ if args.gdk_only:
     raise SystemExit(0)
 
 target = ROOT / "upstream/xodus"
+applied = applied_record(target)
 patches = ROOT / "upstream/BedrockOnLinux/third_party/xodus/patches"
 for name, expected in lock["xodus_patches"].items():
     path = patches / name
-    if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != expected:
         raise SystemExit(f"Patch checksum mismatch: {path}")
-    if git(target, "apply", "--reverse", "--check", str(path), check=False).returncode == 0:
-        continue
-    git(target, "apply", "--check", str(path))
-    git(target, "apply", str(path))
+    apply_patch(target, path, digest, applied)
 print("Pinned Xodus source and five reviewed patches ready.")
 
 for path in sorted((ROOT / "patches/xodus").glob("*.patch")):
     expected = lock.get("local_xodus_patches", {}).get(path.name)
-    if expected and hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if expected and digest != expected:
         raise SystemExit(f"Local patch checksum mismatch: {path}")
-    if git(target, "apply", "--reverse", "--check", str(path), check=False).returncode == 0:
-        continue
-    git(target, "apply", "--check", str(path))
-    git(target, "apply", str(path))
+    apply_patch(target, path, digest, applied)
 print("Local macOS RAM-disk and profile patches ready.")
