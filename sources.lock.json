@@ -101,48 +101,42 @@
       "minimumMacOS": "15.4"
     },
     "mcsoda_community": {
-      "url": "https://github.com/koels-net/mcsoda/releases/download/v0.1.2-blockintosh-fs4/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh-fs4.tar.xz",
-      "bytes": 321653000,
-      "sha256": "9b04677fc092da60c20c84343084cdc67bb4709b0287e7243cc2867398c63047",
+      "archive": "mcsoda-2e65fdd4d801.tar.xz",
+      "bytes": 292023916,
+      "sha256": "8b25f5c8aabffd5fbb629d88898a48bcd2697cfc92a36e655d93c2f2232f221d",
+      "engine": "mcsoda-2e65fdd4d801",
       "version": "wine-11.0",
-      "engine": "mcsoda-v0.1.2-blockintosh-fs4",
-      "source_commit": "c8cc258aee6c039385f72ae9b1679b9bb91e8f2e",
-      "input_sha256": {
-        "lib/wine/x86_64-unix/ntdll.so": "dc660646748837e4177a44fe57ea400df54f2c03ee2edc120824807762334a26",
-        "bin/wine": "c1f098d1ddc9fa1da2a51f872fb84e4e2646e0ef77ab416490d90cb223e083be",
-        "bin/wineserver": "5e457091d31718c136cfc4e0062779035e72c4d2d3adf1df91920b4e33976e95",
-        "lib/wine/x86_64-unix/win32u.so": "b5a1457c7220330cf74abb5206b1fb1e8c6218ea2cbaef962385f6b1485965e3",
-        "lib/wine/x86_64-unix/winemac.so": "48764098541ee0e6a5e9d2756ba794277f887406100767c7eca4063f30afc772",
-        "lib/wine/x86_64-windows/ntdll.dll": "2183cd55fb1f75c315fa99c332595d3882f43c1545a9cbf1c3e7118091b034bc",
-        "lib/wine/x86_64-windows/kernel32.dll": "2f51e694a2bd0ec4388970175aa86f0dd07f2c568e7cfe4210250c2d5a3c4d31",
-        "lib/wine/x86_64-windows/winemac.drv": "28c5f5166ff964ab4ba067c257ddd2f9630fbd934626393ef3de3cc36e952d90"
-      },
-      "tree_sha256": "f3fb768ebd78bcd8c979150fbf386a2124e15ee6b9f42d1df1e958e850813485",
+      "source_commit": "2e65fdd4d801f6df18b96966db5cd93d4f6782b7",
+      "wine_base_commit": "7fc704ef49c50e9702c9983a5250d5738697bb04",
       "minimumMacOS": "15.4",
-      "release_input_sha256": {
-        "lib/wine/x86_64-unix/ntdll.so": "dc660646748837e4177a44fe57ea400df54f2c03ee2edc120824807762334a26",
-        "bin/wine": "c1f098d1ddc9fa1da2a51f872fb84e4e2646e0ef77ab416490d90cb223e083be",
-        "bin/wineserver": "5e457091d31718c136cfc4e0062779035e72c4d2d3adf1df91920b4e33976e95",
-        "lib/wine/x86_64-unix/win32u.so": "b5a1457c7220330cf74abb5206b1fb1e8c6218ea2cbaef962385f6b1485965e3",
-        "lib/wine/x86_64-unix/winemac.so": "48764098541ee0e6a5e9d2756ba794277f887406100767c7eca4063f30afc772",
-        "lib/wine/x86_64-windows/ntdll.dll": "2183cd55fb1f75c315fa99c332595d3882f43c1545a9cbf1c3e7118091b034bc",
-        "lib/wine/x86_64-windows/kernel32.dll": "2f51e694a2bd0ec4388970175aa86f0dd07f2c568e7cfe4210250c2d5a3c4d31",
-        "lib/wine/x86_64-windows/winemac.drv": "28c5f5166ff964ab4ba067c257ddd2f9630fbd934626393ef3de3cc36e952d90"
+      "input_sha256": {
+        "bin/wine": "5c20c8d58822f03c0326476638759392b017304a242e7cd28d2b988feae93cde",
+        "bin/wineserver": "2a8411de8e7d9981e1726ba7d426ba9d623751655c6b8a2e0e5e32338709bc49",
+        "lib/wine/x86_64-unix/ntdll.so": "a1b83a5f3b471de081c5c1cecb1134c7f904165f35e5b071d32caee7e76cc519",
+        "lib/wine/x86_64-unix/win32u.so": "8b436a8208dd5bf6a2b324f06c338ceef814e8f0887c96dde4380dd97ecf9f11",
+        "lib/wine/x86_64-unix/winemac.so": "9150814817870e8f6af615460c09152eb0954b91e335752b3aefb9ab102321e8",
+        "lib/wine/x86_64-windows/ntdll.dll": "5fa057b50fcd855a8b6809afa10105e6272f4621e7c1134d88560647da89378c",
+        "lib/wine/x86_64-windows/kernel32.dll": "cf214df509539cf8c185d4fb82a3fed36ac60d2e8cab44d124028f049170fa00",
+        "lib/wine/x86_64-windows/winemac.drv": "78fd980c4fa170b284ac653cae532f067016d825bfac805d507bdab7cfd4a5b4"
       },
-      "upstream_release": {
-        "url": "https://github.com/koels-net/mcsoda/releases/download/v0.1.2-blockintosh/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh.tar.xz",
-        "sha256": "9eea39c2619cc567cc907a78437e6a28d74537d2eb5ab4a4d9b23d8275241052",
-        "bytes": 270025508,
-        "engine": "mcsoda-v0.1.2-blockintosh",
-        "tree_sha256": "0c836f37be2f881e29133c981cc90d1f22bfc17dce76e252b74710606c4813bb"
+      "tree_sha256": "a7b2bbd26c51086bbc92b6121f19920f9e108389ee6c3ac9a928fe8385db363b",
+      "upstream_patches": {
+        "0001-macos-build-portability.patch": "e19099174730aefc07face5dcc682112352ef52026f4673b70088afc51ed2b85",
+        "0002-msync-from-crossover-11.0.patch": "7bd548200216123752232cfa60621e4da040b8eef14dda9d6d7a435a7bba1538",
+        "0003-gptk-non-native-code-regions.patch": "4e84ca171debbf84e64d8adf97fceb738f7db5af60701a68c22ee357ca8bddc7",
+        "0004-winedllpath-prepend.patch": "0d20ed064ab2f4546c340c294aada22f597ca1350d2c64bc7a39a8738420acfd",
+        "0005-winemac-d3dmetal-macdrv-functions.patch": "ce0b6fd6d5e510ac9d5a1e5a2e8a414af4c441800b3afe88ffcd2c6de751a37a",
+        "0006-macos-keep-pthread-gsbase-for-gptk.patch": "f8319a7998563e438000202aa7a34ac2ae8bbd3bd59d9d7cab2ff2f6266023c4",
+        "0007-server-relative-raw-mouse-for-macdrv.patch": "2443b46c501e9a7f3c3ffda70e4123fdbc1f9d60be47bd06f8fb9e3bf41be72c",
+        "0008-winemac-nsevent-delta-rawinput.patch": "2f9a2d2c8b76bc08b14a0ed4a00f6986685d56ee18b0b5029f11ef82b4738f25",
+        "0009-winemac-fullscreen-mask-local-coordinates.patch": "4a8bef8b8112f647d1159d450085a9c1d0a38898557406e791fb06d523c565e9",
+        "0010-winemac-fullscreen-controls-and-menu-bar.patch": "3b5292663d39587e7496d2801bf05dce3475bfb3e70644d756cafc8e69125dde",
+        "0011-winemac-preserve-native-game-host-icon.patch": "702cd51ed05ef2477d8bb680831b791e77dae9fff9bd2cd2b81faf4ced9a72cf",
+        "0012-winemac-separate-button-raw-input.patch": "44b708cb7108a8022247e9dffcebeb9cabef1cd9072400117f6bcfe94331283b"
       },
-      "publication_status": "local test candidate; not published",
-      "local_patches": {
-        "patches/mcsoda/0009-winemac-fullscreen-mask-local-coordinates.patch": "4a8bef8b8112f647d1159d450085a9c1d0a38898557406e791fb06d523c565e9",
-        "patches/mcsoda/0010-winemac-fullscreen-controls-and-menu-bar.patch": "3b5292663d39587e7496d2801bf05dce3475bfb3e70644d756cafc8e69125dde",
-        "patches/mcsoda/0011-winemac-preserve-native-game-host-icon.patch": "702cd51ed05ef2477d8bb680831b791e77dae9fff9bd2cd2b81faf4ced9a72cf",
-        "patches/mcsoda/0012-winemac-separate-button-raw-input.patch": "44b708cb7108a8022247e9dffcebeb9cabef1cd9072400117f6bcfe94331283b"
-      }
+      "wine_source_tree_sha256": "bfecd0d46d26d72fb0520f986065ca7ad8f32066a5906eee2c284d99ecd5bb41",
+      "wine_source_diff_sha256": "ac24e6d4041a221c139f9e836e3eec73a9379c1a99728d935c7c2a6483ba4410",
+      "publication_status": "local source build; no published release asset"
     }
   },
   "local_xodus_patches": {
@@ -185,11 +179,36 @@
         "launcher-liblzma-COPYING.0BSD": "xz/5.8.4/COPYING.0BSD",
         "launcher-liblzma-AUTHORS": "xz/5.8.4/AUTHORS"
       }
+    },
+    {
+      "archive": "sqlite-3.54.1-arm64-sequoia.tar.gz",
+      "url": "https://ghcr.io/v2/homebrew/core/sqlite/blobs/sha256:38bdb30f8e13a07cdcd86233de9ab4d8db29f2b81cb08c15c202ecea6835ab2f",
+      "sha256": "38bdb30f8e13a07cdcd86233de9ab4d8db29f2b81cb08c15c202ecea6835ab2f",
+      "bottle": "3.54.1.arm64_sequoia",
+      "libraries": {
+        "libsqlite3.0.dylib": "sqlite/3.54.1/lib/libsqlite3.3.54.1.dylib"
+      },
+      "notices": {
+        "launcher-sqlite-README.txt": "sqlite/3.54.1/README.txt"
+      }
+    },
+    {
+      "archive": "mpdecimal-4.0.1-arm64-sequoia.tar.gz",
+      "url": "https://ghcr.io/v2/homebrew/core/mpdecimal/blobs/sha256:9e2dc44e47e91465c3cefa8969baa6af53a1ec339eda8443b18a30786147203e",
+      "sha256": "9e2dc44e47e91465c3cefa8969baa6af53a1ec339eda8443b18a30786147203e",
+      "bottle": "4.0.1.arm64_sequoia",
+      "libraries": {
+        "libmpdec.4.dylib": "mpdecimal/4.0.1/lib/libmpdec.4.0.1.dylib"
+      },
+      "notices": {
+        "launcher-mpdecimal-COPYRIGHT.txt": "mpdecimal/4.0.1/COPYRIGHT.txt"
+      }
     }
   ],
   "mcsoda": {
     "url": "https://github.com/koels-net/mcsoda.git",
-    "commit": "c8cc258aee6c039385f72ae9b1679b9bb91e8f2e",
-    "tag": "v0.1.2-blockintosh"
+    "commit": "2e65fdd4d801f6df18b96966db5cd93d4f6782b7",
+    "wine_base_commit": "7fc704ef49c50e9702c9983a5250d5738697bb04",
+    "minimumMacOS": "15.4"
   }
 }

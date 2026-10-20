@@ -1,7 +1,39 @@
-# Handoff — 2026-10-19 (evening)
+# Handoff — 2026-10-20
 
 Covers two repositories: this one (`Bedrockonmacos`) and `koels-net/mcsoda`,
 checked out at `~/Developer/mcsoda`.
+
+## Latest status: upstream mcSoda build 46
+
+This supersedes the engine/version/build snapshot below. Build 46 uses complete
+mcSoda recipe `2e65fdd4d801f6df18b96966db5cd93d4f6782b7`, Valve base
+`7fc704ef49c50e9702c9983a5250d5738697bb04`, and engine `mcsoda-2e65fdd4d801`.
+Upstream patches 0009–0012 are byte-for-byte identical to the earlier local
+copies, so they are not applied again. The fresh source build targets 15.4;
+all 61 shipped native files meet that floor without lowering declarations.
+The installed engine/archive/core/tree hashes and source snapshot are pinned.
+No upstream release asset exists for these commits; setup uses the local
+`artifacts/mcsoda-2e65fdd4d801.tar.xz` archive instead of an unpublished URL.
+
+The source checkout is `upstream/mcsoda`, currently a link to
+`/private/tmp/blockintosh-mcsoda-2e65fdd4`; build paths must not contain spaces.
+See docs/mcsoda.md for reconstruction and source packaging instructions.
+The app uses the existing Python 3.12 venv plus private checksum-pinned macOS 15
+OpenSSL/XZ/SQLite/mpdecimal bottles; it does not package Homebrew Python 3.15.
+
+358 regression tests, source-derived fullscreen/raw-input controls, GPTK 3/4
+D3D11/D3D12 feature-level probes, GDK threading/certificate probes, 30/120 FPS
+presentation, and the complete relocated beta verifier pass on Apple M1/macOS
+27.0.1. The verifier covers both hosts, fresh/repeated GameInput setup, repair,
+fixture save/backup preservation, registry views, HiDPI and timed resizing.
+No sign-in or Minecraft gameplay was performed. Older macOS, live rapid-click
+and cursor alignment, and the reported saved-60-FPS UI path still need testing.
+
+Candidate app: `artifacts/beta-0.6.5-build46/Blockintosh-Beta.app`.
+Candidate ZIP: `artifacts/Blockintosh-0.6.5-beta-build46.zip`.
+Results: `docs/mcsoda-compatibility.md` and `artifacts/mcsoda-latest-*.log`.
+No installed app, player saves, or accounts were replaced. No push or public
+release was performed. Historical notes below describe their earlier builds.
 
 ## Latest additional report: saved 60 FPS cap bypass
 

@@ -2,11 +2,13 @@
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 spec = importlib.util.spec_from_file_location('setup_mcsoda', Path(__file__).resolve().parents[1] / 'scripts/setup-mcsoda.py')
@@ -15,6 +17,25 @@ spec.loader.exec_module(runtime)
 
 
 class McSodaTests(unittest.TestCase):
+    def test_archive_selection_supports_unpublished_source_builds_and_release_downloads(self):
+        local = {'archive': 'mcsoda-source.tar.xz'}
+        self.assertEqual(runtime.archive_path(local), runtime.ROOT / 'artifacts/mcsoda-source.tar.xz')
+        self.assertEqual(runtime.archive_path(local, Path('/tmp/offline.tar.xz')), Path('/tmp/offline.tar.xz'))
+        self.assertEqual(runtime.archive_path({'url': 'https://example.com/release.tar.xz'}),
+                         runtime.ROOT / 'artifacts/release.tar.xz')
+
+    def test_missing_local_build_explains_setup_without_attempting_a_download(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'sources.lock.json').write_text(json.dumps({
+                'runtime_downloads': {runtime.ENGINE_LOCK: {'archive': 'source-build.tar.xz'}}}))
+            with patch.object(runtime, 'ROOT', root), patch.object(sys, 'argv', ['setup-mcsoda.py']), \
+                    patch.object(runtime.urllib.request, 'urlopen') as download:
+                with self.assertRaisesRegex(SystemExit, 'no published download'):
+                    runtime.main()
+                download.assert_not_called()
+            self.assertFalse((root / 'artifacts').exists())
+
     def archive(self, folder, extra=None):
         path = folder / 'runtime.tar.xz'
         with tarfile.open(path, 'w:xz') as archive:

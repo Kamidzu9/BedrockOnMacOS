@@ -1,8 +1,9 @@
 # BedrockOnMacOS
 
 **Blockintosh 0.6.5-beta:** both launchers use the community-patched
-[mcSoda v0.1.2-blockintosh](https://github.com/koels-net/mcsoda/releases/tag/v0.1.2-blockintosh).
-Run `python3 scripts/setup-mcsoda.py` before `python3 scripts/build-native-app.py`.
+[mcSoda recipe `2e65fdd4d801`](https://github.com/koels-net/mcsoda/commit/2e65fdd4d801f6df18b96966db5cd93d4f6782b7).
+Build 46 uses a local source archive; follow [runtime setup](docs/mcsoda.md), then
+run `python3 scripts/setup-mcsoda.py` before `python3 scripts/build-native-app.py`.
 The packaged app includes the backend, Python, Wine and required runtime
 components. Existing profiles and saves keep their paths. macOS requirements
 remain 15.0 for the launcher, 15.4 for GPTK 3 gameplay and 26.4 for GPTK 4.

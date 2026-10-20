@@ -1,10 +1,12 @@
 # Third-party source notices
 
 The packaged Python backend uses the prebuilt Homebrew arm64 Sequoia
-bottles of OpenSSL 3.6.2 and XZ Utils 5.8.4. Their download checksums and exact
+bottles of OpenSSL 3.6.2, XZ Utils 5.8.4, SQLite 3.54.1 and mpdecimal 4.0.1. Their download checksums and exact
 library/notice members are pinned under launcher_native_libraries in
 sources.lock.json. The OpenSSL Apache-2.0 license and liblzma COPYING,
 COPYING.0BSD and AUTHORS notices are included in the bundle's licenses directory.
+SQLite’s upstream README is retained as launcher-sqlite-README.txt; mpdecimal’s
+COPYRIGHT.txt is retained as launcher-mpdecimal-COPYRIGHT.txt.
 These private copies replace build-machine dependencies requiring newer macOS;
 Wine and GPTK inputs are pinned separately as described below.
 
@@ -38,24 +40,27 @@ patches/winegdk/0007-native-picker-completion.patch are adapted from the pinned
 BedrockOnLinux winegdk-native5/0002 patch, retaining its LGPL-2.1-or-later notices.
 The Swift NSOpenPanel/NSSavePanel helper and Python per-launch bridge are local sources.
 
-The 0.6.5-beta runtime is community mcSoda v0.1.2-blockintosh, from
-https://github.com/koels-net/mcsoda/releases/tag/v0.1.2-blockintosh .
-The complete archive, runtime tree and core components are pinned in
-sources.lock.json, along with the source/build recipe commit
-c8cc258aee6c039385f72ae9b1679b9bb91e8f2e. Wine and CrossOver msync retain
-LGPL-2.1-or-later terms; licenses/Wine-LGPL-2.1.txt is included. The community
-recipe includes its patch sources and dependency provenance. No locally rebuilt
-driver from the former mcSoda 11.0-4 is substituted. The recipe builds Wine and
-its compiled dependencies for macOS 15.4. Installation still rewrites any
-remaining Mach-O deployment declarations to macOS 15.4, rewrites native library
-paths and identities to internal relative paths, and ad-hoc signs the results.
-Both original release component hashes and prepared runtime hashes are retained.
-The runtime also includes
-DXMT, MoltenVK, wine-mono, wine-gecko, FreeType, SDL2, GnuTLS and its dependencies;
-retain their installed notices and corresponding source/build materials with
-redistribution. The community recipe tracks a Valve branch rather than pinning
-its Wine base commit; complete corresponding-source provenance remains a public
-release requirement. This release does not use GameHub Wine 11.
+The build-46 runtime is built from community mcSoda recipe commit
+2e65fdd4d801f6df18b96966db5cd93d4f6782b7:
+https://github.com/koels-net/mcsoda/commit/2e65fdd4d801f6df18b96966db5cd93d4f6782b7 .
+Its Valve Wine base is 7fc704ef49c50e9702c9983a5250d5738697bb04.
+The local archive, runtime tree, core components, upstream patches and patched
+Wine source diff are pinned in sources.lock.json. There is no published release
+asset for this build. Upstream patches 0009–0012 replace the identical local
+copies; no additional local driver patch is applied. Wine and its compiled
+libraries target macOS 15.4 with newer-API availability errors enabled. Packaging
+rejects newer deployment targets before relocating native dependencies and
+ad-hoc signing; it does not lower their declarations to claim compatibility.
+
+Wine and CrossOver msync retain LGPL-2.1-or-later terms;
+licenses/Wine-LGPL-2.1.txt is included. The runtime also includes DXMT, MoltenVK,
+wine-mono, wine-gecko, FreeType, SDL2, GnuTLS and its dependencies. Retain their
+installed notices and corresponding source/build materials with redistribution.
+The exact recipe and Wine base are pinned, but build paths, tools and all
+transitive source archives are not fully locked for bit-reproducible builds.
+The recipe and patched Wine source remain in upstream/mcsoda (which may link
+to a local build directory). Complete corresponding-source availability remains
+a public-release requirement. This release does not use GameHub Wine 11.
 
 Blockintosh adds the complete Apple GPTK 4 beta 3 redistributable from the
 locally downloaded evaluation image. License.rtf, Acknowledgements.rtf,

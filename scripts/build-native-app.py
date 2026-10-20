@@ -46,7 +46,7 @@ if args.metadata_only:
         shutil.copy2(ROOT / 'news/launcher.json', backend / 'news/launcher.json')
         (backend / 'docs').mkdir(exist_ok=True)
         for name in ('beta-release.md', 'gptk3-fallback.md', 'gptk4-macos27-ui.md',
-                     'frame-pacing.md', 'mcsoda.md', 'discord-presence.md'):
+                     'frame-pacing.md', 'mcsoda.md', 'mcsoda-compatibility.md', 'discord-presence.md'):
             shutil.copy2(ROOT / 'docs' / name, backend / 'docs' / name)
         inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                      for path in sorted(backend.rglob('*'))

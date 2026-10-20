@@ -1,30 +1,71 @@
-# Community mcSoda in 0.6.5
+# Community mcSoda — build 46
 
-Both launchers use [koels-net/mcsoda v0.1.2-blockintosh](https://github.com/koels-net/mcsoda/releases/tag/v0.1.2-blockintosh),
-recipe commit `c8cc258aee6c039385f72ae9b1679b9bb91e8f2e`. This replaces GameHub
-Wine 11 and the former mcSoda 11.0-4 runner. The complete community runtime is
-used together; no driver is transplanted between Wine cores.
+Both launchers now use [koels-net/mcsoda recipe `2e65fdd4d801`](https://github.com/koels-net/mcsoda/commit/2e65fdd4d801f6df18b96966db5cd93d4f6782b7),
+on Valve Wine base `7fc704ef49c50e9702c9983a5250d5738697bb04`.
+Upstream commits `7c3947b2` and `2e65fdd4` include patches 0009–0012,
+byte-for-byte identical to the local fullscreen, native host icon and raw
+button/wheel fixes used by fs4. Do not apply the local copies again. The update
+moves ownership of those patches upstream; it does not establish a new fix for
+the separately unresolved cursor/menu alignment report.
 
-The launcher requires macOS 15+. Gameplay retains macOS 15.4+ with GPTK 3
-and macOS 26.4+ with GPTK 4. Wine and its compiled dependencies are built with
-`MACOSX_DEPLOYMENT_TARGET=15.4` and refuse newer-than-target APIs at compile
-time. Installation still rewrites any remaining Mach-O deployment declarations
-to 15.4 and ad-hoc re-signs them. Running on older systems still needs
-validation on those systems.
+The launcher requires macOS 15.0; gameplay retains macOS 15.4 with GPTK 3 and
+macOS 26.4 with GPTK 4. This remains x86_64 Wine under Rosetta on Apple silicon.
+Wine and all compiled runtime libraries are built with
+`MACOSX_DEPLOYMENT_TARGET=15.4` and availability errors enabled. Source packaging
+rejects native binaries requiring a newer OS before relocation/signing, rather
+than lowering deployment metadata. Older-system testing remains necessary.
 
-Run `python3 scripts/setup-mcsoda.py` before building. For an offline build,
-pass `--archive /path/to/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh.tar.xz`.
-The installer checks the pinned size, SHA-256 and core hashes, extracts into a
-temporary directory, validates links, adjusts native deployment/load metadata, re-signs the
-results and publishes a new engine directory.
-An existing installation is never overwritten. Packaging verifies the entire
-installed tree again before copying or signing it.
+## Source build and installation
 
-Development uses `artifacts/runtime/engines/mcsoda-v0.1.2-blockintosh`;
-packaging copies it to `backend/runtime/wine`. Game Mode and Preview hosts must
-be rebuilt against this runtime's ntdll hash. The historical `gamehub-x64`
-storage/CLI ID remains for existing profiles, accounts and shortcuts. The
-GameHub FEX/Wine 10 diagnostic choices are independent experiments.
+No release asset is published for the new commits. The lockfile therefore names
+local archive `mcsoda-2e65fdd4d801.tar.xz`, without a speculative download URL.
+A prepared app contains the complete engine and needs no separate download.
+
+Build in a directory **without spaces**; FreeType and Wine build machinery
+cannot reliably handle the repository's `GitHub Desktop` path. From a fresh
+recipe checkout in `/private/tmp/blockintosh-mcsoda-2e65fdd4`, use:
+
+```sh
+git clone https://github.com/koels-net/mcsoda.git /private/tmp/blockintosh-mcsoda-2e65fdd4
+cd /private/tmp/blockintosh-mcsoda-2e65fdd4
+git checkout --detach 2e65fdd4d801f6df18b96966db5cd93d4f6782b7
+./0-bootstrap.sh
+./1-fetch.sh
+git -C work/wine fetch --depth 1 origin 7fc704ef49c50e9702c9983a5250d5738697bb04
+git -C work/wine checkout --detach 7fc704ef49c50e9702c9983a5250d5738697bb04
+./2-patch.sh
+./3-build.sh
+./4-package.sh
+```
+
+Then, from this repository:
+
+```sh
+python3 scripts/package-mcsoda.py --source /private/tmp/blockintosh-mcsoda-2e65fdd4
+python3 scripts/setup-mcsoda.py
+python3 scripts/build-native-app.py --output artifacts/beta-0.6.5-build46/Blockintosh-Beta.app
+```
+
+The packaging helper emits the archive plus a `.runtime.json` record, verifying
+the recipe/base commits and refusing to overwrite existing outputs. Compare
+that record with `runtime_downloads.mcsoda_community` in `sources.lock.json`.
+A rebuild can differ because paths/tools/timestamps are not fully reproducible;
+review and update hashes before accepting a different build. To install the
+original pinned archive offline, use `setup-mcsoda.py --archive /path/to/mcsoda-2e65fdd4d801.tar.xz`.
+The installer checks archive/core hashes and never overwrites an engine.
+Packaging checks the complete installed tree again.
+
+Development uses `artifacts/runtime/engines/mcsoda-2e65fdd4d801`;
+packaging copies it to `backend/runtime/wine` and rebuilds both native game hosts
+against its ntdll hash. The historical `gamehub-x64` storage/CLI ID remains for
+existing profiles, accounts and shortcuts. Standard Wine server synchronization,
+the direct Wine launch path, complete GPTK pairs, Metal 3 fallback, user-path
+recovery, and launcher-owned GDK/WinRT/GameInput integration remain in place.
+The recipe's shell wrapper is not used.
+
+See [build 46 compatibility](mcsoda-compatibility.md) for measured results and
+remaining validation. The sections below describe the earlier integration and
+its historical checks; they do not validate this build.
 
 ## Audit against the original integration
 
@@ -48,9 +89,9 @@ Runner changes still run wineboot before restoring the profile's existing
 AppData paths and HiDPI setting. Retained `crossover` or `steamuser` folders and
 valid recovery markers take precedence over the new runtime's login name.
 
-The community recipe tracks Valve's `experimental_11.0` branch rather than an
-exact Wine base commit. The release archive and recipe are pinned here, but
-that is not a full reproducible-source claim. See THIRD_PARTY_NOTICES.md.
+The earlier recipe followed Valve’s `experimental_11.0` branch. Build 46 also
+records the exact Wine base commit; this remains short of a fully reproducible
+build. See THIRD_PARTY_NOTICES.md.
 
 ## Validation
 

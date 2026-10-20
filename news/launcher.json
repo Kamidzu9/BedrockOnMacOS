@@ -1,8 +1,8 @@
 {
-  "id": "blockintosh-0.6.5-beta-build45",
+  "id": "blockintosh-0.6.5-beta-build46",
   "title": "Blockintosh 0.6.5 Beta",
-  "summary": "0.6.5-beta: Community mcSoda built for macOS 15.4+, launch stability, consistent Wine user directories and improved Metal presentation.",
-  "publishedAt": "2026-10-19T22:45:00.000000Z",
+  "summary": "0.6.5-beta build 46: mcSoda updated to koels’ pinned upstream fullscreen, host icon and raw-input fixes.",
+  "publishedAt": "2026-10-20T06:35:56.655873Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
@@ -12,7 +12,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Community mcSoda v0.1.2-blockintosh replaces GameHub Wine 11 in both launchers. The complete runtime is checksum-pinned, built for macOS 15.4+, and the Game Mode hosts are rebuilt for its Wine core."
+      "text": "Community mcSoda replaces GameHub Wine 11 in both launchers. Build 46 uses koels’ latest pinned source recipe, including the fullscreen, native host icon and raw button/wheel fixes previously carried locally. The Game Mode hosts match its Wine core."
     },
     {
       "kind": "bullet",
@@ -40,7 +40,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Existing macOS requirements are preserved: macOS 15 for the launcher, macOS 15.4 for GPTK 3 gameplay, and macOS 26.4 for GPTK 4. Wine deployment declarations are adjusted during installation and the runtime is re-signed."
+      "text": "Existing macOS requirements are preserved: macOS 15 for the launcher, macOS 15.4 for GPTK 3 gameplay, and macOS 26.4 for GPTK 4. The new source-built runtime is checked against its deployment target before packaging."
     },
     {
       "kind": "bullet",
@@ -57,6 +57,10 @@
     {
       "kind": "bullet",
       "text": "Build 45 test candidate: separates raw button and wheel input from cursor positioning to prevent clicks or scrolling from injecting camera movement. Rapid-click gameplay and the reported cursor alignment issue still need tester verification."
+    },
+    {
+      "kind": "bullet",
+      "text": "Build 46 test candidate: updates mcSoda to upstream commit 2e65fdd4d801. macOS requirements and profile locations stay the same. Rapid-click gameplay, cursor/menu alignment and older macOS versions still need tester verification."
     }
   ]
 }

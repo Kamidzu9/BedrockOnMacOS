@@ -9,7 +9,7 @@ if PACKAGED and not (ROOT / 'bundle.json').is_file():
 DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
 ARTIFACTS = DATA if PACKAGED else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
-ENGINE_VERSION = 'mcsoda-v0.1.2-blockintosh-fs4'
+ENGINE_VERSION = 'mcsoda-2e65fdd4d801'
 ENGINE_LOCK = 'mcsoda_community'
 # This remains a storage/CLI ID so existing profiles keep their saves/accounts.
 ENGINE_IDS = {'gamehub-fex': '10000074', 'gamehub-10': '10000033'}

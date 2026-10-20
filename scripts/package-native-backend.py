@@ -191,6 +191,7 @@ def package(destination, runtime_source, python_source):
     shutil.copy2(ROOT / 'docs/gptk4-macos27-ui.md', destination / 'docs/gptk4-macos27-ui.md')
     shutil.copy2(ROOT / 'docs/frame-pacing.md', destination / 'docs/frame-pacing.md')
     shutil.copy2(ROOT / 'docs/mcsoda.md', destination / 'docs/mcsoda.md')
+    shutil.copy2(ROOT / 'docs/mcsoda-compatibility.md', destination / 'docs/mcsoda-compatibility.md')
     shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
     shutil.copy2(ROOT / 'docs/fullscreen-memory-audit.md', destination / 'docs/fullscreen-memory-audit.md')
     shutil.copy2(ROOT / 'docs/native-game-icon.md', destination / 'docs/native-game-icon.md')
@@ -265,7 +266,10 @@ def package(destination, runtime_source, python_source):
     environment = dict(os.environ, PYTHONHOME=str(framework / 'Versions/Current'), PYTHONNOUSERSITE='1',
                        SSL_CERT_FILE=str(destination / 'python/cert.pem'), PYTHONDONTWRITEBYTECODE='1')
     environment.pop('PYTHONPATH', None)
-    run([interpreter, '-B', '-c', 'import ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket,olefile; print("Bundled Python dependencies verified")'], env=environment)
+    run([interpreter, '-B', '-c', 'import ssl,ctypes,sqlite3,decimal,lzma,cryptography,cffi,websocket,olefile; '
+         'assert sqlite3.connect(":memory:").execute("select 1").fetchone() == (1,); '
+         'assert decimal.Decimal("0.1") + decimal.Decimal("0.2") == decimal.Decimal("0.3"); '
+         'print("Bundled Python dependencies verified")'], env=environment)
     # Record final payload hashes, including code signatures, for local auditing.
     inventory = {path.relative_to(destination).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(destination.rglob('*')) if path.is_file() and not path.is_symlink()}

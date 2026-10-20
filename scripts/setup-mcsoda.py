@@ -93,14 +93,26 @@ def install(archive, destination, record):
         engine.rename(destination)
 
 
+def archive_path(record, explicit=None):
+    """Local source builds have no release URL until an archive is published."""
+    if explicit is not None:
+        return Path(explicit)
+    if record.get('archive'):
+        return ROOT / 'artifacts' / record['archive']
+    return ROOT / 'artifacts' / record['url'].rsplit('/', 1)[1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', type=Path, help='Use an already downloaded release archive')
     parser.add_argument('--runtime-root', type=Path, default=ROOT / 'artifacts/runtime')
     args = parser.parse_args()
     record = json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads'][ENGINE_LOCK]
-    archive = args.archive or ROOT / 'artifacts' / record['url'].rsplit('/', 1)[1]
+    archive = archive_path(record, args.archive)
     if not archive.exists():
+        if not record.get('url'):
+            raise SystemExit('This mcSoda source build has no published download. Build the pinned recipe in '
+                             'docs/mcsoda.md, or pass --archive /path/to/' + archive.name)
         archive.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='.mcsoda-download-', dir=archive.parent) as folder:
             download = Path(folder) / 'runtime.tar.xz'

@@ -1,7 +1,7 @@
 # Blockintosh 0.6.5-beta preparation
 
 `release.json` owns the app version, build number, release channel and separate
-launcher/gameplay macOS requirements. Build 40 is version 0.6.5-beta, with a
+launcher/gameplay macOS requirements. Build 46 is version 0.6.5-beta, with a
 macOS 15.0 launcher minimum. Gameplay requires macOS 15.4+ with optional
 GPTK 3 or macOS 26.4+ with the included GPTK 4. The
 lower-right rail displays `VERSION-CHANNEL`; the B / M mark and duplicate
@@ -12,6 +12,7 @@ remains in the project documentation.
 ## Build
 
 ```sh
+# Prepare the local source archive first; see docs/mcsoda.md.
 python3 scripts/setup-mcsoda.py
 python3 scripts/build-native-app.py
 ```
@@ -27,17 +28,17 @@ it does not substitute a generated PNG icon. The normal path still uses `actool`
 `--sdk macosx26.5` or an absolute installed SDK path can select a compatible SDK
 when the current SDK requires unavailable SwiftUI macro plugins. The builder uses
 SwiftPM's native build system and asks it for the actual binary output directory.
-Build 40 retains the updated Icon Composer source from build 32 in `Resources/blockintosh.icon`.
+Build 46 retains the updated Icon Composer source from build 32 in `Resources/blockintosh.icon`.
 Compile it with the selected Xcode so its light, dark and tintable icon stacks,
 glass lighting and translucency are retained. The earlier build-28 icon cache
 does not match this source and must not be used for this candidate:
 
 ```sh
 python3 scripts/build-native-app.py \
-  --output artifacts/beta-0.6.5-build40/Blockintosh-Beta.app
+  --output artifacts/beta-0.6.5-build46/Blockintosh-Beta.app
 ```
 
-Use `--output artifacts/beta-0.6.5-build40/Blockintosh-Beta.app` to retain a versioned
+Use `--output artifacts/beta-0.6.5-build46/Blockintosh-Beta.app` to retain a versioned
 candidate separately from the default development output.
 
 The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
@@ -47,15 +48,17 @@ Failed staging folders remain under `artifacts/.native-app-*` for diagnosis.
 
 The builder needs Xcode, the prepared launcher authentication environment,
 built Xodus/GDK/WinRT DLLs and the pinned threading delegate. Its default Wine
-and D3DMetal **build inputs** are the checksum-pinned community mcSoda v0.1.2 runner at
-`artifacts/runtime/engines/mcsoda-v0.1.2-blockintosh` and GPTK 4 beta 3 at
+and D3DMetal **build inputs** are the checksum-pinned community mcSoda source build at
+`artifacts/runtime/engines/mcsoda-2e65fdd4d801` and GPTK 4 beta 3 at
 `artifacts/runtime/downloads/gptk-4.0-3`. Override those inputs with
 `--runtime-source /path/to/runtime` and
 `--python-source /path/to/framework-python` when preparing another machine.
 No component is downloaded by this build script.
 
 Build 33 uses checksum-pinned Homebrew arm64 Sequoia bottles for Python's
-OpenSSL 3.6.2 and XZ 5.8.4 libraries. Download the two archives listed under
+OpenSSL 3.6.2 and XZ 5.8.4 libraries. Build 46 also pins macOS 15 SQLite
+3.54.1 and mpdecimal 4.0.1 bottles to avoid resolving the build machine’s
+newer-OS libraries. Download the archives listed under
 `launcher_native_libraries` in `sources.lock.json` to their named paths in
 `artifacts/` before building. Packaging copies only the named libraries and
 notices, relocates their dependencies, and audits their macOS minimums. No

@@ -80,7 +80,9 @@ def verify(app, game=None):
                         if value.startswith('/') and not value.startswith(('/usr/lib/', '/System/Library/')):
                             raise RuntimeError('External native library search path: ' + value)
         print('Signature, payload hashes and internal links verified', flush=True)
-        probe = '''import json,sys,ssl,ctypes,sqlite3,lzma,cryptography,cffi,websocket,olefile
+        probe = '''import json,sys,ssl,ctypes,sqlite3,decimal,lzma,cryptography,cffi,websocket,olefile
+assert sqlite3.connect(":memory:").execute("select 1").fetchone() == (1,)
+assert decimal.Decimal("0.1") + decimal.Decimal("0.2") == decimal.Decimal("0.3")
 sys.path.insert(0, sys.argv[1])
 import launcher_paths as paths, launcher_graphics as graphics, launcher_service as service, launcher_discord as discord
 import launcher_game_host as game_host
