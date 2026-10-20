@@ -1,12 +1,17 @@
 /* Launcher-owned pacing for Wine's Metal-backed views. */
 #import <QuartzCore/QuartzCore.h>
+#import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <mach/mach.h>
+#include <mach/mach_host.h>
+#include <mach/mach_time.h>
 #include <unistd.h>
+#include <stdatomic.h>
+#include <os/lock.h>
 
 static BOOL performance_trace_enabled(void)
 {
@@ -14,15 +19,211 @@ static BOOL performance_trace_enabled(void)
     return value && !strcmp(value, "1");
 }
 
+/* The Metal device behind the game's layer, so the memory line can separate
+ * Metal's own allocations from the rest of the footprint. phys_footprint
+ * counts GPU and IOKit memory next to the ordinary heap, which is why the
+ * footprint alone cannot say which of the two grew. Retained once and never
+ * released: the device outlives every frame, and this is a debug build. */
+static void * _Atomic traced_device;
+
+static void remember_device(id<MTLDevice> device)
+{
+    if (!device || atomic_load(&traced_device)) return;
+    void *expected = NULL;
+    /* Held as a void * so the atomic stays outside ARC's ownership rules. */
+    if (atomic_compare_exchange_strong(&traced_device, &expected, (__bridge void *)device))
+        CFRetain((CFTypeRef)device);
+}
+
 static void report_memory(const char *reason, double seconds)
 {
     task_vm_info_data_t memory = {0};
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&memory, &count) == KERN_SUCCESS) {
-        fprintf(stderr, "BOM_METAL_MEMORY pid=%d monotonic=%.3f reason=%s seconds=%.3f footprintBytes=%llu residentBytes=%llu\n",
-                getpid(), CACurrentMediaTime(), reason, seconds,
-                (unsigned long long)memory.phys_footprint, (unsigned long long)memory.resident_size);
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&memory, &count) != KERN_SUCCESS)
+        return;
+    /* -1 distinguishes "no device seen yet" from a genuine zero. */
+    long long allocated = -1;
+    id<MTLDevice> device = (__bridge id<MTLDevice>)atomic_load(&traced_device);
+    if (device) allocated = (long long)device.currentAllocatedSize;
+    /* internal is the process's own anonymous memory, compressed is what the
+     * compressor already holds for it, external is file-backed. A burst that
+     * lands in metalAllocatedBytes is renderer-side; one that lands in
+     * internalBytes is the game's own heap. */
+    fprintf(stderr, "BOM_METAL_MEMORY pid=%d monotonic=%.3f reason=%s seconds=%.3f "
+            "footprintBytes=%llu residentBytes=%llu metalAllocatedBytes=%lld "
+            "internalBytes=%llu compressedBytes=%llu externalBytes=%llu\n",
+            getpid(), CACurrentMediaTime(), reason, seconds,
+            (unsigned long long)memory.phys_footprint, (unsigned long long)memory.resident_size,
+            allocated, (unsigned long long)memory.internal,
+            (unsigned long long)memory.compressed, (unsigned long long)memory.external);
+}
+
+/* Freeze watchdog. The frame-gap report above only fires once rendering
+ * resumes, so it says a stall happened but never where the process was stuck.
+ * This notices the stall while it is still in progress.
+ *
+ * It deliberately does not run /usr/bin/sample: the game is x86-64 under
+ * Rosetta, and the sampler cannot unwind a translated stack, so every thread
+ * came back as 500 frames of __wine_syscall_dispatcher over one wait. These
+ * readings are kernel accounting instead, which Rosetta does not affect:
+ * system-wide paging and compressor counters, the task's own CPU time, and
+ * each thread's run state. Together they separate the two candidate causes.
+ * Memory pressure: decompressions and pageins jump while CPU time barely
+ * moves and no thread is running. A lock or a compute hitch: CPU time climbs,
+ * or a thread sits in TH_STATE_RUNNING. */
+static _Atomic double last_drawable_time;
+static _Atomic int freeze_in_progress;
+static _Atomic int freeze_reports;
+static dispatch_source_t freeze_timer;
+
+#define FREEZE_SECONDS 2.0
+#define FREEZE_REPORT_LIMIT 5
+
+/* Counters read at the last completed frame, so the deltas below cover the
+ * stall itself rather than an arbitrary window inside it. */
+struct freeze_baseline {
+    double captured;
+    uint64_t compressions, decompressions, pageins, pageouts, faults;
+    uint64_t cpu_nanoseconds;
+    unsigned compressor_pages, free_pages;
+};
+
+static struct freeze_baseline freeze_before;
+static os_unfair_lock freeze_lock = OS_UNFAIR_LOCK_INIT;
+
+static uint64_t task_cpu_nanoseconds(void)
+{
+    task_absolutetime_info_data_t info = {0};
+    mach_msg_type_number_t count = TASK_ABSOLUTETIME_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_ABSOLUTETIME_INFO, (task_info_t)&info, &count) != KERN_SUCCESS)
+        return 0;
+    /* Includes threads that have already exited, so a stall cannot hide work
+     * by finishing and tearing its thread down before the watchdog looks. */
+    static mach_timebase_info_data_t timebase;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ mach_timebase_info(&timebase); });
+    if (!timebase.denom) return 0;
+    __uint128_t ticks = (__uint128_t)info.total_user + info.total_system;
+    return (uint64_t)(ticks * timebase.numer / timebase.denom);
+}
+
+static BOOL read_baseline(struct freeze_baseline *out)
+{
+    vm_statistics64_data_t vm = {0};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) != KERN_SUCCESS)
+        return NO;
+    out->captured = CACurrentMediaTime();
+    out->compressions = vm.compressions;
+    out->decompressions = vm.decompressions;
+    out->pageins = vm.pageins;
+    out->pageouts = vm.pageouts;
+    out->faults = vm.faults;
+    out->compressor_pages = vm.compressor_page_count;
+    out->free_pages = vm.free_count;
+    out->cpu_nanoseconds = task_cpu_nanoseconds();
+    return YES;
+}
+
+/* Called from the frame heartbeat, so this snapshot predates any stall. */
+static void record_freeze_baseline(void)
+{
+    struct freeze_baseline now;
+    if (!read_baseline(&now)) return;
+    os_unfair_lock_lock(&freeze_lock);
+    freeze_before = now;
+    os_unfair_lock_unlock(&freeze_lock);
+}
+
+/* Per-thread run states. Nothing here unwinds a stack, so Rosetta's
+ * translated frames do not matter: the counts come from the kernel. */
+static void report_thread_states(void)
+{
+    thread_act_array_t threads = NULL;
+    mach_msg_type_number_t total = 0;
+    if (task_threads(mach_task_self(), &threads, &total) != KERN_SUCCESS) return;
+    unsigned running = 0, stopped = 0, waiting = 0, uninterruptible = 0, halted = 0, other = 0;
+    char busiest[512] = "";
+    size_t used = 0;
+    for (mach_msg_type_number_t i = 0; i < total; i++) {
+        thread_basic_info_data_t info = {0};
+        mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+        if (thread_info(threads[i], THREAD_BASIC_INFO, (thread_info_t)&info, &count) != KERN_SUCCESS)
+            continue;
+        switch (info.run_state) {
+            case TH_STATE_RUNNING: running++; break;
+            case TH_STATE_STOPPED: stopped++; break;
+            case TH_STATE_WAITING: waiting++; break;
+            case TH_STATE_UNINTERRUPTIBLE: uninterruptible++; break;
+            case TH_STATE_HALTED: halted++; break;
+            default: other++; break;
+        }
+        /* Name the threads that are actually on a core: with memory pressure
+         * this list is empty, with a spin or a compute hitch it is not. */
+        if (info.run_state == TH_STATE_RUNNING && used < sizeof(busiest) - 64)
+            used += (size_t)snprintf(busiest + used, sizeof(busiest) - used, "%s%u/cpu=%d/sec=%u",
+                                     used ? "," : "", (unsigned)threads[i],
+                                     info.cpu_usage, (unsigned)info.user_time.seconds);
+        mach_port_deallocate(mach_task_self(), threads[i]);
     }
+    vm_deallocate(mach_task_self(), (vm_address_t)threads, total * sizeof(thread_act_t));
+    fprintf(stderr, "BOM_METAL_FREEZE_THREADS pid=%d total=%u running=%u waiting=%u uninterruptible=%u stopped=%u halted=%u other=%u onCpu=[%s]\n",
+            getpid(), (unsigned)total, running, waiting, uninterruptible, stopped, halted, other, busiest);
+}
+
+static void capture_freeze(double elapsed)
+{
+    if (atomic_fetch_add(&freeze_reports, 1) >= FREEZE_REPORT_LIMIT) return;
+    report_memory("freeze-detected", elapsed);
+
+    struct freeze_baseline before, now;
+    os_unfair_lock_lock(&freeze_lock);
+    before = freeze_before;
+    os_unfair_lock_unlock(&freeze_lock);
+    if (before.captured <= 0 || !read_baseline(&now)) {
+        fprintf(stderr, "BOM_METAL_FREEZE_BEGIN pid=%d seconds=%.3f counters=unavailable\n", getpid(), elapsed);
+        report_thread_states();
+        return;
+    }
+
+    double span = now.captured - before.captured;
+    uint64_t cpu = now.cpu_nanoseconds > before.cpu_nanoseconds
+                 ? now.cpu_nanoseconds - before.cpu_nanoseconds : 0;
+    /* cpuBusyCores is CPU-seconds burned per wall second across the whole
+     * process: near zero means the stall is not our own work. */
+    fprintf(stderr, "BOM_METAL_FREEZE_BEGIN pid=%d seconds=%.3f spanSeconds=%.3f "
+            "cpuNanoseconds=%llu cpuBusyCores=%.2f decompressions=%llu compressions=%llu "
+            "pageins=%llu pageouts=%llu faults=%llu compressorPages=%u freePages=%u\n",
+            getpid(), elapsed, span,
+            (unsigned long long)cpu, span > 0 ? (double)cpu / (span * 1e9) : 0.0,
+            (unsigned long long)(now.decompressions - before.decompressions),
+            (unsigned long long)(now.compressions - before.compressions),
+            (unsigned long long)(now.pageins - before.pageins),
+            (unsigned long long)(now.pageouts - before.pageouts),
+            (unsigned long long)(now.faults - before.faults),
+            now.compressor_pages, now.free_pages);
+    report_thread_states();
+}
+
+static void start_freeze_watchdog(void)
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dispatch_queue_t queue = dispatch_queue_create("dev.bedrockonmacos.freeze-watchdog", DISPATCH_QUEUE_SERIAL);
+        freeze_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
+        dispatch_source_set_timer(freeze_timer, dispatch_time(DISPATCH_TIME_NOW, 0),
+                                  500ull * NSEC_PER_MSEC, 100ull * NSEC_PER_MSEC);
+        dispatch_source_set_event_handler(freeze_timer, ^{
+            double last = atomic_load(&last_drawable_time);
+            if (last <= 0) return;
+            double elapsed = CACurrentMediaTime() - last;
+            if (elapsed >= FREEZE_SECONDS && !atomic_exchange(&freeze_in_progress, 1))
+                capture_freeze(elapsed);
+        });
+        dispatch_resume(freeze_timer);
+        fprintf(stderr, "BOM_METAL_FREEZE_WATCHDOG armed threshold=%.1fs limit=%d\n",
+                FREEZE_SECONDS, FREEZE_REPORT_LIMIT);
+    });
 }
 
 static BOOL is_wine_layer(CAMetalLayer *layer)
@@ -158,10 +359,23 @@ static void observe_window(CAMetalLayer *layer)
             if (previous && started - previous >= 0.5)
                 report_memory("frame-gap", started - previous);
         }
+        if (trace) remember_device(self.device);
         id<CAMetalDrawable> drawable = [self bom_nextDrawable];
         if (trace) {
-            double elapsed = CACurrentMediaTime() - started;
+            double finished = CACurrentMediaTime();
+            double elapsed = finished - started;
             if (elapsed >= 0.5) report_memory("nextDrawable-wait", elapsed);
+            /* Heartbeat for the watchdog, plus the end of any stall it caught.
+             * The stall is measured from the previous drawable, not from this
+             * call's start: a freeze inside game code sits between the calls. */
+            start_freeze_watchdog();
+            double preceding = atomic_exchange(&last_drawable_time, finished);
+            if (atomic_exchange(&freeze_in_progress, 0))
+                fprintf(stderr, "BOM_METAL_FREEZE_END pid=%d monotonic=%.3f stalledSeconds=%.3f insideNextDrawable=%.3f\n",
+                        getpid(), finished, preceding > 0 ? finished - preceding : 0.0, elapsed);
+            /* Re-baseline the counters now the frame is done, so a stall that
+             * starts after this point is measured from a clean starting point. */
+            record_freeze_baseline();
         }
         if (getenv("BOM_METAL_GEOMETRY_TRACE") &&
             is_wine_layer(self)) {

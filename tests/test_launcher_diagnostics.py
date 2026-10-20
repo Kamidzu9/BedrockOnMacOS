@@ -23,7 +23,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.root = Path(temporary.name)
         with contextlib.redirect_stdout(io.StringIO()):
             self.env = diagnostics.new_launch({'PRIVATE_TOKEN': 'do-not-record'}, profile='test',
-                                             engine='gamehub-x64', backend='d3dmetal-gptk3', data=self.root)
+                                             engine='mcsoda-x64', backend='d3dmetal-gptk3', data=self.root)
         self.env['BOM_LAUNCH_ATTEMPT'] = 'current'
 
     def events(self):
@@ -31,7 +31,7 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_logs_are_unique_private_and_metadata_does_not_dump_parent_environment(self):
         with contextlib.redirect_stdout(io.StringIO()):
-            other = diagnostics.new_launch(self.env, profile='other', engine='gamehub-x64', backend='d3dmetal', data=self.root)
+            other = diagnostics.new_launch(self.env, profile='other', engine='mcsoda-x64', backend='d3dmetal', data=self.root)
         self.assertNotEqual(self.env['BOM_LAUNCH_LOG'], other['BOM_LAUNCH_LOG'])
         path = Path(self.env['BOM_LAUNCH_LOG'])
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
@@ -88,14 +88,25 @@ class DiagnosticsTests(unittest.TestCase):
             diagnostics.record_exit('wine', -11, self.env)
 
     def test_beta_play_keeps_exception_warnings_without_throw_trace_flood(self):
-        command = service.game_command(self.root, self.root, 'gamehub-x64', 'd3dmetal')
+        command = service.game_command(self.root, self.root, 'mcsoda-x64', 'd3dmetal')
         self.assertIn('--debug-channels=-all,err+all,warn+seh,+bomruntime', command)
+
+    def test_child_locale_diagnostics_use_allowlist_without_recording_credentials(self):
+        env = dict(self.env, LANG='de_DE.UTF-8', LC_MESSAGES='en_US.UTF-8',
+                   LC_NUMERIC='de_DE.UTF-8', TZ='Europe/Berlin', PRIVATE_TOKEN='do-not-record')
+        with contextlib.redirect_stdout(io.StringIO()):
+            diagnostics.record_graphics(['wine'], self.root, env)
+        event = self.events()[-1]
+        self.assertEqual(event['environment']['LC_MESSAGES'], 'en_US.UTF-8')
+        self.assertEqual(event['environment']['LC_NUMERIC'], 'de_DE.UTF-8')
+        self.assertEqual(event['environment']['TZ'], 'Europe/Berlin')
+        self.assertNotIn('do-not-record', json.dumps(event))
 
     def test_setup_and_repair_logs_record_build_and_os_context(self):
         for operation in ('setup', 'repair'):
             with self.subTest(operation=operation), contextlib.redirect_stdout(io.StringIO()):
                 env = diagnostics.new_launch({'PRIVATE_TOKEN': 'do-not-record'}, profile='selected',
-                                             engine='gamehub-x64', backend='d3dmetal',
+                                             engine='mcsoda-x64', backend='d3dmetal',
                                              data=self.root, operation=operation)
                 path = Path(env['BOM_LAUNCH_LOG'])
                 self.assertTrue(path.name.startswith(operation + '-'))
@@ -107,3 +118,17 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertTrue(context['build'])
                 self.assertIn('macOS', context)
                 self.assertNotIn('do-not-record', path.read_text())
+
+    def test_force_locale_replaces_only_the_child_locale_when_opted_in(self):
+        env = dict(LANG='de_DE.UTF-8', LC_CTYPE='de_DE.UTF-8', LC_NUMERIC='de_DE.UTF-8',
+                   LANGUAGE='de', TZ='Europe/Berlin', WINEPREFIX='/tmp/prefix')
+        self.assertEqual(diagnostics.force_locale(env), env)
+        forced = diagnostics.force_locale(dict(env, BOM_FORCE_EN_US='1'))
+        self.assertEqual(forced['LC_ALL'], 'en_US.UTF-8')
+        self.assertEqual(forced['LANG'], 'en_US.UTF-8')
+        for key in ('LC_CTYPE', 'LC_NUMERIC', 'LANGUAGE'):
+            self.assertNotIn(key, forced)
+        # The timezone and unrelated variables stay as the tester configured them.
+        self.assertEqual(forced['TZ'], 'Europe/Berlin')
+        self.assertEqual(forced['WINEPREFIX'], '/tmp/prefix')
+        self.assertEqual(env['LANG'], 'de_DE.UTF-8')

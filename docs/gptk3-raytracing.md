@@ -124,3 +124,27 @@ Washed or translucent-looking surfaces and motion ghosting are both unexplained.
 Timing traces measure cost, not correctness, and say nothing about either. MSAA
 is ruled out as the cause of the translucency: the affected profile has
 `gfx_msaa:1`, so the trigger documented in `gptk4-macos27-ui.md` does not apply.
+
+## GPTK 4 no longer advertises DXR
+
+Because GPTK 4 aborts in
+`D3D12GraphicsCommandListMTL::BuildRaytracingAccelerationStructure` and the
+game is SIGKILLed with a black window, the launcher now refuses the
+capability instead of leaving the setting reachable.
+`launcher_graphics.runtime_plan` sets `D3DM_SUPPORT_DXR=0` for the GPTK 4
+backend, and `apply_environment` clears any inherited value first, so an
+exported variable cannot re-enable it. Minecraft sees no ray-tracing support
+and does not offer the option.
+
+Measured with `scripts/probe-graphics.py --backend d3dmetal --api d3d12`:
+
+| condition | result |
+|---|---|
+| before the change | `raytracing_tier=11 status=advertised` |
+| after the change | `raytracing_tier=0 status=unsupported` |
+| `--gptk4-dxr` (new) | `raytracing_tier=11 status=advertised` |
+
+GPTK 3 and DXMT are untouched: neither sets the variable, so selecting
+`d3dmetal-gptk3` still renders ray-traced worlds as described above. The new
+`--gptk4-dxr` probe flag exists only so GPTK 4's DXR path can still be
+diagnosed; it is not reachable from a game launch.

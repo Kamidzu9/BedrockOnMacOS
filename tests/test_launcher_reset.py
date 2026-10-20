@@ -31,7 +31,7 @@ class ResetTests(unittest.TestCase):
         self.store_forget = scope.start(); self.addCleanup(scope.stop)
 
         self.profile = profiles.create_profile('Adventure')
-        self.world = (Path(self.profile['prefixes']['gamehub-x64'])
+        self.world = (Path(self.profile['prefixes']['mcsoda-x64'])
                       / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users'
                       / '12345/games/com.mojang/minecraftWorlds/Save')
         self.world.mkdir(parents=True)
@@ -52,7 +52,7 @@ class ResetTests(unittest.TestCase):
             (self.data / name).mkdir(parents=True)
             (self.data / name / 'entry.json').write_text('{}')
         # Wine runtime state the reset is expected to delete.
-        self.registry = Path(self.profile['prefixes']['gamehub-x64']) / 'system.reg'
+        self.registry = Path(self.profile['prefixes']['mcsoda-x64']) / 'system.reg'
         self.registry.write_text('WINE REGISTRY Version 2\n')
         self.pack = self.world.parents[1] / 'behavior_packs/Addon/manifest.json'
         self.pack.parent.mkdir(parents=True)
@@ -81,7 +81,7 @@ class ResetTests(unittest.TestCase):
         assert not self.registry.exists()
         assert self.pack.read_text() == '{}'
         assert summary['prefixes'] == 1
-        assert not list(Path(self.profile['prefixes']['gamehub-x64']).parent.glob('.reset-*'))
+        assert not list(Path(self.profile['prefixes']['mcsoda-x64']).parent.glob('.reset-*'))
         assert graphics.read_settings(self.profile['id']) == {}
         assert not graphics.settings_path('default').exists()
         assert accounts.state() == {'version': 1, 'accounts': [], 'selected': None,

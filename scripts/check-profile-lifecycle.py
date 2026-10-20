@@ -16,13 +16,14 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
+from launcher_paths import ENGINE
 from offline_registry import reg_dword, update_prefix_registry
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game-dir', type=Path, default=ROOT / 'artifacts/Minecraft')
-    parser.add_argument('--runtime', choices=('gamehub-x64', 'gamehub-fex', 'gamehub-10'), default='gamehub-x64')
+    parser.add_argument('--runtime', choices=(ENGINE, 'gamehub-fex', 'gamehub-10'), default=ENGINE)
     args = parser.parse_args()
     (ROOT / 'artifacts').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='profile-lifecycle-check-', dir=ROOT / 'artifacts') as temporary:

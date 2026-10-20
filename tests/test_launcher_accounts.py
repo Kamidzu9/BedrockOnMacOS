@@ -95,7 +95,9 @@ class AccountTests(unittest.TestCase):
         self.linked('default'); profiles.create_profile('Second')
         with patch.object(xbox, 'clear_registry') as clear, patch.object(xbox, 'credential') as credential:
             xbox.sign_out('default')
-        self.assertEqual(clear.call_count, 6)
+        # Two profiles times every storage ID in profiles.ENGINES, so a prefix
+        # left under the former engine name is scrubbed too.
+        self.assertEqual(clear.call_count, 2 * len(profiles.ENGINES))
         credential.assert_called_once_with('delete', 'default')
         self.assertFalse(accounts.accounts())
         self.assertIsNone(accounts.resolve('default'))
@@ -138,7 +140,7 @@ class AccountTests(unittest.TestCase):
         with patch.object(xbox, 'verify_delegate'), patch.object(xbox, 'credential', return_value='private-refresh') as credential, \
                 patch.object(xbox, 'prepare_tokens', return_value=('private-refresh', Path('/cache/selected/device.json'))) as prepare, \
                 patch.object(xbox, 'stop_prefix', return_value=True), patch.object(xbox, 'update_prefix_registry') as registry:
-            env, online = xbox.prepare_launch('default', Path('/prefix'), 'gamehub-x64', {'WINEGDK_PREAUTH_DEVICE': 'stale'})
+            env, online = xbox.prepare_launch('default', Path('/prefix'), 'mcsoda-x64', {'WINEGDK_PREAUTH_DEVICE': 'stale'})
         credential.assert_called_once_with('read', a)
         self.assertEqual(prepare.call_args.args[0], a)
         self.assertTrue(online); self.assertEqual(env['WINEGDK_PREAUTH_DEVICE'], 'Z:\\cache\\selected\\device.json')
@@ -161,7 +163,7 @@ class AccountTests(unittest.TestCase):
     def test_play_command_uses_effective_account_store_scope_not_profile_scope(self):
         a = accounts.add(); self.linked(a); accounts.select(a)
         profile = profiles.create_profile('New profile')
-        prefix = Path(profile['prefixes']['gamehub-x64'])
+        prefix = Path(profile['prefixes']['mcsoda-x64'])
         prefix.mkdir(parents=True)
         (prefix / 'system.reg').write_text('WINE REGISTRY Version 2\n')
         binary = self.data / 'xodus'; binary.write_bytes(b'BOM_XODUS_PROFILE')

@@ -16,7 +16,7 @@ def require_game_macos(backend='d3dmetal'):
     minimum = release.get('minimumGameMacOSByBackend', {}).get(backend, release['minimumGameMacOS'])
     current = platform.mac_ver()[0]
     if not current or tuple(map(int, current.split('.'))) < tuple(map(int, minimum.split('.'))):
-        renderer = 'GPTK 3' if backend == 'd3dmetal-gptk3' else 'GPTK 4'
+        renderer = {'d3dmetal-gptk3': 'GPTK 3', 'dxmt': 'DXMT'}.get(backend, 'GPTK 4')
         fallback = (' Install and select GPTK 3 in Settings → Runtime → Advanced compatibility for macOS 15.4+.'
                     if backend == 'd3dmetal' else '')
         raise RuntimeError(f'Minecraft gameplay requires macOS {minimum} or later with the {renderer} renderer.' + fallback)

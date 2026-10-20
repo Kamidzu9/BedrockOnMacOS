@@ -4,13 +4,15 @@ import os
 from pathlib import Path
 import re
 import uuid
-from launcher_paths import DATA, default_prefix
+from launcher_paths import DATA, ENGINE, LEGACY_ENGINE, default_prefix
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINES = {'gamehub-x64': 'minecraft-probe-prefix', 'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
+ENGINES = {ENGINE: 'minecraft-probe-prefix', LEGACY_ENGINE: 'minecraft-probe-prefix',
+           'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
 # Legacy folders remain part of archive/recovery and credential cleanup. They
-# are storage identifiers, not selectable launcher runtimes.
-SUPPORTED_ENGINES = ('gamehub-x64',)
+# are storage identifiers, not selectable launcher runtimes. LEGACY_ENGINE also
+# keeps archives written under the former engine name restorable.
+SUPPORTED_ENGINES = (ENGINE,)
 
 
 def atomic_json(path, value):
@@ -31,6 +33,26 @@ def profile_name(name):
     return value
 
 
+def adopt_legacy_prefix(prefixes):
+    """Move a prefix saved under the former engine name to the current one.
+
+    The folder name is the only record of where a profile's worlds, accounts
+    and registry live, so the rename has to happen before anything reads the
+    path. Renaming within one directory is atomic, and a pre-existing current
+    prefix always wins so a half-migrated profile is never merged.
+    """
+    legacy, current = Path(prefixes[LEGACY_ENGINE]), Path(prefixes[ENGINE])
+    if legacy == current or current.exists() or current.is_symlink():
+        return
+    if legacy.is_symlink() or not legacy.is_dir():
+        return
+    try:
+        current.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        legacy.rename(current)
+    except OSError as error:
+        raise RuntimeError('Could not move this profile to the renamed runtime folder: ' + str(error))
+
+
 def profile_record(identifier, name):
     if identifier == 'default':
         prefixes = {engine: str(default_prefix(engine)) for engine in ENGINES}
@@ -38,6 +60,7 @@ def profile_record(identifier, name):
         if str(uuid.UUID(identifier)) != identifier:
             raise RuntimeError('Invalid profile identifier.')
         prefixes = {engine: str(DATA / 'profiles' / identifier / 'prefixes' / engine) for engine in ENGINES}
+    adopt_legacy_prefix(prefixes)
     return {'id': identifier, 'name': name, 'prefixes': prefixes, 'managed': identifier != 'default'}
 
 

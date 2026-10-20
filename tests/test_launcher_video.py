@@ -30,7 +30,7 @@ class VideoTests(unittest.TestCase):
             scope = patch.object(module, 'DATA', self.root / 'data')
             scope.start(); self.addCleanup(scope.stop)
         self.profile = profiles.create_profile('Video')
-        self.prefix = Path(self.profile['prefixes']['gamehub-x64'])
+        self.prefix = Path(self.profile['prefixes']['mcsoda-x64'])
         self.release = self.options('release', 'Shared')
         self.account = self.options('release', '123')
         self.preview = self.options('preview', 'Shared')

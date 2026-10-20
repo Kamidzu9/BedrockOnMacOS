@@ -17,7 +17,7 @@ import zipfile
 
 from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profiles, rename_profile
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
-from launcher_paths import ARTIFACTS, default_prefix
+from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
 import launcher_news
 from launcher_shortcuts import create_shortcut
@@ -41,7 +41,7 @@ from launcher_process import run_streamed
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
-DEFAULT_PREFIX = default_prefix('gamehub-x64')
+DEFAULT_PREFIX = default_prefix(ENGINE)
 INDEX = 'https://raw.githubusercontent.com/MinecraftBedrockArchiver/GdkLinks/master/urls.json'
 PRODUCTS = {'release': ('9NBLGGH2JHXJ', '7792d9ce-355a-493c-afbd-768f4a77c3b0'),
             'preview': ('9P5X4QVLC2XR', '98bd2335-9b01-4e4c-bd05-ccc01614078b')}
@@ -212,7 +212,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', type=Path, help='Override the Default experimental prefix')
     parser.add_argument('--profile', default='default')
-    parser.add_argument('--runtime', choices=SUPPORTED_ENGINES, default='gamehub-x64')
+    # LEGACY_ENGINE stays accepted so shortcuts and direct-launch apps saved
+    # under the former engine name keep launching.
+    parser.add_argument('--runtime', choices=(*SUPPORTED_ENGINES, LEGACY_ENGINE), default=ENGINE)
     commands = parser.add_subparsers(dest='command', required=True)
     for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
         parsed = commands.add_parser(command)
@@ -285,6 +287,7 @@ def main():
         command.add_argument('--graphics-backend', type=graphics_backend.canonical_backend, choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
+            command.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge for this launch')
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
             command.add_argument('--debug-channels', default=diagnostics.DEFAULT_DEBUG_CHANNELS,
@@ -326,7 +329,7 @@ def main():
         launcher_discord.main()
         return
     record = find_profile(args.profile)
-    engine = getattr(args, 'engine', None) or args.runtime
+    engine = canonical_engine(getattr(args, 'engine', None) or args.runtime)
     if args.prefix and args.profile != 'default':
         raise RuntimeError('Managed profiles must use their own prefix.')
     prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
@@ -532,6 +535,8 @@ def main():
                         raise RuntimeError('Select a complete installed build before launching.')
                     command = game_command(args.game_dir, prefix, engine, selected_backend,
                                            getattr(args, 'debug_channels', diagnostics.DEFAULT_DEBUG_CHANNELS))
+                    if getattr(args, 'metalfx', False):
+                        command.append('--metalfx')
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')

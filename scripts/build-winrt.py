@@ -1,6 +1,6 @@
 """Build the pinned WineGDK WinRT module for isolated macOS Wine tests."""
 import argparse
-from launcher_paths import engine_root
+from launcher_paths import ENGINE as ENGINE_ID, engine_root
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +9,7 @@ from build_patches import apply_build_patch
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--engine", type=Path, default=engine_root("gamehub-x64"))
+parser.add_argument("--engine", type=Path, default=engine_root(ENGINE_ID))
 args = parser.parse_args()
 engine = args.engine.expanduser().resolve()
 subprocess.run([sys.executable, str(ROOT / "scripts/prepare-sources.py"), "--gdk"], check=True)

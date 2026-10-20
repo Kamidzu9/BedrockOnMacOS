@@ -3,6 +3,96 @@
 Covers two repositories: this one (`Bedrockonmacos`) and `koels-net/mcsoda`,
 checked out at `~/Developer/mcsoda`.
 
+## Latest: DXMT setting and intermittent-freeze investigation — 2026-10-20
+
+This section supersedes older statements below that no Minecraft gameplay was
+performed. It does not supersede the historical release/build provenance.
+
+### Implemented locally
+
+- Added per-profile **Runtime → Advanced compatibility → Use DXMT (DirectX 11)**.
+  DXMT uses the pinned mcSoda engine's builtin D3D11/DXGI/Winemetal libraries;
+  D3D12/D3D12Core and optional `amd_ags_x64` are disabled. Required runtime files
+  are checked. Experimental CLI rejects conflicting DXMT/D3D12 or custom DLL
+  paths; MetalFX remains restricted to GPTK.
+- Disabling AMD AGS is distinct from GPTK's **AMD Compatibility Mode adapter
+  identity**. A GPTK 4 DX11-only probe still advertises that identity and
+  successfully creates D3D11. Do not claim AGS disabling turns off that identity.
+- Built and opened `artifacts/Blockintosh-DXMT-Local.app` using
+  `python3 scripts/build-native-app.py --development --output artifacts/Blockintosh-DXMT-Local.app`.
+  It uses the source backend. Latest UI help-text wording may require a rebuild.
+  No installed app was replaced and no new release ZIP was published.
+- 64 relevant graphics/development tests and the native Swift build passed.
+  The broader 366-test run had six failures and one error outside this change
+  (older video expectations, `/private` path differences and socket sandboxing).
+
+### Freeze report and investigation
+
+Affected user: occasional startup or world-loading freeze; macOS **27.0.1**,
+**16 GB MacBook Air**, probably M4 (possibly M3). Minecraft version, locale,
+matching launch logs and recovery behavior remain unconfirmed. The screenshot's
+locale/DXMT suggestions are hypotheses, not established causes.
+
+WineGDK issue 26 describes a Linux world-creation-at-0% issue, closed after an
+XNetworking security-info fix. Inspected local upstream GDK source already has
+the corresponding implementation; the affected user's binary is not verified.
+Do not assume the same root cause. Reference:
+https://github.com/Weather-OS/WineGDK/issues/26
+
+Added `scripts/probe-runtime-locale.py` and `tests/runtime_locale_probe.c`:
+four disposable-prefix Win32 locale/format/timezone/keyboard probes completed
+without hanging. Mixed German CTYPE/numeric/time and English messages produced
+user en-US/system de-DE with English formatting and Berlin timezone. This is
+not full WinRT globalization validation or a reproduction of German macOS.
+No locale-forcing preference or global locale change was added. Launch
+telemetry now allowlists LANG/LANGUAGE, relevant LC_* variables and TZ; 28
+related tests passed. Details: `docs/startup-freeze-investigation.md`.
+
+### Longer local DXMT test — completed
+
+Minecraft **1.26.5203.0**, M4 **Mac16,1**, **16 GiB**, **macOS 27.0.1**,
+1800×1024, DXMT/D3D11 with D3D12 and AMD AGS disabled. This local Mac is not
+confirmed to match the affected user's Air.
+
+- **18m08s** sampled observation including shutdown; **200 memory samples**.
+- Created separate **Soak Test** Creative world with multiplayer off; saved and
+  reloaded twice. **Three loads reached spawn**, about **11m37s with a world
+  loaded across sessions**, including pause/settings menus. Original My World
+  was not used. Test world remains saved.
+- No startup/loading freeze reproduced and no two-second watchdog stall before
+  final Save & Quit returned to the world list. The watchdog arms after the
+  first drawable, so it cannot rule out a pre-first-frame hang.
+- Footprint peak **3.751 GiB**; third world session **3.573–3.679 GiB**;
+  final sample **3.613 GiB**. Metal allocation peak **0.444 GiB**. No runaway
+  growth observed within this duration; a slower leak remains possible.
+- **Shutdown issue found:** native Quit closed the window but the game process
+  remained alive. A **2.444-second watchdog stall** occurred during subsequent
+  shutdown observation. Captured a three-second stack sample; Cocoa main thread
+  was in its event loop, which is insufficient to establish cause. After the
+  world was saved, stopped only test PID 54305 with SIGTERM and verified exit
+  (Wine -15 / Xodus 143). Do not describe this as a clean exit or a completely
+  stall-free run. Metal HUD placement was restored to top-right.
+
+Local evidence: `artifacts/dxmt-soak-test/{summary.json,memory.csv,shutdown.sample.txt,README.md}`.
+Persistent launch log:
+`~/Library/Application Support/BedrockOnMacOS/logs/launches/launch-20261020T222255.226438Z-3e216103.log`
+and matching `.events.jsonl`. Artifacts are local/ignored; do not assume they
+are available in a fresh checkout or upload raw logs without reviewing them.
+
+### Next steps / limits
+
+Obtain the affected user's matching launch log/events and game/version/profile
+information. Compare the same workload with normal GPTK, GPTK DX11-only and
+DXMT separately; no matched GPTK soak or repeated cold-launch stress test was
+performed. Investigate the lingering process after native Quit separately.
+Only test a child-process en-US locale if captured settings support that
+hypothesis. DXMT passed these local world-loading trials; it is **not proven
+as a fix** for the reported intermittent freeze.
+
+No commit, push, public release or replacement of installed applications was
+performed for this DXMT/freeze work. The working tree contains other ongoing
+MetalFX/ray-tracing changes; preserve them and inspect the diff before staging.
+
 ## Ray tracing renders on GPTK 3 — 2026-10-20
 
 Minecraft's ray-traced worlds render on the installed GPTK 3.0 renderer. GPTK 4

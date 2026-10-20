@@ -11,6 +11,18 @@ See the [patch audit and runtime setup](docs/mcsoda.md) and
 [beta packaging](docs/beta-release.md). Earlier investigation results below
 refer to the runtimes used at the time.
 
+The [Metal RT and MetalFX audit](docs/metal-rt-upscale-audit.md) includes native
+GPU controls and an opt-in GPTK MetalFX bridge experiment. Minecraft visual
+correctness and 60+ FPS ray-traced gameplay remain unverified.
+
+For experimental DirectX 11 launches, enable **Settings → Runtime → Advanced
+compatibility → Use DXMT (DirectX 11)**. This per-profile option uses mcSoda's
+bundled DXMT, disables D3D12 and the optional AMD AGS helper, and applies on the
+next launch. Turn it off to return to GPTK 4. Ray tracing requires D3DMetal;
+sustained DXMT gameplay remains unverified. For an isolated launch, use
+`python3 scripts/launch-experiment.py --graphics dxmt --prefix /path/to/test-prefix`
+with the usual licensed game arguments.
+
 Experimental work toward running Minecraft Bedrock for Windows/GDK on
 Apple Silicon using a macOS Wine engine. **A singleplayer world, working inputs and Vibrant Visuals have been
 confirmed by the account owner on this Mac. Xbox sign-in and a successful

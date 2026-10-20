@@ -92,7 +92,7 @@ assert paths.PACKAGED
 assert graphics.runtime_plan('d3dmetal')['available']
 assert not service.installed_games()
 assert discord.activity({'enabled': True, 'showLauncher': True, 'launcherStartedAt': 100})['details'] == 'In the launcher'
-assert paths.default_prefix('gamehub-x64').is_relative_to(paths.DATA)
+assert paths.default_prefix(paths.ENGINE).is_relative_to(paths.DATA)
 verify_delegate()
 for format in (lzma.FORMAT_XZ, lzma.FORMAT_ALONE):
     payload = b'Blockintosh compression dependency round trip' * 100
@@ -110,7 +110,7 @@ finally:
     requirements.platform.mac_ver = original_version
 # Use the same Python preflight as Play, in addition to the native --verify probe.
 for bundle in (game_host.BUNDLE, game_host.PREVIEW_BUNDLE):
-    game_host.executable(paths.engine_root('gamehub-x64') / 'bin/wine', bundle)
+    game_host.executable(paths.engine_root(paths.ENGINE) / 'bin/wine', bundle)
 print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'data':str(paths.DATA),'tlsRoots':ssl.create_default_context().cert_store_stats()}))
 '''
         print(run([python, '-B', '-c', probe, backend / 'scripts'], env=env).stdout, end='', flush=True)
@@ -161,7 +161,7 @@ print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host
                               '--game-dir', Path(game).resolve()], env=env, timeout=300)
                 print(result.stdout, end='', flush=True)
                 print('Fresh Default profile setup with bundled Wine and licensed GameInput passed', flush=True)
-                prefix = scratch / 'player-data/default/prefixes/gamehub-x64'
+                prefix = scratch / 'player-data/default/prefixes' / paths.ENGINE
                 redist = prefix / 'drive_c/Program Files/Microsoft GameInput/x64/GameInputRedist.dll'
                 previous = redist.stat()
                 result = run([python, '-B', backend / 'scripts/launcher_service.py', 'setup',
@@ -284,7 +284,7 @@ print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host
                     raise RuntimeError('HiDPI did not expose twice the display dimensions: ' + str(dimensions))
                 print('HiDPI off/on/off display dimensions verified: ' + str(dimensions), flush=True)
             finally:
-                prefix = scratch / 'player-data/default/prefixes/gamehub-x64'
+                prefix = scratch / 'player-data/default/prefixes' / paths.ENGINE
                 server_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all')
                 server = wine.parent / 'wineserver'
                 for flag in ('-k', '-w'):

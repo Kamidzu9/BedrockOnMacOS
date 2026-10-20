@@ -11,12 +11,20 @@ ARTIFACTS = DATA if PACKAGED else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
 ENGINE_VERSION = 'mcsoda-2e65fdd4d801'
 ENGINE_LOCK = 'mcsoda_community'
-# This remains a storage/CLI ID so existing profiles keep their saves/accounts.
+# Storage/CLI IDs. LEGACY_ENGINE is the former name of ENGINE; it is still
+# accepted so existing shortcuts, archives and prefixes keep working, and
+# launcher_profiles renames the prefix folder on first use.
+ENGINE = 'mcsoda-x64'
+LEGACY_ENGINE = 'gamehub-x64'
 ENGINE_IDS = {'gamehub-fex': '10000074', 'gamehub-10': '10000033'}
 
 
+def canonical_engine(engine):
+    return ENGINE if engine == LEGACY_ENGINE else engine
+
+
 def engine_root(engine):
-    if engine == 'gamehub-x64':
+    if canonical_engine(engine) == ENGINE:
         return RUNTIME_ROOT / 'wine' if PACKAGED else RUNTIME_ROOT / 'engines' / ENGINE_VERSION
     return RUNTIME_ROOT / 'containers/wine_installations' / ENGINE_IDS[engine]
 
@@ -24,5 +32,8 @@ def engine_root(engine):
 def default_prefix(engine):
     if PACKAGED:
         return DATA / 'default/prefixes' / engine
-    names = {'gamehub-x64': 'minecraft-probe-prefix', 'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
+    # Development keeps one probe prefix per engine; the renamed x64 engine
+    # reuses the existing folder, so only packaged data needs migrating.
+    names = {ENGINE: 'minecraft-probe-prefix', LEGACY_ENGINE: 'minecraft-probe-prefix',
+             'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
     return ARTIFACTS / names[engine]

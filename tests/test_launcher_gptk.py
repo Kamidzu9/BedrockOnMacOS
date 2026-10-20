@@ -160,7 +160,7 @@ class StableGPTKTests(unittest.TestCase):
         self.assertTrue((installed / 'external/D3DMetal.framework/D3DMetal').is_symlink())
         self.assertEqual((installed / 'License.rtf').read_bytes(), (self.source / 'License.rtf').read_bytes())
         self.assertEqual(graphics.read_settings(profile['id']), original)
-        self.assertFalse(Path(profile['prefixes']['gamehub-x64']).exists())
+        self.assertFalse(Path(profile['prefixes']['mcsoda-x64']).exists())
         manifest = json.loads((installed / 'installation.json').read_text())
         self.assertIn('wine/x86_64-windows/d3d11.dll', manifest['sha256'])
         with patch.object(gptk, 'evaluation_folder') as mount:
@@ -237,7 +237,7 @@ class StableGPTKTests(unittest.TestCase):
         destination = self.root / 'Play.app'
         with patch.object(shortcuts.subprocess, 'run'):
             shortcuts.create_shortcut(template, destination, self.root, 'default',
-                                      'gamehub-x64', self.root / 'Minecraft', False, 'd3dmetal-gptk3')
+                                      'mcsoda-x64', self.root / 'Minecraft', False, 'd3dmetal-gptk3')
         config = plistlib.loads((destination / 'Contents/Resources/DirectLaunch.plist').read_bytes())
         self.assertEqual(config['graphicsBackend'], 'd3dmetal-gptk3')
 

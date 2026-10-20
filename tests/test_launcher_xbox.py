@@ -121,7 +121,7 @@ class XboxTests(unittest.TestCase):
 
     def test_unlinked_launch_drops_inherited_account_cache(self):
         with patch.object(xbox.accounts, 'resolve', return_value=None), patch.object(xbox, 'credential') as keychain:
-            env, online = xbox.prepare_launch('default', Path('/unused'), 'gamehub-x64', {'WINEGDK_PREAUTH_DEVICE': 'other-account', 'HOME': 'keep'})
+            env, online = xbox.prepare_launch('default', Path('/unused'), 'mcsoda-x64', {'WINEGDK_PREAUTH_DEVICE': 'other-account', 'HOME': 'keep'})
         self.assertFalse(online); self.assertEqual(env, {'HOME': 'keep'}); keychain.assert_not_called()
 
     def test_offline_launch_scrubs_crash_leftover_registry_without_keychain_access(self):
@@ -131,14 +131,14 @@ class XboxTests(unittest.TestCase):
             hive.write_bytes(b'WINE REGISTRY Version 2\n;; All keys relative to REGISTRY\\Machine\n')
             registry.update_prefix_registry(prefix, machine=[registry.reg_sz(xbox.GDK_KEY, 'RefreshToken', 'synthetic-crash-token')], offline_confirmed=True)
             with patch.object(xbox.accounts, 'resolve', return_value=None), patch.object(xbox, 'stop_prefix', return_value=True), patch.object(xbox, 'credential') as keychain:
-                env, online = xbox.prepare_launch('default', prefix, 'gamehub-x64', {'WINEGDK_PREAUTH_DEVICE': 'stale'})
+                env, online = xbox.prepare_launch('default', prefix, 'mcsoda-x64', {'WINEGDK_PREAUTH_DEVICE': 'stale'})
             self.assertFalse(online); self.assertNotIn('WINEGDK_PREAUTH_DEVICE', env)
             self.assertNotIn('RefreshToken', hive.read_text()); keychain.assert_not_called()
 
     def test_offline_launch_aborts_if_stale_prefix_cannot_stop(self):
         with patch.object(xbox.accounts, 'resolve', return_value=None), patch.object(xbox, 'stop_prefix', side_effect=RuntimeError('cannot stop')):
             with self.assertRaisesRegex(RuntimeError, 'cannot stop'):
-                xbox.prepare_launch('default', Path('/prefix'), 'gamehub-x64', {})
+                xbox.prepare_launch('default', Path('/prefix'), 'mcsoda-x64', {})
 
     def test_registry_credential_escaping_permissions_and_removal(self):
         with tempfile.TemporaryDirectory() as td:
@@ -156,20 +156,20 @@ class XboxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             prefix = Path(td); (prefix / 'system.reg').write_text('hive')
             with patch.object(Path, 'is_file', return_value=True), patch.object(xbox.subprocess, 'run', return_value=Mock(returncode=0)) as run:
-                self.assertTrue(xbox.stop_prefix(prefix, 'gamehub-x64'))
+                self.assertTrue(xbox.stop_prefix(prefix, 'mcsoda-x64'))
                 self.assertEqual([call.args[0][-1] for call in run.call_args_list], ['-k', '-w'])
                 for call in run.call_args_list: self.assertEqual(call.kwargs['env']['WINEPREFIX'], str(prefix.resolve()))
             with patch.object(Path, 'is_file', return_value=True), patch.object(xbox.subprocess, 'run', return_value=Mock(returncode=1)):
-                with self.assertRaises(RuntimeError): xbox.stop_prefix(prefix, 'gamehub-x64')
+                with self.assertRaises(RuntimeError): xbox.stop_prefix(prefix, 'mcsoda-x64')
 
     def test_already_stopped_server_still_requires_successful_wait(self):
         with tempfile.TemporaryDirectory() as td:
             prefix = Path(td); (prefix / 'system.reg').write_text('hive')
             with patch.object(Path, 'is_file', return_value=True), patch.object(xbox.subprocess, 'run', side_effect=[Mock(returncode=1), Mock(returncode=0)]):
-                self.assertTrue(xbox.stop_prefix(prefix, 'gamehub-x64'))
+                self.assertTrue(xbox.stop_prefix(prefix, 'mcsoda-x64'))
 
     def test_logout_does_not_delete_keychain_if_prefix_cleanup_failed(self):
-        with patch.object(xbox.accounts, 'find_account'), patch.object(xbox.accounts, 'profiles', return_value=[{'prefixes': {'gamehub-x64': '/prefix'}}]), \
+        with patch.object(xbox.accounts, 'find_account'), patch.object(xbox.accounts, 'profiles', return_value=[{'prefixes': {'mcsoda-x64': '/prefix'}}]), \
                 patch.object(xbox, 'clear_registry', side_effect=RuntimeError('blocked')), patch.object(xbox, 'credential') as keychain:
             with self.assertRaises(RuntimeError): xbox.sign_out('default')
             keychain.assert_not_called()

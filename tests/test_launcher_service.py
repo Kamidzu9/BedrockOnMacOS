@@ -84,7 +84,7 @@ class LauncherTests(unittest.TestCase):
                 patch.object(service.graphics_backend, 'metal3_fallback', return_value=True), \
                 patch.object(service, 'DATA', self.path.parent), \
                 patch.object(service, 'ARTIFACTS', self.path.parent), \
-                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(prefix)}}), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(prefix)}}), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service.accounts, 'store_scope', return_value='default'), \
                 patch.object(service.accounts, 'scope_environment', return_value={'BOM_XODUS_PROFILE': 'default'}), \
@@ -94,7 +94,7 @@ class LauncherTests(unittest.TestCase):
                 patch.object(service, 'run_streamed', side_effect=run), \
                 patch.object(service.xbox, 'prepare_launch') as xbox_prepare, \
                 patch.object(service.presence, 'session') as presence, \
-                patch.object(sys, 'argv', ['launcher_service', '--profile', 'selected', '--runtime', 'gamehub-x64',
+                patch.object(sys, 'argv', ['launcher_service', '--profile', 'selected', '--runtime', 'mcsoda-x64',
                                           'download', '--edition', 'preview', '--graphics-backend', 'd3dmetal']), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             service.main()
@@ -103,7 +103,7 @@ class LauncherTests(unittest.TestCase):
         setup, options = calls[1]
         self.assertEqual(setup[setup.index('--game-dir') + 1], str(destination.resolve()))
         self.assertEqual(setup[setup.index('--prefix') + 1], str(prefix.resolve()))
-        self.assertEqual(setup[setup.index('--engine') + 1], 'gamehub-x64')
+        self.assertEqual(setup[setup.index('--engine') + 1], 'mcsoda-x64')
         self.assertEqual(setup[setup.index('--graphics') + 1], 'd3dmetal')
         for flag in ('--setup-only', '--winrt', '--native-gameinput', '--install-gameinput'):
             self.assertIn(flag, setup)
@@ -125,7 +125,7 @@ class LauncherTests(unittest.TestCase):
         with patch.object(service, 'download_build', side_effect=RuntimeError('download failed')), \
                 patch.object(service.subprocess, 'run') as run:
             with self.assertRaisesRegex(RuntimeError, 'download failed'):
-                service.install_build('release', 'latest', self.path.parent, 'gamehub-x64', 'd3dmetal', {})
+                service.install_build('release', 'latest', self.path.parent, 'mcsoda-x64', 'd3dmetal', {})
         run.assert_not_called()
 
     def test_runtime_failure_preserves_download_and_does_not_report_installed(self):
@@ -139,14 +139,14 @@ class LauncherTests(unittest.TestCase):
                     patch.object(service, 'run_streamed', side_effect=error), \
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 with self.assertRaisesRegex(RuntimeError, 'downloaded, but runtime preparation failed'):
-                    service.install_build('release', 'latest', self.path.parent, 'gamehub-x64', 'd3dmetal', {})
+                    service.install_build('release', 'latest', self.path.parent, 'mcsoda-x64', 'd3dmetal', {})
             self.assertNotIn('"complete"', output.getvalue())
             self.assertNotIn('Installed and runtime ready:', output.getvalue())
             self.assertEqual(fixture.read_bytes(), b'completed download')
 
     def test_manual_setup_reuses_install_runtime_command(self):
         with patch.object(service, 'DATA', self.path.parent), \
-                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.path.parent)}}), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service.accounts, 'store_scope', return_value='default'), \
                 patch.object(service.accounts, 'scope_environment', return_value={}), \
@@ -155,7 +155,7 @@ class LauncherTests(unittest.TestCase):
                 patch.object(service, 'run_streamed') as run, \
                 patch.object(sys, 'argv', ['launcher_service', 'setup', '--game-dir', str(self.path.parent)]):
             service.main()
-        self.assertEqual(run.call_args.args[0], service.game_command(self.path.parent, self.path.parent.resolve(), 'gamehub-x64', 'd3dmetal') + ['--setup-only'])
+        self.assertEqual(run.call_args.args[0], service.game_command(self.path.parent, self.path.parent.resolve(), 'mcsoda-x64', 'd3dmetal') + ['--setup-only'])
 
     def test_failed_or_incomplete_download_never_reports_complete(self):
         for failed_process in (False, True):
@@ -256,12 +256,12 @@ class LauncherTests(unittest.TestCase):
                 service.main()
         remove.assert_not_called()
 
-    def test_editor_uses_normal_launch_checks_and_forwards_mode(self):
+    def test_editor_and_metalfx_use_normal_launch_checks_and_forward_modes(self):
         (self.path.parent / 'system.reg').write_text('prepared prefix')
-        for editor in (False, True):
-            with self.subTest(editor=editor), \
+        for editor, metalfx in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(editor=editor, metalfx=metalfx), \
                     patch.object(service, 'DATA', self.path.parent), \
-                    patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                    patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.path.parent)}}), \
                     patch.object(service, 'game_running', return_value=False), \
                     patch.object(service.accounts, 'store_scope', return_value='default'), \
                     patch.object(service.accounts, 'scope_environment', return_value={}), \
@@ -272,12 +272,14 @@ class LauncherTests(unittest.TestCase):
                     patch.object(service.runtime_compat, 'enabled', return_value=False), \
                     patch.object(service.runtime_compat, 'launch') as launch, \
                     patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)] +
-                                 (['--editor', '--debug-channels=' + service.diagnostics.WINRT_DEBUG_CHANNELS] if editor else [])):
+                                 (['--editor', '--debug-channels=' + service.diagnostics.WINRT_DEBUG_CHANNELS] if editor else []) +
+                                 (['--metalfx'] if metalfx else [])):
                 service.main()
                 check.assert_called_once()
                 prepare.assert_called_once()
                 command = launch.call_args.args[0]
                 self.assertEqual('--editor' in command, editor)
+                self.assertEqual('--metalfx' in command, metalfx)
                 self.assertIn('--game-mode', command)
                 self.assertIn('--native-gameinput', command)
                 channels = service.diagnostics.WINRT_DEBUG_CHANNELS if editor else service.diagnostics.DEFAULT_DEBUG_CHANNELS
@@ -285,7 +287,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_editor_cannot_bypass_store_sign_in(self):
         with patch.object(service, 'DATA', self.path.parent), \
-                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.path.parent)}}), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service.accounts, 'store_scope', return_value='default'), \
                 patch.object(service.accounts, 'scope_environment', return_value={}), \
@@ -313,7 +315,7 @@ class LauncherTests(unittest.TestCase):
             events.append('xbox')
             return {}, False
         with patch.object(service, 'DATA', self.path.parent), \
-                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(prefix)}}), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(prefix)}}), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service.accounts, 'store_scope', return_value='default'), \
                 patch.object(service.accounts, 'scope_environment', return_value={}), \
@@ -332,7 +334,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_missing_rosetta_stops_install_before_download_or_account_work(self):
         with patch.object(service, 'DATA', self.path.parent), \
-                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent)}}), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.path.parent)}}), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service, 'require_rosetta', side_effect=RuntimeError('Rosetta 2 is required')), \
                 patch.object(service, 'install_build') as install, \
@@ -345,7 +347,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_failed_fresh_profile_setup_stops_before_xbox_credentials(self):
         with patch.object(service, 'DATA', self.path.parent), \
-                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.path.parent / 'fresh')}}), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.path.parent / 'fresh')}}), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service.accounts, 'store_scope', return_value='default'), \
                 patch.object(service.accounts, 'scope_environment', return_value={}), \

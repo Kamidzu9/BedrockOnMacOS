@@ -47,7 +47,7 @@ class GraphicsTests(unittest.TestCase):
         self.assertEqual(save.read_bytes(), b'precious legacy data')
         self.assertEqual(graphics.read_backend(other['id']), 'd3dmetal')
         self.assertFalse(graphics.settings_path(other['id']).exists())
-        self.assertEqual(profiles.SUPPORTED_ENGINES, ('gamehub-x64',))
+        self.assertEqual(profiles.SUPPORTED_ENGINES, ('mcsoda-x64',))
         self.assertIn('gamehub-fex', profiles.find_profile(self.profile['id'])['prefixes'])
 
 
@@ -74,14 +74,28 @@ class GraphicsTests(unittest.TestCase):
                 import plistlib
                 (gptk3.installed_root() / gptk3.VERSION_PLIST).write_bytes(plistlib.dumps({'CFBundleVersion': '3.0'}))
             env = {'WINE_GPTK_LIBD3DSHARED_PATH': 'old-gptk', 'WINEDLLPATH': 'old-gptk',
-                   'WINE_SONAME_LIBVULKAN': 'old-vulkan', 'VK_ICD_FILENAMES': 'inherited-driver', 'KEEP': 'yes'}
+                   'WINE_SONAME_LIBVULKAN': 'old-vulkan', 'VK_ICD_FILENAMES': 'inherited-driver', 'KEEP': 'yes',
+                   'D3DM_ENABLE_METALFX': '1', 'BOM_PROBE_METALFX': '1', 'BOM_METALFX_TRACE': '1',
+                   'BOM_METALFX_PRIVATE_OUTPUT': '1'}
             configured = graphics.apply_environment(backend, env, self.data)
             self.assertEqual(env['KEEP'], 'yes')
             self.assertNotIn('VK_ICD_FILENAMES', env)
-            self.assertIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
             self.assertNotIn('CX_APPLEGPTK_LIBD3DSHARED_PATH', env)
             self.assertEqual(env['WINEDLLPATH_PREPEND'], env['WINEDLLPATH'])
             self.assertNotIn('WINE_SONAME_LIBVULKAN', env)
+            self.assertNotIn('D3DM_ENABLE_METALFX', env)
+            self.assertNotIn('BOM_PROBE_METALFX', env)
+            self.assertNotIn('BOM_METALFX_TRACE', env)
+            self.assertNotIn('BOM_METALFX_PRIVATE_OUTPUT', env)
+            if backend == 'dxmt':
+                self.assertNotIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
+                self.assertEqual(env['CX_ACTIVE_GRAPHICS_BACKEND'], 'dxmt')
+                self.assertIn('d3d12,d3d12core=d', configured['overrides'])
+                self.assertIn('amd_ags_x64=d', configured['overrides'])
+                self.assertIn('d3d11,dxgi,d3d10core,winemetal=b', configured['overrides'])
+                self.assertEqual(configured['native'], {})
+                continue
+            self.assertIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
             pair = Path(env['WINEDLLPATH']).parent
             self.assertEqual(Path(env['WINE_GPTK_LIBD3DSHARED_PATH']).parent.parent, pair)
             self.assertEqual(pair, gptk3.installed_root() if backend.endswith('gptk3') else self.data / 'downloads/gptk-4.0-3')
@@ -91,6 +105,22 @@ class GraphicsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Missing D3DMETAL'):
             graphics.apply_environment('d3dmetal', env, self.data)
         self.assertEqual(env, {'KEEP': 'yes'})
+
+    def test_dxmt_selection_roundtrip_and_missing_components(self):
+        graphics.save_backend(self.profile['id'], 'dxmt')
+        self.assertEqual(graphics.read_backend(self.profile['id']), 'dxmt')
+        self.assertEqual(graphics.canonical_backend('dxmt'), 'dxmt')
+        for packaged, relative in ((False, 'engines/' + graphics.ENGINE_VERSION), (True, 'wine')):
+            with patch.object(graphics, 'PACKAGED', packaged):
+                plan = graphics.runtime_plan('dxmt', self.data)
+            self.assertFalse(plan['available'])
+            self.assertTrue(plan['experimental'])
+            self.assertEqual(plan['components'], [str(self.data / relative / 'lib/wine')])
+            self.assertTrue(any(path.endswith('winemetal.so') for path in plan['missing']))
+        env = {'WINE_GPTK_LIBD3DSHARED_PATH': 'inherited'}
+        with self.assertRaisesRegex(RuntimeError, 'Missing DXMT'):
+            graphics.apply_environment('dxmt', env, self.data)
+        self.assertEqual(env, {'WINE_GPTK_LIBD3DSHARED_PATH': 'inherited'})
 
     def test_macos27_uses_gptk4_metal3_without_mixing_runtime_generations(self):
         for version in ('27.0.1', '28.0'):
@@ -221,6 +251,23 @@ class GraphicsTests(unittest.TestCase):
         self.assertEqual(result['effectiveAccount'], account)
         self.assertEqual(result['storeScope'], account)
         self.assertNotIn('token', json.dumps(result).lower())
+
+    def test_gptk4_never_advertises_ray_tracing_and_gptk3_is_untouched(self):
+        # GPTK 4 aborts while building acceleration structures, so the game
+        # must not be offered the setting; an inherited value cannot re-enable it.
+        for backend, expected in (('d3dmetal', '0'), ('d3dmetal-gptk3', None), ('dxmt', None)):
+            with self.subTest(backend=backend):
+                plan = graphics.runtime_plan(backend)
+                self.assertEqual(plan['environment'].get('D3DM_SUPPORT_DXR'), expected)
+        # Probes may still re-advertise it deliberately.
+        self.assertIsNone(graphics.runtime_plan('d3dmetal', dxr=True)['environment'].get('D3DM_SUPPORT_DXR'))
+        # An inherited value is cleared before the renderer is selected.
+        env = {'D3DM_SUPPORT_DXR': '1'}
+        graphics.apply_environment('d3dmetal', env)
+        self.assertEqual(env['D3DM_SUPPORT_DXR'], '0')
+        env = {'D3DM_SUPPORT_DXR': '1'}
+        graphics.apply_environment('d3dmetal', env, dxr=True)
+        self.assertNotIn('D3DM_SUPPORT_DXR', env)
 
 
 if __name__ == '__main__':

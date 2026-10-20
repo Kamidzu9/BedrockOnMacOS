@@ -7,10 +7,10 @@ import plistlib
 import shutil
 import subprocess
 from build_icons import compile_icon
-from launcher_paths import engine_root
+from launcher_paths import ENGINE as ENGINE_ID, engine_root
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = engine_root('gamehub-x64')
+ENGINE = engine_root(ENGINE_ID)
 RUNTIME = ENGINE / 'lib/wine/x86_64-unix/ntdll.so'
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 RESOURCES = ROOT / 'native/MinecraftGameHost/Resources'

@@ -110,7 +110,7 @@ class OnboardingTests(unittest.TestCase):
         for command in [['onboarding-login', '--expected-store-scope', 'default'],
                         ['install-rosetta', '--agree-to-license']]:
             with self.subTest(command=command), patch.object(service, 'DATA', self.folder), \
-                    patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.folder)}}), \
+                    patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.folder)}}), \
                     patch.object(service, 'game_running', return_value=True), \
                     patch.object(service.onboarding, 'sign_in') as login, \
                     patch.object(service.onboarding, 'install_rosetta') as install, \
@@ -125,7 +125,7 @@ class OnboardingTests(unittest.TestCase):
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return {'checked': True}
         with patch.object(service, 'DATA', self.folder), \
-                patch.object(service, 'find_profile', return_value={'prefixes': {'gamehub-x64': str(self.folder)}}), \
+                patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.folder)}}), \
                 patch.object(service, 'game_running', return_value=False), \
                 patch.object(service.onboarding, 'sign_in', side_effect=login), \
                 patch.object(sys, 'argv', ['launcher_service', 'onboarding-login', '--expected-store-scope', 'default']), \

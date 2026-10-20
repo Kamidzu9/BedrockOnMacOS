@@ -5,13 +5,12 @@ import json
 import os
 from pathlib import Path
 import platform
-import plistlib
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
 PRODUCTS = {"release": "9NBLGGH2JHXJ", "preview": "9P5X4QVLC2XR"}
-DEFAULT_ENGINE = Path.home() / "Library/Application Support/com.gamemac.www/wine-engine"
+DEFAULT_ENGINE = ROOT / "artifacts/runtime"
 
 def binary_info(path):
     path = Path(path)
@@ -77,17 +76,11 @@ def doctor(engine_root, xodus):
                 fex.append({"name": location.name,
                             "unix_libraries": [binary_info(p) for p in
                                                sorted(location.glob("wine/*-unix/*"))]})
-    version = None
-    try:
-        with Path("/Applications/GameHub.app/Contents/Info.plist").open("rb") as handle:
-            version = plistlib.load(handle).get("CFBundleShortVersionString")
-    except (OSError, ValueError, plistlib.InvalidFileException):
-        pass
     info = binary_info(xodus)
     return {
         "host": {"system": platform.system(), "architecture": platform.machine(),
                  "macos": platform.mac_ver()[0]},
-        "gamehub_version": version, "engines": engines, "fex_components": fex,
+        "engines": engines, "fex_components": fex,
         "xodus": info,
         "acquisition_binary_available": (platform.system() == "Darwin" and
             info["format"] in ("Mach-O", "Mach-O universal") and os.access(xodus, os.X_OK)),
@@ -132,7 +125,6 @@ def main():
             print(json.dumps(report, indent=2))
         else:
             print("BedrockOnMacOS experimental runtime check")
-            print("GameHub:", report["gamehub_version"] or "not found")
             for engine in report["engines"]:
                 print(f"  {engine['id']}: {engine['name']} ({engine['architecture']})")
                 print("    main-image map marker:", "present; untested" if

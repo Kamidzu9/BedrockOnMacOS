@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 import launcher_graphics as graphics
-from launcher_paths import engine_root
+from launcher_paths import ENGINE as ENGINE_ID, engine_root
 import launcher_video as video
 
 root = Path(__file__).resolve().parents[1]
@@ -29,7 +29,7 @@ binary = output / 'frame-pacing-probe.exe'
 source = root / 'tests' / ('d3d12_frame_pacing_probe.c' if args.api == 'd3d12' else 'frame_pacing_probe.c')
 subprocess.run(['x86_64-w64-mingw32-gcc', source, '-o', binary,
                 '-Wall', '-Wextra', '-ld3d11', '-ldxgi', '-luuid'], check=True)
-wine = args.wine.resolve() if args.wine else engine_root('gamehub-x64') / 'bin/wine'
+wine = args.wine.resolve() if args.wine else engine_root(ENGINE_ID) / 'bin/wine'
 reports = []
 with tempfile.TemporaryDirectory(prefix='prefix-', dir=output) as temporary:
     prefix = Path(temporary)

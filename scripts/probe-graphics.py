@@ -7,9 +7,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from contextlib import ExitStack
 
 import launcher_graphics as graphics
-from launcher_paths import engine_root
+import launcher_metalfx
+from launcher_paths import ENGINE as ENGINE_ID, engine_root
 
 
 def main():
@@ -18,6 +20,15 @@ def main():
     parser.add_argument('--backend', choices=graphics.BACKENDS, action='append')
     parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: opt back into GPTK 4 Metal 4 instead of the macOS 27 compatibility backend')
     parser.add_argument('--api', choices=('d3d11', 'd3d12'), action='append')
+    parser.add_argument('--metalfx', action='store_true', help='Load the selected GPTK renderer’s own DLSS-to-MetalFX bridge in this disposable prefix')
+    parser.add_argument('--metalfx-feature', action='store_true', help='Submit synthetic color/depth/motion through NGX and verify output readback; requires --metalfx --api d3d12')
+    parser.add_argument('--metal-trace-library', type=Path, help='Inject the local MetalFX trace helper into Wine children only; requires --metalfx-feature')
+    parser.add_argument('--metalfx-private-output', action='store_true', help='Experimental MetalFX private-output copy adapter; requires --metal-trace-library')
+    parser.add_argument('--gptk4-dxr', action='store_true', help='Re-advertise DXR on GPTK 4 for diagnostics; launches always disable it')
+    parser.add_argument('--raytracing-build', action='store_true', help='Build an actual opaque BLAS and TLAS and wait for GPU completion (D3D12 only)')
+    parser.add_argument('--raytracing-placed', action='store_true', help='Use placed default-heap AS/scratch buffers; requires --raytracing-build')
+    parser.add_argument('--raytracing-shared', action='store_true', help='Exercise shared placed heaps; requires --raytracing-placed')
+    parser.add_argument('--raytracing-cpu-heap', action='store_true', help='Use CPU-visible custom L0 placed heaps; requires --raytracing-placed')
     parser.add_argument('--execute-indirect', action='store_true', help='Verify root-CBV changes with direct and indirect draws and GPU pixel readback (D3D12 only)')
     parser.add_argument('--indirect-feature-level', choices=('12_1','11_1','11_0'), default='12_1', help='Feature level for the diagnostic pixel test; Bedrock still requires 12_1')
     parser.add_argument('--msaa-pixel-shader', type=Path, help='Local diagnostic DXIL sprite shader using cb1, t0, s0; requires --msaa-pixels')
@@ -38,6 +49,24 @@ def main():
     parser.add_argument('--allow-no-transform-feedback', action='store_true', help='Opt into the local VKD3D experiment; does not implement missing stream-output support')
     parser.add_argument('--output', type=Path, default=root / 'artifacts/graphics-investigation')
     args = parser.parse_args()
+    if args.metalfx_feature and (not args.metalfx or args.api != ['d3d12']):
+        parser.error('--metalfx-feature requires --metalfx --api d3d12')
+    if args.metal_trace_library and (not args.metalfx_feature or not args.metal_trace_library.is_file()):
+        parser.error('--metal-trace-library requires --metalfx-feature and an existing helper dylib')
+    if args.metalfx_private_output and not args.metal_trace_library:
+        parser.error('--metalfx-private-output requires --metal-trace-library')
+    if args.raytracing_build and args.api != ['d3d12']:
+        parser.error('--raytracing-build requires --api d3d12')
+    if args.raytracing_placed and not args.raytracing_build:
+        parser.error('--raytracing-placed requires --raytracing-build')
+    if args.raytracing_shared and not args.raytracing_placed:
+        parser.error('--raytracing-shared requires --raytracing-placed')
+    if args.raytracing_cpu_heap and not args.raytracing_placed:
+        parser.error('--raytracing-cpu-heap requires --raytracing-placed')
+    if args.metalfx and (not args.backend or len(args.backend) != 1 or args.backend[0] not in ('d3dmetal', 'd3dmetal-gptk3')):
+        parser.error('--metalfx requires one explicit GPTK backend')
+    if args.metalfx and (args.vkd3d_dir or args.builtin_dllpath or args.dxgi_dll or args.d3d11_only):
+        parser.error('--metalfx requires a complete GPTK graphics stack')
     if args.gptk4_metal4 and args.backend != ['d3dmetal']:
         parser.error('--gptk4-metal4 requires --backend d3dmetal')
     if args.execute_indirect and args.api != ['d3d12']:
@@ -68,7 +97,7 @@ def main():
         driver_files = [manifest, driver]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    engine = engine_root('gamehub-fex' if args.fex else 'gamehub-x64')
+    engine = engine_root('gamehub-fex' if args.fex else ENGINE_ID)
     wine, server = engine / 'bin/wine', engine / 'bin/wineserver'
     if args.wine:
         wine = args.wine.resolve()
@@ -85,6 +114,12 @@ def main():
     prefix = Path(tempfile.mkdtemp(prefix='device-probe-prefix-', dir=output))
     records = []
     env = dict(os.environ)
+    env.pop('BOM_PROBE_NGX_FEATURE', None)
+    env.pop('BOM_METALFX_PRIVATE_OUTPUT', None)
+    if args.metalfx_feature:
+        env['BOM_PROBE_NGX_FEATURE'] = '1'
+    if args.metal_trace_library:
+        env['DYLD_INSERT_LIBRARIES'] = ':'.join(filter(None, (env.get('DYLD_INSERT_LIBRARIES'), str(args.metal_trace_library.resolve()))))
     env['WINEPREFIX'] = str(prefix)
     env.pop('BOM_MSAA_PIXEL_SHADER', None)
     if args.msaa_pixel_shader:
@@ -95,9 +130,11 @@ def main():
     env['VKD3D_SHADER_CACHE_PATH'] = str(output)
     env.pop('BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', None)
     fex_initialized = False
+    bridge_context = ExitStack()
     try:
         for backend in args.backend or graphics.BACKENDS:
-            plan = graphics.apply_environment(backend, env, d3d11_only=args.d3d11_only, metal4=args.gptk4_metal4)
+            plan = graphics.apply_environment(backend, env, d3d11_only=args.d3d11_only, metal4=args.gptk4_metal4,
+                                              dxr=args.gptk4_dxr)
             if args.allow_no_transform_feedback:
                 env['BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK'] = '1'
             if args.wine_dxgi:
@@ -121,7 +158,7 @@ def main():
                 env['WINEDLLPATH'] = str(args.builtin_dllpath.resolve())
                 plan['native'] = {}
                 plan['overrides'] = ['dxgi=b', 'd3d12,d3d12core,libvkd3d-1,libvkd3d-utils-1,libvkd3d-shader-1=b']
-            if plan['environment'].get('CX_ACTIVE_GRAPHICS_BACKEND') != 'd3dmetal':
+            if plan['environment'].get('CX_ACTIVE_GRAPHICS_BACKEND') not in ('d3dmetal', 'dxmt'):
                 version = {'1.4.2': 'MoltenVK-1.4.2-USE_METAL_PRIVATE_API',
                            '1.4.1': 'MoltenVK-v1.4.1', '1.2.1': 'MoltenVK-v1.2.1'}[args.moltenvk]
                 molten = graphics.RUNTIME_ROOT / 'downloads' / version / 'external/libMoltenVK.dylib'
@@ -137,6 +174,24 @@ def main():
                 env['VK_LOADER_DEBUG'] = 'error,warn,driver'
             env['VKD3D_DEBUG'] = args.vkd3d_debug
             env['WINEDLLOVERRIDES'] = ';'.join(['winemenubuilder.exe=d', *plan['overrides']])
+            if args.metalfx:
+                env = bridge_context.enter_context(launcher_metalfx.launch_environment(plan, env,
+                    metal4_diagnostic=args.gptk4_metal4))
+                env['BOM_PROBE_METALFX'] = '1'
+                if args.metalfx_private_output:
+                    env['BOM_METALFX_PRIVATE_OUTPUT'] = '1'
+            env.pop('BOM_PROBE_DXR_BUILD', None)
+            env.pop('BOM_PROBE_DXR_PLACED', None)
+            env.pop('BOM_PROBE_DXR_SHARED', None)
+            env.pop('BOM_PROBE_DXR_CPU_HEAP', None)
+            if args.raytracing_build:
+                env['BOM_PROBE_DXR_BUILD'] = '1'
+            if args.raytracing_placed:
+                env['BOM_PROBE_DXR_PLACED'] = '1'
+            if args.raytracing_shared:
+                env['BOM_PROBE_DXR_SHARED'] = '1'
+            if args.raytracing_cpu_heap:
+                env['BOM_PROBE_DXR_CPU_HEAP'] = '1'
             if args.fex:
                 fex = graphics.RUNTIME_ROOT / 'downloads/FEX-0826/wine'
                 if not fex.is_dir():
@@ -152,6 +207,13 @@ def main():
                                 stdout=diagnostics, stderr=subprocess.STDOUT, timeout=60)
                     fex_initialized = True
             component_files = [wine, binary, *map(Path, plan['native'].values()), *driver_files]
+            if args.metal_trace_library:
+                component_files.append(args.metal_trace_library.resolve())
+            if args.metalfx:
+                selected_wine = Path(plan['environment']['WINEDLLPATH_PREPEND'])
+                component_files.extend(selected_wine / folder / name for folder, name in (
+                    ('x86_64-windows', 'nvngx-on-metalfx.dll'), ('x86_64-unix', 'nvngx-on-metalfx.so'),
+                    ('x86_64-windows', 'nvapi64.dll'), ('x86_64-unix', 'nvapi64.so')))
             if env.get('WINE_SONAME_LIBVULKAN'):
                 component_files.append(Path(env['WINE_SONAME_LIBVULKAN']))
             provenance = []
@@ -164,6 +226,8 @@ def main():
             shutil.copy2(binary, staged_binary)
             if not args.without_native_staging:
                 graphics.stage_native(plan, stage)
+                if args.metalfx:
+                    launcher_metalfx.stage_bridge(env, stage)
             for api in args.api or ('d3d11', 'd3d12'):
                 label = backend + '-' + api
                 log = output / (label + '.log')
@@ -181,7 +245,7 @@ def main():
                           'wineDllPath': env['WINEDLLPATH'], 'components': provenance,
                           'vulkanDriverManifest': env.get('VK_DRIVER_FILES'),
                           'fex': args.fex,
-                          'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/graphics_indirect_probe.h', root / 'tests/graphics_msaa_probe.h', root / 'tests/graphics_rov_probe.h', root / 'tests/graphics_rov_shaders.h', root / 'tests/graphics_rov_shaders.LICENSE')},
+                          'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/ngx_feature_probe.h', root / 'tests/d3d12_raytracing_probe.h', root / 'tests/graphics_indirect_probe.h', root / 'tests/graphics_msaa_probe.h', root / 'tests/graphics_rov_probe.h', root / 'tests/graphics_rov_shaders.h', root / 'tests/graphics_rov_shaders.LICENSE')},
                           'runnerSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                           'executeIndirectPixelTest': args.execute_indirect,
                           'rovPixelTest': args.rov_pixels,
@@ -190,6 +254,13 @@ def main():
                           'experimentalKosmicKrisp': env.get('MESA_KK_EXPERIMENTAL'),
                           'metalValidation': env.get('MTL_DEBUG_LAYER'),
                           'gptkMetal4': env.get('D3DM_MTL4'),
+                          'experimentalMetalFX': args.metalfx,
+                          'metalFXFeatureSubmission': args.metalfx_feature,
+                          'metalFXPrivateOutputAdapter': args.metalfx_private_output,
+                          'raytracingBuildTest': args.raytracing_build,
+                          'raytracingPlacedResources': args.raytracing_placed,
+                          'raytracingSharedHeaps': args.raytracing_shared,
+                          'raytracingCpuVisibleHeaps': args.raytracing_cpu_heap,
                           'indirectTestFeatureLevel': args.indirect_feature_level,
                           'vkd3dConfig': env.get('VKD3D_CONFIG'),
                           'metalPresentMode': env.get('MVK_PRESENT_MODE'),
@@ -200,8 +271,14 @@ def main():
                 print(label + ': ' + str(code) + '\n' + report, flush=True)
                 # Only this newly created diagnostic prefix, never the player's prefix.
                 subprocess.run([str(server), '-k'], env=env, timeout=10, check=False)
+                if args.raytracing_build and (code != 0 or 'DXR_BUILD passed' not in report):
+                    raise RuntimeError('D3D12 acceleration-structure build did not complete; see ' + str(log))
+                if args.metalfx_feature and (code != 0 or 'NGX_FEATURE readback_grid=9/9' not in report or
+                    not any(line.startswith('NGX_FEATURE readback=') and line.endswith(' passed') for line in report.splitlines())):
+                    raise RuntimeError('NGX feature GPU readback did not pass; see ' + str(log))
     finally:
         subprocess.run([str(server), '-k'], env=env, timeout=10, check=False)
+        bridge_context.close()
         (output / 'summary.json').write_text(json.dumps({'prefix': str(prefix), 'results': records}, indent=2) + '\n')
 
 

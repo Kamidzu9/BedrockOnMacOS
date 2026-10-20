@@ -14,7 +14,7 @@ class PromotedGraphicsTests(unittest.TestCase):
     def test_current_stack_and_optional_stable_are_exposed_in_both_launchers(self):
         for packaged in (True, False):
             with patch.object(paths, 'PACKAGED', packaged):
-                self.assertEqual([x['id'] for x in graphics.available_backends()], ['d3dmetal', 'd3dmetal-gptk3'])
+                self.assertEqual([x['id'] for x in graphics.available_backends()], ['d3dmetal', 'd3dmetal-gptk3', 'dxmt'])
                 plan = graphics.runtime_plan('d3dmetal')
                 self.assertFalse(plan['experimental'])
                 self.assertIn('gptk-4.0-3', plan['components'][0])
@@ -48,6 +48,6 @@ class PromotedGraphicsTests(unittest.TestCase):
 
     def test_storage_id_resolves_to_community_mcsoda(self):
         with patch.object(paths, 'PACKAGED', False):
-            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'engines' / paths.ENGINE_VERSION)
+            self.assertEqual(paths.engine_root('mcsoda-x64'), paths.RUNTIME_ROOT / 'engines' / paths.ENGINE_VERSION)
         with patch.object(paths, 'PACKAGED', True):
-            self.assertEqual(paths.engine_root('gamehub-x64'), paths.RUNTIME_ROOT / 'wine')
+            self.assertEqual(paths.engine_root('mcsoda-x64'), paths.RUNTIME_ROOT / 'wine')

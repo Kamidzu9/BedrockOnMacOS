@@ -95,14 +95,19 @@ struct SettingsPage: View {
                     VideoSettingsView().id(model.selectedProfileID + model.engine)
                     LauncherPanel(title: "RUNTIME") {
                         LauncherDetail(title: "Wine", value: "mcSoda · Rosetta")
-                        LauncherDetail(title: "Graphics", value: model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4")
+                        LauncherDetail(title: "Graphics", value: model.graphicsBackend == "dxmt" ? "DXMT · DirectX 11" : (model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"))
                         if !model.supportedRuntime {
-                            LauncherAction(title: "Use community mcSoda", symbol: "cpu") { model.switchRuntime("gamehub-x64") }
+                            LauncherAction(title: "Use community mcSoda", symbol: "cpu") { model.switchRuntime(LauncherModel.engineID) }
                                 .disabled(!model.canOperate)
                             LauncherNote("Existing runtime files and saves are retained.")
                         }
                         LauncherDivider()
                         LauncherDetails(title: "Advanced compatibility") {
+                            LauncherToggle(title: "Use DXMT (DirectX 11)", detail: "Experimental. Disables D3D12 and the optional AMD AGS helper so Bedrock can use DirectX 11. Saved for this profile; applies on the next launch. Ray tracing requires D3DMetal.",
+                                isOn: Binding(get: { model.graphicsBackend == "dxmt" },
+                                              set: { model.selectGraphicsBackend($0 ? "dxmt" : "d3dmetal") }))
+                                .disabled(!model.canOperate || !model.supportedRuntime || !model.graphicsBackends.contains { $0.id == "dxmt" && $0.available })
+                            LauncherDivider()
                             GPTKCompatibilityView()
                             LauncherDivider()
                             LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
@@ -165,7 +170,7 @@ private struct VideoSettingsView: View {
             LauncherDivider()
             LauncherToggle(title: "Use Metal 3 fallback", detail: "Recommended on macOS Golden Gate: Metal 4 can cause a purple or transparent Minecraft UI in Simple and Fancy graphics. Applies on the next launch.",
                            isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback))
-                .disabled(!model.supportedRuntime || model.graphicsBackend == "d3dmetal-gptk3")
+                .disabled(!model.supportedRuntime || model.graphicsBackend != "d3dmetal")
             LauncherDivider()
             LauncherToggle(title: "VSync", detail: "Match presentation to your display’s refresh rate.", isOn: $proposedVSync).disabled(!model.videoAvailable)
             HStack(alignment: .center, spacing: 20) {

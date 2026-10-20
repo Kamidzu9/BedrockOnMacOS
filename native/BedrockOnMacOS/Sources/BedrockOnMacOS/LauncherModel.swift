@@ -233,7 +233,14 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var graphicsBackend = "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
-    var supportedRuntime: Bool { engine == "gamehub-x64" }
+    // Storage/CLI ID of the runtime, matching launcher_paths.ENGINE. The former
+    // name is still read so saved preferences and shortcuts keep working.
+    static let engineID = "mcsoda-x64"
+    static let legacyEngineID = "gamehub-x64"
+    static func canonicalEngine(_ identifier: String) -> String {
+        identifier == legacyEngineID ? engineID : identifier
+    }
+    var supportedRuntime: Bool { engine == Self.engineID }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
     @Published var running = false {
         didSet {
@@ -304,10 +311,13 @@ final class LauncherModel: ObservableObject {
         directLaunch = direct != nil
         onboardingPresented = !preview && direct == nil && !UserDefaults.standard.bool(forKey: "onboardingCompleted.v1")
         selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
-        engine = direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? "gamehub-x64"
+        engine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.engineID)
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         selectedPath = direct?["gamePath"] as? String ?? UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         guard !preview else { return }
+        if UserDefaults.standard.string(forKey: "engine") == Self.legacyEngineID {
+            UserDefaults.standard.set(engine, forKey: "engine")
+        }
         discordPresence.onChange = { [weak self] in self?.updateDiscordPresence() }
         polling = Task { [weak self] in
             while !Task.isCancelled {
@@ -865,7 +875,8 @@ final class LauncherModel: ObservableObject {
     private func launchMinecraft(editor: Bool) {
         guard canOperate, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
-        let backend = directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend
+        let backend = ProcessInfo.processInfo.arguments.contains("--metalfx-gptk3")
+            ? "d3dmetal-gptk3" : (directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend)
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
             do {
@@ -879,8 +890,10 @@ final class LauncherModel: ObservableObject {
                     return
                 }
                 var args = ["play", "--game-dir", game, "--engine", runtime, "--graphics-backend", backend]
+                // Explicit local test runs opt in without changing profile preferences.
+                if ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metalfx") }
                 if editor { args.append("--editor") }
-                if metalHUD { args.append("--metal-hud") }
+                if metalHUD || ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metal-hud") }
                 run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")
             } catch {
                 busy = false
@@ -925,8 +938,9 @@ final class LauncherModel: ObservableObject {
         status = "Checking profile…"
         Task { await refresh() }
     }
-    func switchRuntime(_ identifier: String) {
-        guard canOperate, identifier == "gamehub-x64", engine != identifier else { return }
+    func switchRuntime(_ requested: String) {
+        let identifier = Self.canonicalEngine(requested)
+        guard canOperate, identifier == Self.engineID, engine != identifier else { return }
         engine = identifier
         gameSession = nil; richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast; localWorldEnded = .distantPast
         worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil; videoAvailable = false
@@ -1064,7 +1078,7 @@ final class LauncherModel: ObservableObject {
         }
         if !LauncherRelease.isPackaged { UserDefaults.standard.set(sourceFolder, forKey: "workspace") }
         selectedProfileID = "default"
-        engine = "gamehub-x64"
+        engine = Self.engineID
         metalHUD = true
         selectedPath = ""
         notificationInbox.selectAccount(nil, workspace: sourceFolder)

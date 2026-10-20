@@ -8,12 +8,77 @@
 #include <stdio.h>
 #include <string.h>
 #include "graphics_indirect_probe.h"
+#include "d3d12_raytracing_probe.h"
+#include "ngx_feature_probe.h"
 
 #ifndef INDIRECT_TEST_FEATURE_LEVEL
 #define INDIRECT_TEST_FEATURE_LEVEL D3D_FEATURE_LEVEL_12_1
 #endif
 
-static int execute_indirect_test, render_success;
+static int execute_indirect_test, render_success, ray_build_success = 1;
+static int ngx_dispatch_success = 1;
+
+static void probe_nvapi(HMODULE module) {
+    typedef void * (WINAPI *query_fn)(unsigned int);
+    typedef int (WINAPI *initialize_fn)(void);
+    typedef int (WINAPI *version_fn)(unsigned int *, char *);
+    query_fn query = (query_fn)GetProcAddress(module, "nvapi_QueryInterface");
+    initialize_fn initialize = query ? (initialize_fn)query(0x0150e828) : NULL;
+    version_fn version = query ? (version_fn)query(0x2926aaad) : NULL;
+    int status = initialize ? initialize() : -999;
+    printf("NVAPI_INITIALIZE status=%d\n", status);
+    if (status == 0 && version) {
+        unsigned int driver = 0;
+        char branch[64] = {0};
+        status = version(&driver, branch);
+        printf("NVAPI_DRIVER status=%d version=%u branch=%s\n", status, driver, branch);
+    }
+    initialize_fn unload = query ? (initialize_fn)query(0xd22bdd7e) : NULL;
+    if (unload) printf("NVAPI_UNLOAD status=%d\n", unload());
+}
+
+/* Driver NGX entry points use the four-argument Init ABI, distinct from the
+ * static SDK wrapper. This checks dispatch initialization, not just exports. */
+static void probe_ngx_dispatch(ID3D12Device *device) {
+    ngx_dispatch_success = 0;
+    HMODULE ngx = GetModuleHandleA("nvngx.dll");
+    typedef unsigned int (WINAPI *init_fn)(ULONGLONG, LPCWSTR, ID3D12Device *, unsigned int);
+    typedef unsigned int (WINAPI *parameters_fn)(void **);
+    typedef unsigned int (WINAPI *destroy_fn)(void *);
+    typedef unsigned int (WINAPI *shutdown_fn)(void);
+    init_fn init = (init_fn)GetProcAddress(ngx, "NVSDK_NGX_D3D12_Init");
+    parameters_fn parameters = (parameters_fn)GetProcAddress(ngx, "NVSDK_NGX_D3D12_GetCapabilityParameters");
+    destroy_fn destroy = (destroy_fn)GetProcAddress(ngx, "NVSDK_NGX_D3D12_DestroyParameters");
+    shutdown_fn shutdown = (shutdown_fn)GetProcAddress(ngx, "NVSDK_NGX_D3D12_Shutdown");
+    if (!init || !parameters || !destroy || !shutdown) return;
+    WCHAR path[MAX_PATH];
+    GetTempPathW(MAX_PATH, path);
+    unsigned int result = init(0, path, device, 0x15);
+    printf("NGX_INIT result=0x%08x\n", result);
+    if (result == 1) {
+        void *caps = NULL;
+        result = parameters(&caps);
+        printf("NGX_CAPABILITIES result=0x%08x parameters=%p\n", result, caps);
+        if (result == 1 && caps) {
+            /* MSVC reverses overloaded methods within each virtual group:
+             * eight setters, then Get(void*), Get(D3D12), Get(D3D11), Get(int). */
+            typedef unsigned int (WINAPI *get_int_fn)(void *, const char *, int *);
+            get_int_fn get_int = (get_int_fn)(*(void ***)caps)[11];
+            const char *keys[] = {"SuperSampling.Available", "SuperSampling.NeedsUpdatedDriver",
+                                  "SuperSampling.FeatureInitResult"};
+            for (unsigned j = 0; j < sizeof(keys) / sizeof(keys[0]); ++j) {
+                int value = -1;
+                unsigned int query = get_int(caps, keys[j], &value);
+                printf("NGX_CAP key=%s result=0x%08x value=0x%08x\n", keys[j], query, (unsigned int)value);
+                if (j == 0) ngx_dispatch_success = query == 1 && value == 1;
+            }
+            destroy(caps);
+        }
+        if (getenv("BOM_PROBE_NGX_FEATURE"))
+            ngx_dispatch_success = probe_ngx_feature(device, ngx) && ngx_dispatch_success;
+        printf("NGX_SHUTDOWN result=0x%08x\n", shutdown());
+    }
+}
 
 typedef HRESULT (WINAPI *create_factory_fn)(REFIID, void **);
 typedef HRESULT (WINAPI *create_d3d11_fn)(IDXGIAdapter *, D3D_DRIVER_TYPE, HMODULE,
@@ -130,6 +195,23 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     printf("PROBE %s\n", argv[1]);
+    if (getenv("BOM_PROBE_METALFX")) {
+        char core_path[MAX_PATH];
+        GetModuleFileNameA(NULL, core_path, sizeof(core_path));
+        char *filename = strrchr(core_path, '\\');
+        if (filename) {
+            strcpy(filename + 1, "nvngx.dll");
+            printf("NGX_CORE_FILE status=%s\n", GetFileAttributesA(core_path) == INVALID_FILE_ATTRIBUTES ? "missing" : "present");
+        }
+        HMODULE ngx = load("nvngx.dll");
+        HMODULE nvapi = load("nvapi64.dll");
+        int bridge = ngx && nvapi && GetProcAddress(ngx, "NVSDK_NGX_D3D12_Init") &&
+                     GetProcAddress(ngx, "NVSDK_NGX_D3D12_CreateFeature") &&
+                     GetProcAddress(ngx, "NVSDK_NGX_D3D12_EvaluateFeature");
+        printf("METALFX_BRIDGE %s (module/export check only)\n", bridge ? "loaded" : "failed");
+        if (!bridge) return 1;
+        probe_nvapi(nvapi);
+    }
     HMODULE dxgi = load("dxgi.dll");
     create_factory_fn factory_fn = dxgi ? (create_factory_fn)GetProcAddress(dxgi, "CreateDXGIFactory1") : NULL;
     IDXGIFactory1 *factory = NULL;
@@ -173,9 +255,23 @@ int main(int argc, char **argv) {
             hr = create ? create((IUnknown *)adapter, levels[i], &IID_ID3D12Device, (void **)&device) : E_NOINTERFACE;
             printf("DEVICE d3d12 requested=0x%x hr=0x%08lx\n", levels[i], (unsigned long)hr);
             if (device && levels[i] == INDIRECT_TEST_FEATURE_LEVEL) {
+                if (getenv("BOM_PROBE_METALFX")) probe_ngx_dispatch(device);
                 D3D12_FEATURE_DATA_D3D12_OPTIONS options = {0};
                 HRESULT feature_hr=ID3D12Device_CheckFeatureSupport(device,D3D12_FEATURE_D3D12_OPTIONS,&options,sizeof(options));
                 printf("CAPS hr=0x%08lx tiled_resources=%u rovs=%u conservative_rasterization=%u resource_binding=%u typed_uav_loads=%u\n",(unsigned long)feature_hr,options.TiledResourcesTier,options.ROVsSupported,options.ConservativeRasterizationTier,options.ResourceBindingTier,options.TypedUAVLoadAdditionalFormats);
+                D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {0};
+                HRESULT ray_hr = ID3D12Device_CheckFeatureSupport(device, D3D12_FEATURE_D3D12_OPTIONS5,
+                                                                &options5, sizeof(options5));
+                /* D3D12 feature level and host Metal support do not establish DXR support. */
+                printf("DXR hr=0x%08lx raytracing_tier=%u status=%s\n", (unsigned long)ray_hr,
+                       options5.RaytracingTier, FAILED(ray_hr) ? "query-failed" :
+                       options5.RaytracingTier == D3D12_RAYTRACING_TIER_NOT_SUPPORTED ? "unsupported" : "advertised");
+                if (getenv("BOM_PROBE_DXR_BUILD")) {
+                    if (FAILED(ray_hr) || options5.RaytracingTier == D3D12_RAYTRACING_TIER_NOT_SUPPORTED) {
+                        printf("DXR_BUILD unsupported\n");
+                        ray_build_success = 0;
+                    } else ray_build_success = probe_dxr_build(device);
+                }
                 printf("INDIRECT test_feature_level=0x%x\n",levels[i]);
                 probe_root_cbv(device, module);
 #ifdef TEST_ROV_PIXELS
@@ -195,5 +291,5 @@ int main(int argc, char **argv) {
     printf("RESULT %s\n", success ? "device-created" : "no-device");
     if (execute_indirect_test)
         printf("%s %s\n", INDIRECT_TEST_FEATURE_LEVEL == D3D_FEATURE_LEVEL_12_1 ? "BEDROCK_INDIRECT_RENDER" : "DIAGNOSTIC_INDIRECT_RENDER", render_success ? "passed" : "failed");
-    return success && (!execute_indirect_test || render_success) ? 0 : 1;
+    return success && (!execute_indirect_test || render_success) && ray_build_success && ngx_dispatch_success ? 0 : 1;
 }

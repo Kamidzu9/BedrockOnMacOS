@@ -15,7 +15,7 @@ import sys
 import tempfile
 import zlib
 from launcher_file_picker import native_file_picker
-from launcher_paths import engine_root
+from launcher_paths import ENGINE as ENGINE_ID, engine_root
 from prefix_setup import configure_registry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +33,7 @@ parser.add_argument('--sta', action='store_true', help='Exercise single-threaded
 parser.add_argument('--transport-only', action='store_true', help='Exercise the real Wine API/RPC with a scripted host response; no dialog')
 args = parser.parse_args()
 backend = args.app.resolve() / 'Contents/Resources/backend' if args.app else ROOT
-wine = args.wine or (backend / 'runtime/wine/bin/wine' if args.app else engine_root('gamehub-x64') / 'bin/wine')
+wine = args.wine or (backend / 'runtime/wine/bin/wine' if args.app else engine_root(ENGINE_ID) / 'bin/wine')
 helper = backend / 'artifacts/BlockintoshFilePicker.app/Contents/MacOS/BlockintoshFilePicker'
 dll = args.dll or backend / 'artifacts/winrt-build/blockintosh.pickers.dll'
 probe = ROOT / 'artifacts/winrt-build' / ('save_picker_probe.exe' if args.save else 'skin_picker_probe.exe')

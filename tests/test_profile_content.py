@@ -27,19 +27,52 @@ class ProfileTests(unittest.TestCase):
         a = profiles.create_profile('Player / One')
         b = profiles.create_profile('Player / One')
         self.assertNotEqual(a['id'], b['id'])
-        self.assertNotEqual(a['prefixes']['gamehub-x64'], b['prefixes']['gamehub-x64'])
+        self.assertNotEqual(a['prefixes']['mcsoda-x64'], b['prefixes']['mcsoda-x64'])
         self.assertNotEqual(profiles.profile_environment(a['id'])['BOM_XODUS_PROFILE'],
                             profiles.profile_environment(b['id'])['BOM_XODUS_PROFILE'])
-        self.assertFalse(Path(a['prefixes']['gamehub-x64']).exists())
+        self.assertFalse(Path(a['prefixes']['mcsoda-x64']).exists())
         profiles.rename_profile(a['id'], 'Renamed')
         self.assertEqual(profiles.find_profile(a['id'])['name'], 'Renamed')
+
+    def test_prefix_saved_under_the_former_engine_name_is_adopted_once(self):
+        record = profiles.create_profile('Veteran')
+        legacy = Path(record['prefixes'][profiles.LEGACY_ENGINE])
+        world = legacy / 'drive_c/users/crossover/AppData/Roaming/Minecraft Bedrock/Users/12345/minecraftWorlds/Save'
+        world.mkdir(parents=True)
+        (world / 'level.dat').write_bytes(b'world')
+        (legacy / 'system.reg').write_text('WINE REGISTRY Version 2\n')
+
+        adopted = profiles.find_profile(record['id'])
+        current = Path(adopted['prefixes'][profiles.ENGINE])
+        self.assertFalse(legacy.exists())
+        self.assertEqual((current / world.relative_to(legacy) / 'level.dat').read_bytes(), b'world')
+        self.assertTrue((current / 'system.reg').is_file())
+
+        # A prefix already under the current name wins; the stale legacy folder
+        # is left in place rather than merged into live player data.
+        legacy.mkdir()
+        (legacy / 'system.reg').write_text('stale\n')
+        profiles.find_profile(record['id'])
+        self.assertTrue(legacy.is_dir())
+        self.assertEqual((current / 'system.reg').read_text(), 'WINE REGISTRY Version 2\n')
+
+    def test_a_symlinked_legacy_prefix_is_never_adopted(self):
+        record = profiles.create_profile('Linked')
+        legacy = Path(record['prefixes'][profiles.LEGACY_ENGINE])
+        outside = Path(self.temp.name) / 'outside'
+        outside.mkdir()
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        legacy.symlink_to(outside, target_is_directory=True)
+        profiles.find_profile(record['id'])
+        self.assertTrue(legacy.is_symlink())
+        self.assertFalse(Path(record['prefixes'][profiles.ENGINE]).exists())
 
     def test_default_preserves_home_and_clears_inherited_namespace(self):
         with patch.dict(os.environ, {'BOM_XODUS_PROFILE': 'wrong-parent-scope', 'HOME': '/example/home'}):
             env = profiles.profile_environment('default')
         self.assertEqual(env['HOME'], '/example/home')
         self.assertNotIn('BOM_XODUS_PROFILE', env)
-        self.assertIn('artifacts/minecraft-probe-prefix', profiles.find_profile('default')['prefixes']['gamehub-x64'])
+        self.assertIn('artifacts/minecraft-probe-prefix', profiles.find_profile('default')['prefixes']['mcsoda-x64'])
 
     def test_invalid_profiles_and_names_cannot_create_paths(self):
         with self.assertRaises(RuntimeError): profiles.find_profile('../outside')
@@ -239,7 +272,7 @@ class ShortcutTests(unittest.TestCase):
             (resources / 'DirectLaunch.plist').write_bytes(plistlib.dumps({'profile': 'old profile'}))
             destination = root / 'Minecraft.app'
             with patch('launcher_shortcuts.subprocess.run'):
-                shortcuts.create_shortcut(template, destination, root / 'workspace', 'default', 'gamehub-x64', root / 'game', True)
+                shortcuts.create_shortcut(template, destination, root / 'workspace', 'default', 'mcsoda-x64', root / 'game', True)
             for name in names:
                 self.assertEqual((destination / 'Contents/Resources' / name).read_bytes(), (resources / name).read_bytes())
             info = plistlib.loads((destination / 'Contents/Info.plist').read_bytes())
@@ -259,7 +292,7 @@ class ShortcutTests(unittest.TestCase):
             destination = root / 'Minecraft.app'
             workspace = root / "space ' $ (folder)"
             with patch('launcher_shortcuts.subprocess.run') as run:
-                shortcuts.create_shortcut(template, destination, workspace, 'default', 'gamehub-x64', root / 'game', True)
+                shortcuts.create_shortcut(template, destination, workspace, 'default', 'mcsoda-x64', root / 'game', True)
                 self.assertEqual(run.call_count, 2)
             config = plistlib.loads((destination / 'Contents/Resources/DirectLaunch.plist').read_bytes())
             self.assertEqual(config['profile'], 'default')
@@ -269,7 +302,7 @@ class ShortcutTests(unittest.TestCase):
             recorded_root = plistlib.loads((destination / 'Contents/Resources/Workspace.plist').read_bytes())
             self.assertEqual(recorded_root['Path'], str(workspace))
             with self.assertRaises(RuntimeError):
-                shortcuts.create_shortcut(template, destination, workspace, 'default', 'gamehub-x64', root / 'game', True)
+                shortcuts.create_shortcut(template, destination, workspace, 'default', 'mcsoda-x64', root / 'game', True)
 
 
 if __name__ == '__main__': unittest.main()

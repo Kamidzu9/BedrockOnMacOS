@@ -69,13 +69,13 @@ class PackagingTests(unittest.TestCase):
             (backend / 'scripts').mkdir(parents=True)
             (backend / 'bundle.json').write_text('{}')
             shutil.copy2(ROOT / 'scripts/launcher_paths.py', backend / 'scripts/launcher_paths.py')
-            code = 'import json,launcher_paths as p; print(json.dumps([str(p.RUNTIME_ROOT),str(p.default_prefix("gamehub-x64")),str(p.ARTIFACTS),str(p.engine_root("gamehub-x64"))]))'
+            code = 'import json,launcher_paths as p; print(json.dumps([str(p.RUNTIME_ROOT),str(p.default_prefix("mcsoda-x64")),str(p.ARTIFACTS),str(p.engine_root("mcsoda-x64"))]))'
             environment = dict(os.environ, BOM_DATA_DIR=str(root / 'player-data'), PYTHONDONTWRITEBYTECODE='1')
             result = subprocess.run([sys.executable, '-B', '-c', code], cwd=backend / 'scripts',
                                     env=environment, check=True, capture_output=True, text=True)
             paths = json.loads(result.stdout)
             self.assertEqual(paths, [str(backend.resolve() / 'runtime'),
-                                    str(root.resolve() / 'player-data/default/prefixes/gamehub-x64'),
+                                    str(root.resolve() / 'player-data/default/prefixes/mcsoda-x64'),
                                     str(root.resolve() / 'player-data'), str(backend.resolve() / 'runtime/wine')])
             (backend / 'bundle.json').unlink()
             damaged = subprocess.run([sys.executable, '-B', '-c', code], cwd=backend / 'scripts',

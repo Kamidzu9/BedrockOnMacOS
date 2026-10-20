@@ -10,17 +10,41 @@ import uuid
 
 from launcher_paths import DATA, ROOT
 
+FORCE_LOCALE = 'BOM_FORCE_EN_US'
+LOCALE_ENVIRONMENT = ('LANG', 'LANGUAGE', 'LC_ALL', 'LC_COLLATE', 'LC_CTYPE',
+                      'LC_MESSAGES', 'LC_MONETARY', 'LC_NUMERIC', 'LC_TIME')
+
+
 DEFAULT_DEBUG_CHANNELS = '-all,err+all,warn+seh'
 WINRT_DEBUG_CHANNELS = DEFAULT_DEBUG_CHANNELS + ',+combase,+wintypes,+twinapi,+textinput,+coreinputview'
 GRAPHICS_ENVIRONMENT = (
     'BOM_GRAPHICS_BACKEND', 'BOM_METAL3_FALLBACK', 'BOM_HIDPI',
-    'D3DM_MTL4', 'MTL_HUD_ENABLED', 'D3DM_MAX_FPS',
+    'D3DM_MTL4', 'D3DM_ENABLE_METALFX', 'D3DM_SUPPORT_DXR', 'MTL_HUD_ENABLED', 'D3DM_MAX_FPS',
+    'BOM_METALFX_TRACE',
+    'BOM_METALFX_PRIVATE_OUTPUT',
     'BOM_METAL_VSYNC', 'BOM_METAL_MAX_FPS', 'BOM_METAL_OPAQUE', 'BOM_METAL_SURFACE_TRACE', 'BOM_METAL_PERFORMANCE_TRACE', 'DYLD_INSERT_LIBRARIES',
     'WINEDLLPATH', 'WINEDLLPATH_PREPEND', 'WINEDLLOVERRIDES',
     'WINE_GPTK_LIBD3DSHARED_PATH', 'CX_APPLEGPTK_LIBD3DSHARED_PATH',
     'CX_ACTIVE_GRAPHICS_BACKEND', 'BOM_GAME_HOST_EXEC', 'WINEDEBUG', 'WINEMSYNC',
     'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP',
+    'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'LC_NUMERIC', 'LC_TIME', 'TZ',
+    FORCE_LOCALE,
 )
+
+
+def force_locale(env):
+    """Debug-only: run the Wine child under en-US, leaving macOS untouched.
+
+    A diagnostic for the reported intermittent freeze, not a shipped
+    preference. Only this child is affected; the launcher, the native host
+    and the user's macOS settings keep their own locale. The timezone is
+    deliberately left alone so a German tester still reports Berlin times.
+    """
+    if env.get(FORCE_LOCALE) != '1':
+        return dict(env)
+    forced = {key: value for key, value in env.items() if key not in LOCALE_ENVIRONMENT}
+    forced['LC_ALL'] = forced['LANG'] = 'en_US.UTF-8'
+    return forced
 
 
 def logs_directory(data=None):

@@ -6,11 +6,11 @@ import subprocess
 
 import launcher_profiles as profiles
 import launcher_gptk as gptk3
-from launcher_paths import RUNTIME_ROOT
+from launcher_paths import RUNTIME_ROOT, PACKAGED, ENGINE_VERSION
 
 # Retired IDs are accepted only when reading preferences/old shortcuts.
-RETIRED_BACKENDS = ('dxvk', 'dxmt', 'd3dmetal-gptk4b3')
-BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
+RETIRED_BACKENDS = ('dxvk', 'd3dmetal-gptk4b3')
+BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
 DEFAULT = 'd3dmetal'
 
 
@@ -49,9 +49,28 @@ def save_metal3_fallback(identifier, enabled):
     save_settings(identifier, {'metal3Fallback': enabled})
 
 
-def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None):
-    """Select a complete GPTK pair without changing player prefixes."""
+def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False):
+    """Select a matched graphics stack without changing player prefixes."""
     require_supported(backend)
+    if backend == 'dxmt':
+        if metal4:
+            raise ValueError('The Metal 4 diagnostic requires GPTK 4.')
+        # mcSoda ships DXMT as Wine builtins. Select its matched PE/Unix
+        # modules ahead of GPTK, without installing DLLs into the prefix.
+        engine = Path(root or RUNTIME_ROOT) / ('wine' if PACKAGED else 'engines/' + ENGINE_VERSION)
+        wine = engine / 'lib/wine'
+        required = [wine / 'x86_64-windows' / name for name in
+                    ('d3d11.dll', 'dxgi.dll', 'd3d10core.dll', 'winemetal.dll')]
+        required.append(wine / 'x86_64-unix/winemetal.so')
+        missing = [str(path) for path in required if not path.is_file()]
+        return {'id': backend, 'available': not missing, 'experimental': True,
+                'description': 'DXMT · DirectX 11 · AMD AGS off · Experimental',
+                'components': [str(wine)],
+                'environment': {'CX_ACTIVE_GRAPHICS_BACKEND': 'dxmt',
+                                'WINEDLLPATH_PREPEND': str(wine)},
+                'overrides': ['d3d11,dxgi,d3d10core,winemetal=b',
+                              'd3d12,d3d12core=d', 'amd_ags_x64=d'],
+                'native': {}, 'missing': missing}
     stable = backend == 'd3dmetal-gptk3'
     if stable and metal4:
         raise ValueError('The Metal 4 diagnostic requires GPTK 4.')
@@ -75,6 +94,14 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
     environment = {'CX_ACTIVE_GRAPHICS_BACKEND': 'd3dmetal',
                    'WINEDLLPATH_PREPEND': str(gptk / 'wine'),
                    'WINE_GPTK_LIBD3DSHARED_PATH': str(gptk / 'external/libd3dshared.dylib')}
+    if not stable and not dxr:
+        # GPTK 4 advertises DXR tier 1.1 but aborts in
+        # D3D12GraphicsCommandListMTL::BuildRaytracingAccelerationStructure,
+        # SIGKILLing the game with a black window on both its Metal backends.
+        # Refuse the capability so the game never offers the setting. GPTK 3
+        # renders ray-traced worlds and is left untouched; `dxr=True` is for
+        # probes only. See docs/gptk3-raytracing.md.
+        environment['D3DM_SUPPORT_DXR'] = '0'
     if metal3_compatibility:
         environment['D3DM_MTL4'] = '0'
     elif metal4 or (not stable and metal3_fallback is False and default_metal3_fallback()):
@@ -109,15 +136,16 @@ def available_backends():
             for plan in [runtime_plan(backend)]]
 
 
-def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None):
-    plan = runtime_plan(backend, root, d3d11_only=d3d11_only, metal4=metal4, metal3_fallback=metal3_fallback)
+def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False):
+    plan = runtime_plan(backend, root, d3d11_only=d3d11_only, metal4=metal4, metal3_fallback=metal3_fallback, dxr=dxr)
     if plan['missing']:
         raise RuntimeError('Missing ' + backend.upper() + ' component: ' + plan['missing'][0])
     # Clear inherited overrides before selecting the pinned renderer.
     for key in ('CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
                 'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', 'BOM_EXPERIMENTAL_VKD3D_RUNTIME',
-                'BOM_METAL_COMPATIBILITY_LIBRARY', 'D3DM_MTL4'):
+                'BOM_METAL_COMPATIBILITY_LIBRARY', 'BOM_METALFX_TRACE', 'BOM_METALFX_PRIVATE_OUTPUT',
+                'D3DM_MTL4', 'D3DM_ENABLE_METALFX', 'D3DM_SUPPORT_DXR', 'BOM_PROBE_METALFX'):
         env.pop(key, None)
     env.update(plan['environment'])
     env['WINEDLLPATH'] = ':'.join(plan['components'])

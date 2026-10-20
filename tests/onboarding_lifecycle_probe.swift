@@ -14,7 +14,7 @@ import SwiftUI
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = LauncherModel(preview: true)
         model.workspace = folder.path
-        model.engine = "gamehub-x64"
+        model.engine = LauncherModel.engineID
         model.onboardingPresented = true
         let setup = LauncherOnboardingModel(defaults: defaults)
         let output = URL(fileURLWithPath: "artifacts/onboarding-preview", isDirectory: true)

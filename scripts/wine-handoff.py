@@ -8,6 +8,7 @@ import subprocess
 import struct
 import sys
 import launcher_graphics
+import launcher_metalfx
 import launcher_video
 import launcher_diagnostics as diagnostics
 
@@ -70,6 +71,7 @@ def link_assets(source_dir, destination_dir):
             continue
         destination.symlink_to(source, target_is_directory=source.is_dir())
 link_assets(game, stage)
+launcher_metalfx.stage_bridge(os.environ, stage)
 backend = os.environ.get('BOM_GRAPHICS_BACKEND', 'builtin')
 if os.environ.get('BOM_EXPERIMENTAL_VKD3D_RUNTIME'):
     plan = launcher_graphics.experimental_d3d12_plan(os.environ['BOM_EXPERIMENTAL_VKD3D_RUNTIME'])
@@ -130,6 +132,7 @@ if editor_uri:
 from launcher_file_picker import native_file_picker
 with native_file_picker(env) as picker_env:
     wine_env = launcher_video.wine_environment(picker_env)
+    wine_env = diagnostics.force_locale(wine_env)
     if bridge is not None:
         wine_env['DYLD_INSERT_LIBRARIES'] = ':'.join(filter(None, [wine_env.get('DYLD_INSERT_LIBRARIES'), str(bridge)]))
     diagnostics.record_graphics(command, stage, wine_env)

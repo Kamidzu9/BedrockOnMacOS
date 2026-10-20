@@ -30,7 +30,7 @@ class LifecycleTests(unittest.TestCase):
         scope = patch.object(lifecycle, 'stop_profile')
         self.stop = scope.start(); self.addCleanup(scope.stop)
         self.profile = profiles.create_profile('Adventure')
-        self.prefix = Path(self.profile['prefixes']['gamehub-x64'])
+        self.prefix = Path(self.profile['prefixes']['mcsoda-x64'])
         self.root = self.prefix / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users'
         self.shared = self.root / 'Shared/games/com.mojang'
         self.world = self.root / '12345/games/com.mojang/minecraftWorlds/Save'
@@ -60,7 +60,7 @@ class LifecycleTests(unittest.TestCase):
         with zipfile.ZipFile(self.archive) as archive:
             self.assertIsNone(archive.testzip())
             self.assertFalse(any('reg' in p or 'token-cache' in p for p in archive.namelist()))
-            self.assertIn('data/gamehub-x64/steamuser/12345/minecraftWorlds/Save/db/data.ldb', archive.namelist())
+            self.assertIn('data/mcsoda-x64/steamuser/12345/minecraftWorlds/Save/db/data.ldb', archive.namelist())
         restored = lifecycle.restore_profile(self.archive)
         self.assertNotEqual(restored['id'], self.profile['id'])
         self.assertEqual(accounts.selection(restored['id']), 'offline')
@@ -76,14 +76,14 @@ class LifecycleTests(unittest.TestCase):
                   for relative in [relative / path.relative_to(folder)]}
         self.assertEqual(original, result)
         self.assertEqual(stat.S_IMODE(self.archive.stat().st_mode), 0o600)
-        self.assertFalse((Path(restored['prefixes']['gamehub-x64']) / 'system.reg').exists())
+        self.assertFalse((Path(restored['prefixes']['mcsoda-x64']) / 'system.reg').exists())
 
     def test_empty_directories_are_preserved_and_exports_respect_restore_budget(self):
         empty = self.world / 'empty-folder'
         empty.mkdir()
         lifecycle.archive_profile(self.profile['id'], self.archive)
         restored = lifecycle.restore_profile(self.archive)
-        restored_empty = Path(restored['prefixes']['gamehub-x64']) / empty.relative_to(self.prefix)
+        restored_empty = Path(restored['prefixes']['mcsoda-x64']) / empty.relative_to(self.prefix)
         self.assertTrue(restored_empty.is_dir())
         with patch.object(content, 'MAX_ARCHIVE_BYTES', 1):
             with self.assertRaises(RuntimeError):
@@ -125,15 +125,25 @@ class LifecycleTests(unittest.TestCase):
 
     def test_unsafe_or_non_data_archives_publish_no_profile_or_account_binding(self):
         before = accounts.state()
-        for path in ('../outside', 'data/gamehub-x64/steamuser/Shared/../../system.reg',
+        for path in ('../outside', 'data/mcsoda-x64/steamuser/Shared/../../system.reg',
                      'system.reg', 'data/unknown/steamuser/Shared/level.dat',
-                     'data/gamehub-x64/steamuser/unknown/level.dat'):
+                     'data/mcsoda-x64/steamuser/unknown/level.dat'):
             with self.subTest(path=path):
                 self.zip([self.manifest(), (path, 'secret')])
                 with self.assertRaises(RuntimeError): lifecycle.restore_profile(self.archive)
                 self.assertEqual(len(profiles.profiles()), 2)
                 self.assertEqual(accounts.state(), before)
                 self.assertFalse(any((self.data / 'profiles').glob('.profile-restore-*')))
+
+    def test_archive_written_under_the_former_engine_name_still_restores(self):
+        world = 'data/' + profiles.LEGACY_ENGINE + '/steamuser/12345/minecraftWorlds/Save/level.dat'
+        self.zip([self.manifest(), (world, 'old save')])
+        restored = lifecycle.restore_profile(self.archive)
+        prefix = Path(restored['prefixes'][profiles.ENGINE])
+        level = (prefix / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/12345'
+                 / 'games/com.mojang/minecraftWorlds/Save/level.dat')
+        self.assertEqual(level.read_text(), 'old save')
+        self.assertFalse(Path(restored['prefixes'][profiles.LEGACY_ENGINE]).exists())
 
     def test_corrupt_manifest_and_expansion_budget_leave_no_profile(self):
         for manifest in ('[]', '{}', '{broken', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 999})):
@@ -149,7 +159,7 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): lifecycle.archive_profile(self.profile['id'], self.archive)
         self.assertFalse(self.archive.exists())
         self.assertFalse(any(self.exports.glob('.profile-export-*')))
-        link = zipfile.ZipInfo('data/gamehub-x64/steamuser/Shared/link')
+        link = zipfile.ZipInfo('data/mcsoda-x64/steamuser/Shared/link')
         link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
         self.zip([self.manifest(), (link, '/outside')])
         with self.assertRaises(RuntimeError): lifecycle.restore_profile(self.archive)
@@ -219,14 +229,14 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(profiles.find_profile(self.profile['id']), self.profile)
 
     def test_default_override_archive_and_repair_use_only_the_explicit_prefix(self):
-        lifecycle.archive_profile('default', self.archive, prefix_override=self.prefix, engine='gamehub-x64')
-        self.assertEqual(self.stop.call_args.args[0]['prefixes'], {'gamehub-x64': str(self.prefix.resolve())})
+        lifecycle.archive_profile('default', self.archive, prefix_override=self.prefix, engine='mcsoda-x64')
+        self.assertEqual(self.stop.call_args.args[0]['prefixes'], {'mcsoda-x64': str(self.prefix.resolve())})
         with zipfile.ZipFile(self.archive) as archive:
-            self.assertIn('data/gamehub-x64/steamuser/12345/minecraftWorlds/Save/level.dat', archive.namelist())
-        backup = lifecycle.repair_backup('default', prefix_override=self.prefix, engine='gamehub-x64')
+            self.assertIn('data/mcsoda-x64/steamuser/12345/minecraftWorlds/Save/level.dat', archive.namelist())
+        backup = lifecycle.repair_backup('default', prefix_override=self.prefix, engine='mcsoda-x64')
         self.assertTrue(Path(backup).is_file())
         with self.assertRaises(RuntimeError):
-            lifecycle.archive_profile(self.profile['id'], self.exports / 'bad.bomprofile', prefix_override=self.prefix, engine='gamehub-x64')
+            lifecycle.archive_profile(self.profile['id'], self.exports / 'bad.bomprofile', prefix_override=self.prefix, engine='mcsoda-x64')
 
     def test_repair_never_starts_runtime_without_successful_data_backup(self):
         argv = ['launcher_service.py', '--profile', self.profile['id'], 'repair', '--game-dir', str(self.data)]

@@ -85,7 +85,7 @@ class AppSettingsTests(unittest.TestCase):
                             patch.object(service.xbox, 'prepare_launch', side_effect=lambda p, prefix, engine, env: (env, False)), \
                             patch.object(compat, 'launch') as launch, \
                             patch.object(sys, 'argv', ['launcher_service', '--profile', profile, 'play', '--game-dir', str(self.data)]):
-                        prefix = Path(profiles.find_profile(profile)['prefixes']['gamehub-x64'])
+                        prefix = Path(profiles.find_profile(profile)['prefixes']['mcsoda-x64'])
                         prefix.mkdir(parents=True, exist_ok=True)
                         (prefix / 'system.reg').write_text('prepared')
                         service.main()

@@ -19,7 +19,7 @@ import launcher_setup as setup
 class SetupTests(unittest.TestCase):
     def test_setup_output_and_failure_survive_in_persistent_log(self):
         with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()) as output:
-            env = diagnostics.new_launch(dict(os.environ), profile='test', engine='gamehub-x64',
+            env = diagnostics.new_launch(dict(os.environ), profile='test', engine='mcsoda-x64',
                                          backend='d3dmetal', data=temporary, operation='setup')
             scripts = str(Path(setup.__file__).parent)
             code = ('import sys; sys.path.insert(0, sys.argv[1]); import launcher_setup; '

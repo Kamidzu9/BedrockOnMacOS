@@ -1,6 +1,6 @@
 """Load the experimental GDK DLL in an isolated mcSoda Wine prefix."""
 import argparse
-from launcher_paths import engine_root
+from launcher_paths import ENGINE as ENGINE_ID, engine_root
 import os
 from pathlib import Path
 import shutil
@@ -8,7 +8,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 work = ROOT / "artifacts/gdk-build"
-engine = engine_root("gamehub-x64")
+engine = engine_root(ENGINE_ID)
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--fex", action="store_true", help="Use native ARM64EC Wine and FEX")
 args = parser.parse_args()

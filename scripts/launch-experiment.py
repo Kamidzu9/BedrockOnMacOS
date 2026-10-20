@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 import uuid
+from contextlib import ExitStack
+import launcher_metalfx
 import launcher_diagnostics as diagnostics
 from prefix_setup import configure_registry, install_dll, install_gameinput, ensure_gameinput_registration
 from threading_runtime import verify_delegate
@@ -16,19 +18,20 @@ import launcher_content_migration
 import launcher_video
 from launcher_requirements import require_game_macos, require_loadable_runtime, require_rosetta, runtime_os_error
 import launcher_game_host
-from launcher_paths import RUNTIME_ROOT, engine_root, default_prefix
+from launcher_paths import RUNTIME_ROOT, ENGINE, LEGACY_ENGINE, canonical_engine, engine_root, default_prefix
 
-def main():
+def main(launch_context):
     ROOT = Path(__file__).resolve().parent.parent
     runtime = RUNTIME_ROOT
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine", choices=("gamehub-x64", "gamehub-fex", "gamehub-10"), default="gamehub-x64")
+    parser.add_argument("--engine", choices=(ENGINE, LEGACY_ENGINE, "gamehub-fex", "gamehub-10"), default=ENGINE)
     parser.add_argument("--game-dir", type=Path, help="Launch a separately installed licensed Minecraft build")
     parser.add_argument("--wine", type=Path, help="Use an independently installed macOS Wine executable")
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
     parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
     parser.add_argument("--graphics", type=launcher_graphics.canonical_backend, choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal GPTK 4 beta 3")
     parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: reproduce the macOS 27 Metal 4 regression; requires GPTK 4 and an explicit test prefix')
+    parser.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge; requires an explicit test prefix and in-game upscaling')
     parser.add_argument('--experimental-vkd3d-runtime', type=Path, help='Matched DXGI/D3D12/MoltenVK diagnostic bundle; requires an explicit isolated prefix')
     parser.add_argument('--metal-compatibility-library', type=Path, help='Explicit experimental Metal attachment bridge; requires --experimental-vkd3d-runtime')
     api = parser.add_mutually_exclusive_group()
@@ -60,11 +63,12 @@ def main():
     parser.add_argument("--trace-rva", action="append", type=lambda value: int(value, 0), default=[], help="One-shot function breakpoint RVA in the licensed main image")
     parser.add_argument("--debug-channels", default=diagnostics.DEFAULT_DEBUG_CHANNELS)
     args = parser.parse_args()
+    args.engine = canonical_engine(args.engine)  # Accept the former engine name.
     require_rosetta()
     if args.metal_compatibility_library and (not args.experimental_vkd3d_runtime or not args.metal_compatibility_library.resolve().is_file()):
         parser.error('--metal-compatibility-library requires an existing dylib and --experimental-vkd3d-runtime')
-    if args.experimental_vkd3d_runtime and (not args.prefix or args.disable_d3d12 or args.engine != 'gamehub-x64' or args.graphics not in (None, 'builtin')):
-        parser.error('--experimental-vkd3d-runtime requires --prefix, gamehub-x64 and builtin graphics, with D3D12 enabled')
+    if args.experimental_vkd3d_runtime and (not args.prefix or args.disable_d3d12 or args.engine != ENGINE or args.graphics not in (None, 'builtin')):
+        parser.error('--experimental-vkd3d-runtime requires --prefix, ' + ENGINE + ' and builtin graphics, with D3D12 enabled')
     if args.native_gameinput and args.winegdk_gameinput:
         raise SystemExit("Choose one GameInput implementation per launch.")
     if args.repair_gameinput and not (args.install_gameinput and args.native_gameinput and args.setup_only):
@@ -76,8 +80,12 @@ def main():
     engine = engine_root(args.engine)
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else "d3dmetal")
+    if graphics == 'dxmt' and (args.require_d3d12 or args.wine_dllpath):
+        parser.error('DXMT requires its matched DirectX 11 stack; D3D12 and custom DLL paths are unavailable')
     if args.gptk4_metal4 and (not args.prefix or graphics != 'd3dmetal'):
         parser.error('--gptk4-metal4 requires an explicit test prefix and GPTK 4 graphics')
+    if args.metalfx and (not args.prefix or graphics not in ('d3dmetal', 'd3dmetal-gptk3') or args.wine_dllpath or args.disable_d3d12 or args.experimental_vkd3d_runtime):
+        parser.error('--metalfx requires an explicit test prefix and a complete GPTK D3D12 stack')
     if graphics != "builtin":
         launcher_graphics.require_supported(graphics)
     if graphics in launcher_graphics.BACKENDS:
@@ -91,7 +99,7 @@ def main():
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
-    if args.engine == 'gamehub-x64' and args.wine is None:
+    if args.engine == ENGINE and args.wine is None:
         env['WINEMSYNC'] = '0'
     # The native Game Mode host loads Wine directly.
     env['GST_PLUGIN_SYSTEM_PATH_1_0'] = str(wine.parent.parent / 'lib/gstreamer-1.0')
@@ -106,7 +114,7 @@ def main():
     env["BOM_GDK_DLL"] = str(gdk)
     env.pop('BOM_GAME_HOST_EXEC', None)
     if args.game_mode:
-        if args.wine or args.engine != 'gamehub-x64' or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
+        if args.wine or args.engine != ENGINE or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
             parser.error('--game-mode requires a normal community mcSoda x64 Minecraft launch')
         env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
@@ -206,6 +214,11 @@ def main():
     else:
         env.pop("WINEDLLPATH", None)
     env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    if args.metalfx:
+        env = launch_context.enter_context(launcher_metalfx.launch_environment(plan, env,
+            metal4_diagnostic=args.gptk4_metal4))
+        print('MetalFX test backend: Metal ' + ('4 diagnostic' if args.gptk4_metal4 else '3 compatibility (per-launch override)'), flush=True)
+        print('Experimental MetalFX bridge enabled; select upscaling in the game. Gameplay is unverified.', flush=True)
     if args.disable_d3d12:
         env['WINEDLLOVERRIDES'] += ';d3d12,d3d12core=d'
     if args.require_d3d12:
@@ -311,7 +324,8 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        with ExitStack() as launch_context:
+            main(launch_context)
     except KeyboardInterrupt:
         print("\nLaunch interrupted.", file=sys.stderr)
         raise SystemExit(130)
