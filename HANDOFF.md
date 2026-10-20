@@ -3,6 +3,29 @@
 Covers two repositories: this one (`Bedrockonmacos`) and `koels-net/mcsoda`,
 checked out at `~/Developer/mcsoda`.
 
+## Ray tracing renders on GPTK 3 — 2026-10-20
+
+Minecraft's ray-traced worlds render on the installed GPTK 3.0 renderer. GPTK 4
+aborts while building acceleration structures, in
+`D3D12GraphicsCommandListMTL::BuildRaytracingAccelerationStructure`, on both its
+Metal 4 and Metal 3 backends, and the game is SIGKILLed with a black window.
+Select GPTK 3 per profile (`graphicsBackend: d3dmetal-gptk3`); no launcher
+source change is needed, and no MetalFX bridge or DXR environment variable is
+involved.
+
+Metal System Trace captures show the game is GPU-bound at 99.7% busy, with CPU
+encoding under 3% of wall. Frame pacing, vsync, drawable waits and memory
+bounding cannot improve it. Cost is per-pixel: 52% of the pixels gave 1.74x the
+frame rate, so a smaller window or lower display resolution is the available
+lever. `Build BVH 2` per frame is the first direct evidence of per-frame
+acceleration-structure rebuilds.
+
+Measured dead ends, not to be retried: `upscaling_percentage` and
+`target_resolution` are both inert, and scaling `CAMetalLayer.drawableSize`
+reduces no cost because the game still renders at the window size. In-game
+upscaling remains unavailable and is a separate unresolved issue. Washed
+surfaces and ghosting are still unexplained. See `docs/gptk3-raytracing.md`.
+
 ## Latest status: upstream mcSoda build 46
 
 This supersedes the engine/version/build snapshot below. Build 46 uses complete
