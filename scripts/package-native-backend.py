@@ -192,6 +192,9 @@ def package(destination, runtime_source, python_source):
     shutil.copy2(ROOT / 'docs/frame-pacing.md', destination / 'docs/frame-pacing.md')
     shutil.copy2(ROOT / 'docs/mcsoda.md', destination / 'docs/mcsoda.md')
     shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
+    shutil.copy2(ROOT / 'docs/fullscreen-memory-audit.md', destination / 'docs/fullscreen-memory-audit.md')
+    shutil.copy2(ROOT / 'docs/native-game-icon.md', destination / 'docs/native-game-icon.md')
+    shutil.copy2(ROOT / 'docs/mouse-input-audit.md', destination / 'docs/mouse-input-audit.md')
     shutil.copytree(ROOT / 'patches', destination / 'patches')
     for origin, relative in (
             (ROOT / 'upstream/xodus/target/release/xodus-cli', 'upstream/xodus/target/release/xodus-cli'),

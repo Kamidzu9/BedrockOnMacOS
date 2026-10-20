@@ -38,18 +38,18 @@ patches/winegdk/0007-native-picker-completion.patch are adapted from the pinned
 BedrockOnLinux winegdk-native5/0002 patch, retaining its LGPL-2.1-or-later notices.
 The Swift NSOpenPanel/NSSavePanel helper and Python per-launch bridge are local sources.
 
-The 0.6.5-beta runtime is community mcSoda v0.1.1-blockintosh, from
-https://github.com/koels-net/mcsoda/releases/tag/v0.1.1-blockintosh .
+The 0.6.5-beta runtime is community mcSoda v0.1.2-blockintosh, from
+https://github.com/koels-net/mcsoda/releases/tag/v0.1.2-blockintosh .
 The complete archive, runtime tree and core components are pinned in
 sources.lock.json, along with the source/build recipe commit
-2bbf72092abeaf189443aa89b561451ee626bbd7. Wine and CrossOver msync retain
+c8cc258aee6c039385f72ae9b1679b9bb91e8f2e. Wine and CrossOver msync retain
 LGPL-2.1-or-later terms; licenses/Wine-LGPL-2.1.txt is included. The community
 recipe includes its patch sources and dependency provenance. No locally rebuilt
-driver from the former mcSoda 11.0-4 is substituted. Installation lowers the
-Mach-O deployment declarations to macOS 15.4, rewrites native library paths
-and identities to internal relative paths, and ad-hoc signs the results. Both
-original release component hashes and prepared runtime hashes are retained.
-These metadata changes do not rebuild Wine or replace compiled code.
+driver from the former mcSoda 11.0-4 is substituted. The recipe builds Wine and
+its compiled dependencies for macOS 15.4. Installation still rewrites any
+remaining Mach-O deployment declarations to macOS 15.4, rewrites native library
+paths and identities to internal relative paths, and ad-hoc signs the results.
+Both original release component hashes and prepared runtime hashes are retained.
 The runtime also includes
 DXMT, MoltenVK, wine-mono, wine-gecko, FreeType, SDL2, GnuTLS and its dependencies;
 retain their installed notices and corresponding source/build materials with

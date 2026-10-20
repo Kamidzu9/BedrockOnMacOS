@@ -1,7 +1,7 @@
 # Development runtime
 
 The GPTK 4 beta 3 experiment has been promoted in 0.6.3-beta build 20.
-As of 0.6.5-beta, both launchers use community mcSoda v0.1.1-blockintosh and GPTK 4 beta 3.
+As of 0.6.5-beta, both launchers use community mcSoda v0.1.2-blockintosh and GPTK 4 beta 3.
 Run `python3 scripts/setup-mcsoda.py` before building. See [mcSoda](mcsoda.md)
 for the pinned release, metadata adjustments and patch audit.
 GPTK 4 remains the default D3DMetal graphics choice. Settings exposes a

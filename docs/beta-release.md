@@ -47,8 +47,8 @@ Failed staging folders remain under `artifacts/.native-app-*` for diagnosis.
 
 The builder needs Xcode, the prepared launcher authentication environment,
 built Xodus/GDK/WinRT DLLs and the pinned threading delegate. Its default Wine
-and D3DMetal **build inputs** are the checksum-pinned community mcSoda v0.1.1 runner at
-`artifacts/runtime/engines/mcsoda-v0.1.1-blockintosh` and GPTK 4 beta 3 at
+and D3DMetal **build inputs** are the checksum-pinned community mcSoda v0.1.2 runner at
+`artifacts/runtime/engines/mcsoda-v0.1.2-blockintosh` and GPTK 4 beta 3 at
 `artifacts/runtime/downloads/gptk-4.0-3`. Override those inputs with
 `--runtime-source /path/to/runtime` and
 `--python-source /path/to/framework-python` when preparing another machine.
@@ -651,8 +651,8 @@ handoff patch maps signals to a nonzero shell status. See
 
 The release notes combine all 0.6.5 changes into one article.
 
-- Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11. The complete
-  runtime is pinned to recipe commit `2bbf72092abeaf189443aa89b561451ee626bbd7`;
+- Community mcSoda v0.1.2-blockintosh replaces GameHub Wine 11. The complete
+  runtime is pinned to recipe commit `c8cc258aee6c039385f72ae9b1679b9bb91e8f2e`;
   native Game Mode hosts match its Wine core.
 - Community raw-input and D3DMetal surface-lifecycle patches retain native
   GameInput relative mouse input and resize tracking.
@@ -674,3 +674,45 @@ those systems. See [mcSoda](mcsoda.md) for the patch audit and probe evidence.
 
 The user confirmed the freeze and crash fixes. Direct presentation verification
 is tracked separately from gameplay stability.
+
+## Build 42 fullscreen/memory test ZIP
+
+`artifacts/Blockintosh-Beta-0.6.5-build42.zip` contains the rebuilt
+`Blockintosh-Beta.app` and derived `mcsoda-v0.1.2-blockintosh-fs1` engine.
+It includes the external-display local-mask correction, bounded pending UI logs,
+per-frame temporary-object cleanup and opt-in performance tracing. It preserves
+the macOS 15.4 runtime deployment target. This is a local test candidate, not a
+published mcSoda release or proof that the reported eight-second pause is fixed.
+
+Replace the previous app with the extracted app; keep only one installed copy.
+Player data stays in the existing Application Support directory. The candidate
+uses the existing ad-hoc signing process. See `docs/fullscreen-memory-audit.md`
+for the tests completed and the live checks still required.
+
+## Build 43 fullscreen controls test ZIP
+
+`artifacts/Blockintosh-Beta-0.6.5-build43.zip` includes native fullscreen
+menu/titlebar coordination, accessible exit controls despite Windows maximized
+state, deferred borderless-style updates, and reversible menu-bar restoration
+for in-game fullscreen settings. It retains build 42's external-monitor mask
+and memory safeguards. Engine: `mcsoda-v0.1.2-blockintosh-fs2` (local derived
+candidate, not a published upstream release). Live Minecraft verification remains
+pending; see `docs/fullscreen-memory-audit.md` for evidence and limits.
+
+## Build 44 native game Dock icons
+
+`artifacts/Blockintosh-Beta-0.6.5-build44.zip` preserves the rounded Icon Composer
+icons for both Minecraft Bedrock and Preview rather than replacing them with
+Windows square icons. It retains all build 43 fixes. Replace the app and restart
+the game for the Dock icon to refresh. See `docs/native-game-icon.md`.
+
+
+## Build 45 mouse-input test candidate
+
+`artifacts/Blockintosh-Beta-0.6.5-build45.zip` uses the derived fs4 runtime.
+Patch 0012 prevents button and wheel events from generating spurious raw
+movement from clipped/warped cursor positions. Both architecture probes pass
+10,217 checks; the original control fails 10,078. The prior fullscreen, icon
+and memory changes are retained. Actual Minecraft rapid-click jitter and the
+reported pointer/menu alignment issue require tester verification. See
+`docs/mouse-input-audit.md`. No branch push or public release has been made.

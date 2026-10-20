@@ -1,8 +1,8 @@
 {
-  "id": "blockintosh-0.6.5-beta-build40",
+  "id": "blockintosh-0.6.5-beta-build45",
   "title": "Blockintosh 0.6.5 Beta",
-  "summary": "0.6.5-beta: Community mcSoda, launch stability, consistent Wine user directories and improved Metal presentation.",
-  "publishedAt": "2026-10-19T14:01:48.280136Z",
+  "summary": "0.6.5-beta: Community mcSoda built for macOS 15.4+, launch stability, consistent Wine user directories and improved Metal presentation.",
+  "publishedAt": "2026-10-19T22:45:00.000000Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
   "blocks": [
@@ -12,7 +12,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11 in both launchers. The complete runtime is checksum-pinned and the Game Mode hosts are rebuilt for its Wine core."
+      "text": "Community mcSoda v0.1.2-blockintosh replaces GameHub Wine 11 in both launchers. The complete runtime is checksum-pinned, built for macOS 15.4+, and the Game Mode hosts are rebuilt for its Wine core."
     },
     {
       "kind": "bullet",
@@ -41,6 +41,22 @@
     {
       "kind": "bullet",
       "text": "Existing macOS requirements are preserved: macOS 15 for the launcher, macOS 15.4 for GPTK 3 gameplay, and macOS 26.4 for GPTK 4. Wine deployment declarations are adjusted during installation and the runtime is re-signed."
+    },
+    {
+      "kind": "bullet",
+      "text": "Build 42 test candidate: corrects external-monitor fullscreen overlay coordinates, bounds pending Activity logs, and cleans up temporary Metal objects each frame. The reported memory freeze still needs live verification."
+    },
+    {
+      "kind": "bullet",
+      "text": "Build 43 test candidate: keeps native fullscreen exit controls accessible and restores the menu bar after in-game fullscreen toggles, retaining build 42 fullscreen and memory safeguards. Live Minecraft verification remains pending."
+    },
+    {
+      "kind": "bullet",
+      "text": "Build 44: Minecraft Bedrock and Preview retain their rounded native macOS Dock icons instead of Wine replacing them with square Windows icons. Includes the earlier fullscreen controls and memory safeguards."
+    },
+    {
+      "kind": "bullet",
+      "text": "Build 45 test candidate: separates raw button and wheel input from cursor positioning to prevent clicks or scrolling from injecting camera movement. Rapid-click gameplay and the reported cursor alignment issue still need tester verification."
     }
   ]
 }

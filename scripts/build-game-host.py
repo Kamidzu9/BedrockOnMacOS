@@ -25,10 +25,11 @@ def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, 
     info = {'CFBundleIdentifier': identifier,
             'CFBundleName': name, 'CFBundleDisplayName': name,
             'CFBundleExecutable': binary.name, 'CFBundlePackageType': 'APPL',
-            'CFBundleShortVersionString': '0.1.0', 'CFBundleVersion': '2',
+            'CFBundleShortVersionString': '0.1.0', 'CFBundleVersion': '3',
             'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
             'LSApplicationCategoryType': 'public.app-category.games',
-            'LSSupportsGameMode': True, 'GCSupportsGameMode': True}
+            'LSSupportsGameMode': True, 'GCSupportsGameMode': True,
+            'BlockintoshPreserveApplicationIcon': True}
     runtime = engine / 'lib/wine/x86_64-unix/ntdll.so'
     runtime_path = os.path.relpath(runtime, binary.parent) if relative else str(runtime)
     wine_path = os.path.relpath(engine / 'bin/wine', binary.parent) if relative else str(engine / 'bin/wine')

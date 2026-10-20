@@ -18,7 +18,7 @@ class NewsTests(unittest.TestCase):
         self.assertIn(release['version'], article['title'])
         headings = [block['text'] for block in blocks if block['kind'] == 'heading']
         self.assertEqual(headings, ['What’s new in ' + release['version']])
-        self.assertTrue(any('Community mcSoda v0.1.1-blockintosh replaces GameHub Wine 11' in block['text'] for block in blocks))
+        self.assertTrue(any('Community mcSoda v0.1.2-blockintosh replaces GameHub Wine 11' in block['text'] for block in blocks))
         self.assertFalse(any('Earlier release notes below' in block['text'] for block in blocks))
 
     def article(self, id=1, title='Minecraft: Bedrock Edition 26.52', date='2026-10-01T12:00:00Z', **values):

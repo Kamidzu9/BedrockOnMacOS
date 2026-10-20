@@ -1,0 +1,250 @@
+# Handoff — 2026-10-19 (evening)
+
+Covers two repositories: this one (`Bedrockonmacos`) and `koels-net/mcsoda`,
+checked out at `~/Developer/mcsoda`.
+
+## Latest additional report: saved 60 FPS cap bypass
+
+The tester confirms 60 FPS was saved in Blockintosh, but the D3D12 HUD shows
+about 143 FPS. Added an actual D3D12 swapchain pacing probe and host/fullscreen/
+Metal 4 options to `scripts/probe-frame-pacing.py`. Local 60 FPS measurements
+are 59.994 (D3D11), 59.996 (D3D12 Metal 3), 59.993 (D3D12 Metal 4), and 59.991
+(D3D12 fullscreen through the native Game Mode host). All 13 launcher video
+unit tests pass. The supplied log contains three launches applying 144 FPS,
+with final child `BOM_METAL_MAX_FPS=144` and the helper injected. It does not
+show a 60 FPS cap being ignored. Whether selecting 60 and applying persists
+in the launcher is unconfirmed. No limiter implementation change or new ZIP
+was made for this report. See `docs/frame-pacing.md`.
+
+## Latest status: build 45 input candidate
+
+This section supersedes historical pending/push status below. The user confirmed
+build 44's fullscreen/icon fixes and reports that the affected tester's 7 GB
+spike/eight-second freeze is resolved. The precise memory cause remains unisolated.
+mcSoda main now includes deployment fixes and patches 0009–0011 at `7c3947b`.
+The user requested local commits on main in both repositories. No push or
+public release is authorized by that request.
+
+New reports: movement/rapid-click jitter in windowed/fullscreen modes, and visible
+pointer/menu click-position mismatch. The later log confirms HiDPI off and a
+1920×1080 external screen right of the 1470×956 built-in display, with its
+Cocoa origin at (1470, -124). The offset trigger is still unknown. A local
+patch 0012 separates raw button/wheel packets from cooked cursor positions;
+source-derived probes pass 10,217 checks per architecture (original: 10,078
+failures). Driver minos is 15.4. The patch is recorded locally in both repos; it has not been pushed.
+Build 45/fs4 is a test candidate. The click-motion defect is verified; actual
+Minecraft jitter and cursor alignment require tester verification. See
+`docs/mouse-input-audit.md`; do not label the cursor offset solved.
+
+## Build 44 game Dock icon follow-up — 2026-10-19
+
+Owner disliked the raw square Minecraft Dock icon. The rounded Icon Composer
+artwork was already bundled; Wine menu initialization overwrote it with the
+Windows HICON. Host metadata now opts into `BlockintoshPreserveApplicationIcon`
+and runtime patch 0011 skips that override for opted-in hosts, preserving
+Release/Preview native icons. Other Wine applications retain their old behavior.
+Host bundle version is 3. Replacing the app and restarting Minecraft is required
+for an existing game process's icon to change.
+
+Local candidate: `artifacts/Blockintosh-Beta-build44/Blockintosh-Beta.app` and
+`artifacts/Blockintosh-Beta-0.6.5-build44.zip`. Engine fs3 retains fullscreen and
+memory fixes; all three runtime patches are pinned. Installed apps were not
+replaced. See `docs/native-game-icon.md`.
+
+## Build 43 fullscreen controls follow-up — 2026-10-19
+
+New owner reports: native fullscreen menu/titlebar overlap, and menu bar missing
+after toggling Minecraft fullscreen. Applied mcsoda patch 0010 in addition to
+0009. It coordinates native menu/titlebar auto-hide, allows native exit while
+maximized, defers Windows borderless decorations until native exit/failure, and
+uses/restores AppKit auto-hide for non-captured game fullscreen rather than a
+window above the menu bar. Source-derived controls probe: 75 checks pass on
+arm64/x64; original fails 36. Mask regression still passes 24 layouts. Driver
+minos remains 15.4. Actual Minecraft/titlebar visual checks remain necessary.
+
+Local candidate: `artifacts/Blockintosh-Beta-build43/Blockintosh-Beta.app` and
+`artifacts/Blockintosh-Beta-0.6.5-build43.zip`; engine fs2, both patches pinned.
+Build 42 and installed apps remain preserved. See the audit for details.
+
+## Build 42 ZIP follow-up — 2026-10-19
+
+Owner requested a rebuilt ZIP. Local candidate: `artifacts/Blockintosh-Beta-build42/Blockintosh-Beta.app`
+and `artifacts/Blockintosh-Beta-0.6.5-build42.zip`. It includes the patched
+window driver plus UI log bounding and Metal autorelease cleanup. Engine ID
+is `mcsoda-v0.1.2-blockintosh-fs1`, with a locally derived, checksum-pinned
+archive; its reserved GitHub release URL is not published. The existing
+upstream v0.1.2 provenance is retained in `sources.lock.json`. Use the prepared
+`artifacts/launcher-python-framework/bin/python3` (3.13) for packaging; the
+Homebrew 3.15 environment fails the older-macOS deployment check. Build 41 and
+installed apps are preserved. Live fullscreen/mouse and freeze verification
+remain pending. This supersedes source-only packaging status below.
+
+## Audit follow-up — 2026-10-19
+
+A new mask-only `0009-winemac-fullscreen-mask-local-coordinates.patch` is now
+in mcsoda's patch series and applied to its local Wine source. This is different
+from the reverted coordinate experiments below: desktop window/monitor/mouse
+origins remain intact. The black fullscreen mask incorrectly used desktop
+coordinates as local layer coordinates and omitted Retina conversion. A probe
+compiled from the actual Wine code reproduces 126,114 incorrect black-mask
+samples in the original, and zero with the fix across 24 layouts. The x64 driver
+builds with minos 15.4. A real dual-monitor game/mouse check is still needed;
+no installed app, dist archive, engine pin or release metadata was changed.
+
+The reported 7 GB / eight-second freeze is not yet reproduced. Hardware was
+identified as a 2024 M3 Air; RAM and affected process remain unspecified.
+Launcher source now bounds pending Activity output to 128 KiB/one delivery and
+scopes render-thread autoreleases per drawable acquisition. Native flood and
+old/new pool controls pass; these are boundedness/lifetime fixes, not proof of
+the reported game's leak. Optional `BOM_METAL_PERFORMANCE_TRACE=1` records
+process memory and frame gaps/drawable waits. Native release build and 26 Python
+process/video/diagnostic tests pass. See `docs/fullscreen-memory-audit.md` for
+findings, limits and verification. New helper build is kept separately under
+`artifacts/fullscreen-memory-audit/`; installed apps were not replaced.
+
+## Shipped: pipe2 / macOS &lt; 27 launch fix
+
+**Root cause (recap):** `mcsoda-v0.1.1` was built on macOS 27 with no deployment
+target, so Wine linked `_pipe2` (macOS 27+). Testers on 26.x got a misleading
+GPTK `ntdll.so` path error; the real failure was the missing symbol.
+
+**Fix in mcsoda** (local `main`, ahead of origin):
+
+- `ee5daef` / `25ccbd9` — Wine `MACOS_MIN=15.4`, `-Werror=unguarded-availability-new`,
+  `ac_cv_func_pipe2=no` / `dup3=no`, bootstrap/patch repairs.
+- `c8cc258` — same deployment target + availability errors for **all compiled
+  deps** in `0-bootstrap.sh`, stamp invalidation, minos check in `check.sh`.
+
+**Wired into Blockintosh:** build **41**, engine `mcsoda-v0.1.2-blockintosh`.
+`sources.lock.json`, `ENGINE_VERSION`, news/docs updated. App at
+`artifacts/Blockintosh-Beta.app` and zip
+`artifacts/Blockintosh-Beta-0.6.5-build41.zip`.
+
+**Proven:** tester (and owner) on **macOS 26.6** can launch with v0.1.2. That
+was the missing empirical proof for the pipe2 fix.
+
+**Not pushed/published yet:** mcsoda commits past origin, and the GitHub
+release `v0.1.2-blockintosh` URL in the lockfile. Local install used
+`setup-mcsoda.py --archive …/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh.tar.xz`.
+Current archive sha256
+`9eea39c2619cc567cc907a78437e6a28d74537d2eb5ab4a4d9b23d8275241052`
+(270025508 bytes) — update lock if you rebuild the tarball.
+
+---
+
+## Open: external-monitor native fullscreen (content strip)
+
+### Symptom
+
+Native macOS fullscreen (green button) of Minecraft on an **external** display
+shows a **narrow vertical strip** of the game on one side and black elsewhere.
+Built-in panel fullscreen is fine. GPTK HUD still reports e.g. `1920x1080`.
+Audio/game still run.
+
+Owner layout when reproducing:
+
+- Built-in Retina: main, scale 2, Cocoa `(0,0 1800×1169)`
+- BenQ GW2480: secondary, scale 1, Cocoa `(-1920,0 1920×1080)` (**left** of laptop)
+
+`BOM_METAL_WINDOW` (HiDPI off) during a bad fullscreen:
+
+```
+drawable=1800,1024
+→ 1920,1018
+→ nativeFullscreen=1 coversScreen=0 drawable=1920,1018
+→ nativeFullscreen=1 coversScreen=1 drawable=1920,1080
+```
+
+So AppKit/Metal layer size can look correct while the picture is still wrong —
+not a simple “forgot to resize the CAMetalLayer” bug alone.
+
+### Workaround that works
+
+Make the **external display the macOS main display** (System Settings →
+Displays), or place it to the **right** of the built-in so its Windows origin
+is not negative. Then native fullscreen on that monitor is OK.
+
+Also documented separately: green button often needs **two** clicks when Wine
+has the window maximized (restore, then fullscreen) — see `docs/game-mode.md`.
+Not the same bug as the strip.
+
+### Failed fix attempts (do not revive blindly)
+
+All were tried live against `/Applications/Blockintosh-Beta.app` by replacing
+`runtime/wine/lib/wine/x86_64-unix/winemac.so`. **Stock v0.1.2 `winemac.so` was
+restored** afterward (from the release tarball). There is **no** `0009` patch
+on mcsoda `main` now; wine sources under `work/wine` were reverted to
+pre-experiment `cocoa_*` for those edits.
+
+1. **Sync `wineFrame` on `windowDidEnterFullScreen`** (exit already synced).
+   Did not fix the strip; `drawable` was already reaching 1920×1080.
+
+2. **Lie that fullscreen Wine rect is `(0,0,w,h)`** when the display has a
+   negative origin. Strip improved, but **mouse died** (only controller) and
+   exiting fullscreen left the **menu bar overlapping** the game — Wine coords
+   no longer matched the real NSScreen / mouse path.
+
+3. **Make the leftmost NSScreen the Windows primary at `(0,0)`**, shifting
+   monitor enum, `flipRect`, and mouse together. Game **audible but invisible**
+   (window effectively off-screen / unusable). Fully reverted.
+
+### Likely direction for a real fix
+
+Negative Windows monitor origins (secondary left of macOS main) + D3DMetal /
+Minecraft native fullscreen. Any fix must keep **mouse, window, and monitor
+rectangles in one consistent space**. Do not zero only the fullscreen frame.
+Investigate D3DMetal’s use of monitor/output vs the Cocoa view; note
+`macdrv_init_display_devices` in patch `0005` is still a **no-op** stub.
+
+Always **Cmd+Q** Blockintosh after replacing `winemac.so` so the new dylib
+loads. Codesign changes the file hash; compare unsigned build vs installed.
+
+---
+
+## Repo state snapshot
+
+### Bedrockonmacos
+
+- Engine pin: `mcsoda-v0.1.2-blockintosh`, build 41 in `release.json`.
+- Branch work from earlier (`launcher-reset`, etc.) may still be local — check
+  `git status` / branch; not all of that was part of the v0.1.2 wire-up.
+- Running app under test was often `/Applications/Blockintosh-Beta.app` (not
+  only `artifacts/`).
+
+### mcsoda (`~/Developer/mcsoda`)
+
+- Local `main` ahead of origin with deployment-target commits through
+  `c8cc258` (exact ahead-count: check `git status`).
+- Dist/runtime rebuilt with deps at `minos 15.4`.
+- Do **not** leave experimental `winemac` coordinate patches in the tree
+  without a verified dual-display + mouse test.
+
+---
+
+## Still to ship (pipe2 / v0.1.2)
+
+1. Push mcsoda commits; tag/publish `v0.1.2-blockintosh` with the current
+   tarball (or rebuild and refresh lock hashes).
+2. Confirm GitHub release URL matches `sources.lock.json`.
+3. Optional: new zip after any further engine change.
+
+## For testers
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Blockintosh-Beta.app"
+```
+
+One install only — two copies share Application Support and confuse logs.
+
+External fullscreen: until fixed, set that monitor as **main** or put it on
+the **right** of the MacBook.
+
+Live diagnostic follow-up: using the final patched Wine driver and an isolated
+prefix, the native host now exposes the Window menu. Native fullscreen entry,
+the enabled Exit Full Screen action returning to a standard window, and a
+simulated in-game borderless fullscreen on/off cycle with restored controls and
+menu were exercised through macOS accessibility. The test window was closed.
+The final patch also initializes Wine menus when the native app host is already
+Regular; the former activation-policy guard skipped them. No Minecraft/account
+or player-save data was used. Actual game/titlebar positioning on the owner's
+monitor layout remains to be confirmed.

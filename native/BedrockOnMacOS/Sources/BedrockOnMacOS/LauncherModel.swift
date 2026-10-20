@@ -657,11 +657,15 @@ final class LauncherModel: ObservableObject {
                 readGPTK3Download(task, pipe: pipe)
                 return
             }
+            let activityOutput = LauncherLogBuffer()
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
                 guard !data.isEmpty else { handle.readabilityHandler = nil; return }
-                let text = String(decoding: data, as: UTF8.self)
-                Task { @MainActor in self?.appendLog(text) }
+                guard activityOutput.append(data) else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(100))
+                    self?.appendLog(activityOutput.take())
+                }
             }
             task.terminationHandler = { [weak self] completed in
                 Task { @MainActor in

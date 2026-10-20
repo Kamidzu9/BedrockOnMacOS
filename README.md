@@ -1,7 +1,7 @@
 # BedrockOnMacOS
 
 **Blockintosh 0.6.5-beta:** both launchers use the community-patched
-[mcSoda v0.1.1-blockintosh](https://github.com/koels-net/mcsoda/releases/tag/v0.1.1-blockintosh).
+[mcSoda v0.1.2-blockintosh](https://github.com/koels-net/mcsoda/releases/tag/v0.1.2-blockintosh).
 Run `python3 scripts/setup-mcsoda.py` before `python3 scripts/build-native-app.py`.
 The packaged app includes the backend, Python, Wine and required runtime
 components. Existing profiles and saves keep their paths. macOS requirements
@@ -88,7 +88,7 @@ A subsequent owner-tested VSync-off screenshot measures 124.62 FPS, 8.02 ms
 frame interval and 5.12 ms GPU time at 1440×767. Its graphics mode was not
 separately recorded. These are snapshots; sustained performance is unmeasured.
 
-The default engine is community mcSoda v0.1.1-blockintosh (Wine 11 x64 through Rosetta), with
+The default engine is community mcSoda v0.1.2-blockintosh (Wine 11 x64 through Rosetta), with
 the pinned GPTK 4 beta 3 D3DMetal component. Install it with
 `python3 scripts/setup-mcsoda.py`; see [mcSoda integration](docs/mcsoda.md). Select --engine gamehub-fex for
 native ARM64EC/FEX or --engine gamehub-10 for Wine 10. FEX uses built-in

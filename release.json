@@ -1,7 +1,7 @@
 {
   "version": "0.6.5",
   "channel": "beta",
-  "build": "40",
+  "build": "45",
   "minimumMacOS": "15.0",
   "minimumGameMacOS": "26.4",
   "minimumGameMacOSByBackend": {

@@ -1,25 +1,26 @@
 # Community mcSoda in 0.6.5
 
-Both launchers use [koels-net/mcsoda v0.1.1-blockintosh](https://github.com/koels-net/mcsoda/releases/tag/v0.1.1-blockintosh),
-recipe commit `2bbf72092abeaf189443aa89b561451ee626bbd7`. This replaces GameHub
+Both launchers use [koels-net/mcsoda v0.1.2-blockintosh](https://github.com/koels-net/mcsoda/releases/tag/v0.1.2-blockintosh),
+recipe commit `c8cc258aee6c039385f72ae9b1679b9bb91e8f2e`. This replaces GameHub
 Wine 11 and the former mcSoda 11.0-4 runner. The complete community runtime is
 used together; no driver is transplanted between Wine cores.
 
 The launcher requires macOS 15+. Gameplay retains macOS 15.4+ with GPTK 3
-and macOS 26.4+ with GPTK 4. The community binaries originally declare 27.0;
-installation lowers their Mach-O deployment declarations to 15.4 and ad-hoc
-re-signs them. This changes metadata, not imported APIs or compiled code. Running
-on older systems still needs validation on those systems.
+and macOS 26.4+ with GPTK 4. Wine and its compiled dependencies are built with
+`MACOSX_DEPLOYMENT_TARGET=15.4` and refuse newer-than-target APIs at compile
+time. Installation still rewrites any remaining Mach-O deployment declarations
+to 15.4 and ad-hoc re-signs them. Running on older systems still needs
+validation on those systems.
 
 Run `python3 scripts/setup-mcsoda.py` before building. For an offline build,
-pass `--archive /path/to/mcsoda-wine-macos-x86_64-v0.1.1-blockintosh.tar.xz`.
+pass `--archive /path/to/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh.tar.xz`.
 The installer checks the pinned size, SHA-256 and core hashes, extracts into a
 temporary directory, validates links, adjusts native deployment/load metadata, re-signs the
 results and publishes a new engine directory.
 An existing installation is never overwritten. Packaging verifies the entire
 installed tree again before copying or signing it.
 
-Development uses `artifacts/runtime/engines/mcsoda-v0.1.1-blockintosh`;
+Development uses `artifacts/runtime/engines/mcsoda-v0.1.2-blockintosh`;
 packaging copies it to `backend/runtime/wine`. Game Mode and Preview hosts must
 be rebuilt against this runtime's ntdll hash. The historical `gamehub-x64`
 storage/CLI ID remains for existing profiles, accounts and shortcuts. The
@@ -137,3 +138,33 @@ window/layer opacity and drawable dimensions without taking screenshots. Use
 macOS native fullscreen (the green window button); a Windows borderless window
 can cover the display without entering native fullscreen. The HUD remains the
 actual-mode check. This session has not verified Direct presentation.
+
+## Build 42 local fullscreen test candidate
+
+Build 42 uses the derived `mcsoda-v0.1.2-blockintosh-fs1` engine. The upstream
+v0.1.2 deployment-target fixes remain intact; only the rebuilt macOS window
+driver is replaced, using the checked-in local fullscreen mask patch. Runtime
+archive and input/tree hashes are pinned in `sources.lock.json`, with upstream
+provenance retained. The derived release URL is reserved and **not published**;
+for local runtime setup, pass `--archive artifacts/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh-fs1.tar.xz`.
+The packaged app already contains the complete engine and needs no download.
+
+See [fullscreen/memory audit](fullscreen-memory-audit.md) for validation limits.
+
+Build 43 additionally uses local engine `mcsoda-v0.1.2-blockintosh-fs2`, adding
+`0010-winemac-fullscreen-controls-and-menu-bar.patch`. Its local archive is
+`artifacts/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh-fs2.tar.xz`; use `--archive`
+for source setup until its reserved release URL is published. The app ZIP
+contains the complete runtime.
+
+Build 44 uses local engine `mcsoda-v0.1.2-blockintosh-fs3`, adding the native game
+host icon-preservation patch 0011. Local source setup uses
+`--archive artifacts/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh-fs3.tar.xz`;
+its reserved GitHub release URL remains unpublished.
+
+
+Build 45 uses local engine `mcsoda-v0.1.2-blockintosh-fs4`, adding patch 0012
+for raw button/wheel separation. Local setup uses
+`--archive artifacts/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh-fs4.tar.xz`;
+the reserved release URL remains unpublished. See `mouse-input-audit.md` for
+validation and the separately unresolved pointer-alignment report.

@@ -89,3 +89,34 @@ Wine's Metal layer. It declares the layer opaque and disables transaction-bound
 presentation, while unset VSync/FPS preferences retain upstream timing. Surface
 properties are recorded once per change. macOS selects Direct presentation when
 fullscreen and display conditions allow it; windowed mode can remain Composited.
+
+
+## Build 45 report: saved 60 FPS versus approximately 143 FPS
+
+The tester reports a 60 FPS setting saved through Blockintosh's Apply frame
+pacing action, while the GPTK D3D12 HUD shows approximately 143 FPS. This is
+an open report, not established as game-slider normalization or user error.
+
+The pacing diagnostic now supports `--api d3d12`, `--metal4`, `--fullscreen`
+and `--host /path/to/MinecraftGameHost` in addition to its existing D3D11 path.
+The D3D12 probe uses real swapchain buffers, render-target clears, transitions,
+presentation and fence completion, in a disposable prefix with no game data.
+Local 60 FPS results with fs4 and the current helper:
+
+| Path | Measured FPS |
+|---|---:|
+| D3D11, Metal 3 | 59.994 |
+| D3D12, Metal 3 | 59.996 |
+| D3D12, Metal 4 | 59.993 |
+| D3D12, fullscreen native Game Mode host, Metal 3 | 59.991 |
+
+Evidence is saved under `artifacts/frame-pacing-build45-*`. Thirteen launcher
+video tests pass. These local results do not resolve the affected tester's
+report. The subsequently supplied Activity log contains three launches with
+`Frame pacing: VSync off, 144 FPS limit` and final child
+`BOM_METAL_MAX_FPS=144`; the helper is injected in each. Thus those launches
+used 144 rather than demonstrating a bypass of 60. The reason the user's
+intended 60 did not become the effective launch setting is unconfirmed.
+The tester has not yet checked whether selecting 60, clicking Apply and
+reopening Performance settings retains 60 or reverts to 144. No limiter
+implementation change or public release was made for this report.
