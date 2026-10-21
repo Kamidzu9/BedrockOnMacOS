@@ -291,7 +291,8 @@ def main():
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
             command.add_argument('--debug-channels', default=diagnostics.DEFAULT_DEBUG_CHANNELS,
-                                 choices=(diagnostics.DEFAULT_DEBUG_CHANNELS, diagnostics.WINRT_DEBUG_CHANNELS,
+                                 choices=(diagnostics.DEFAULT_DEBUG_CHANNELS, diagnostics.VERBOSE_DEBUG_CHANNELS,
+                                          diagnostics.WINRT_DEBUG_CHANNELS,
                                           '-all,err+seh,warn+seh', '-all', '-all,+seh', '-all,+seh,+loaddll',
                                           '-all,+gdkc', '-all,+gdkc,+seh', '-all,+xgameruntime,+seh'))
         if name == 'shortcut':

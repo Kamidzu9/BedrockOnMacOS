@@ -114,6 +114,10 @@ struct SettingsPage: View {
                                            isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
                                 .disabled(!model.canOperate || !model.supportedRuntime)
                             LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
+                            LauncherDivider()
+                            LauncherToggle(title: "Detailed launch logging", detail: "Record module loading and exception traces in the launch log, which helps identify a missing or rejected component. Applies to all profiles, from the next launch. Leave off for normal play; detailed logs are larger.",
+                                           isOn: $model.verboseLogging)
+                            LauncherNote("Every launch already writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
                         }
                     }
                     LauncherPanel(title: "APP & STORAGE") {

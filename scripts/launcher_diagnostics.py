@@ -16,6 +16,12 @@ LOCALE_ENVIRONMENT = ('LANG', 'LANGUAGE', 'LC_ALL', 'LC_COLLATE', 'LC_CTYPE',
 
 
 DEFAULT_DEBUG_CHANNELS = '-all,err+all,warn+seh'
+# Opt-in detail for a player reporting a launch problem: the default errors and
+# warnings plus module loading, which is what identifies a missing or rejected
+# DLL. Not '+seh': Bedrock throws C++ exceptions routinely, and a measured
+# minute of real gameplay produced 49272 __processing_throw lines, 97% of a
+# 1.8 MB log. The default warn+seh still records the exceptions that matter.
+VERBOSE_DEBUG_CHANNELS = DEFAULT_DEBUG_CHANNELS + ',+loaddll'
 WINRT_DEBUG_CHANNELS = DEFAULT_DEBUG_CHANNELS + ',+combase,+wintypes,+twinapi,+textinput,+coreinputview'
 GRAPHICS_ENVIRONMENT = (
     'BOM_GRAPHICS_BACKEND', 'BOM_METAL3_FALLBACK', 'BOM_HIDPI',

@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
@@ -132,3 +133,21 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(forced['TZ'], 'Europe/Berlin')
         self.assertEqual(forced['WINEPREFIX'], '/tmp/prefix')
         self.assertEqual(env['LANG'], 'de_DE.UTF-8')
+
+    def test_settings_toggle_requests_a_channel_set_the_service_accepts(self):
+        """The toggle is useless if the launcher's own value is rejected."""
+        model = (Path(__file__).resolve().parents[1]
+                 / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/LauncherModel.swift').read_text()
+        match = re.search(r'static let verboseDebugChannels = "([^"]+)"', model)
+        self.assertIsNotNone(match, 'LauncherModel no longer declares verboseDebugChannels')
+        self.assertEqual(match.group(1), diagnostics.VERBOSE_DEBUG_CHANNELS)
+        for channels, accepted in ((diagnostics.VERBOSE_DEBUG_CHANNELS, True),
+                                   (diagnostics.DEFAULT_DEBUG_CHANNELS, True),
+                                   ('-all,+relay', False)):
+            with self.subTest(channels=channels):
+                result = subprocess.run(
+                    [sys.executable, str(Path(service.__file__)), 'play', '--debug-channels=' + channels],
+                    capture_output=True, text=True,
+                    env=dict(os.environ, BOM_DATA_DIR=str(self.root / 'service-data')))
+                rejected = 'argument --debug-channels: invalid choice' in result.stderr
+                self.assertEqual(rejected, not accepted, result.stderr)

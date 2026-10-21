@@ -242,6 +242,10 @@ final class LauncherModel: ObservableObject {
     }
     var supportedRuntime: Bool { engine == Self.engineID }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
+    // Wine debug channels for the next launch. Every launch already writes a
+    // log; this only decides how much detail goes into it.
+    static let verboseDebugChannels = "-all,err+all,warn+seh,+loaddll"
+    @Published var verboseLogging: Bool { didSet { if !preview { UserDefaults.standard.set(verboseLogging, forKey: "verboseLogging") } } }
     @Published var running = false {
         didSet {
             if running && !oldValue { discordGameStartedAt = discordGameStartedAt ?? Date().timeIntervalSince1970 }
@@ -313,6 +317,7 @@ final class LauncherModel: ObservableObject {
         selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
         engine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.engineID)
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
+        verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
         selectedPath = direct?["gamePath"] as? String ?? UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         guard !preview else { return }
         if UserDefaults.standard.string(forKey: "engine") == Self.legacyEngineID {
@@ -894,6 +899,7 @@ final class LauncherModel: ObservableObject {
                 if ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metalfx") }
                 if editor { args.append("--editor") }
                 if metalHUD || ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metal-hud") }
+                if verboseLogging { args.append("--debug-channels=" + Self.verboseDebugChannels) }
                 run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")
             } catch {
                 busy = false
@@ -1080,6 +1086,7 @@ final class LauncherModel: ObservableObject {
         selectedProfileID = "default"
         engine = Self.engineID
         metalHUD = true
+        verboseLogging = false
         selectedPath = ""
         notificationInbox.selectAccount(nil, workspace: sourceFolder)
         discordPresence.reset()
