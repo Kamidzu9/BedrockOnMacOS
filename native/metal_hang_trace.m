@@ -22,6 +22,9 @@ static struct gpu_entry entries[GPU_SLOTS];
 static struct gpu_event events[GPU_EVENTS];
 static atomic_ullong next_id, next_event, dropped, pending, cpu_waits, completed_count;
 static _Atomic double last_present, last_submit, last_complete, last_acquire, appkit_heartbeat;
+static _Atomic double focus_changed;
+static atomic_ullong focus_transitions;
+static atomic_int key_window, main_window, minimized;
 static atomic_int visible, foreground, pressure;
 static void * _Atomic gpu_device;
 static os_unfair_lock hook_lock = OS_UNFAIR_LOCK_INIT;
@@ -147,7 +150,14 @@ void bom_hang_device(id<MTLDevice> device) {
 }
 void bom_hang_window(NSWindow *window) {
     if(!bom_hang_enabled()) return;
-    atomic_store(&appkit_heartbeat,CACurrentMediaTime());atomic_store(&foreground,NSApp.active);
+    double now=CACurrentMediaTime();int active=NSApp.active;
+    atomic_store(&appkit_heartbeat,now);
+    if(atomic_exchange(&foreground,active)!=active || !atomic_load(&focus_changed)) {
+        atomic_store(&focus_changed,now);atomic_fetch_add(&focus_transitions,1);
+        event(14,0,0,(uint64_t)active);
+    }
+    atomic_store(&key_window,window.keyWindow);atomic_store(&main_window,window.mainWindow);
+    atomic_store(&minimized,window.miniaturized);
     atomic_store(&visible,window.visible && !window.miniaturized && !!(window.occlusionState&NSWindowOcclusionStateVisible));
 }
 static double age(double now,double last) {return last>0?(now-last)*1000:1e12;}
@@ -195,11 +205,14 @@ void bom_hang_tick(void) {
         uint64_t cpu_ns=timebase.denom?(uint64_t)(((__uint128_t)cpu.total_user+cpu.total_system)*timebase.numer/timebase.denom):0;
         double busy=(previous_time && cpu_ns>=previous_cpu)?(double)(cpu_ns-previous_cpu)/1e9/(now-previous_time):0;
         NSDictionary *state=@{@"monotonic":@(now),@"clock":@"mach absolute time seconds",@"pid":@(getpid()),@"visible":(atomic_load(&visible)?@YES:@NO),@"foreground":(atomic_load(&foreground)?@YES:@NO),
+            @"foreground_age_ms":@(age(now,atomic_load(&focus_changed))),@"foreground_transition_count":@(atomic_load(&focus_transitions)),
+            @"key_window":(atomic_load(&key_window)?@YES:@NO),@"main_window":(atomic_load(&main_window)?@YES:@NO),@"minimized":(atomic_load(&minimized)?@YES:@NO),
+            @"foreground_basis":@"NSApplication.active; visibility is recorded independently",
             @"appkit_age_ms":@(age(now,atomic_load(&appkit_heartbeat))),@"last_present_age_ms":@(age(now,atomic_load(&last_present))),
             @"last_drawable_age_ms":@(age(now,atomic_load(&last_acquire))),@"last_submit_age_ms":@(age(now,atomic_load(&last_submit))),@"last_complete_age_ms":@(age(now,atomic_load(&last_complete))),
             @"cpu_accounting_available":(cpu_result==KERN_SUCCESS && previous_time?@YES:@NO),@"cpu_busy_cores":@(busy),@"pending_count":@(atomic_load(&pending)),@"cpu_gpu_waits":@(atomic_load(&cpu_waits)),@"completed_count":@(atomic_load(&completed_count)),@"dropped":@(atomic_load(&dropped)),
             @"pending":commands,@"events":history,@"threads":thread_states(),@"memory":memory,
-            @"event_kinds":@{@"1":@"command-created",@"2":@"command-submitted",@"3":@"command-completed-status-error",@"4":@"cpu-wait-begin",@"5":@"cpu-wait-end",@"6":@"gpu-event-wait",@"7":@"gpu-event-signal",@"8":@"present-request",@"9":@"object-created",@"10":@"encoder-fence-wait",@"11":@"encoder-fence-update",@"12":@"cpu-shared-event-signal",@"13":@"encoder-created-for-command-buffer"},
+            @"event_kinds":@{@"1":@"command-created",@"2":@"command-submitted",@"3":@"command-completed-status-error",@"4":@"cpu-wait-begin",@"5":@"cpu-wait-end",@"6":@"gpu-event-wait",@"7":@"gpu-event-signal",@"8":@"present-request",@"9":@"object-created",@"10":@"encoder-fence-wait",@"11":@"encoder-fence-update",@"12":@"cpu-shared-event-signal",@"13":@"encoder-created-for-command-buffer",@"14":@"application-activation-changed"},
             @"limitations":@[@"Opaque D3DMetal fence mapping and unhooked concrete implementations remain unknown.",@"Unsubmitted buffers can outlive bounded history. Dropped metadata is counted.",@"GPU resource allocation is not a measurement of physical GPU residency."]};
         NSData *data=[NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
         NSString *path=[NSString stringWithFormat:@"%s/%d.gpu.json",folder,getpid()];

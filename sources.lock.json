@@ -144,10 +144,10 @@
       }
     },
     "mcsoda_diagnostic": {
-      "archive": "freeze-runtime-delivery/mcsoda-2e65fdd4d801-freeze1.tar.xz",
-      "bytes": 292030132,
-      "sha256": "d90b7005ce798521e01cd4a0b71299fa3afb1c513ac8079973d6a5a903f7ab7c",
-      "engine": "mcsoda-2e65fdd4d801-freeze1",
+      "archive": "freeze2-runtime-delivery/mcsoda-2e65fdd4d801-freeze2.tar.xz",
+      "bytes": 292032328,
+      "sha256": "e32d2824a315164d6475e6e4bcb2d349629a002a345daf967bd2fe39dd5381f0",
+      "engine": "mcsoda-2e65fdd4d801-freeze2",
       "version": "wine-11.0",
       "source_commit": "2e65fdd4d801f6df18b96966db5cd93d4f6782b7",
       "wine_base_commit": "7fc704ef49c50e9702c9983a5250d5738697bb04",
@@ -155,14 +155,14 @@
       "input_sha256": {
         "bin/wine": "5c20c8d58822f03c0326476638759392b017304a242e7cd28d2b988feae93cde",
         "bin/wineserver": "2a8411de8e7d9981e1726ba7d426ba9d623751655c6b8a2e0e5e32338709bc49",
-        "lib/wine/x86_64-unix/ntdll.so": "f16a5b92b7bd45c91f51ceaa45e68ddeb4f0e4fcd08e3de794b5ed5564f45ff9",
+        "lib/wine/x86_64-unix/ntdll.so": "0ead98493638b42b252b4c70aad793164685ca1fb759d59ae992785faade1684",
         "lib/wine/x86_64-unix/win32u.so": "8b436a8208dd5bf6a2b324f06c338ceef814e8f0887c96dde4380dd97ecf9f11",
         "lib/wine/x86_64-unix/winemac.so": "6626d15c44679fa6d6125a821a2047740c0aa39b198a2cf6e3ae2eb0b6b9eae7",
         "lib/wine/x86_64-windows/ntdll.dll": "5fa057b50fcd855a8b6809afa10105e6272f4621e7c1134d88560647da89378c",
         "lib/wine/x86_64-windows/kernel32.dll": "cf214df509539cf8c185d4fb82a3fed36ac60d2e8cab44d124028f049170fa00",
         "lib/wine/x86_64-windows/winemac.drv": "27a4552fd85db1f858c5f93998eaa7c926085c4930682220437e90096c783010"
       },
-      "tree_sha256": "301873788d6846e9e72778b2d2b4e6c05d811de3002aa518de475adddc10ec19",
+      "tree_sha256": "208a86af33f1200bfd6c0321a8862e36f9b9d5c0b565d8be2b168979b8049edc",
       "upstream_patches": {
         "0001-macos-build-portability.patch": "e19099174730aefc07face5dcc682112352ef52026f4673b70088afc51ed2b85",
         "0002-msync-from-crossover-11.0.patch": "7bd548200216123752232cfa60621e4da040b8eef14dda9d6d7a435a7bba1538",
@@ -177,14 +177,14 @@
         "0011-winemac-preserve-native-game-host-icon.patch": "702cd51ed05ef2477d8bb680831b791e77dae9fff9bd2cd2b81faf4ced9a72cf",
         "0012-winemac-separate-button-raw-input.patch": "44b708cb7108a8022247e9dffcebeb9cabef1cd9072400117f6bcfe94331283b"
       },
-      "wine_source_tree_sha256": "763907ff327e9e91193b1828e5ec227684cf4314bf61cd36d2df26af6d473203",
-      "wine_source_diff_sha256": "9bb877804d13995362835d96aff0d031689837e0f78d02ac22d4d35b5c9557af",
+      "wine_source_tree_sha256": "33f59f44037b994d8264b7f3c101f3200855f11706d200769d7afcb85fceffee",
+      "wine_source_diff_sha256": "35e2b8c485930d81466371cae72d3e03444dac792aa37a1c14f811f1f124dd2f",
       "publication_status": "local source build; no published release asset",
       "diagnosticBuild": true,
       "local_patches": {
-        "patches/mcsoda/0013-bounded-sync-diagnostics.patch": "95c9c7e694e461f3cb566a521de04c69ec570805242e19b0433c76a063f99847"
+        "patches/mcsoda/0013-bounded-sync-diagnostics.patch": "52f78a11d712eb5b86436dfca4718df0d6e10206859dad4db145affe9513aece"
       },
-      "gdk_async_dll_sha256": "e787c0f641a887af68aa7d8eb84307a0285e617cda440d2111422efbe0e64e45"
+      "gdk_async_dll_sha256": "72228b99b99a3c285138109835743bba4bff2c0e352a823b9e4269f606c88ebb"
     }
   },
   "local_xodus_patches": {

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def instrument(source, patch):
     source = Path(source)
-    files = ['dlls/ntdll/unix/' + name for name in ('sync.c', 'server.c', 'signal_x86_64.c', 'bom_sync_trace.h')]
+    files = ['dlls/ntdll/unix/' + name for name in ('sync.c', 'server.c', 'signal_x86_64.c', 'bom_sync_trace.h', 'thread.c')]
     before = {name: (source / name).read_text() if (source / name).exists() else '' for name in files}
     if 'bom_sync_trace.h' in before[files[0]]:
         raise RuntimeError('Diagnostic instrumentation is already applied.')
@@ -36,7 +36,10 @@ def instrument(source, patch):
         ('NtSignalAndWaitForSingleObject', 'signal, wait, alertable, timeout', '&wait', '1', '0'),
         ('NtWaitForKeyedEvent', 'handle, key, alertable, timeout', '&handle', '1', '0'),
         ('NtReleaseKeyedEvent', 'handle, key, alertable, timeout', '&handle', '1', '0'),
-        ('NtWaitForAlertByThreadId', 'address, timeout', '&tracked_address', '1', '0')):
+        ('NtWaitForAlertByThreadId', 'address, timeout', '&tracked_address', '1', '0'),
+        ('NtDelayExecution', 'alertable, timeout', 'NULL', '0', '0'),
+        ('NtRemoveIoCompletion', 'handle, key, value, io, timeout', '&handle', '1', '0'),
+        ('NtRemoveIoCompletionEx', 'handle, info, count, written, timeout, alertable', '&handle', '1', '0')):
         valid = 'count && count <= MAXIMUM_WAIT_OBJECTS && handles' if name == 'NtWaitForMultipleObjects' else '1'
         decl = '    int slot;\n' + ('    HANDLE tracked_address = (HANDLE)address;\n' if 'AlertBy' in name else '')
         wrap(name, args, f'    slot = ({valid}) ? bom_begin("{name}", {count}, {handles}, {all_}, timeout, __builtin_return_address(0)) : -1;\n',
@@ -55,28 +58,40 @@ def instrument(source, patch):
     (source / files[0]).write_text(sync)
     server = before[files[1]]
     server = server.replace('unsigned int server_wait( const union select_op',
-        'extern void bom_sync_phase(unsigned phase);\nextern void bom_sync_closed(HANDLE handle);\n\nunsigned int server_wait( const union select_op',1)
+        'extern void bom_sync_phase(unsigned phase);\nextern void bom_sync_closed(HANDLE handle);\nextern void bom_sync_thread_register(void);\nextern int bom_sync_server_begin(const union select_op *,size_t,const LARGE_INTEGER *,void *);\nextern void bom_sync_server_end(int,unsigned);\n\nunsigned int server_wait( const union select_op',1)
     server = server.replace('    ret = server_select( select_op, size, flags, abs_timeout, NULL, &apc );',
-        '    bom_sync_phase(1);\n    ret = server_select( select_op, size, flags, abs_timeout, NULL, &apc );\n    bom_sync_phase(0);',1)
+        '    bom_slot = bom_sync_server_begin(select_op,size,timeout,__builtin_return_address(0));\n    bom_sync_phase(1);\n    ret = server_select( select_op, size, flags, abs_timeout, NULL, &apc );\n    bom_sync_phase(0);\n    bom_sync_server_end(bom_slot,ret);',1)
+    server = server.replace('    struct user_apc apc;\n\n    if (abs_timeout < 0)',
+        '    struct user_apc apc;\n    int bom_slot;\n\n    if (abs_timeout < 0)', 1)
     server = server.replace('    if (ret != STATUS_INVALID_HANDLE || !handle) return ret;',
         '    if (!ret) bom_sync_closed(handle);\n    if (ret != STATUS_INVALID_HANDLE || !handle) return ret;',1)
+    server = server.replace('    close( reply_pipe );\n}', '    close( reply_pipe );\n    bom_sync_thread_register();\n}', 1)
     (source / files[1]).write_text(server)
     signal = before[files[2]]
     position = signal.index('C_ASSERT( offsetof( struct syscall_frame, xsave )')
     signal = signal[:position] + '''/* Capture the real saved syscall context; never unwind Rosetta stacks here. */
-void bom_sync_context(ULONG64 *rip, ULONG64 *rsp, ULONG64 *rbp)
+void bom_sync_context(ULONG64 *rip, ULONG64 *rsp, ULONG64 *rbp, unsigned *syscall_id)
 {
     const struct syscall_frame *frame = get_syscall_frame();
     *rip = frame ? frame->rip : 0;
     *rsp = frame ? frame->rsp : 0;
     *rbp = frame ? frame->rbp : 0;
+    *syscall_id = frame ? frame->syscall_id : 0;
 }
 
 ''' + signal[position:]
     (source / files[2]).write_text(signal)
     (source / files[3]).write_text((ROOT / 'native/diagnostics/bom_sync_trace.h').read_text())
+    thread = before[files[4]].replace('static DECLSPEC_NORETURN void pthread_exit_wrapper( int status )',
+        'extern void bom_sync_thread_exit(void);\nextern void bom_sync_thread_name(const char *name);\n\nstatic DECLSPEC_NORETURN void pthread_exit_wrapper( int status )', 1)
+    thread = thread.replace('    pthread_exit( UIntToPtr(status) );', '    bom_sync_thread_exit();\n    pthread_exit( UIntToPtr(status) );', 1)
+    thread = thread.replace('    pthread_setname_np( nameA );', '    pthread_setname_np( nameA );\n    bom_sync_thread_name(nameA);', 1)
+    (source / files[4]).write_text(thread)
     diff = ''.join(''.join(difflib.unified_diff(before[name].splitlines(True), (source/name).read_text().splitlines(True),
                            fromfile='a/'+name if before[name] else '/dev/null', tofile='b/'+name)) for name in files)
+    # Git accepts empty context lines without a space; keep patch artifacts
+    # free of trailing whitespace while retaining every hunk's context/counts.
+    diff = ''.join('\n' if line == ' \n' else line for line in diff.splitlines(True))
     Path(patch).write_text(diff)
     print('Recorded diagnostic-only Wine patch:', patch)
 

@@ -30,7 +30,7 @@ from launcher_paths import ENGINE_VERSION
 
 release = json.loads((ROOT / 'release.json').read_text())
 if args.diagnostic:
-    release.update(build=release['build'] + '.1', diagnosticBuild=True, diagnosticID='freeze1')
+    release.update(build=release['build'] + '.2', diagnosticBuild=True, diagnosticID='freeze2')
 if release['channel'] not in ('release', 'beta', 'development'):
     raise RuntimeError('Unknown release channel.')
 output = (args.output or ROOT / ('artifacts/Blockintosh Debug.app' if args.diagnostic else ('artifacts/BedrockOnMacOS.app' if args.development else 'artifacts/Blockintosh-Beta.app'))).resolve()

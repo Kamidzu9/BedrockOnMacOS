@@ -18,7 +18,7 @@ args = parser.parse_args()
 engine = args.engine.expanduser().resolve()
 subprocess.run([sys.executable, str(ROOT / "scripts/prepare-sources.py"), "--gdk-only"], check=True)
 source = ROOT / "upstream/WineGDK"
-work = args.output or ROOT / ("artifacts/gdk-diagnostic-build" if args.diagnostic else "artifacts/gdk-build")
+work = args.output.resolve() if args.output else ROOT / ("artifacts/gdk-diagnostic-build" if args.diagnostic else "artifacts/gdk-build")
 work.mkdir(parents=True, exist_ok=True)
 # Work only on an isolated copy of the module and headers.
 shutil.copytree(source / "dlls/xgameruntime", work / "dlls/xgameruntime", dirs_exist_ok=True)

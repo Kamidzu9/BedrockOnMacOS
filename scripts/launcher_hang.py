@@ -14,11 +14,14 @@ import time
 import zipfile
 
 from launcher_paths import DATA, ROOT
+from launcher_wait_graph import relationships
 
 FLAGS = ('BOM_HANG_TRACE', 'BOM_SYNC_TRACE', 'BOM_METAL_FENCE_TRACE', 'BOM_GDK_ASYNC_TRACE')
 MAX_FILE = 16 * 1024 * 1024
 MAX_CAPTURES = 3
 RETENTION = 10
+SYNC_HISTORY_EVENTS = 32768
+SYNC_HISTORY_SECONDS = 90
 
 
 def atomic_json(path, value):
@@ -153,7 +156,8 @@ def export(destination, data=DATA):
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Only generated evidence, never full session logs, credential stores or worlds.
     allowed = {'session.json', 'test-runs.json', 'summary.json', 'wine-sync.json', 'gpu-events.json',
-               'gdk-async.json', 'memory-timeline.json', 'process-sample.txt', 'recent-runtime.log'}
+               'gdk-async.json', 'memory-timeline.json', 'process-sample.txt', 'recent-runtime.log',
+               'sync-history.json', 'wait-relationships.json', 'observation-timeline.json'}
     items = []
     for path in sorted(directory.rglob('*')):
         if path.name in allowed and path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_FILE:
@@ -196,6 +200,11 @@ class Monitor:
         self.last_capture = -1e9
         self.runs = []
         self.memory = deque(maxlen=90)
+        self.sync_history = deque()
+        self.sync_seen = set()
+        self.history_evicted = 0
+        self.context_history = deque(maxlen=90)
+        self.last_history_write = -1e9
         self.started = time.monotonic()
 
     def snapshots(self):
@@ -221,6 +230,7 @@ class Monitor:
                     for event in value.get('events', []):
                         mapped(event, 'monotonic')
                     for wait in value.get('waits', []):
+                        mapped(wait, 'wait_started_monotonic')
                         for obj in wait.get('handles', []):
                             mapped(obj, 'last_signal_monotonic')
                 value['graph_begin'] = 'BOM_WAIT_GRAPH_BEGIN'
@@ -232,26 +242,54 @@ class Monitor:
                     size = int(self.env.get('BOM_GAME_IMAGE_SIZE', 0))
                     for wait in value.get('waits', []):
                         base = int(wait.get('main_image_base', '0'), 16)
-                        wait['start_monotonic'] = value['monotonic'] - wait['elapsed_ms'] / 1000
+                        wait['start_monotonic'] = wait.get('wait_started_monotonic', value['monotonic'] - wait['elapsed_ms'] / 1000)
                         wait['stack_callers'] = [dict(address=word, module=module['name'], rva=hex(int(word,16)-int(module['base'],16))) for word in wait.get('stack_words',[]) for module in value.get('modules',[]) if int(module['base'],16)<=int(word,16)<int(module['base'],16)+module['size']]
                         wait['main_image_stack_rvas'] = [hex(int(word, 16) - base) for word in wait.get('stack_words', []) if base <= int(word, 16) < base + size]
                 except (ValueError, KeyError):
                     pass
+                self.remember_sync(value)
             if value and name == 'gpu':
                 for event in value.get('events', []):
+                    if event.get('kind') == 14:
+                        event['marker'] = 'BOM_APP_FOREGROUND_CHANGED'
+                        continue
                     event['marker'] = {1: 'BOM_GPU_COMMAND_CREATE', 2: 'BOM_GPU_COMMAND_SUBMIT', 3: 'BOM_GPU_COMMAND_COMPLETE', 4: 'BOM_GPU_CPU_WAIT_BEGIN', 5: 'BOM_GPU_CPU_WAIT_END', 6: 'BOM_GPU_EVENT_WAIT', 7: 'BOM_GPU_EVENT_SIGNAL', 8: 'BOM_GPU_PRESENT_REQUEST', 10: 'BOM_GPU_FENCE_WAIT', 11: 'BOM_GPU_FENCE_UPDATE', 12: 'BOM_GPU_SHARED_EVENT_SIGNAL', 13: 'BOM_GPU_ENCODER'}.get(event.get('kind'), 'unknown')
             if value and name == 'gdk':
                 # QPC and macOS uptime need not have the same epoch after sleep.
                 # File write time provides an explicitly approximate correlation.
                 try:
                     value['monotonic_estimate'] = time.monotonic() - max(0, time.time() - path.stat().st_mtime)
-                    value['clock_mapping'] = 'file-write-time estimate; sensitive to wall-clock changes and write latency'
+                    if value.get('published_qpc_seconds') and value.get('qpc_seconds'):
+                        value['monotonic_estimate'] -= value['published_qpc_seconds'] - value['qpc_seconds']
+                    value['clock_mapping'] = 'file-write-time estimate adjusted for measured QPC publication delay; sensitive to wall-clock changes and write latency'
                     for op in value.get('operations', []):
                         op['begin_monotonic_estimate'] = value['monotonic_estimate'] - op.get('age_ms', 0) / 1000
+                        for field in ('callback_begin_qpc', 'callback_end_qpc'):
+                            if op.get(field) and value.get('qpc_seconds'):
+                                op[field.replace('_qpc', '_monotonic_estimate')] = value['monotonic_estimate'] - (value['qpc_seconds'] - op[field])
                 except OSError:
                     pass
             result.append(value)
         return tuple(result)
+
+    def remember_sync(self, value):
+        now = value.get('monotonic', time.monotonic())
+        for event in sorted(value.get('events', []), key=lambda row: row.get('seq', 0)):
+            if event.get('monotonic', now) < now - SYNC_HISTORY_SECONDS:
+                continue
+            sequence = event.get('seq')
+            if sequence is not None and sequence not in self.sync_seen:
+                self.sync_history.append(event)
+                self.sync_seen.add(sequence)
+        while self.sync_history and (len(self.sync_history) > SYNC_HISTORY_EVENTS or
+                self.sync_history[0].get('monotonic', now) < now - SYNC_HISTORY_SECONDS):
+            self.sync_seen.discard(self.sync_history.popleft().get('seq'))
+            self.history_evicted += 1
+
+    def history_document(self):
+        return {'events': list(self.sync_history), 'capacity': SYNC_HISTORY_EVENTS,
+                'retention_seconds': SYNC_HISTORY_SECONDS, 'evicted': self.history_evicted,
+                'interpretation': 'Deduplicated one-second snapshots; events dropped before observation remain unavailable.'}
 
     def tick(self, now=None):
         now = time.monotonic() if now is None else now
@@ -260,6 +298,8 @@ class Monitor:
         if command.get('id') != self.last_control:
             self.last_control = command.get('id')
             if command.get('action') == 'observe':
+                if self.observed:
+                    self.finish_observation(now, None)
                 self.observed = {**command, 'started': now, 'captures': 0}
             elif command.get('action') == 'frozen' and self.observed:
                 self.observed['confirmed_at'] = now
@@ -287,7 +327,17 @@ class Monitor:
         age = gpu.get('last_present_age_ms', 0)
         candidate = (self.observed and fresh and gpu.get('foreground') is True and
                      gpu.get('visible') is True and gpu.get('appkit_age_ms', 1e9) < 3000 and
+                     gpu.get('foreground_age_ms', threshold(self.env)) >= threshold(self.env) and
                      age >= threshold(self.env) and gpu.get('last_drawable_age_ms', age) >= threshold(self.env) and (pending or waits or quiet))
+        self.context_history.append({'monotonic': now, 'foreground': gpu.get('foreground'),
+            'visible': gpu.get('visible'), 'foreground_age_ms': gpu.get('foreground_age_ms'),
+            'last_present_age_ms': age, 'pending_gpu': pending, 'main_wait_stalled': waits,
+            'cpu_quiet': quiet, 'automatic_capture_eligible': bool(candidate),
+            'observation_armed': self.observed is not None})
+        if now - self.last_history_write >= 5:
+            atomic_json(self.directory / 'sync-history.json', self.history_document())
+            atomic_json(self.directory / 'observation-timeline.json', list(self.context_history))
+            self.last_history_write = now
         if candidate and self.captures < MAX_CAPTURES and now - self.last_capture >= 60:
             self.capture(sync, gpu, gdk, now)
         if self.observed and now - self.observed['started'] >= 300:
@@ -298,8 +348,9 @@ class Monitor:
         self.runs.append({'world_test_id': item['world_test_id'], 'render_distance': item.get('render_distance'),
             'graphics_backend': self.env.get('BOM_GRAPHICS_BACKEND'), 'metal3_fallback': self.env.get('BOM_METAL3_FALLBACK'),
             'world_load_duration_ms': round((now - item['started']) * 1000),
-            'freeze_detected': True if item.get('confirmed_at') is not None else None, 'stall_candidates': item['captures'],
+            'freeze_detected': True if item.get('confirmed_at') is not None else (False if recovered else None), 'stall_candidates': item['captures'],
             'freeze_duration_ms': round((now-item['confirmed_at'])*1000) if recovered and item.get('confirmed_at') is not None else None, 'recovered': recovered,
+            'outcome': ('recovered_after_reported_freeze' if item.get('confirmed_at') is not None else 'loaded_without_reported_freeze') if recovered else ('reported_frozen' if item.get('confirmed_at') is not None else 'incomplete'),
             'interpretation': 'Load/recovery and freeze confirmation are user-reported. Freeze duration starts at manual confirmation, not at an inferred onset.'})
         self.runs = self.runs[-32:]
         atomic_json(self.directory / 'test-runs.json', self.runs)
@@ -320,10 +371,13 @@ class Monitor:
         atomic_json(target / 'gpu-events.json', gpu or {'unsupported': 'No Metal snapshot received.'})
         atomic_json(target / 'gdk-async.json', gdk or {'unsupported': 'No GDK async snapshot received.'})
         atomic_json(target / 'memory-timeline.json', list(self.memory))
+        atomic_json(target / 'sync-history.json', self.history_document())
+        atomic_json(target / 'wait-relationships.json', relationships(sync, gpu, gdk, self.sync_history))
+        atomic_json(target / 'observation-timeline.json', list(self.context_history))
         atomic_json(target / 'summary.json', {'launch_id': self.session.name, 'attempt': self.env.get('BOM_LAUNCH_ATTEMPT'),
             'pid': self.pid, 'monotonic': now, 'manual': manual, 'classification': self.classify(gpu),
             'graphics_backend': self.env.get('BOM_GRAPHICS_BACKEND'), 'metal3_fallback': self.env.get('BOM_METAL3_FALLBACK'),
-            'observation': self.observed, 'freeze_confirmed': None, 'out_of_memory': 'not established',
+            'observation': self.observed, 'freeze_confirmed': True if self.observed and self.observed.get('confirmed_at') is not None else None, 'out_of_memory': 'not established',
             'memory_history_seconds': round(self.memory[-1]['monotonic'] - self.memory[0]['monotonic'], 3) if len(self.memory) > 1 else 0,
             'snapshot_age_ms': {key: round((now - value.get('monotonic', value.get('monotonic_estimate', now))) * 1000)
                                 for key, value in (('wine', sync), ('gpu', gpu), ('gdk', gdk))}})

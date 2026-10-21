@@ -154,6 +154,9 @@ def verify_runtime_inputs(runtime_source, lock=None):
     """Reject changed or mixed runtime inputs before relocation/signing."""
     lock = lock or json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads']
     if DIAGNOSTIC:
+        for name, digest in lock[ENGINE_LOCK].get('local_patches', {}).items():
+            if hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest:
+                raise RuntimeError('Rebuild and pin the diagnostic Wine runtime before packaging changed instrumentation: ' + name)
         expected_gdk = lock[ENGINE_LOCK].get('gdk_async_dll_sha256')
         actual_gdk = hashlib.sha256((ROOT / 'artifacts/gdk-diagnostic-build/xgameruntime.dll').read_bytes()).hexdigest()
         if not expected_gdk or actual_gdk != expected_gdk:
@@ -257,7 +260,7 @@ def package(destination, runtime_source, python_source):
                 (framework_source.resolve(), framework)]
     release = json.loads((ROOT / 'release.json').read_text())
     if DIAGNOSTIC:
-        release.update(build=release['build'] + '.1', diagnosticBuild=True, diagnosticID='freeze1')
+        release.update(build=release['build'] + '.2', diagnosticBuild=True, diagnosticID='freeze2')
         (destination / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
     python_libraries = package_python_libraries(destination)
     relocate_libraries(destination, mappings, release['minimumMacOS'], release['minimumGameMacOS'], python_libraries)

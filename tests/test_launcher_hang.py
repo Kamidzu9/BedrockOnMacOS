@@ -57,6 +57,18 @@ class HangTests(unittest.TestCase):
         self.assertEqual(sync['waits'][0]['handles'][0]['last_signal_monotonic'], 90)
         self.assertEqual(sync['waits'][0]['handles'][1]['last_signal_monotonic'], 0)
 
+    def test_gdk_publication_delay_does_not_shift_old_operations_to_current_time(self):
+        path = self.directory / '4321.gdk.json'
+        hang.atomic_json(path, {'qpc_seconds': 500, 'published_qpc_seconds': 510,
+            'operations': [{'age_ms': 15000, 'callback_begin_qpc': 490, 'callback_end_qpc': 495}]})
+        with patch.object(hang.time, 'monotonic', return_value=100), \
+             patch.object(hang.time, 'time', return_value=path.stat().st_mtime + 0.25):
+            _, _, gdk = self.monitor.snapshots()
+        self.assertEqual(gdk['monotonic_estimate'], 89.75)
+        self.assertEqual(gdk['operations'][0]['begin_monotonic_estimate'], 74.75)
+        self.assertEqual(gdk['operations'][0]['callback_begin_monotonic_estimate'], 79.75)
+        self.assertEqual(gdk['operations'][0]['callback_end_monotonic_estimate'], 84.75)
+
     def test_unavailable_monitor_does_not_change_child_lifecycle(self):
         with patch.object(hang.threading.Thread, 'start', side_effect=RuntimeError('resource limit')):
             with hang.supervise(self.child, self.env):
@@ -94,6 +106,48 @@ class HangTests(unittest.TestCase):
         with patch.object(self.monitor, 'capture') as capture:
             self.monitor.tick(100)
             capture.assert_called_once()
+
+    def test_returning_from_background_does_not_immediately_sample_throttled_frames(self):
+        self.snapshots(foreground_age_ms=300)
+        self.monitor.observed = {'started': 90, 'captures': 0}
+        with patch.object(self.monitor, 'capture') as capture:
+            self.monitor.tick(100)
+            capture.assert_not_called()
+        self.snapshots(foreground_age_ms=6000)
+        with patch.object(self.monitor, 'capture') as capture:
+            self.monitor.tick(101)
+            capture.assert_called_once()
+
+    def test_history_keeps_transition_after_native_ring_overwrites_it(self):
+        first = {'seq': 1, 'op': 2, 'handle': '0x34', 'monotonic': 100}
+        second = {'seq': 2, 'op': 4, 'handle': '0x38', 'monotonic': 130}
+        self.monitor.remember_sync({'monotonic': 100, 'events': [first]})
+        self.monitor.remember_sync({'monotonic': 130, 'events': [second]})
+        self.monitor.remember_sync({'monotonic': 131, 'events': [second]})
+        self.assertEqual([e['seq'] for e in self.monitor.sync_history], [1, 2])
+        self.monitor.remember_sync({'monotonic': 221, 'events': [second]})
+        self.assertFalse(self.monitor.sync_history)
+
+    def test_new_test_preserves_unfinished_previous_observation(self):
+        hang.control('observe', test_id='A', distance=8, data=self.root)
+        self.monitor.tick(100)
+        hang.control('observe', test_id='B', distance=12, data=self.root)
+        self.monitor.tick(110)
+        rows = json.loads((self.directory / 'test-runs.json').read_text())
+        self.assertEqual(rows[0]['world_test_id'], 'A')
+        self.assertEqual(rows[0]['outcome'], 'incomplete')
+        self.assertEqual(self.monitor.observed['world_test_id'], 'B')
+
+    def test_manual_confirmation_is_retained_even_when_game_is_backgrounded(self):
+        self.snapshots(foreground=False)
+        self.monitor.observed = {'started': 90, 'world_test_id': 'A', 'captures': 0}
+        hang.control('frozen', test_id='A', distance=8, data=self.root)
+        with patch.object(hang.subprocess, 'run', side_effect=OSError('sample unavailable')):
+            self.monitor.tick(100)
+        summary = hang.read_json(self.directory / 'freeze-01/summary.json')
+        self.assertTrue(summary['manual'])
+        self.assertTrue(summary['freeze_confirmed'])
+        self.assertFalse(hang.read_json(self.directory / 'freeze-01/gpu-events.json')['foreground'])
 
     def test_capture_targets_host_pid_limits_sampling_and_never_signals_game(self):
         def sample(command, **kwargs):
@@ -157,7 +211,8 @@ class HangTests(unittest.TestCase):
         self.assertEqual(rows[0]['world_load_duration_ms'], 12000)
         self.assertEqual(rows[0]['graphics_backend'], 'd3dmetal')
         self.assertEqual(rows[0]['metal3_fallback'], '1')
-        self.assertIsNone(rows[0]['freeze_detected'])
+        self.assertFalse(rows[0]['freeze_detected'])
+        self.assertEqual(rows[0]['outcome'], 'loaded_without_reported_freeze')
         self.assertEqual(rows[0]['recovered'], True)
 
 
