@@ -1,9 +1,9 @@
 {
-  "id": "blockintosh-0.6.5-beta-build46",
-  "title": "Blockintosh 0.6.5 Beta",
-  "summary": "0.6.5-beta build 46: mcSoda pinned to the koels-net v0.1.2-blockintosh-fs4 release, which carries the fullscreen, host icon and raw-input fixes.",
-  "publishedAt": "2026-10-20T06:35:56.655873Z",
-  "source": "Blockintosh beta",
+  "id": "blockintosh-0.6.5-beta-build51",
+  "title": "Blockintosh 0.6.5 · Build 51 Formatting Playground 🧪",
+  "summary": "A test update for build 50: sample logs, random words, wrapping, punctuation and Unicode. These are display fixtures, not real runtime logs.",
+  "publishedAt": "2026-10-21T23:27:35.238928Z",
+  "source": "Blockintosh release test",
   "sourceUrl": null,
   "blocks": [
     {
@@ -11,56 +11,52 @@
       "text": "What’s new in 0.6.5"
     },
     {
-      "kind": "bullet",
-      "text": "Community mcSoda replaces GameHub Wine 11 in both launchers. The runtime is pinned to koels’ v0.1.2-blockintosh-fs4 release, which carries the fullscreen and menu-bar controls, the native host icon and the raw button/wheel fixes. The Game Mode hosts match its Wine core."
+      "kind": "heading",
+      "text": "Hello, build 51!"
+    },
+    {
+      "kind": "paragraph",
+      "text": "Banana orbit. Pixel waffle. Moon cheese. The quick brown fox jumps over the lazy dog. 0123456789 — Aa Bb Cc."
+    },
+    {
+      "kind": "heading",
+      "text": "Bullets, wrapping & spacing"
     },
     {
       "kind": "bullet",
-      "text": "A missing server certificate now returns a TLS/network error instead of crashing during Xbox networking initialization. This also handles a failed certificate query that provides no Windows error code."
+      "text": "Short line. Tiny potato. ✅"
     },
     {
       "kind": "bullet",
-      "text": "Wine profile, AppData, Local AppData and Temp paths now agree with the retained player-data directory. Local data access is checked before launch; missing owner permissions are repaired without changing linked add-ons."
+      "text": "A deliberately longer bullet to check how release notes wrap inside the updater sheet: mint-colored pixels, floating islands, wandering llamas, a pocket full of redstone, and one extremely confused chicken inspecting the Relaunch Now button."
     },
     {
       "kind": "bullet",
-      "text": "Routine C++ exception tracing is no longer enabled by default. Exception warnings and errors, persistent logs and launch settings remain available."
+      "text": "Symbols: <hello> & goodbye > tomorrow | [brackets] {braces} (parentheses) / slash \\ backslash."
+    },
+    {
+      "kind": "heading",
+      "text": "Sample log block — simulated"
+    },
+    {
+      "kind": "paragraph",
+      "text": "[18:30:00] INFO  banana.engine: warming up the waffle reactor\n[18:30:01] DEBUG pixels=4096 llamas=3 sparkle=yes\n[18:30:02] WARN  moon_cheese: imaginary cheese level is low\n[18:30:03] OK    update fixture complete; no real errors occurred"
+    },
+    {
+      "kind": "heading",
+      "text": "Unicode & literal formatting markers"
+    },
+    {
+      "kind": "paragraph",
+      "text": "Café · naïve · résumé · 日本語 · 한국어 · Español · Deutsch · 🦙 🧱 ✨\nLiteral markers for inspection: **bold** _italic_ `code` [example](https://example.com). The native notes renderer currently shows these markers as text."
+    },
+    {
+      "kind": "heading",
+      "text": "Last line / scroll test"
     },
     {
       "kind": "bullet",
-      "text": "The native Metal helper declares game surfaces opaque and disables transaction-bound presentation, including profiles without saved frame pacing. Fullscreen Direct mode is selected by macOS; it is not guaranteed by this setting."
-    },
-    {
-      "kind": "bullet",
-      "text": "The community Mac driver delivers NSEvent relative raw input for native GameInput, including high-polling-rate mice, and registers D3DMetal surfaces with Wine for resizing."
-    },
-    {
-      "kind": "bullet",
-      "text": "Existing profiles, accounts and save locations carry over. HiDPI, GPTK 4, optional GPTK 3, Metal 3 fallback, frame pacing and persistent crash logs remain available."
-    },
-    {
-      "kind": "bullet",
-      "text": "Existing macOS requirements are preserved: macOS 15 for the launcher, macOS 15.4 for GPTK 3 gameplay, and macOS 26.4 for GPTK 4. The new source-built runtime is checked against its deployment target before packaging."
-    },
-    {
-      "kind": "bullet",
-      "text": "Build 42 test candidate: corrects external-monitor fullscreen overlay coordinates, bounds pending Activity logs, and cleans up temporary Metal objects each frame. The reported memory freeze still needs live verification."
-    },
-    {
-      "kind": "bullet",
-      "text": "Build 43 test candidate: keeps native fullscreen exit controls accessible and restores the menu bar after in-game fullscreen toggles, retaining build 42 fullscreen and memory safeguards. Live Minecraft verification remains pending."
-    },
-    {
-      "kind": "bullet",
-      "text": "Build 44: Minecraft Bedrock and Preview retain their rounded native macOS Dock icons instead of Wine replacing them with square Windows icons. Includes the earlier fullscreen controls and memory safeguards."
-    },
-    {
-      "kind": "bullet",
-      "text": "Build 45 test candidate: separates raw button and wheel input from cursor positioning to prevent clicks or scrolling from injecting camera movement. Rapid-click gameplay and the reported cursor alignment issue still need tester verification."
-    },
-    {
-      "kind": "bullet",
-      "text": "Build 46 test candidate: updates mcSoda to upstream commit 2e65fdd4d801. macOS requirements and profile locations stay the same. Rapid-click gameplay, cursor/menu alignment and older macOS versions still need tester verification."
+      "text": "If you can read this, the bottom of the notes is reachable. Build 51 keeps the build 50 relaunch fix; this update changes build metadata and display-test notes only."
     }
   ]
 }

@@ -17,8 +17,14 @@ class NewsTests(unittest.TestCase):
         release = json.loads((Path(__file__).resolve().parents[1] / 'release.json').read_text())
         self.assertIn(release['version'], article['title'])
         headings = [block['text'] for block in blocks if block['kind'] == 'heading']
-        self.assertEqual(headings, ['What’s new in ' + release['version']])
-        self.assertTrue(any('Community mcSoda replaces GameHub Wine 11' in block['text'] for block in blocks))
+        self.assertIn('What’s new in ' + release['version'], headings)
+        # Release notes can have multiple sections and change between builds.
+        # Validate the native renderer's contract rather than old release prose.
+        self.assertTrue(article['summary'].strip())
+        self.assertTrue(blocks)
+        for block in blocks:
+            self.assertIn(block['kind'], ('heading', 'paragraph', 'bullet'))
+            self.assertTrue(isinstance(block['text'], str) and block['text'].strip())
         self.assertFalse(any('Earlier release notes below' in block['text'] for block in blocks))
 
     def article(self, id=1, title='Minecraft: Bedrock Edition 26.52', date='2026-10-01T12:00:00Z', **values):
