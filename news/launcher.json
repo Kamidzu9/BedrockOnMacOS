@@ -1,7 +1,7 @@
 {
   "id": "blockintosh-0.6.5-beta-build46",
   "title": "Blockintosh 0.6.5 Beta",
-  "summary": "0.6.5-beta build 46: mcSoda updated to koels’ pinned upstream fullscreen, host icon and raw-input fixes.",
+  "summary": "0.6.5-beta build 46: mcSoda pinned to the koels-net v0.1.2-blockintosh-fs4 release, which carries the fullscreen, host icon and raw-input fixes.",
   "publishedAt": "2026-10-20T06:35:56.655873Z",
   "source": "Blockintosh beta",
   "sourceUrl": null,
@@ -12,7 +12,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Community mcSoda replaces GameHub Wine 11 in both launchers. Build 46 uses koels’ latest pinned source recipe, including the fullscreen, native host icon and raw button/wheel fixes previously carried locally. The Game Mode hosts match its Wine core."
+      "text": "Community mcSoda replaces GameHub Wine 11 in both launchers. The runtime is pinned to koels’ v0.1.2-blockintosh-fs4 release, which carries the fullscreen and menu-bar controls, the native host icon and the raw button/wheel fixes. The Game Mode hosts match its Wine core."
     },
     {
       "kind": "bullet",

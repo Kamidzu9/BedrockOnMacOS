@@ -9,7 +9,7 @@ if PACKAGED and not (ROOT / 'bundle.json').is_file():
 DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
 ARTIFACTS = DATA if PACKAGED else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
-ENGINE_VERSION = 'mcsoda-2e65fdd4d801'
+ENGINE_VERSION = 'mcsoda-v0.1.2-blockintosh-fs4'
 ENGINE_LOCK = 'mcsoda_community'
 # Storage/CLI IDs. LEGACY_ENGINE is the former name of ENGINE; it is still
 # accepted so existing shortcuts, archives and prefixes keep working, and

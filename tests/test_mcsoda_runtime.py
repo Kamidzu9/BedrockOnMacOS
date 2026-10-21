@@ -86,5 +86,33 @@ class McSodaTests(unittest.TestCase):
                 self.assertFalse((root / 'engines/escape').exists())
 
 
+    def test_pinned_engine_carries_the_winemac_patches_the_recipe_claims(self):
+        """Build 46 pinned a recipe listing patches its binary did not contain.
+
+        The lock file records each patch file's own hash, which proves the file
+        existed, not that it reached the compiled driver. These selectors and the
+        Info.plist key are what the launcher's fullscreen, menu-bar and host-icon
+        behaviour depends on, so check the driver that will actually be loaded.
+        """
+        import subprocess
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+        import launcher_paths as paths
+        driver = paths.engine_root(paths.ENGINE) / 'lib/wine/x86_64-unix/winemac.so'
+        if not driver.is_file():
+            self.skipTest('No mcSoda engine installed: run scripts/setup-mcsoda.py')
+        found = set(subprocess.run(['strings', '-a', str(driver)],
+                                   capture_output=True, text=True).stdout.splitlines())
+        # A stock winemac selector: if this is missing, the binary carries no
+        # readable selector names and the absences below would prove nothing.
+        self.assertIn('adjustFullScreenBehavior:', found,
+                      'control selector missing; this check cannot judge the build')
+        for marker, patch in (('isInNativeFullScreen', '0010-winemac-fullscreen-controls-and-menu-bar.patch'),
+                              ('restoreDeferredWindowStyle', '0010-winemac-fullscreen-controls-and-menu-bar.patch'),
+                              ('BlockintoshPreserveApplicationIcon', '0011-winemac-preserve-native-game-host-icon.patch')):
+            with self.subTest(patch=patch):
+                self.assertTrue(marker in found,
+                                f'{paths.ENGINE_VERSION} was built without {patch}')
+
+
 if __name__ == '__main__':
     unittest.main()
