@@ -145,10 +145,15 @@ def options_path(prefix, edition='release'):
 
 def read_graphics(prefix, edition='release', identifier=None):
     path = options_path(prefix, edition)
-    if path is None:
-        return {'available': False}
-    values = dict(line.split(':', 1) for line in path.read_text().splitlines() if ':' in line)
     requested = video.saved(identifier, edition)
+    if path is None:
+        # The game writes options.txt on its first run. Frame pacing lives in
+        # the native Metal layer, so the setting is usable before that: report
+        # the saved choice, or the game's own defaults, instead of nothing.
+        return {'available': True, 'path': None,
+                'vsync': requested['vsync'] if requested else True,
+                'fps': requested['fps'] if requested else 0, 'advancedFPS': 0}
+    values = dict(line.split(':', 1) for line in path.read_text().splitlines() if ':' in line)
     return {'available': True, 'path': str(path), 'vsync': requested['vsync'] if requested else values.get('gfx_vsync') == '1',
             'fps': requested['fps'] if requested else int(values.get('gfx_max_framerate', '0')),
             'advancedFPS': int(values.get('gfx_max_framerate_advanced', '0'))}
@@ -158,12 +163,11 @@ def apply_graphics(prefix, vsync, fps, edition='release', identifier=None):
     if game_running():
         raise RuntimeError('Close Minecraft before changing its saved video settings.')
     path = options_path(prefix, edition)
-    if path is None:
-        raise RuntimeError('Minecraft video settings were not found in this prefix.')
     setting = video.validate({'vsync': vsync, 'fps': fps})
     backend = graphics_backend.read_backend(identifier) if identifier is not None else graphics_backend.DEFAULT
-    paths = list(dict.fromkeys([path, *video.content.options_files(prefix, edition)]))
-    video.apply_files(paths, setting, backend)
+    paths = list(dict.fromkeys([*([path] if path else []), *video.content.options_files(prefix, edition)]))
+    if paths:
+        video.apply_files(paths, setting, backend)
     if identifier is not None:
         video.save(identifier, edition, setting)
     print('Frame pacing saved for ' + edition + ' and will be reapplied before launch. Original options backups retained.', flush=True)

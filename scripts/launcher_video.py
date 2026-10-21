@@ -148,12 +148,12 @@ def prepare(prefix, edition, backend, env):
     setting = validate(payload[edition])
     native_limit(setting, backend)
     paths = content.options_files(prefix, edition)
-    if not paths:
-        raise RuntimeError('Launch this Minecraft edition once before applying saved frame pacing.')
     helper = HELPER
     if not helper.is_file():
         raise RuntimeError('The Metal frame-pacing helper is missing. Rebuild the launcher.')
-    changed = apply_files(paths, setting, backend)
+    # A first run has no options.txt yet. The native layer paces this launch on
+    # its own; the next launch rewrites the file the game has written by then.
+    changed = apply_files(paths, setting, backend) if paths else 0
     # Xodus and the handoff interpreter are ARM-native. Carry an inert path
     # through them; wine-handoff adds DYLD injection only to the x64 child.
     env[HELPER_ENVIRONMENT] = str(helper)
@@ -161,4 +161,5 @@ def prepare(prefix, edition, backend, env):
     env['BOM_METAL_MAX_FPS'] = str(setting['fps'])
     print('Frame pacing: VSync ' + ('on' if setting['vsync'] else 'off') + ', ' +
           (str(setting['fps']) + ' FPS limit' if setting['fps'] else 'Unlimited') +
-          '; applied to ' + str(len(paths)) + ' options file(s), ' + str(changed) + ' updated.', flush=True)
+          ('; paced natively, no options file written yet.' if not paths else
+           '; applied to ' + str(len(paths)) + ' options file(s), ' + str(changed) + ' updated.'), flush=True)

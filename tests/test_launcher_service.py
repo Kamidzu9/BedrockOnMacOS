@@ -234,10 +234,12 @@ class LauncherTests(unittest.TestCase):
         path = prefix / 'drive_c/users/player/AppData/Roaming/Minecraft Bedrock/Users/123/games/com.mojang/minecraftpe/options.txt'
         path.parent.mkdir(parents=True)
         path.write_bytes(self.original)
-        self.assertEqual(service.read_graphics(prefix, 'preview'), {'available': False})
+        # Preview has no options.txt yet, so it reports the game's defaults and
+        # writes nothing: Release's own file must stay untouched either way.
+        self.assertEqual(service.read_graphics(prefix, 'preview'),
+                         {'available': True, 'path': None, 'vsync': True, 'fps': 0, 'advancedFPS': 0})
         with patch.object(service, 'game_running', return_value=False):
-            with self.assertRaisesRegex(RuntimeError, 'not found'):
-                service.apply_graphics(prefix, False, 144, 'preview')
+            service.apply_graphics(prefix, False, 144, 'preview')
         self.assertEqual(path.read_bytes(), self.original)
 
     def test_catalogue_filters_wrong_host_product_scheme_and_extension(self):
