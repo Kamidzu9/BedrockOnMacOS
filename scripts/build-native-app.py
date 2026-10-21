@@ -71,6 +71,14 @@ swift_build = ['/usr/bin/xcrun', 'swift', 'build', '--package-path', str(package
 subprocess.run(swift_build, env=env, check=True)
 products = Path(subprocess.run([*swift_build, '--show-bin-path'], env=env, check=True,
                               capture_output=True, text=True).stdout.strip())
+# swiftbuild writes to out/Products/Release while --show-bin-path keeps reporting the
+# legacy directory, so either can hold a stale binary. Package whichever this build
+# just wrote.
+candidates = [path for path in (products, scratch / 'out/Products/Release')
+              if (path / 'BedrockOnMacOS').is_file()]
+if not candidates:
+    raise RuntimeError('The Swift build produced no launcher binary.')
+products = max(candidates, key=lambda path: (path / 'BedrockOnMacOS').stat().st_mtime)
 picker = ROOT / 'artifacts/BlockintoshFilePicker.app/Contents'
 (picker / 'MacOS').mkdir(parents=True, exist_ok=True)
 shutil.copy2(products / 'BlockintoshFilePicker', picker / 'MacOS/BlockintoshFilePicker')
