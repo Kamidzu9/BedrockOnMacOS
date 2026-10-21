@@ -25,6 +25,8 @@ final class LauncherUpdater: NSObject, ObservableObject, SPUUserDriver {
     @Published private(set) var notes: NewsArticle?
     private var updater: SPUUpdater?
     private var observation: AnyCancellable?
+    private var afterSheetDismissal: (() -> Void)?
+    private var dismissalTask: Task<Void, Never>?
 
     private override init() {
         super.init()
@@ -42,7 +44,39 @@ final class LauncherUpdater: NSObject, ObservableObject, SPUUserDriver {
 
     func check() { updater?.checkForUpdates() }
 
-    private func finish() { stage = .idle; notes = nil; isInstalling = false }
+    private func finish() {
+        dismissalTask?.cancel()
+        dismissalTask = nil
+        afterSheetDismissal = nil
+        stage = .idle
+        notes = nil
+        isInstalling = false
+    }
+
+    /// Wait for SwiftUI's actual dismissal, rather than just changing its binding.
+    /// Sparkle can send the quit event before the dismissal animation finishes.
+    func installAndRelaunch(reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        afterSheetDismissal = { reply(.install) }
+        beginInstalling()
+    }
+
+    func updateSheetDidDismiss() {
+        guard afterSheetDismissal != nil, dismissalTask == nil else { return }
+        dismissalTask = Task { @MainActor [weak self] in
+            // SwiftUI's onDismiss can run before AppKit detaches the sheet.
+            // Wait for the native modal state too, rather than guessing an
+            // animation duration or sending another quit on the same run loop.
+            while NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) {
+                do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+                guard !Task.isCancelled else { return }
+            }
+            guard !Task.isCancelled, let self else { return }
+            let action = self.afterSheetDismissal
+            self.afterSheetDismissal = nil
+            self.dismissalTask = nil
+            action?()
+        }
+    }
 
     /// An open sheet keeps the app in a modal session, where AppKit cancels the
     /// quit Sparkle sends before the delegate even runs. Close it and step aside;
@@ -88,8 +122,13 @@ final class LauncherUpdater: NSObject, ObservableObject, SPUUserDriver {
         loadNotes(for: appcastItem)
         switch state.stage {
         case .installing:
-            beginInstalling()
-            reply(.install)
+            // A resumed installer may not have presented our sheet yet.
+            if isPresented {
+                installAndRelaunch(reply: reply)
+            } else {
+                beginInstalling()
+                reply(.install)
+            }
         default:
             stage = .found(item: appcastItem, userInitiated: state.userInitiated, reply: reply)
         }
@@ -134,7 +173,16 @@ final class LauncherUpdater: NSObject, ObservableObject, SPUUserDriver {
     }
 
     func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool, retryTerminatingApplication: @escaping () -> Void) {
+        let wasPresented = isPresented
+        if !applicationTerminated && wasPresented {
+            afterSheetDismissal = retryTerminatingApplication
+        }
         beginInstalling()
+        if !applicationTerminated && !wasPresented {
+            // Recover a quit event rejected before this callback arrived. Sparkle
+            // permits this retry and does not repeat the installing callback.
+            DispatchQueue.main.async { retryTerminatingApplication() }
+        }
     }
 
     func showUpdateInstalledAndRelaunched(_ relaunched: Bool) async {

@@ -111,7 +111,7 @@ struct UpdateSheet: View {
             [Action(title: "CANCEL", perform: cancel)]
         case let .readyToInstall(reply):
             [Action(title: "LATER") { reply(.dismiss) },
-             Action(title: "RELAUNCH NOW", primary: true) { reply(.install) }]
+             Action(title: "RELAUNCH NOW", primary: true) { updater.installAndRelaunch(reply: reply) }]
         case let .message(_, _, acknowledge):
             [Action(title: "OK", primary: true, perform: acknowledge)]
         case .extracting, .idle:

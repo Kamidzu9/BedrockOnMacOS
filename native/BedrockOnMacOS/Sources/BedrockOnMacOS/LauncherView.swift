@@ -49,8 +49,10 @@ struct LauncherView: View {
             Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in Text(prompt.message) }
-        .sheet(isPresented: Binding(get: { updater.isPresented }, set: { _ in })) {
+        .sheet(isPresented: Binding(get: { updater.isPresented }, set: { _ in }),
+               onDismiss: { updater.updateSheetDidDismiss() }) {
             UpdateSheet(updater: updater)
+                .interactiveDismissDisabled()
         }
     }
 
