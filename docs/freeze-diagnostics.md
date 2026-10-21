@@ -1,4 +1,4 @@
-# Blockintosh Debug — Freeze2 (0.6.5 beta, build 46.2)
+# Blockintosh Debug — Freeze2 (0.6.5 beta, build 48.2)
 
 This is an evidence-gathering beta for Luki's world-loading stall, not a freeze
 fix. GPU allocation growth does not establish exhaustion, and repeated
@@ -7,7 +7,13 @@ fix. GPU allocation growth does not establish exhaustion, and repeated
 The separate app is `artifacts/Blockintosh Debug.app`, bundle identifier
 `dev.bedrockonmacos.launcher.debug`. Production app identity, release metadata,
 runtime pin and installed application are retained. Diagnostic settings are
-off initially and use the Debug app's separate preferences.
+off initially and use the Debug app's separate preferences. Missing selected-profile,
+setup-completion and launcher choices are imported once from the normal app;
+explicit Debug choices are preserved. Existing profiles and sign-in storage are
+shared. Build 48.2 loads the profile chooser even when a saved selection is
+unavailable; discovery reports metadata problems without migrating or hiding
+valid identities. Creation, restore and recovery remain available. No different
+profile or account is selected automatically.
 
 ## Luki's test sequence
 

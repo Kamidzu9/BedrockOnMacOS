@@ -28,6 +28,13 @@ struct RemovedProfile: Codable, Identifiable {
     let id: String
     let name: String
 }
+struct ProfileInventory: Decodable {
+    struct Issue: Decodable { let id: String; let reason: String }
+    let profiles: [GameProfile]
+    let removedProfiles: [RemovedProfile]
+    let issues: [Issue]
+    let dataDirectory: String
+}
 struct SavedWorld: Codable, Identifiable {
     let id: String
     let name: String
@@ -191,6 +198,7 @@ final class LauncherModel: ObservableObject {
     @Published var installedPacks: [InstalledPack] = []
     private var contentLoading = false
     private var statusLoading = false
+    private var lastProfileDiscoveryMessage = ""
     @Published var contentPath: String?
     @Published var launchLogsPath: String?
     @Published var skinPath: String?
@@ -300,6 +308,7 @@ final class LauncherModel: ObservableObject {
     var canOperate: Bool { !busy && !running }
     var selectedBuild: InstalledBuild? { installed.first { $0.path == selectedPath } }
     var selectedProfile: GameProfile? { profiles.first { $0.id == selectedProfileID } }
+    var selectedProfileName: String { selectedProfile?.name ?? (selectedProfileID == "default" ? "Default" : "Choose profile") }
     var prefix: String {
         if let path = selectedProfile?.prefixes[engine] { return path }
         let name = engine == "gamehub-fex" ? "minecraft-fex-probe-prefix" : engine == "gamehub-10" ? "minecraft-10-probe-prefix" : "minecraft-probe-prefix"
@@ -319,13 +328,16 @@ final class LauncherModel: ObservableObject {
         directLaunch = direct != nil
         onboardingPresented = !preview && direct == nil && !UserDefaults.standard.bool(forKey: "onboardingCompleted.v1")
         selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
-        engine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.engineID)
+        let requestedEngine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.engineID)
+        // There is only one supported bundled runtime. A stale preference must
+        // not prevent the status request that discovers profiles and accounts.
+        engine = direct == nil ? Self.engineID : requestedEngine
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
         advancedFreezeDiagnostics = UserDefaults.standard.bool(forKey: "advancedFreezeDiagnostics")
         selectedPath = direct?["gamePath"] as? String ?? UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         guard !preview else { return }
-        if UserDefaults.standard.string(forKey: "engine") == Self.legacyEngineID {
+        if direct == nil && UserDefaults.standard.string(forKey: "engine") != engine {
             UserDefaults.standard.set(engine, forKey: "engine")
         }
         discordPresence.onChange = { [weak self] in self?.updateDiscordPresence() }
@@ -398,17 +410,47 @@ final class LauncherModel: ObservableObject {
         }.value
     }
 
+    private func discoverProfiles(for identifier: String) async throws -> Bool {
+        let inventory = try await request(["profile-list"], as: ProfileInventory.self)
+        guard identifier == selectedProfileID, !busy else { return false }
+        profiles = inventory.profiles
+        removedProfiles = inventory.removedProfiles
+        guard profiles.contains(where: { $0.id == identifier }) else {
+            let detail = inventory.issues.first { $0.id == identifier }?.reason
+                ?? "Its metadata was not found in this data directory."
+            let message = "Saved profile \(identifier) is unavailable. \(detail)\nData directory: \(inventory.dataDirectory)\nChoose an available profile in Profiles, or create/restore one. Existing files and sign-ins were left untouched."
+            if lastProfileDiscoveryMessage != message { appendLog(message + "\n"); error = message }
+            lastProfileDiscoveryMessage = message
+            worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil
+            xbox = XboxAccount(linked: false, gamertag: nil, prepared: false)
+            accounts = []; effectiveAccountID = nil
+            friends = []; totalFriends = 0; friendsContext = ""; friendsState = "offline"
+            videoAvailable = false; gameSession = nil; richGameActivity = nil
+            store = StoreStatus(saved: false, available: false)
+            if directLaunch { attemptedDirectLaunch = true }
+            status = "Choose an available profile"
+            return false
+        }
+        lastProfileDiscoveryMessage = ""
+        return true
+    }
+
     func refresh() async {
         guard !preview, !busy, !statusLoading else { return }
         statusLoading = true
         defer { statusLoading = false }
         guard supportedRuntime else {
+            let message = "This shortcut selects an unsupported runtime (\(engine)). Recreate it with the current launcher."
+            if status != "Choose Bundled Wine in Settings" { appendLog(message + "\n"); error = message }
             status = "Choose Bundled Wine in Settings"
             return
         }
         let requestedProfile = selectedProfileID
         let requestedEngine = engine
         do {
+            if profiles.isEmpty || selectedProfile == nil {
+                guard try await discoverProfiles(for: requestedProfile) else { return }
+            }
             let result = try await request(["status"], as: BackendStatus.self)
             guard requestedProfile == selectedProfileID, requestedEngine == engine, !busy else { return }
             profiles = result.profiles
@@ -455,7 +497,13 @@ final class LauncherModel: ObservableObject {
                 play()
             }
         } catch {
-            if status != "Backend unavailable" { self.error = error.localizedDescription }
+            // A profile may have disappeared since the last poll. Discovery
+            // must still populate the chooser so the launcher can recover.
+            if let available = try? await discoverProfiles(for: requestedProfile), !available { return }
+            if status != "Backend unavailable" {
+                appendLog("Launcher backend failed: " + error.localizedDescription + "\n")
+                self.error = error.localizedDescription
+            }
             status = "Backend unavailable"
         }
     }
@@ -883,7 +931,7 @@ final class LauncherModel: ObservableObject {
     func openEditor() { launchMinecraft(editor: true) }
 
     private func launchMinecraft(editor: Bool) {
-        guard canOperate, !selectedPath.isEmpty else { return }
+        guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let backend = ProcessInfo.processInfo.arguments.contains("--metalfx-gptk3")
             ? "d3dmetal-gptk3" : (directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend)
@@ -1087,6 +1135,9 @@ final class LauncherModel: ObservableObject {
         let sourceFolder = workspace
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
+        if LauncherRelease.isDiagnostic {
+            UserDefaults.standard.set(true, forKey: LauncherPreferences.diagnosticMigration)
         }
         if !LauncherRelease.isPackaged { UserDefaults.standard.set(sourceFolder, forKey: "workspace") }
         selectedProfileID = "default"

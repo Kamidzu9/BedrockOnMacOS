@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
-from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profiles, rename_profile
+from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profile_inventory, profiles, rename_profile
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
 from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
@@ -219,6 +219,7 @@ def main():
     # under the former engine name keep launching.
     parser.add_argument('--runtime', choices=(*SUPPORTED_ENGINES, LEGACY_ENGINE), default=ENGINE)
     commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('profile-list')
     for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
         parsed = commands.add_parser(command)
         if command == 'login':
@@ -340,11 +341,18 @@ def main():
         import launcher_discord
         launcher_discord.main()
         return
-    record = find_profile(args.profile)
+    if args.command == 'profile-list':
+        print(json.dumps({**profile_inventory(), 'removedProfiles': lifecycle.removed_profiles()}))
+        return
     engine = canonical_engine(getattr(args, 'engine', None) or args.runtime)
-    if args.prefix and args.profile != 'default':
-        raise RuntimeError('Managed profiles must use their own prefix.')
-    prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
+    # These operations create/select a new identity and do not consume the
+    # current profile. Keep the operation lock and running-game gate below.
+    prefix = None
+    if args.command not in ('profile-create', 'profile-restore', 'profile-recover'):
+        record = find_profile(args.profile)
+        if args.prefix and args.profile != 'default':
+            raise RuntimeError('Managed profiles must use their own prefix.')
+        prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
     if args.command == 'runtime-check':
         require_game_macos(args.graphics_backend or graphics_backend.read_backend(args.profile))
         require_rosetta()

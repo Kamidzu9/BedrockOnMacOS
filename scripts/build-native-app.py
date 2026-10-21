@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from build_icons import compile_icon
+from build_provenance import inputs as build_inputs, require_current
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -41,6 +42,7 @@ if args.diagnostic and output.exists():
         raise RuntimeError('Refusing to overwrite a production application with a diagnostic build.')
 
 if args.metadata_only:
+    require_current(output, ROOT)
     contents = output / 'Contents'
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     info.update(CFBundleShortVersionString=release['version'], CFBundleVersion=release['build'],
@@ -98,6 +100,7 @@ staging = Path(tempfile.mkdtemp(prefix='.native-app-', dir=ROOT / 'artifacts'))
 bundle = staging / output.name / 'Contents'
 (bundle / 'MacOS').mkdir(parents=True, exist_ok=True)
 (bundle / 'Resources').mkdir(exist_ok=True)
+(bundle / 'Resources/build-input-sha256.json').write_text(json.dumps(build_inputs(ROOT), indent=2) + '\n')
 shutil.copy2(products / 'BedrockOnMacOS', bundle / 'MacOS/BedrockOnMacOS')
 shutil.copy2(products / 'BedrockCredentials', bundle / 'MacOS/BedrockCredentials')
 resources = package / 'Sources/BedrockOnMacOS/Resources'

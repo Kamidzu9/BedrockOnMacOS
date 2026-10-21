@@ -29,7 +29,7 @@ struct AccountsPage: View {
                                 PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath, skin: model.showingSkin, size: 46, online: model.xbox.linked)
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(model.effectiveAccountName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                    LauncherNote(model.selectedProfile?.name ?? "Default")
+                                    LauncherNote(model.selectedProfileName)
                                 }
                             }
                             LauncherDivider()

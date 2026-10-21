@@ -4,8 +4,12 @@ import SwiftUI
 @main
 struct BedrockOnMacOSApp: App {
     @NSApplicationDelegateAdaptor(LauncherDelegate.self) private var delegate
-    @StateObject private var model = LauncherModel()
+    @StateObject private var model: LauncherModel
     @FocusedValue(\.launcherNavigation) private var navigate
+    init() {
+        LauncherPreferences.importNormalChoices()
+        _model = StateObject(wrappedValue: LauncherModel())
+    }
     var body: some Scene {
         WindowGroup {
             LauncherView().environmentObject(model)
@@ -27,8 +31,8 @@ struct BedrockOnMacOSApp: App {
                 Button("Set Up Blockintosh…") { model.onboardingPresented = true }
                     .disabled(!model.canOperate || model.directLaunch)
                 Divider()
-                Button("The Editor", action: model.openEditor).disabled(model.onboardingPresented || !model.canOperate || model.selectedBuild == nil)
-                Button("Play", action: model.play).keyboardShortcut("p").disabled(model.onboardingPresented || !model.canOperate || model.selectedBuild == nil)
+                Button("The Editor", action: model.openEditor).disabled(model.onboardingPresented || !model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
+                Button("Play", action: model.play).keyboardShortcut("p").disabled(model.onboardingPresented || !model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                 Button("Open Game Folder") { if let build = model.selectedBuild { model.reveal(build.path) } }
             }
         }

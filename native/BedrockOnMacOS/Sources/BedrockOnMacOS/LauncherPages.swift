@@ -45,7 +45,7 @@ struct BuildsPage: View {
                     }
                     LauncherPanel(title: "READY TO LAUNCH") {
                         Text(model.selectedBuild?.version ?? "No build selected").font(.system(size: 17, weight: .semibold))
-                        LauncherNote(model.selectedProfile?.name ?? "Default")
+                        LauncherNote(model.selectedProfileName)
                         LauncherAction(title: "Go to Play", symbol: "play") { navigate(.play) }.disabled(model.selectedBuild == nil)
                     }
                 }
@@ -87,7 +87,7 @@ struct BuildsPage: View {
 struct SettingsPage: View {
     @EnvironmentObject private var model: LauncherModel
     var body: some View {
-        LauncherPageShell(title: "Settings", subtitle: "Preferences for " + (model.selectedProfile?.name ?? "Default")) {
+        LauncherPageShell(title: "Settings", subtitle: "Preferences for " + (model.selectedProfileName)) {
             EmptyView()
         } content: {
             LauncherColumns {
@@ -152,7 +152,7 @@ struct SettingsPage: View {
                     LauncherPanel(title: "QUICK LAUNCH") {
                         Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
                             .font(.system(size: 17, weight: .semibold))
-                        LauncherNote(model.selectedProfile?.name ?? "Default")
+                        LauncherNote(model.selectedProfileName)
                         Button(action: model.createShortcut) {
                             Label("Create shortcut", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
                         }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
@@ -247,7 +247,7 @@ struct ActivityPage: View {
                     LauncherPanel(title: "CURRENT SESSION") {
                         Text(model.status).font(.system(size: 16, weight: .semibold))
                         LauncherDivider()
-                        LauncherDetail(title: "Profile", value: model.selectedProfile?.name ?? "Default")
+                        LauncherDetail(title: "Profile", value: model.selectedProfileName)
                         LauncherDetail(title: "Build", value: model.selectedBuild?.version ?? "Not installed")
                         LauncherDetail(title: "Account", value: model.effectiveAccountName)
                         LauncherDetails(title: "Session details") {

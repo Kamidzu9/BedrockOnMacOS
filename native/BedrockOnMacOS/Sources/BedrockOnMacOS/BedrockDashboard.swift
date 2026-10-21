@@ -91,13 +91,13 @@ struct BedrockDashboard: View {
                             Image(systemName: model.running ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 13))
                             Text(model.running ? "RUNNING" : model.busy ? "WORKING" : "PLAY")
                         }.padding(.vertical, 3)
-                    }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
+                    }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                         .help(model.selectedBuild == nil ? "Install a Minecraft build to play" : "Launch the selected Minecraft build")
                 }
                 Button(action: model.openEditor) {
                     Image(systemName: "square.and.pencil")
                 }.buttonStyle(LauncherIconButtonStyle())
-                    .disabled(!model.canOperate || model.selectedBuild == nil)
+                    .disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                     .accessibilityLabel("The Editor")
                     .help(model.selectedBuild == nil ? "Install a Minecraft build to use The Editor" : "Launch The Editor with the selected Minecraft build")
                 stat("SELECTED BUILD", value: model.selectedBuild?.version ?? "NOT INSTALLED", symbol: "clock.arrow.circlepath")
@@ -165,7 +165,7 @@ struct BedrockDashboard: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text("SELECTED PROFILE").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
-                    LauncherMenu(title: "", value: model.selectedProfile?.name ?? "Default", compact: true) {
+                    LauncherMenu(title: "", value: model.selectedProfileName, compact: true) {
                         ForEach(model.profiles) { profile in LauncherMenuOption(profile.name, selected: model.selectedProfileID == profile.id) { model.switchProfile(profile.id) } }
                     }.disabled(!model.canOperate)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
