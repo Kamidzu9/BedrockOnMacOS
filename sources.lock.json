@@ -196,6 +196,15 @@
     "0004-bedrock-xsapi-initialization.patch": "b3024a0575b4e6cb690a1649c1d227b224d764c908e07089d9dc0ad28a20ba19",
     "0005-missing-server-certificate.patch": "6b2f20c19ac33a1f2c9d4d62e02dcc3a64614fbb65e07827b313afb86d435472"
   },
+  "launcher_python": {
+    "archive": "python-3.13.16-arm64-sequoia.tar.gz",
+    "url": "https://ghcr.io/v2/homebrew/core/python/3.13/blobs/sha256:562cad593b6a2c02a729410516a836dbdb43a8407aa8a8e28d5d4990696d5057",
+    "sha256": "562cad593b6a2c02a729410516a836dbdb43a8407aa8a8e28d5d4990696d5057",
+    "version": "3.13.16",
+    "formula": "python@3.13",
+    "interpreter": "python@3.13/3.13.16/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "minimumMacOS": "15.0"
+  },
   "launcher_native_libraries": [
     {
       "archive": "openssl-3.6.2-arm64-sequoia.tar.gz",
