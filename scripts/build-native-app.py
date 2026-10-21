@@ -13,6 +13,7 @@ import tempfile
 import time
 from build_icons import compile_icon
 from build_provenance import inputs as build_inputs, require_current
+from build_updater import configure_updater
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -48,6 +49,7 @@ if args.metadata_only:
     info.update(CFBundleShortVersionString=release['version'], CFBundleVersion=release['build'],
                 BlockintoshReleaseChannel='development' if args.development else release['channel'],
                 LSMinimumSystemVersion=release['minimumMacOS'])
+    configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt', os.environ.get('BOM_SPARKLE_FEED_URL'))
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     shutil.copy2(ROOT / 'news/launcher.json', contents / 'Resources/launcher-news.json')
     backend = contents / 'Resources/backend'
@@ -133,12 +135,8 @@ info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Bl
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
         'CFBundleVersion': release['build'], 'BlockintoshReleaseChannel': 'development' if args.development else release['channel'],
         'LSMinimumSystemVersion': release['minimumMacOS'], 'NSHighResolutionCapable': True}
-# Sparkle stays dormant unless a keypair exists; generate one with scripts/sparkle-appcast.py --keys.
-sparkle_key = ROOT / 'artifacts/sparkle/public-key.txt'
-if sparkle_key.is_file():
-    info.update(SUFeedURL=os.environ.get('BOM_SPARKLE_FEED_URL', 'http://127.0.0.1:8585/appcast.xml'),
-                SUPublicEDKey=sparkle_key.read_text().strip(), SUEnableAutomaticChecks=False,
-                NSAppTransportSecurity={'NSAllowsLocalNetworking': True})
+# Updates stay dormant until a feed URL is explicitly supplied at build time.
+configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt', os.environ.get('BOM_SPARKLE_FEED_URL'))
 info.update(plistlib.loads(icon_info.read_bytes()))
 info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
 extensions = ('mcworld', 'mcpack', 'mcaddon', 'mctemplate', 'mcskin', 'bomprofile')
