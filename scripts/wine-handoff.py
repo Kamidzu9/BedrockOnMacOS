@@ -135,7 +135,22 @@ with native_file_picker(env) as picker_env:
     wine_env = diagnostics.force_locale(wine_env)
     if bridge is not None:
         wine_env['DYLD_INSERT_LIBRARIES'] = ':'.join(filter(None, [wine_env.get('DYLD_INSERT_LIBRARIES'), str(bridge)]))
+    import launcher_hang
+    wine_env = launcher_hang.attempt_environment(wine_env)
+    if wine_env.get('BOM_HANG_TRACE') == '1':
+        with entries[sys.argv[1].casefold()].open('rb') as image:
+            header = image.read(4096)
+        pe = struct.unpack_from('<I', header, 0x3c)[0]
+        if pe + 84 <= len(header):
+            wine_env['BOM_GAME_IMAGE_SIZE'] = str(struct.unpack_from('<I', header, pe + 24 + 56)[0])
     diagnostics.record_graphics(command, stage, wine_env)
-    result = subprocess.run(command, cwd=stage, env=wine_env)
+    if wine_env.get('BOM_HANG_TRACE') == '1':
+        with subprocess.Popen(command, cwd=stage, env=wine_env) as child:
+            diagnostics.record({'type': 'game-host-pid', 'pid': child.pid,
+                                'attempt': wine_env.get('BOM_LAUNCH_ATTEMPT')}, wine_env)
+            with launcher_hang.supervise(child, wine_env):
+                result = subprocess.CompletedProcess(command, child.wait())
+    else:
+        result = subprocess.run(command, cwd=stage, env=wine_env)
     diagnostics.record_exit('wine', result.returncode, wine_env)
 sys.exit(diagnostics.exit_status(result.returncode))

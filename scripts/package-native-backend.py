@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from launcher_paths import ENGINE_VERSION, ENGINE_LOCK
+from launcher_paths import ENGINE_VERSION, ENGINE_LOCK, DIAGNOSTIC
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHO = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
@@ -153,6 +153,11 @@ def runtime_tree_sha256(folder):
 def verify_runtime_inputs(runtime_source, lock=None):
     """Reject changed or mixed runtime inputs before relocation/signing."""
     lock = lock or json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads']
+    if DIAGNOSTIC:
+        expected_gdk = lock[ENGINE_LOCK].get('gdk_async_dll_sha256')
+        actual_gdk = hashlib.sha256((ROOT / 'artifacts/gdk-diagnostic-build/xgameruntime.dll').read_bytes()).hexdigest()
+        if not expected_gdk or actual_gdk != expected_gdk:
+            raise RuntimeError('Diagnostic GDK input differs from its recorded build.')
     relative_engine = 'engines/' + ENGINE_VERSION
     engine = Path(runtime_source) / relative_engine
     expected = lock[ENGINE_LOCK].get('tree_sha256')
@@ -196,11 +201,13 @@ def package(destination, runtime_source, python_source):
     shutil.copy2(ROOT / 'docs/fullscreen-memory-audit.md', destination / 'docs/fullscreen-memory-audit.md')
     shutil.copy2(ROOT / 'docs/native-game-icon.md', destination / 'docs/native-game-icon.md')
     shutil.copy2(ROOT / 'docs/mouse-input-audit.md', destination / 'docs/mouse-input-audit.md')
+    if DIAGNOSTIC:
+        shutil.copy2(ROOT / 'docs/freeze-diagnostics.md', destination / 'docs/freeze-diagnostics.md')
     shutil.copytree(ROOT / 'patches', destination / 'patches')
     for origin, relative in (
             (ROOT / 'upstream/xodus/target/release/xodus-cli', 'upstream/xodus/target/release/xodus-cli'),
             (ROOT / 'artifacts/libBlockintoshMetal.dylib', 'artifacts/libBlockintoshMetal.dylib'),
-            (ROOT / 'artifacts/gdk-build/xgameruntime.dll', 'artifacts/gdk-build/xgameruntime.dll'),
+            (ROOT / ('artifacts/gdk-diagnostic-build/xgameruntime.dll' if DIAGNOSTIC else 'artifacts/gdk-build/xgameruntime.dll'), 'artifacts/gdk-build/xgameruntime.dll'),
             (ROOT / 'artifacts/gdk-runtime/xgameruntime.dll.threading', 'artifacts/gdk-runtime/xgameruntime.dll.threading'),
             *((ROOT / 'artifacts/winrt-build' / (name + '.dll'), 'artifacts/winrt-build/' + name + '.dll')
               for name in ('twinapi.appcore', 'wintypes', 'windows.ui.core.textinput', 'windows.web', 'blockintosh.pickers'))):
@@ -249,6 +256,9 @@ def package(destination, runtime_source, python_source):
     mappings = [(source_engine.resolve(), engine), (source_graphics.resolve(), graphics),
                 (framework_source.resolve(), framework)]
     release = json.loads((ROOT / 'release.json').read_text())
+    if DIAGNOSTIC:
+        release.update(build=release['build'] + '.1', diagnosticBuild=True, diagnosticID='freeze1')
+        (destination / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
     python_libraries = package_python_libraries(destination)
     relocate_libraries(destination, mappings, release['minimumMacOS'], release['minimumGameMacOS'], python_libraries)
     validate_links(destination)

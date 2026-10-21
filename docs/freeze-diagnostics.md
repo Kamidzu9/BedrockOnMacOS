@@ -1,0 +1,169 @@
+# Blockintosh Debug — Freeze1 (0.6.5 beta, build 46.1)
+
+This is an evidence-gathering beta for Luki's world-loading stall, not a freeze
+fix. GPU allocation growth does not establish exhaustion, and repeated
+`__wine_syscall_dispatcher` sample frames do not establish recursion.
+
+The separate app is `artifacts/Blockintosh Debug.app`, bundle identifier
+`dev.bedrockonmacos.launcher.debug`. Production app identity, release metadata,
+runtime pin and installed application are retained. Diagnostic settings are
+off initially and use the Debug app's separate preferences.
+
+## Luki's test sequence
+
+1. Open **Blockintosh Debug → Settings → Runtime → Advanced compatibility**.
+   Enable **Advanced Freeze Diagnostics**, then launch the same existing world
+   through the normal Play flow. Keep GPTK 4 and Metal 3 compatibility selected;
+   this option does not change the backend, locale, synchronization or video
+   preferences. In Minecraft, stop at the world selection screen first.
+2. Open **Launcher activity**. Enter a nonpersonal test ID such as `Luki-A-01`
+   and the actual current render distance. Click **Begin world-loading test**,
+   switch back to Minecraft and load the existing world. The observation window
+   lasts five minutes. It records the distance; it does not apply it.
+3. If the game freezes, leave it running. Eligible stall candidates trigger an
+   automatic five-second sample and a snapshot. **Confirm game is frozen**
+   records your observation; **Capture now (10 seconds)** requests an advanced
+   manual capture, including when automatic detection cannot classify a stall.
+   Click **World loaded / recovered** if loading succeeds or the game recovers.
+4. Click **Export Diagnostics** and save the ZIP under a new filename. Review
+   it before sharing it with the developer. Nothing is uploaded automatically.
+5. Test B: choose **8 chunks in Minecraft**, keep the same world/backend/Metal 3
+   setting, and repeat with `Luki-B-01` and distance `8`. If it works, repeat at
+   consistent steps (for example 12, 16, 20) with distinct test IDs. Report the
+   lowest failing distance and export each run before starting another launch.
+
+Do not change compatibility options between A/B/C. This build does not edit
+worlds, force successful callbacks, signal missing events or change GPU fences.
+The normal game shutdown and Xodus RAM-disk cleanup remain in use.
+
+## What is captured
+
+Existing launch logs remain under
+`~/Library/Application Support/BedrockOnMacOS/logs/launches/`. Additional evidence
+uses `logs/diagnostics/<launch-id>/attempt-<attempt-id>/freeze-01/`, so a Gaming
+Services retry cannot overwrite an earlier attempt's capture.
+
+| File | Evidence |
+| --- | --- |
+| `session.json` | Build/runtime hash, macOS, chip, flags, threshold and limitations |
+| `summary.json` | Exact native host PID, attempt, configuration, candidate classification and snapshot ages |
+| `wine-sync.json` | Outstanding waits, raw RIP/RSP/RBP, mapped stack addresses, Windows DLL bases/RVAs, observed object type, generation, signaler and owner hints |
+| `gpu-events.json` | Command create/submit/complete/status/error, CPU completion waits, observed event/fence operations, encoder relationships, presentation age, pending work, per-thread kernel states and CPU activity |
+| `gdk-async.json` | Observed native threading-interface async blocks, provider addresses, status/completion announcements, queue wait handles and ages |
+| `memory-timeline.json` | Up to 90 one-second samples, including footprint, resident/compressed bytes, Metal resource allocation/rate/peak, working-set recommendation, pressure events and system swap counters |
+| `process-sample.txt` | Bounded macOS sample of the native process actually hosting Minecraft |
+| `recent-runtime.log` | Bounded, sanitized tail of relevant runtime diagnostics/errors |
+| `test-runs.json` | Test ID, manually recorded distance, actual backend/fallback, observed load/recovery interval, candidates and manual confirmation |
+
+Exports also include current snapshots when no capture has fired. Account IDs,
+credential-like fields, bearer tokens and home/app/RAM-disk paths are sanitized;
+raw credential caches, full launch logs, world data and authentication buffers
+are excluded. JSON is redacted structurally so numeric clock IDs remain valid.
+Files and capture directories are local and private. Review exports before sharing.
+
+Waits use a five-second threshold, configurable with
+`BOM_SYNC_THRESHOLD_MS` (1000–60000). The mode enables `BOM_HANG_TRACE`,
+`BOM_SYNC_TRACE`, `BOM_METAL_FENCE_TRACE` and `BOM_GDK_ASYNC_TRACE`, and preserves
+the default `-all,err+all,warn+seh,+bomruntime` Wine selection. It adds neither
+`+relay` nor full SEH tracing and does not force `en_US`.
+
+## Interpreting the next freeze
+
+- **Pending GPU commands without completion:** inspect submitted command IDs,
+  completion ages, errors and recorded event/fence values.
+- **GPU completions continue without frames:** inspect presentation/drawable
+  ages and the main-thread wait graph; completion alone is not presentation.
+- **No new GPU work:** inspect the captured main-thread syscall, mapped return
+  addresses, object type, last observed signal and full sample.
+- **CPU inside an observed `waitUntilCompleted`:** correlate its command ID
+  with pending/completed command records.
+- **Outstanding GDK operation:** compare its async block/provider/thread with
+  wait records. A completion announcement does not prove callback delivery.
+- **Memory pressure:** compare the timeline, kernel pressure notifications,
+  process footprint and swap deltas. Metal resource allocation is not physical
+  GPU residency and must not be added to footprint as independent consumption.
+
+Automatic sampling requires an explicitly armed loading observation, a visible
+foreground game, a recent AppKit heartbeat, a sustained presentation/drawable
+gap and additional pending-GPU, main-thread-wait or kernel/CPU inactivity
+evidence. An unchanged image alone never triggers it. These are **candidates**,
+not automatic claims of a confirmed freeze. Legitimately quiet loading or a
+pause during an armed observation can still produce a candidate; manual
+confirmation distinguishes the tester's assessment. No automatic termination
+or synthetic wakeup is performed.
+
+## Bounds and known limits
+
+- Wine retains 512 wait slots, 4096 hashed object slots, 256 recent operations
+  and at most 256 safely read loader entries. Multi-object waits retain up to
+  64 handles. Contention/capacity drops diagnostic records instead of waiting
+  for locks, and reports a dropped-record counter.
+- Symbol lookup, module-list reads, snapshot I/O and stack reads occur off the
+  syscall hot path. Saved syscall registers are kept; only mapped stack words
+  are retained. Loader traversal is a best-effort safe memory read without
+  acquiring Wine's loader lock, so concurrent unloads can leave gaps. DLL names
+  and RVAs are available; private Windows PDB function names generally are not.
+- Handle aliases, inherited handles, external processes, native Unix mutex
+  ownership and unobserved operations remain unknown. Owner/signal hints are
+  observations, not authoritative current object state. No server object or
+  GPU association is invented. Reentrant waits can be dropped.
+- Metal retains 1024 command records and 256 recent events. Public command,
+  drawable and encoder methods are observed; opaque D3DMetal internals and
+  concrete implementations not reached by these hooks can be absent. Event/
+  fence identity is first observed at use, not a claim of observing every
+  object's allocation or driver-internal fence. Associations can age out.
+- The GDK wrapper preserves the pinned 31-slot delegate ABI and forwards all
+  arguments/results. Delegate-internal callbacks and private user/provider
+  block aliases can bypass that interface. Generic async boundaries/provider
+  addresses are retained instead of arbitrary operation-name strings or URLs.
+  Separate WinRT async implementations are not comprehensively instrumented.
+- GDK QPC durations are exact within that clock. Cross-clock placement is an
+  explicitly marked estimate based on file write time, sensitive to clock
+  changes and serialization latency. Do not infer sub-millisecond causality.
+- Wine's Darwin clock is mapped with paired local clock reads to Python/Metal
+  uptime; native timestamps and the offset are retained. Historical placement
+  is approximate if an outstanding wait spans system sleep.
+- At most three captures per attempt; automatic captures are at least 60 seconds
+  apart. Manual captures are at least ten seconds apart. Automatic sampling is
+  five seconds with a 20-second timeout; manual sampling is ten seconds with a
+  25-second timeout. Sampler failure preserves other evidence and game status.
+- Snapshots/history are bounded; exports cap each generated evidence file at
+  16 MiB. Ten completed diagnostic sessions are retained; active sessions are
+  kept. Existing ordinary launch logging is retained separately. A launch that
+  stalls before 30 seconds of observation cannot supply 30 seconds of prior
+  memory history; `memory_history_seconds` reports the actual coverage.
+- Kernel thread state is independent of Rosetta unwinding. A successful sample
+  does not guarantee reliable translated stack unwinding. Stale/unsupported
+  snapshots are reported as unavailable, and manual capture remains available.
+
+## Source and build map
+
+| Files | Relevant implementation |
+| --- | --- |
+| `native/diagnostics/bom_sync_trace.h`, `patches/mcsoda/0013-bounded-sync-diagnostics.patch` | `bom_begin`, `bom_end`, `bom_object`, `bom_read_modules`, `bom_dump`, background worker; `NtWaitForSingleObject`, `NtWaitForMultipleObjects`, signal-and-wait, keyed/address waits, create/set/reset/pulse/release/close observations and `server_wait` phase |
+| `scripts/instrument-wine-sync.py` | Applies wrappers to the pinned prepared source and emits the diagnostic-only patch; saved context comes from `signal_x86_64.c` |
+| `native/metal_hang_trace.m`, `native/metal_frame_pacing.m` | Concrete Metal hooks, `bom_hang_device`, `bom_hang_drawable`, `bom_hang_window`, `bom_hang_tick`; extends the existing watchdog and reduces expensive per-frame baselining to one-second intervals |
+| `native/diagnostics/bom_gdk_async.h`, `scripts/instrument-gdk-async.py`, `scripts/build-gdk.py` | ABI-generated forwarding proxy, bounded async records/worker, separate `gdk-diagnostic-build` output |
+| `scripts/launcher_hang.py` | `prepare`, `attempt_environment`, `Monitor`, candidate policy, sampling, test metadata, retention, structural sanitization and export |
+| `scripts/wine-handoff.py`, `native/MinecraftGameHost/main.c` | Actual child PID supervision, attempt environment, module-size context and native-host PID propagation; exit codes/Xodus supervision retained |
+| `scripts/launcher_service.py`, `scripts/launch-experiment.py`, `scripts/launcher_diagnostics.py` | Opt-in CLI flag, controls/export endpoints and final child flag allowlist |
+| `LauncherModel.swift`, `LauncherPages.swift`, `LauncherRelease.swift` (under `native/BedrockOnMacOS/Sources/BedrockOnMacOS/`) | Debug-only setting, independent controls during Play, nonpersonal test fields, manual confirmation, NSSavePanel export and visible diagnostic identity |
+| `scripts/launcher_paths.py`, `scripts/build-native-app.py`, `scripts/package-native-backend.py`, `scripts/package-mcsoda.py`, `scripts/build-metal-frame-pacing.py`, `sources.lock.json` | Separate diagnostic engine/lock/identity, component hashes, source pin, helper packaging and signing; no production pin replacement |
+| `tests/test_launcher_hang.py`, `tests/freeze_sync_probe.c`, `tests/metal_hang_probe.m`, `tests/gdk_threading_probe.c`, `scripts/check-freeze-diagnostics.py` | Candidate/privacy/lifecycle tests, real event and Metal probes, native/proxy GDK contracts and real host sampling/export integration |
+
+The mcSoda recipe remains `2e65fdd4d801f6df18b96966db5cd93d4f6782b7` on Wine
+`7fc704ef49c50e9702c9983a5250d5738697bb04`. The diagnostic engine is
+`mcsoda-2e65fdd4d801-freeze1`; its archive/components/tree/local patch hashes are
+under `runtime_downloads.mcsoda_diagnostic`. Normal builds use the independent
+`mcsoda_community` pin. Both retain upstream patches 0001–0012.
+
+Build with `python3 scripts/build-gdk.py --diagnostic`, then
+`python3 scripts/build-native-app.py --diagnostic`, after installing the
+diagnostic runtime with `BOM_BUILD_FLAVOR=diagnostic python3 scripts/setup-mcsoda.py`.
+Recreating that runtime uses the existing prepared mcSoda recipe, the checked-in
+0013 patch, `MACOSX_DEPLOYMENT_TARGET=15.4 make -j6`, the recipe's packaging
+stage, and `scripts/package-mcsoda.py --diagnostic`. Review new component/tree
+hashes when rebuilding; source paths/tools/timestamps can change binaries.
+
+The app uses the existing ad-hoc signing workflow. Developer ID notarization
+and another-machine installation are not established by local checks.

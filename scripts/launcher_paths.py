@@ -1,6 +1,7 @@
 """Keep shipped code/runtime read-only and player data outside the app bundle."""
 from pathlib import Path
 import os
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGED = (ROOT / 'bundle.json').is_file() or (ROOT.name == 'backend' and ROOT.parent.name == 'Resources')
@@ -9,8 +10,11 @@ if PACKAGED and not (ROOT / 'bundle.json').is_file():
 DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
 ARTIFACTS = DATA if PACKAGED else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
-ENGINE_VERSION = 'mcsoda-v0.1.2-blockintosh-fs4'
-ENGINE_LOCK = 'mcsoda_community'
+DIAGNOSTIC = (json.loads((ROOT / 'bundle.json').read_text()).get('diagnosticBuild', False)
+              if PACKAGED else os.environ.get('BOM_BUILD_FLAVOR') == 'diagnostic')
+ENGINE_VERSION = 'mcsoda-2e65fdd4d801-freeze1' if DIAGNOSTIC else 'mcsoda-2e65fdd4d801'
+ENGINE_LOCK = 'mcsoda_diagnostic' if DIAGNOSTIC else 'mcsoda_community'
+
 # Storage/CLI IDs. LEGACY_ENGINE is the former name of ENGINE; it is still
 # accepted so existing shortcuts, archives and prefixes keep working, and
 # launcher_profiles renames the prefix folder on first use.

@@ -81,6 +81,9 @@ int main(int argc, char **argv)
     /* This process is already the x64 loader, so Wine must not replace it with
      * the unbundled command-line loader during its command-line bootstrap. */
     setenv("WINELOADERNOEXEC", "1", 1);
+    char diagnostic_pid[32];
+    snprintf(diagnostic_pid, sizeof(diagnostic_pid), "%d", getpid());
+    setenv("BOM_GAME_HOST_PID", diagnostic_pid, 1);
     void *runtime = dlopen(runtime_path, RTLD_NOW | RTLD_LOCAL);
     void (*start)(int, char **) = runtime ? dlsym(runtime, "__wine_main") : NULL;
     if (!start) {

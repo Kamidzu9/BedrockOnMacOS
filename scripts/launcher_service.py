@@ -19,6 +19,7 @@ from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_prof
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
 from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
+import launcher_hang
 import launcher_installation
 import launcher_news
 from launcher_shortcuts import create_shortcut
@@ -226,6 +227,13 @@ def main():
     runtime_check = commands.add_parser('runtime-check')
     runtime_check.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
     commands.add_parser('onboarding-status')
+    export_diagnostic = commands.add_parser('diagnostic-export')
+    export_diagnostic.add_argument('--destination', type=Path, required=True)
+    diagnostic_control = commands.add_parser('diagnostic-control')
+    diagnostic_control.add_argument('--action', choices=('observe', 'recovered', 'capture', 'frozen'), required=True)
+    diagnostic_control.add_argument('--test-id', default='Luki-A')
+    diagnostic_control.add_argument('--render-distance', type=int)
+
     setup_login = commands.add_parser('onboarding-login')
     setup_login.add_argument('--expected-store-scope', required=True)
     rosetta_install = commands.add_parser('install-rosetta')
@@ -289,6 +297,7 @@ def main():
         command.add_argument('--graphics-backend', type=graphics_backend.canonical_backend, choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
+            command.add_argument('--advanced-freeze-diagnostics', action='store_true')
             command.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge for this launch')
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
@@ -379,6 +388,10 @@ def main():
         print(json.dumps(launcher_mods.files(args.project, args.page)))
     elif args.command == 'mods-detail':
         print(json.dumps(launcher_mods.details(args.project)))
+    elif args.command == 'diagnostic-export':
+        print(json.dumps({'path': str(launcher_hang.export(args.destination))}))
+    elif args.command == 'diagnostic-control':
+        print(json.dumps(launcher_hang.control(args.action, test_id=args.test_id, distance=args.render_distance)))
     elif args.command == 'launch-check':
         print(json.dumps(launch_check(args.profile, args.game_dir, args.graphics_backend)))
     elif args.command == 'friends':
@@ -539,6 +552,8 @@ def main():
                     launcher_installation.verify(args.game_dir)
                     command = game_command(args.game_dir, prefix, engine, selected_backend,
                                            getattr(args, 'debug_channels', diagnostics.DEFAULT_DEBUG_CHANNELS))
+                    if getattr(args, 'advanced_freeze_diagnostics', False):
+                        command.append('--advanced-freeze-diagnostics')
                     if getattr(args, 'metalfx', False):
                         command.append('--metalfx')
                     if args.command == 'repair':

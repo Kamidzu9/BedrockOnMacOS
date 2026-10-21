@@ -246,6 +246,10 @@ final class LauncherModel: ObservableObject {
     // log; this only decides how much detail goes into it.
     static let verboseDebugChannels = "-all,err+all,warn+seh,+loaddll"
     @Published var verboseLogging: Bool { didSet { if !preview { UserDefaults.standard.set(verboseLogging, forKey: "verboseLogging") } } }
+    @Published var advancedFreezeDiagnostics: Bool { didSet { if !preview { UserDefaults.standard.set(advancedFreezeDiagnostics, forKey: "advancedFreezeDiagnostics") } } }
+    @Published var diagnosticTestID = "Luki-A"
+    @Published var diagnosticRenderDistance = "8"
+    struct DiagnosticReply: Decodable { let message: String?; let path: String? }
     @Published var running = false {
         didSet {
             if running && !oldValue { discordGameStartedAt = discordGameStartedAt ?? Date().timeIntervalSince1970 }
@@ -318,6 +322,7 @@ final class LauncherModel: ObservableObject {
         engine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.engineID)
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
+        advancedFreezeDiagnostics = UserDefaults.standard.bool(forKey: "advancedFreezeDiagnostics")
         selectedPath = direct?["gamePath"] as? String ?? UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         guard !preview else { return }
         if UserDefaults.standard.string(forKey: "engine") == Self.legacyEngineID {
@@ -899,6 +904,7 @@ final class LauncherModel: ObservableObject {
                 if ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metalfx") }
                 if editor { args.append("--editor") }
                 if metalHUD || ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metal-hud") }
+                if LauncherRelease.isDiagnostic && advancedFreezeDiagnostics { args.append("--advanced-freeze-diagnostics") }
                 if verboseLogging { args.append("--debug-channels=" + Self.verboseDebugChannels) }
                 run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")
             } catch {
@@ -1087,6 +1093,7 @@ final class LauncherModel: ObservableObject {
         engine = Self.engineID
         metalHUD = true
         verboseLogging = false
+        advancedFreezeDiagnostics = false
         selectedPath = ""
         notificationInbox.selectAccount(nil, workspace: sourceFolder)
         discordPresence.reset()
@@ -1158,6 +1165,27 @@ final class LauncherModel: ObservableObject {
                              "--game-dir", selectedPath, "--engine", engine, "--graphics-backend", graphicsBackend]
             if metalHUD { arguments.append("--metal-hud") }
             run(arguments, label: "Creating direct-launch app")
+        }
+    }
+    func diagnosticControl(_ action: String) {
+        var args = ["diagnostic-control", "--action", action, "--test-id", diagnosticTestID]
+        if let distance = Int(diagnosticRenderDistance) { args += ["--render-distance", String(distance)] }
+        Task {
+            do { let reply = try await request(args, as: DiagnosticReply.self); appendLog((reply.message ?? "Diagnostics updated") + "\n") }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+    func exportDiagnostics() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = "Blockintosh-Diagnostics.zip"
+        panel.message = "Export a sanitized local diagnostic bundle. Review it before sharing. Nothing is uploaded."
+        if panel.runModal() == .OK, let url = panel.url {
+            Task {
+                do { let reply = try await request(["diagnostic-export", "--destination", url.path], as: DiagnosticReply.self)
+                    appendLog("Exported diagnostics: " + (reply.path ?? url.path) + "\n") }
+                catch { self.error = error.localizedDescription }
+            }
         }
     }
     func reveal(_ path: String) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }

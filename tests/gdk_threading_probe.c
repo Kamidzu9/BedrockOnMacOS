@@ -45,7 +45,14 @@ int main(void)
     CHECK(query(&CLSID_XThreadingImpl,&IID_IXThreadingImpl,(void **)&threading)==S_OK && threading);
     CHECK(native_query(&CLSID_XThreadingImpl,&IID_IXThreadingImpl,(void **)&native_impl)==S_OK && native_impl);
     if (!threading || !native_impl) return 1;
+#ifdef BOM_EXPECT_DIAGNOSTIC_PROXY
+    CHECK(threading->lpVtbl != native_impl->lpVtbl);
+    IXThreadingImpl *alias = NULL;
+    CHECK(threading->lpVtbl->QueryInterface(threading,&IID_IXThreadingImpl,(void**)&alias)==S_OK && alias==threading);
+    if(alias)alias->lpVtbl->Release(alias);
+#else
     CHECK(threading->lpVtbl == native_impl->lpVtbl);
+#endif
     CHECK(threading->lpVtbl->XTaskQueueCreate(threading,Manual,Manual,&queue)==S_OK && queue);
     CHECK(threading->lpVtbl->XTaskQueueDuplicateHandle(threading,queue,&duplicate)==S_OK && duplicate);
     threading->lpVtbl->XTaskQueueCloseHandle(threading,queue);
@@ -62,6 +69,9 @@ int main(void)
     CHECK(result==42 && used==sizeof(result) && cleaned==1);
     threading->lpVtbl->XTaskQueueCloseHandle(threading,duplicate);
     native_impl->lpVtbl->Release(native_impl); threading->lpVtbl->Release(threading);
+#ifdef BOM_EXPECT_DIAGNOSTIC_PROXY
+    Sleep(1500); /* Allow the background snapshot to observe GetResult. */
+#endif
     printf("Native threading probe: %u failures\n",failures);
     return failures ? 1 : 0;
 }
