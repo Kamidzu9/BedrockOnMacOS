@@ -15,6 +15,8 @@ import launcher_service as service
 
 class AppSettingsTests(unittest.TestCase):
     def setUp(self):
+        integrity = patch.object(service.launcher_installation, 'verify')
+        integrity.start(); self.addCleanup(integrity.stop)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.data = Path(temporary.name)

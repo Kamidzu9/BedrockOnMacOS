@@ -138,5 +138,7 @@ subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(bundl
 if output.exists():
     output.rename(output.with_name(output.stem + '.previous-' + str(time.time_ns()) + '.app'))
 bundle.parent.rename(output)
+# Finder can create metadata while the staging folder is visible during a build.
+(staging / '.DS_Store').unlink(missing_ok=True)
 staging.rmdir()
 print(output)

@@ -282,6 +282,8 @@ Profiles now provides **Archive selected profile**, **Restore profile archive**,
 **Remove profile**, **Recover**, and **Repair runtime**. Close Minecraft before
 using these operations. `.bomprofile` archives contain Minecraft worlds, packs
 and settings for every engine, including all saved Minecraft account folders.
+They include Release, Preview, legacy UWP and local-account save locations.
+New exports use archive format 2; this launcher also imports format 1 archives.
 They exclude Wine registries, runtime binaries, Xbox token caches and saved
 Keychain credentials. Archives are verified and never overwrite an existing
 file; imports reject unsafe paths, links, Unicode/case collisions and excessive

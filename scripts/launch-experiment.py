@@ -18,6 +18,7 @@ import launcher_content_migration
 import launcher_video
 from launcher_requirements import require_game_macos, require_loadable_runtime, require_rosetta, runtime_os_error
 import launcher_game_host
+import launcher_installation
 from launcher_paths import RUNTIME_ROOT, ENGINE, LEGACY_ENGINE, canonical_engine, engine_root, default_prefix
 
 def main(launch_context):
@@ -65,6 +66,7 @@ def main(launch_context):
     args = parser.parse_args()
     args.engine = canonical_engine(args.engine)  # Accept the former engine name.
     require_rosetta()
+    launcher_installation.verify(args.game_dir or ROOT / 'artifacts/Minecraft')
     if args.metal_compatibility_library and (not args.experimental_vkd3d_runtime or not args.metal_compatibility_library.resolve().is_file()):
         parser.error('--metal-compatibility-library requires an existing dylib and --experimental-vkd3d-runtime')
     if args.experimental_vkd3d_runtime and (not args.prefix or args.disable_d3d12 or args.engine != ENGINE or args.graphics not in (None, 'builtin')):

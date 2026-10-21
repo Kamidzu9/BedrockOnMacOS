@@ -13,7 +13,7 @@ import importlib.util
 import plistlib
 import re
 import zipfile
-from launcher_paths import ENGINE_VERSION
+from launcher_paths import ENGINE, ENGINE_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('packaging', ROOT / 'scripts/package-native-backend.py')
@@ -156,12 +156,24 @@ print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host
         print(run([python, '-B', '-c', handoff_probe, backend / 'scripts', scratch / 'handoff-prefix'],
                   env=env).stdout, end='', flush=True)
         if game:
+            installed = json.loads(run([backend / 'upstream/xodus/target/release/xodus-cli',
+                                        'verify-install', Path(game).resolve()], env=env, timeout=60).stdout)
+            assert installed['checkedFiles'] > 0 and installed['incompleteFiles'] == []
+            incomplete = scratch / 'incomplete-game'
+            incomplete.mkdir()
+            shutil.copy2(Path(game) / '.xodus-streaming.msixvc', incomplete / '.xodus-streaming.msixvc')
+            rejected = subprocess.run([str(backend / 'upstream/xodus/target/release/xodus-cli'),
+                                       'verify-install', str(incomplete)], env=env,
+                                      capture_output=True, text=True, timeout=60)
+            assert rejected.returncode != 0
+            assert json.loads(rejected.stdout)['incompleteFiles']
+            print('Bundled offline install verification accepts complete assets and rejects missing assets', flush=True)
             try:
                 result = run([python, '-B', backend / 'scripts/launcher_service.py', 'setup',
                               '--game-dir', Path(game).resolve()], env=env, timeout=300)
                 print(result.stdout, end='', flush=True)
                 print('Fresh Default profile setup with bundled Wine and licensed GameInput passed', flush=True)
-                prefix = scratch / 'player-data/default/prefixes' / paths.ENGINE
+                prefix = scratch / 'player-data/default/prefixes' / ENGINE
                 redist = prefix / 'drive_c/Program Files/Microsoft GameInput/x64/GameInputRedist.dll'
                 previous = redist.stat()
                 result = run([python, '-B', backend / 'scripts/launcher_service.py', 'setup',
@@ -284,7 +296,7 @@ print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host
                     raise RuntimeError('HiDPI did not expose twice the display dimensions: ' + str(dimensions))
                 print('HiDPI off/on/off display dimensions verified: ' + str(dimensions), flush=True)
             finally:
-                prefix = scratch / 'player-data/default/prefixes' / paths.ENGINE
+                prefix = scratch / 'player-data/default/prefixes' / ENGINE
                 server_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all')
                 server = wine.parent / 'wineserver'
                 for flag in ('-k', '-w'):

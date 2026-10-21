@@ -1,0 +1,67 @@
+--- a/crates/xodus-cli/src/main.rs
++++ b/crates/xodus-cli/src/main.rs
+@@ -50,6 +50,8 @@
+         #[arg(short, long, help = "Path to a keyfile with content decryption keys")]
+         key_file: Option<String>,
+     },
++    #[command(about = "Verify extracted game files against cached package inventory without signing in")]
++    VerifyInstall { source: String },
+     Login,
+     Logout {
+         #[arg(long, default_value_t = false, help = "Remove device license")]
+@@ -149,6 +151,10 @@
+         .build()
+         .unwrap();
+     let args = CliArgs::parse();
++
++    if let SubCommand::VerifyInstall { ref source } = args.command {
++        return commands::streaming::verify_install(source).await;
++    }
+ 
+     xodus::secrets::init_secrets().expect("Unable to initialize credentials");
+     let tokens = TokenManager::with_keychain_and_memory();
+@@ -187,6 +193,7 @@
+             )
+             .await
+         }
++        SubCommand::VerifyInstall { .. } => unreachable!(),
+         SubCommand::Login => commands::login::run(&client, &tokens).await,
+         SubCommand::Logout { device } => commands::logout::run(&tokens, device).await,
+         SubCommand::Extract {
+--- a/crates/xodus-cli/src/commands/streaming.rs
++++ b/crates/xodus-cli/src/commands/streaming.rs
+@@ -550,3 +550,34 @@
+         assert!(!local_file_complete(root.path(), "font", 4));
+     }
+ }
++
++// This preflight reads only the installed inventory and file metadata. It must
++// work offline, without Keychain access, before modifying a player's prefix.
++pub async fn verify_install(source: &str) -> ExitCode {
++    async fn inspect(root: &Path) -> Result<(usize, Vec<String>), Box<dyn std::error::Error>> {
++        let mut file = File::open(root.join(".xodus-streaming.msixvc")).await?;
++        let xvd = XvdFile::parse(&mut file).await?;
++        let package = xvd.parse_user_package_files(&mut file).await?;
++        let mut files = HashMap::new();
++        if let Some(segment) = package.get("SegmentMetadata.bin") {
++            files.extend(xvd.parse_segment_metadata(&mut file, segment).await?);
++        }
++        files.extend(xvd.parse_ntfs_segment_metadata(&mut file, !files.is_empty()).await?);
++        if files.is_empty() { return Err("The installed package inventory is empty".into()); }
++        let mut broken: Vec<_> = files.iter()
++            .filter(|(name, entry)| !local_file_complete(root, name, extracted_length(entry)))
++            .map(|(name, _)| name.clone()).collect();
++        broken.sort();
++        Ok((files.len(), broken))
++    }
++    match inspect(Path::new(source)).await {
++        Ok((count, broken)) => {
++            println!("{}", serde_json::json!({"checkedFiles": count, "incompleteFiles": broken}));
++            if broken.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
++        }
++        Err(error) => {
++            eprintln!("Could not verify installed game files: {error}");
++            ExitCode::FAILURE
++        }
++    }
++}

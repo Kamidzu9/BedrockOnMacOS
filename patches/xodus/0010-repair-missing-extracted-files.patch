@@ -1,0 +1,65 @@
+--- a/crates/xodus-cli/src/commands/streaming.rs
++++ b/crates/xodus-cli/src/commands/streaming.rs
+@@ -22,6 +22,18 @@
+ struct Job {
+     name: String,
+     content: SegmentFile,
++}
++
++fn extracted_length(entry: &SegmentFile) -> u64 {
++    // Encrypted executables retain full 4 KiB blocks for the licensed handoff.
++    if entry.keep_encrypted { entry.length.div_ceil(4096) * 4096 } else { entry.length }
++}
++
++// Cached package metadata does not prove that extraction finished on disk.
++fn local_file_complete(root: &Path, name: &str, expected: u64) -> bool {
++    std::fs::metadata(root.join(name.replace('\\', "/")))
++        .map(|metadata| metadata.is_file() && metadata.len() == expected)
++        .unwrap_or(false)
+ }
+ 
+ enum ProgressEvent {
+@@ -389,6 +401,7 @@
+         .filter(|(k, v1)| {
+             if let Some(v2) = lfiles.get(*k) {
+                 v1.data_hashs != v2.data_hashs || v1.data_hashs.is_empty()
++                    || !local_file_complete(out, k, extracted_length(v1))
+             } else {
+                 true
+             }
+@@ -434,6 +447,7 @@
+             .filter(|(k, v1)| {
+                 if let Some(v2) = lfiles.get(*k) {
+                     v1.data_hashs != v2.data_hashs || v1.data_hashs.is_empty()
++                    || !local_file_complete(out, k, extracted_length(v1))
+                 } else {
+                     true
+                 }
+@@ -512,3 +526,27 @@
+     std::fs::remove_file(&final_path).ok();
+     std::fs::rename(&cache_path, &final_path).expect("ok");
+ }
++
++#[cfg(test)]
++mod repair_tests {
++    use super::{local_file_complete, extracted_length, SegmentFile};
++    #[test]
++    fn encrypted_executables_keep_the_final_full_page() {
++        let mut entry = SegmentFile { offset: 0, length: 4097, data_hashs: vec![], keep_encrypted: true };
++        assert_eq!(extracted_length(&entry), 8192);
++        entry.keep_encrypted = false;
++        assert_eq!(extracted_length(&entry), 4097);
++    }
++    #[test]
++    fn cached_metadata_requires_complete_extracted_file() {
++        let root = tempfile::tempdir().unwrap();
++        assert!(!local_file_complete(root.path(), "font\\smooth.brarchive", 4));
++        std::fs::create_dir(root.path().join("font")).unwrap();
++        let file = root.path().join("font/smooth.brarchive");
++        std::fs::write(&file, [0; 2]).unwrap();
++        assert!(!local_file_complete(root.path(), "font\\smooth.brarchive", 4));
++        std::fs::write(&file, [0; 4]).unwrap();
++        assert!(local_file_complete(root.path(), "font\\smooth.brarchive", 4));
++        assert!(!local_file_complete(root.path(), "font", 4));
++    }
++}

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 from launcher_paths import ENGINE
 from offline_registry import reg_dword, update_prefix_registry
+from launcher_content import content_roots
 
 
 def main():
@@ -42,7 +43,7 @@ def main():
             print(result.stdout, end='', flush=True)
         def snapshots(prefix):
             return {p.relative_to(prefix).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in prefix.glob('drive_c/users/*/AppData/Roaming/Minecraft Bedrock/Users/*/games/com.mojang/**/*') if p.is_file()}
+                for root in content_roots(prefix) for p in root.rglob('*') if p.is_file()}
         def stop(prefix):
             # A separate host process sees only scratch BOM_DATA_DIR.
             subprocess.run([sys.executable, '-B', '-c',
@@ -59,6 +60,14 @@ def main():
             (world / 'db/data.ldb').write_bytes(b'isolated integration fixture database')
             (world / 'level.dat').write_bytes(b'isolated integration fixture metadata')
             (world / 'levelname.txt').write_text('Lifecycle fixture')
+            for relative in (
+                'Roaming/Minecraft Bedrock Preview/Users/Shared/games/com.mojang',
+                'Local/Packages/Microsoft.MinecraftUWP_fixture/LocalState/games/com.mojang',
+                'Local/Packages/Microsoft.MinecraftWindowsBeta_fixture/LocalState/games/com.mojang',
+            ):
+                extra = prefix / 'drive_c/users/steamuser/AppData' / relative / 'minecraftWorlds/LifecycleFixture/db'
+                extra.mkdir(parents=True)
+                (extra / 'data.ldb').write_bytes(relative.encode())
             expected = snapshots(prefix)
             archive_path = root / 'fixture.bomprofile'
             run('profile-archive', '--destination', archive_path)

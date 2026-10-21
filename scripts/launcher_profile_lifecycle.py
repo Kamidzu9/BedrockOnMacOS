@@ -65,14 +65,17 @@ def data_roots(record):
         prefix = Path(prefix)
         if prefix.is_symlink():
             raise RuntimeError('Profile prefixes must not be symbolic links.')
-        for root in sorted(prefix.glob('drive_c/users/*/AppData/Roaming/Minecraft Bedrock/Users/*/games/com.mojang')):
+        for root in content.content_roots(prefix):
             local_folder(root, prefix)
-            if root.is_dir():
-                wine_user = root.parents[6].name
-                account = root.parents[1].name
-                if account != 'Shared' and not (account.isascii() and account.isdigit()):
-                    raise RuntimeError('Unrecognized Minecraft account directory: ' + account)
-                yield root, Path('data') / engine / wine_user / account
+            parts = root.relative_to(prefix.resolve()).parts
+            wine_user = parts[2]
+            if parts[4] == 'Roaming':
+                namespace = 'data-preview' if parts[5] == 'Minecraft Bedrock Preview' else 'data'
+                account = parts[7]
+            else:
+                namespace, account = 'data-uwp', parts[6]
+            yield root, Path(namespace) / engine / wine_user / account
+
 
 
 def archive_profile(identifier, destination, *, prefix_override=None, engine=None):
@@ -100,7 +103,7 @@ def archive_profile(identifier, destination, *, prefix_override=None, engine=Non
     staged = Path(temporary)
     try:
         with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 1,
+            archive.writestr('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 2,
                 'name': record['name'], 'graphicsBackend': graphics.read_backend(identifier),
                 'xboxPresence': presence.enabled(identifier), 'highDPI': display.enabled(identifier),
                 'metal3Fallback': graphics.read_settings(identifier).get('metal3Fallback'),
@@ -152,7 +155,7 @@ def restore_profile(source, name=None):
             raise RuntimeError('The profile archive has no valid manifest.')
         manifest = json.loads(manifest_path.read_text())
         if (not isinstance(manifest, dict) or manifest.get('format') != 'BedrockOnMacOS-profile'
-                or manifest.get('version') != 1):
+                or manifest.get('version') not in (1, 2)):
             raise RuntimeError('Unsupported profile archive format.')
         requested_name = name if name is not None else manifest.get('name')
         if not isinstance(requested_name, str):
@@ -189,12 +192,21 @@ def restore_profile(source, name=None):
             # Container directories carry no payload and are not published.
             if path.is_dir() and len(parts) < 4:
                 continue
-            if (len(parts) < 4 or path.is_file() and len(parts) < 5 or parts[0] != 'data' or parts[1] not in profiles.ENGINES
-                    or parts[2].casefold() in ('public', 'default', 'default user')
-                    or not (parts[3] == 'Shared' or parts[3].isascii() and parts[3].isdigit())):
+            namespaces = ('data',) if manifest['version'] == 1 else ('data', 'data-preview', 'data-uwp')
+            if (len(parts) < 4 or path.is_file() and len(parts) < 5 or parts[0] not in namespaces or parts[1] not in profiles.ENGINES
+                    or parts[2].casefold() in ('public', 'default', 'default user')):
                 raise RuntimeError('The archive contains unsupported profile data.')
             engine, wine_user, account = parts[1:4]
-            target = output / 'prefixes' / engine / 'drive_c/users' / wine_user / 'AppData/Roaming/Minecraft Bedrock/Users' / account / 'games/com.mojang'
+            if manifest['version'] == 1 and not (account == 'Shared' or account.isascii() and account.isdigit()):
+                raise RuntimeError('The archive contains unsupported profile data.')
+            user_root = output / 'prefixes' / engine / 'drive_c/users' / wine_user / 'AppData'
+            if parts[0] == 'data-uwp':
+                if not account.startswith(('Microsoft.MinecraftUWP_', 'Microsoft.MinecraftWindowsBeta_')):
+                    raise RuntimeError('The archive contains an unsupported legacy package.')
+                target = user_root / 'Local/Packages' / account / 'LocalState/games/com.mojang'
+            else:
+                edition = 'Minecraft Bedrock Preview' if parts[0] == 'data-preview' else 'Minecraft Bedrock'
+                target = user_root / 'Roaming' / edition / 'Users' / account / 'games/com.mojang'
             target = target.joinpath(*parts[4:])
             if path.is_dir():
                 target.mkdir(parents=True, exist_ok=True)

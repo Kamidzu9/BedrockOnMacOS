@@ -87,6 +87,19 @@ class ResetTests(unittest.TestCase):
         assert accounts.state() == {'version': 1, 'accounts': [], 'selected': None,
                                     'profiles': {}, 'removed': []}
 
+    def test_interrupted_prefix_reset_retains_worlds_in_reported_staging_folder(self):
+        prefix = Path(self.profile['prefixes']['mcsoda-x64'])
+        with patch.object(lifecycle.shutil, 'rmtree', side_effect=OSError('injected disk failure')):
+            with self.assertRaisesRegex(RuntimeError, 'kept in') as failure:
+                lifecycle.scrub_prefix(prefix)
+        held = list(prefix.parent.glob('.reset-*'))
+        self.assertEqual(len(held), 1)
+        self.assertIn(str(held[0]), str(failure.exception))
+        preserved = list(held[0].rglob('level.dat'))
+        self.assertEqual(len(preserved), 1)
+        self.assertEqual(preserved[0].read_bytes(), b'world metadata')
+        self.assertEqual(self.backup.read_bytes(), b'world backup')
+
     def test_reset_refuses_symlinked_launcher_state(self):
         self.data.mkdir(parents=True, exist_ok=True)
         (self.data / 'launcher-settings.json').unlink()

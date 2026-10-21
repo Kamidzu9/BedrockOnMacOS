@@ -16,6 +16,8 @@ import launcher_service as service
 
 class AccountTests(unittest.TestCase):
     def setUp(self):
+        integrity = patch.object(service.launcher_installation, 'verify')
+        integrity.start(); self.addCleanup(integrity.stop)
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
         for module in (accounts, profiles, xbox):

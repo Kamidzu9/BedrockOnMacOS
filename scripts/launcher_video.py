@@ -141,10 +141,8 @@ def prepare(prefix, edition, backend, env):
         env[HELPER_ENVIRONMENT] = str(HELPER)
         env['BOM_METAL_OPAQUE'] = '1'
         env['BOM_METAL_SURFACE_TRACE'] = '1'
-        # Debug build only: record the memory curve, any frame gap over 0.5 s,
-        # and a full thread sample while a freeze is still in progress, without
-        # the tester setting anything. Do not ship this in a release build.
-        env['BOM_METAL_PERFORMANCE_TRACE'] = '1'
+        # Performance sampling is diagnostic-only. An explicit environment
+        # opt-in may pass through; ordinary player launches do not enable it.
     if edition not in payload:
         return
     setting = validate(payload[edition])

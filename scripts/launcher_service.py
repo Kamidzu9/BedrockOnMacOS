@@ -19,6 +19,7 @@ from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_prof
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
 from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
+import launcher_installation
 import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
@@ -97,6 +98,7 @@ def download_build(edition, version, env):
     install_progress('verifying')
     if game_record(destination) is None:
         raise RuntimeError('The download did not produce a complete licensed game. Check sign-in and available space.')
+    launcher_installation.verify(destination)
     print('Downloaded:', destination, flush=True)
     return destination
 
@@ -534,6 +536,7 @@ def main():
                                                      operation='launch' if args.command == 'play' else args.command)
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
+                    launcher_installation.verify(args.game_dir)
                     command = game_command(args.game_dir, prefix, engine, selected_backend,
                                            getattr(args, 'debug_channels', diagnostics.DEFAULT_DEBUG_CHANNELS))
                     if getattr(args, 'metalfx', False):

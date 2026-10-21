@@ -17,6 +17,8 @@ import launcher_service as service
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
+        integrity = patch.object(service.launcher_installation, 'verify')
+        integrity.start(); self.addCleanup(integrity.stop)
         requirements = patch.object(service, 'require_rosetta')
         requirements.start(); self.addCleanup(requirements.stop)
         self.directory = tempfile.TemporaryDirectory()
@@ -66,6 +68,16 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][2], service.PRODUCTS[edition][0] if version == 'latest' else 'https://example.test/build.msixvc')
             verify.assert_called_once_with(self.path.parent / 'games' / edition / version)
             self.assertEqual(destination, self.path.parent / 'games' / edition / version)
+
+    def test_incomplete_download_never_reports_success(self):
+        with patch.object(service, 'ARTIFACTS', self.path.parent), \
+                patch.object(service.subprocess, 'run'), \
+                patch.object(service, 'game_record', return_value={'version': '1.26.5203.0'}), \
+                patch.object(service.launcher_installation, 'verify', side_effect=RuntimeError('missing font')), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(RuntimeError, 'missing font'):
+                service.download_build('release', 'latest', {})
+        self.assertNotIn('Downloaded:', output.getvalue())
 
     def test_install_prepares_downloaded_build_in_selected_profile_under_same_lock(self):
         destination = self.path.parent / 'games/preview/latest'

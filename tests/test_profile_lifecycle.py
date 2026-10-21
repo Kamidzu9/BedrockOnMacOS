@@ -20,6 +20,8 @@ import launcher_xbox as xbox
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
+        integrity = patch.object(service.launcher_installation, 'verify')
+        integrity.start(); self.addCleanup(integrity.stop)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.data = Path(temporary.name) / 'data'
@@ -89,6 +91,38 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 lifecycle.archive_profile(self.profile['id'], self.exports / 'oversized.bomprofile')
         self.assertFalse((self.exports / 'oversized.bomprofile').exists())
+
+    def test_archive_preserves_preview_legacy_and_local_account_saves_separately(self):
+        base = self.prefix / 'drive_c/users/steamuser/AppData'
+        roots = [
+            base / 'Roaming/Minecraft Bedrock Preview/Users/12345/games/com.mojang',
+            base / 'Roaming/Minecraft Bedrock/Users/local-user-id/games/com.mojang',
+            base / 'Local/Packages/Microsoft.MinecraftUWP_fixture/LocalState/games/com.mojang',
+            base / 'Local/Packages/Microsoft.MinecraftWindowsBeta_fixture/LocalState/games/com.mojang',
+        ]
+        expected = {}
+        for index, root in enumerate(roots):
+            world = root / 'minecraftWorlds/SameName/db'
+            world.mkdir(parents=True)
+            path = world / 'data.ldb'
+            path.write_bytes(b'isolated save ' + bytes([index]))
+            expected[path.relative_to(self.prefix)] = path.read_bytes()
+        lifecycle.archive_profile(self.profile['id'], self.archive)
+        restored = lifecycle.restore_profile(self.archive)
+        prefix = Path(restored['prefixes']['mcsoda-x64'])
+        for relative, data in expected.items():
+            self.assertEqual((prefix / relative).read_bytes(), data)
+        self.assertEqual((self.world / 'level.dat').read_bytes(), b'world metadata')
+        self.assertEqual(accounts.selection(restored['id']), 'offline')
+
+    def test_version_two_rejects_legacy_packages_outside_minecraft(self):
+        manifest = json.loads(self.manifest()[1])
+        manifest['version'] = 2
+        self.zip([('profile.json', json.dumps(manifest)),
+                  ('data-uwp/mcsoda-x64/steamuser/OtherApp_fixture/level.dat', 'bad')])
+        with self.assertRaises(RuntimeError):
+            lifecycle.restore_profile(self.archive)
+        self.assertEqual(len(profiles.profiles()), 2)
 
     def test_archives_do_not_export_or_restore_app_wide_compatibility(self):
         compat.save(True)
