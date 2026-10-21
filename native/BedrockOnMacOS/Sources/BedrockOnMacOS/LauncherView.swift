@@ -21,6 +21,7 @@ struct LauncherView: View {
     @State private var page: LauncherPage = .play
     @State private var panoramaPath: String?
     @StateObject private var onboarding = LauncherOnboardingModel()
+    @ObservedObject private var updater = LauncherUpdater.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var navigation
     private let accent = LauncherTheme.mint
@@ -48,6 +49,9 @@ struct LauncherView: View {
             Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in Text(prompt.message) }
+        .sheet(isPresented: Binding(get: { updater.isPresented }, set: { _ in })) {
+            UpdateSheet(updater: updater)
+        }
     }
 
     private var notificationContext: String {

@@ -93,6 +93,9 @@ bundle = staging / output.name / 'Contents'
 (bundle / 'Resources').mkdir(exist_ok=True)
 shutil.copy2(products / 'BedrockOnMacOS', bundle / 'MacOS/BedrockOnMacOS')
 shutil.copy2(products / 'BedrockCredentials', bundle / 'MacOS/BedrockCredentials')
+# Sparkle links against @rpath; embed it and keep its upstream signature intact.
+(bundle / 'Frameworks').mkdir(exist_ok=True)
+shutil.copytree(products / 'Sparkle.framework', bundle / 'Frameworks/Sparkle.framework', symlinks=True, dirs_exist_ok=True)
 resources = package / 'Sources/BedrockOnMacOS/Resources'
 for asset in resources.iterdir():
     if asset.is_file():
@@ -112,6 +115,12 @@ info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Bl
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
         'CFBundleVersion': release['build'], 'BlockintoshReleaseChannel': 'development' if args.development else release['channel'],
         'LSMinimumSystemVersion': release['minimumMacOS'], 'NSHighResolutionCapable': True}
+# Sparkle stays dormant unless a keypair exists; generate one with scripts/sparkle-appcast.py --keys.
+sparkle_key = ROOT / 'artifacts/sparkle/public-key.txt'
+if sparkle_key.is_file():
+    info.update(SUFeedURL=os.environ.get('BOM_SPARKLE_FEED_URL', 'http://127.0.0.1:8585/appcast.xml'),
+                SUPublicEDKey=sparkle_key.read_text().strip(), SUEnableAutomaticChecks=False,
+                NSAppTransportSecurity={'NSAllowsLocalNetworking': True})
 info.update(plistlib.loads(icon_info.read_bytes()))
 info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
 extensions = ('mcworld', 'mcpack', 'mcaddon', 'mctemplate', 'mcskin', 'bomprofile')

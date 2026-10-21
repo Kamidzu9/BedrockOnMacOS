@@ -16,6 +16,7 @@ struct BedrockOnMacOSApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) { CheckForUpdatesButton() }
             CommandMenu("Navigate") {
                 ForEach(Array(LauncherPage.allCases.enumerated()), id: \.element.id) { index, page in
                     Button(page.rawValue) { navigate?(page) }
@@ -52,6 +53,9 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
         else { pendingURLs += urls }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Installing an update quits the launcher on the user's own instruction;
+        // blocking it here leaves Sparkle waiting on a quit that never arrives.
+        if LauncherUpdater.shared.isInstalling { return .terminateNow }
         guard model?.busy == true else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "A launcher operation is still active"
