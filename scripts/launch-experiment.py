@@ -62,6 +62,7 @@ def main(launch_context):
     parser.add_argument("--trace-timeout", type=int, choices=range(1, 601), metavar='1..600', help="Stop the diagnostic game after this many seconds (requires --startup-trace)")
     parser.add_argument("--inspect-rva", action="append", default=[], help="Disassemble START:STOP RVAs from the RAM copy, up to 16 KiB per range")
     parser.add_argument("--trace-rva", action="append", type=lambda value: int(value, 0), default=[], help="One-shot function breakpoint RVA in the licensed main image")
+    parser.add_argument("--advanced-freeze-diagnostics", action="store_true")
     parser.add_argument("--debug-channels", default=diagnostics.DEFAULT_DEBUG_CHANNELS)
     args = parser.parse_args()
     args.engine = canonical_engine(args.engine)  # Accept the former engine name.
@@ -101,6 +102,15 @@ def main(launch_context):
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
+    if args.advanced_freeze_diagnostics or env.get('BOM_HANG_TRACE') == '1':
+        import launcher_hang
+        if b'BOM_SYNC_WAIT_' not in (wine.parent.parent / 'lib/wine/x86_64-unix/ntdll.so').read_bytes():
+            raise SystemExit('Advanced Freeze Diagnostics requires the separately built Blockintosh Debug runtime.')
+        env['BOM_HANG_TRACE'] = '1'
+        if not env.get('BOM_LAUNCH_LOG'):
+            env = diagnostics.new_launch(env, profile='diagnostic', engine=args.engine, backend=graphics)
+        if not env.get('BOM_DIAGNOSTICS_DIR'):
+            env = launcher_hang.prepare(env)
     if args.engine == ENGINE and args.wine is None:
         env['WINEMSYNC'] = '0'
     # The native Game Mode host loads Wine directly.

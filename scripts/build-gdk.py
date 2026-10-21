@@ -12,11 +12,13 @@ from build_patches import apply_build_patch
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--engine", type=Path, default=engine_root(ENGINE_ID))
+parser.add_argument("--diagnostic", action="store_true")
+parser.add_argument("--output", type=Path)
 args = parser.parse_args()
 engine = args.engine.expanduser().resolve()
 subprocess.run([sys.executable, str(ROOT / "scripts/prepare-sources.py"), "--gdk-only"], check=True)
 source = ROOT / "upstream/WineGDK"
-work = ROOT / "artifacts/gdk-build"
+work = args.output.resolve() if args.output else ROOT / ("artifacts/gdk-diagnostic-build" if args.diagnostic else "artifacts/gdk-build")
 work.mkdir(parents=True, exist_ok=True)
 # Work only on an isolated copy of the module and headers.
 shutil.copytree(source / "dlls/xgameruntime", work / "dlls/xgameruntime", dirs_exist_ok=True)
@@ -30,6 +32,11 @@ for patch in sorted((ROOT / "patches/gdk").glob("*.patch")):
     if hashlib.sha256(patch.read_bytes()).hexdigest() != patch_lock.get(patch.name):
         raise SystemExit("Local GDK patch checksum mismatch: " + str(patch))
     apply_build_patch(work, patch)
+if args.diagnostic:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gdk_async_instrument", ROOT / "scripts/instrument-gdk-async.py")
+    instrumentation = importlib.util.module_from_spec(spec); spec.loader.exec_module(instrumentation)
+    instrumentation.instrument(work / "dlls/xgameruntime")
 generated = work / "generated"
 generated.mkdir(exist_ok=True)
 headers = engine / "include/wine/windows"
@@ -80,3 +87,8 @@ run([compiler, "-O2", "-D__WINESRC__", "-D__WINE_USE_MSVCRT",
      ROOT / "tests/gdk_http_certificate_probe.c",
      "-L", generated, "-lntdll", "-lwinhttp", "-lcrypt32", "-lole32",
      "-o", work / "gdk_http_certificate_probe.exe"])
+
+if args.diagnostic:
+    run([compiler, "-O2", "-D__WINESRC__", "-DBOM_EXPECT_DIAGNOSTIC_PROXY", "-I", module,
+         "-I", work / "include", "-I", headers, ROOT / "tests/gdk_threading_probe.c",
+         "-o", work / "gdk_async_trace_probe.exe"])

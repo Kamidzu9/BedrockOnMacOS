@@ -1,5 +1,24 @@
 # Blockintosh 0.6.5-beta preparation
 
+Build 47 rebuilds the launcher and backend together. An older installed build
+that only accepts `gamehub-x64` can show an empty home screen after a newer
+launcher saves `mcsoda-x64`; Activity says **Choose Bundled Wine in Settings**
+without a backend request. Replace that app with build 47. Do not reset profiles
+or sign-ins. Current builds accept both runtime IDs and preserve existing data.
+The launcher now ignores unsupported saved runtime choices during normal startup
+and records backend failures in Activity. Debug imports missing normal-launcher
+profile/setup choices once, preserving explicit Debug choices and diagnostic opt-in.
+
+`--metadata-only` now requires matching build-input provenance. It refuses apps
+built from older sources or without provenance; use a full build instead.
+
+Build 48 also fixes a distinct missing-profile lockout. Profile discovery no
+longer requires the selected profile to exist. A stale or unreadable selection
+leaves the chooser and create/restore/recover operations available, reports the
+actual data directory and metadata issue in Activity, and keeps selection
+explicit. Prefix migration runs when a profile is used, so a migration failure
+cannot silently hide a valid profile. No profile records or sign-ins are reset.
+
 `release.json` owns the app version, build number, release channel and separate
 launcher/gameplay macOS requirements. Build 46 is version 0.6.5-beta, with a
 macOS 15.0 launcher minimum. Gameplay requires macOS 15.4+ with optional

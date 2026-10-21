@@ -12,10 +12,11 @@ import sys
 import tempfile
 import time
 from build_icons import compile_icon
-from launcher_paths import ENGINE_VERSION
+from build_provenance import inputs as build_inputs, require_current
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--diagnostic', action='store_true', help='Build the separate opt-in freeze diagnostic beta')
 parser.add_argument('--development', action='store_true', help='Skip backend packaging and retain the source-folder workflow')
 parser.add_argument('--metadata-only', action='store_true', help='Refresh release metadata/news and re-sign an existing candidate; does not rebuild code')
 parser.add_argument('--output', type=Path, help='Write the app to a separate candidate path')
@@ -24,12 +25,24 @@ parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/laun
 parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
 parser.add_argument('--compiled-icon-cache', type=Path, help='Reuse source-matched, checksum-pinned compiled artwork')
 args = parser.parse_args()
+if args.diagnostic:
+    os.environ['BOM_BUILD_FLAVOR'] = 'diagnostic'
+from launcher_paths import ENGINE_VERSION
+
 release = json.loads((ROOT / 'release.json').read_text())
+if args.diagnostic:
+    release.update(build=release['build'] + '.2', diagnosticBuild=True, diagnosticID='freeze2')
 if release['channel'] not in ('release', 'beta', 'development'):
     raise RuntimeError('Unknown release channel.')
-output = (args.output or ROOT / ('artifacts/BedrockOnMacOS.app' if args.development else 'artifacts/Blockintosh-Beta.app')).resolve()
+output = (args.output or ROOT / ('artifacts/Blockintosh Debug.app' if args.diagnostic else ('artifacts/BedrockOnMacOS.app' if args.development else 'artifacts/Blockintosh-Beta.app'))).resolve()
 output.parent.mkdir(parents=True, exist_ok=True)
+if args.diagnostic and output.exists():
+    old_info = plistlib.loads((output / 'Contents/Info.plist').read_bytes())
+    if not old_info.get('BlockintoshDiagnosticBuild'):
+        raise RuntimeError('Refusing to overwrite a production application with a diagnostic build.')
+
 if args.metadata_only:
+    require_current(output, ROOT)
     contents = output / 'Contents'
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     info.update(CFBundleShortVersionString=release['version'], CFBundleVersion=release['build'],
@@ -43,11 +56,15 @@ if args.metadata_only:
         (backend / 'bundle.json').write_text(json.dumps({**manifest, **release}, indent=2) + '\n')
         for name in ('release.json', 'THIRD_PARTY_NOTICES.md'):
             shutil.copy2(ROOT / name, backend / name)
+        if args.diagnostic:
+            (backend / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
         shutil.copy2(ROOT / 'news/launcher.json', backend / 'news/launcher.json')
         (backend / 'docs').mkdir(exist_ok=True)
         for name in ('beta-release.md', 'gptk3-fallback.md', 'gptk4-macos27-ui.md',
                      'frame-pacing.md', 'mcsoda.md', 'mcsoda-compatibility.md', 'discord-presence.md'):
             shutil.copy2(ROOT / 'docs' / name, backend / 'docs' / name)
+        if args.diagnostic:
+            shutil.copy2(ROOT / 'docs/freeze-diagnostics.md', backend / 'docs/freeze-diagnostics.md')
         inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                      for path in sorted(backend.rglob('*'))
                      if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}
@@ -91,6 +108,7 @@ staging = Path(tempfile.mkdtemp(prefix='.native-app-', dir=ROOT / 'artifacts'))
 bundle = staging / output.name / 'Contents'
 (bundle / 'MacOS').mkdir(parents=True, exist_ok=True)
 (bundle / 'Resources').mkdir(exist_ok=True)
+(bundle / 'Resources/build-input-sha256.json').write_text(json.dumps(build_inputs(ROOT), indent=2) + '\n')
 shutil.copy2(products / 'BedrockOnMacOS', bundle / 'MacOS/BedrockOnMacOS')
 shutil.copy2(products / 'BedrockCredentials', bundle / 'MacOS/BedrockCredentials')
 # Sparkle links against @rpath; embed it and keep its upstream signature intact.
@@ -133,6 +151,8 @@ info['UTImportedTypeDeclarations'] = [
      'UTTypeConformsTo': ['public.zip-archive'],
      'UTTypeTagSpecification': {'public.filename-extension': [extension]}}
     for extension, identifier in zip(extensions, identifiers)]
+if args.diagnostic:
+    info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.debug', CFBundleName='Blockintosh Debug', CFBundleDisplayName='Blockintosh Debug', BlockintoshDiagnosticBuild=True)
 (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
 subprocess.run([sys.executable, str(ROOT / 'scripts/build-metal-frame-pacing.py')], env=env, check=True)
 if args.development:

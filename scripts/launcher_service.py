@@ -15,10 +15,11 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
-from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profiles, rename_profile
+from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_profile, profile_inventory, profiles, rename_profile
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
 from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
+import launcher_hang
 import launcher_installation
 import launcher_news
 from launcher_shortcuts import create_shortcut
@@ -222,6 +223,7 @@ def main():
     # under the former engine name keep launching.
     parser.add_argument('--runtime', choices=(*SUPPORTED_ENGINES, LEGACY_ENGINE), default=ENGINE)
     commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('profile-list')
     for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
         parsed = commands.add_parser(command)
         if command == 'login':
@@ -230,6 +232,13 @@ def main():
     runtime_check = commands.add_parser('runtime-check')
     runtime_check.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
     commands.add_parser('onboarding-status')
+    export_diagnostic = commands.add_parser('diagnostic-export')
+    export_diagnostic.add_argument('--destination', type=Path, required=True)
+    diagnostic_control = commands.add_parser('diagnostic-control')
+    diagnostic_control.add_argument('--action', choices=('observe', 'recovered', 'capture', 'frozen'), required=True)
+    diagnostic_control.add_argument('--test-id', default='Luki-A')
+    diagnostic_control.add_argument('--render-distance', type=int)
+
     setup_login = commands.add_parser('onboarding-login')
     setup_login.add_argument('--expected-store-scope', required=True)
     rosetta_install = commands.add_parser('install-rosetta')
@@ -293,6 +302,7 @@ def main():
         command.add_argument('--graphics-backend', type=graphics_backend.canonical_backend, choices=graphics_backend.BACKENDS)
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
+            command.add_argument('--advanced-freeze-diagnostics', action='store_true')
             command.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge for this launch')
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
@@ -335,11 +345,18 @@ def main():
         import launcher_discord
         launcher_discord.main()
         return
-    record = find_profile(args.profile)
+    if args.command == 'profile-list':
+        print(json.dumps({**profile_inventory(), 'removedProfiles': lifecycle.removed_profiles()}))
+        return
     engine = canonical_engine(getattr(args, 'engine', None) or args.runtime)
-    if args.prefix and args.profile != 'default':
-        raise RuntimeError('Managed profiles must use their own prefix.')
-    prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
+    # These operations create/select a new identity and do not consume the
+    # current profile. Keep the operation lock and running-game gate below.
+    prefix = None
+    if args.command not in ('profile-create', 'profile-restore', 'profile-recover'):
+        record = find_profile(args.profile)
+        if args.prefix and args.profile != 'default':
+            raise RuntimeError('Managed profiles must use their own prefix.')
+        prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
     if args.command == 'runtime-check':
         require_game_macos(args.graphics_backend or graphics_backend.read_backend(args.profile))
         require_rosetta()
@@ -383,6 +400,10 @@ def main():
         print(json.dumps(launcher_mods.files(args.project, args.page)))
     elif args.command == 'mods-detail':
         print(json.dumps(launcher_mods.details(args.project)))
+    elif args.command == 'diagnostic-export':
+        print(json.dumps({'path': str(launcher_hang.export(args.destination))}))
+    elif args.command == 'diagnostic-control':
+        print(json.dumps(launcher_hang.control(args.action, test_id=args.test_id, distance=args.render_distance)))
     elif args.command == 'launch-check':
         print(json.dumps(launch_check(args.profile, args.game_dir, args.graphics_backend)))
     elif args.command == 'friends':
@@ -543,6 +564,8 @@ def main():
                     launcher_installation.verify(args.game_dir)
                     command = game_command(args.game_dir, prefix, engine, selected_backend,
                                            getattr(args, 'debug_channels', diagnostics.DEFAULT_DEBUG_CHANNELS))
+                    if getattr(args, 'advanced_freeze_diagnostics', False):
+                        command.append('--advanced-freeze-diagnostics')
                     if getattr(args, 'metalfx', False):
                         command.append('--metalfx')
                     if args.command == 'repair':

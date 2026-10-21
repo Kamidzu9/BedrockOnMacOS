@@ -46,6 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True, help='Recipe checkout after stages 0–4')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts')
+    parser.add_argument('--diagnostic', action='store_true')
     args = parser.parse_args()
     source = args.source.resolve()
     lock = json.loads((ROOT / 'sources.lock.json').read_text())['mcsoda']
@@ -54,7 +55,11 @@ def main():
     wine = source / 'work/wine'
     if git(wine, 'rev-parse', 'HEAD') != lock['wine_base_commit']:
         raise RuntimeError('Wine base must match sources.lock.json.')
-    engine = 'mcsoda-' + lock['commit'][:12]
+    if not args.diagnostic and (wine / 'dlls/ntdll/unix/bom_sync_trace.h').exists():
+        raise RuntimeError('Diagnostic source requires --diagnostic; the production runtime pin is unchanged.')
+    engine = 'mcsoda-' + lock['commit'][:12] + ('-freeze2' if args.diagnostic else '')
+    if args.diagnostic:
+        subprocess.run(['git', 'apply', '--reverse', '--check', str(ROOT / 'patches/mcsoda/0013-bounded-sync-diagnostics.patch')], cwd=wine, check=True)
     args.output.mkdir(parents=True, exist_ok=True)
     archive = args.output / (engine + '.tar.xz')
     record_path = args.output / (engine + '.runtime.json')
@@ -96,6 +101,9 @@ def main():
                   'wine_source_tree_sha256': source_sha256(wine),
                   'wine_source_diff_sha256': hashlib.sha256(diff).hexdigest(),
                   'publication_status': 'local source build; no published release asset'}
+        if args.diagnostic:
+            record['diagnosticBuild'] = True
+            record['local_patches'] = {'patches/mcsoda/0013-bounded-sync-diagnostics.patch': sha256(ROOT / 'patches/mcsoda/0013-bounded-sync-diagnostics.patch')}
         staged_archive.rename(archive)
         record_path.write_text(json.dumps(record, indent=2) + '\n')
     print(record_path)

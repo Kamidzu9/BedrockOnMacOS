@@ -70,7 +70,7 @@ struct ProfilesPage: View {
                         LauncherAction(title: "Microsoft Store sign-in", symbol: "bag") { model.run(["login"], label: "Signing in for " + (model.selectedProfile?.name ?? "profile")) }.disabled(!model.canOperate)
                     }
                     LauncherPanel(title: "PROFILE TOOLS") {
-                        Text(model.selectedProfile?.name ?? "Default").font(.system(size: 17, weight: .semibold))
+                        Text(model.selectedProfileName).font(.system(size: 17, weight: .semibold))
                         LauncherAction(title: "Archive profile", symbol: "archivebox", action: model.archiveProfile).disabled(!model.canOperate)
                         LauncherDivider()
                         LauncherDetails(title: "Runtime tools") {
@@ -98,7 +98,7 @@ struct ProfilesPage: View {
 struct WorldsPage: View {
     @EnvironmentObject var model: LauncherModel
     var body: some View {
-        LauncherPageShell(title: "Your worlds", subtitle: "\(model.worlds.count) saves in " + (model.selectedProfile?.name ?? "Default")) {
+        LauncherPageShell(title: "Your worlds", subtitle: "\(model.worlds.count) saves in " + (model.selectedProfileName)) {
             Button(action: model.importContent) { Label("IMPORT CONTENT", systemImage: "square.and.arrow.down") }
                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.contentPath == nil)
             Button { Task { await model.refresh() } } label: { Image(systemName: "arrow.clockwise") }.disabled(model.busy).help("Refresh worlds").accessibilityLabel("Refresh worlds")
@@ -117,7 +117,7 @@ struct WorldsPage: View {
                 }
             } aside: {
                 LauncherPanel(title: "WORLD STORAGE") {
-                    Text(model.selectedProfile?.name ?? "Default").font(.system(size: 17, weight: .semibold))
+                    Text(model.selectedProfileName).font(.system(size: 17, weight: .semibold))
                     Button(action: model.openBackups) { Label("Open backups", systemImage: "archivebox").frame(maxWidth: .infinity) }
                         .buttonStyle(MintButtonStyle())
                     if let path = model.contentPath { LauncherAction(title: "Open content folder", symbol: "folder") { model.reveal(path) } }

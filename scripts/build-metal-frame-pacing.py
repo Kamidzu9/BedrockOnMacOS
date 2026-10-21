@@ -15,7 +15,7 @@ def build(output):
                     '-framework', 'Foundation', '-framework', 'QuartzCore', '-framework', 'AppKit',
                     '-framework', 'Metal', '-framework', 'MetalFX', '-lc++',
                     '-Wl,-headerpad_max_install_names',
-                    ROOT / 'native/metal_frame_pacing.m', ROOT / 'native/metal_fx_trace.mm',
+                    ROOT / 'native/metal_frame_pacing.m', ROOT / 'native/metal_hang_trace.m', ROOT / 'native/metal_fx_trace.mm',
                     ROOT / 'native/metal_fx_private_output.mm', '-o', output], check=True)
     subprocess.run(['codesign', '--force', '--sign', '-', output], check=True)
 

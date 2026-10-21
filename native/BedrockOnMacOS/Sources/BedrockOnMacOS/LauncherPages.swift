@@ -45,7 +45,7 @@ struct BuildsPage: View {
                     }
                     LauncherPanel(title: "READY TO LAUNCH") {
                         Text(model.selectedBuild?.version ?? "No build selected").font(.system(size: 17, weight: .semibold))
-                        LauncherNote(model.selectedProfile?.name ?? "Default")
+                        LauncherNote(model.selectedProfileName)
                         LauncherAction(title: "Go to Play", symbol: "play") { navigate(.play) }.disabled(model.selectedBuild == nil)
                     }
                 }
@@ -87,7 +87,7 @@ struct BuildsPage: View {
 struct SettingsPage: View {
     @EnvironmentObject private var model: LauncherModel
     var body: some View {
-        LauncherPageShell(title: "Settings", subtitle: "Preferences for " + (model.selectedProfile?.name ?? "Default")) {
+        LauncherPageShell(title: "Settings", subtitle: "Preferences for " + (model.selectedProfileName)) {
             EmptyView()
         } content: {
             LauncherColumns {
@@ -117,6 +117,9 @@ struct SettingsPage: View {
                             LauncherDivider()
                             LauncherToggle(title: "Detailed launch logging", detail: "Record module loading and exception traces in the launch log, which helps identify a missing or rejected component. Applies to all profiles, from the next launch. Leave off for normal play; detailed logs are larger.",
                                            isOn: $model.verboseLogging)
+                            LauncherToggle(title: "Advanced Freeze Diagnostics", detail: "Captures detailed information about rendering stalls, Wine synchronization waits, and GPU activity. Intended for beta troubleshooting.", isOn: $model.advancedFreezeDiagnostics)
+                                .disabled(!LauncherRelease.isDiagnostic)
+                            LauncherNote("Applies on the next launch. While loading a world, arm an observation from Launcher activity. No graphics or compatibility settings are changed.")
                             LauncherNote("Every launch already writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
                         }
                     }
@@ -149,7 +152,7 @@ struct SettingsPage: View {
                     LauncherPanel(title: "QUICK LAUNCH") {
                         Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
                             .font(.system(size: 17, weight: .semibold))
-                        LauncherNote(model.selectedProfile?.name ?? "Default")
+                        LauncherNote(model.selectedProfileName)
                         Button(action: model.createShortcut) {
                             Label("Create shortcut", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
                         }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
@@ -217,6 +220,7 @@ struct ActivityPage: View {
             Button { if let path = model.launchLogsPath { model.reveal(path) } } label: {
                 Label("OPEN LAUNCH LOGS", systemImage: "folder")
             }.buttonStyle(MintButtonStyle()).disabled(model.launchLogsPath == nil)
+            Button { model.exportDiagnostics() } label: { Label("EXPORT DIAGNOSTICS", systemImage: "square.and.arrow.up") }.buttonStyle(MintButtonStyle())
             Button("Clear") { model.log = "" }
         } content: {
             LauncherColumns {
@@ -231,10 +235,19 @@ struct ActivityPage: View {
                 }
             } aside: {
                 VStack(spacing: 20) {
+                    LauncherPanel(title: "WORLD-LOADING DIAGNOSTICS") {
+                        TextField("Nonpersonal test ID", text: $model.diagnosticTestID)
+                        TextField("Render distance (chunks, recorded only)", text: $model.diagnosticRenderDistance)
+                        LauncherAction(title: "Begin world-loading test", symbol: "record.circle") { model.diagnosticControl("observe") }
+                        LauncherAction(title: "Confirm game is frozen", symbol: "pause.circle") { model.diagnosticControl("frozen") }
+                        LauncherAction(title: "World loaded / recovered", symbol: "checkmark.circle") { model.diagnosticControl("recovered") }
+                        LauncherAction(title: "Capture now (10 seconds)", symbol: "waveform.path") { model.diagnosticControl("capture") }
+                        LauncherNote("Enable Advanced Freeze Diagnostics before launch. Begin immediately before loading the test world; observation lasts five minutes. Record the distance selected in Minecraft. This does not edit the world or video settings.")
+                    }
                     LauncherPanel(title: "CURRENT SESSION") {
                         Text(model.status).font(.system(size: 16, weight: .semibold))
                         LauncherDivider()
-                        LauncherDetail(title: "Profile", value: model.selectedProfile?.name ?? "Default")
+                        LauncherDetail(title: "Profile", value: model.selectedProfileName)
                         LauncherDetail(title: "Build", value: model.selectedBuild?.version ?? "Not installed")
                         LauncherDetail(title: "Account", value: model.effectiveAccountName)
                         LauncherDetails(title: "Session details") {

@@ -13,10 +13,16 @@
 #include <stdatomic.h>
 #include <os/lock.h>
 
+extern BOOL bom_hang_enabled(void);
+extern void bom_hang_device(id<MTLDevice> device);
+extern void bom_hang_window(NSWindow *window);
+extern void bom_hang_tick(void);
+extern void bom_hang_drawable(id<MTLDrawable> drawable);
+
 static BOOL performance_trace_enabled(void)
 {
     const char *value = getenv("BOM_METAL_PERFORMANCE_TRACE");
-    return value && !strcmp(value, "1");
+    return bom_hang_enabled() || (value && !strcmp(value, "1"));
 }
 
 /* The Metal device behind the game's layer, so the memory line can separate
@@ -28,6 +34,7 @@ static void * _Atomic traced_device;
 
 static void remember_device(id<MTLDevice> device)
 {
+    bom_hang_device(device);
     if (!device || atomic_load(&traced_device)) return;
     void *expected = NULL;
     /* Held as a void * so the atomic stays outside ARC's ownership rules. */
@@ -62,8 +69,10 @@ static void report_memory(const char *reason, double seconds)
  * resumes, so it says a stall happened but never where the process was stuck.
  * This notices the stall while it is still in progress.
  *
- * It deliberately does not run /usr/bin/sample: the game is x86-64 under
- * Rosetta, and the sampler cannot unwind a translated stack, so every thread
+ * These counters do not unwind stacks. The opt-in Python supervisor also
+ * captures a bounded sample, preserving raw Wine syscall registers separately.
+ * Earlier sample results require care: the game is x86-64 under
+ * Rosetta, and an unreliable unwind can show every thread
  * came back as 500 frames of __wine_syscall_dispatcher over one wait. These
  * readings are kernel accounting instead, which Rosetta does not affect:
  * system-wide paging and compressor counters, the task's own CPU time, and
@@ -214,6 +223,7 @@ static void start_freeze_watchdog(void)
         dispatch_source_set_timer(freeze_timer, dispatch_time(DISPATCH_TIME_NOW, 0),
                                   500ull * NSEC_PER_MSEC, 100ull * NSEC_PER_MSEC);
         dispatch_source_set_event_handler(freeze_timer, ^{
+            bom_hang_tick();
             double last = atomic_load(&last_drawable_time);
             if (last <= 0) return;
             double elapsed = CACurrentMediaTime() - last;
@@ -254,6 +264,7 @@ static void observe_window(CAMetalLayer *layer)
             NSView *view = delegate;
             NSWindow *window = view.window;
             if (!window || !window.screen) return;
+            bom_hang_window(window);
             NSRect frame = [window convertRectToScreen:[view convertRect:view.bounds toView:nil]];
             NSRect screen = window.screen.frame;
             BOOL coversScreen = fabs(NSMinX(frame) - NSMinX(screen)) < 1 &&
@@ -359,8 +370,9 @@ static void observe_window(CAMetalLayer *layer)
             if (previous && started - previous >= 0.5)
                 report_memory("frame-gap", started - previous);
         }
-        if (trace) remember_device(self.device);
+        if (trace) { remember_device(self.device); start_freeze_watchdog(); }
         id<CAMetalDrawable> drawable = [self bom_nextDrawable];
+        if (trace) bom_hang_drawable(drawable);
         if (trace) {
             double finished = CACurrentMediaTime();
             double elapsed = finished - started;
@@ -375,7 +387,10 @@ static void observe_window(CAMetalLayer *layer)
                         getpid(), finished, preceding > 0 ? finished - preceding : 0.0, elapsed);
             /* Re-baseline the counters now the frame is done, so a stall that
              * starts after this point is measured from a clean starting point. */
-            record_freeze_baseline();
+            static _Atomic double lastBaseline;
+            double baselineTime = atomic_load(&lastBaseline);
+            if (finished - baselineTime >= 1 && atomic_compare_exchange_strong(&lastBaseline, &baselineTime, finished))
+                record_freeze_baseline();
         }
         if (getenv("BOM_METAL_GEOMETRY_TRACE") &&
             is_wine_layer(self)) {

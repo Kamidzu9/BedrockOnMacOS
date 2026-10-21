@@ -53,36 +53,54 @@ def adopt_legacy_prefix(prefixes):
         raise RuntimeError('Could not move this profile to the renamed runtime folder: ' + str(error))
 
 
-def profile_record(identifier, name):
+def profile_record(identifier, name, *, adopt=True):
     if identifier == 'default':
         prefixes = {engine: str(default_prefix(engine)) for engine in ENGINES}
     else:
         if str(uuid.UUID(identifier)) != identifier:
             raise RuntimeError('Invalid profile identifier.')
         prefixes = {engine: str(DATA / 'profiles' / identifier / 'prefixes' / engine) for engine in ENGINES}
-    adopt_legacy_prefix(prefixes)
+    if adopt:
+        adopt_legacy_prefix(prefixes)
     return {'id': identifier, 'name': name, 'prefixes': prefixes, 'managed': identifier != 'default'}
 
 
-def profiles():
-    output = [profile_record('default', 'Default')]
-    for path in sorted((DATA / 'profiles').glob('*/profile.json')):
+def profile_inventory():
+    """Discover identities without moving prefixes or requiring a selection."""
+    output = [profile_record('default', 'Default', adopt=False)]
+    issues = []
+    for folder in sorted((DATA / 'profiles').glob('*')):
+        if not folder.is_dir():
+            continue
+        path = folder / 'profile.json'
         if path.is_symlink() or path.parent.is_symlink():
+            issues.append({'id': folder.name, 'reason': 'Profile metadata is linked; it was not followed.'})
             continue
         try:
             value = json.loads(path.read_text())
             if value['id'] != path.parent.name:
-                continue
-            output.append(profile_record(value['id'], profile_name(value['name'])))
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-            continue
-    return output
+                raise ValueError('Profile ID does not match its folder.')
+            output.append(profile_record(value['id'], profile_name(value['name']), adopt=False))
+        except FileNotFoundError:
+            issues.append({'id': folder.name, 'reason': 'profile.json is missing; existing files were left untouched.'})
+        except OSError as error:
+            issues.append({'id': folder.name, 'reason': 'Could not read profile.json: ' + str(error)})
+        except (ValueError, KeyError, TypeError, RuntimeError):
+            issues.append({'id': folder.name, 'reason': 'profile.json has invalid metadata or a mismatched ID; existing files were left untouched.'})
+    return {'profiles': output, 'issues': issues, 'dataDirectory': str(DATA)}
+
+
+def profiles():
+    return profile_inventory()['profiles']
 
 
 def find_profile(identifier):
     match = next((p for p in profiles() if p['id'] == identifier), None)
     if match is None:
         raise RuntimeError('The selected profile no longer exists.')
+    # Migration failures must remain explicit errors, never hide the identity
+    # from discovery or make a valid profile appear deleted.
+    adopt_legacy_prefix(match['prefixes'])
     return match
 
 

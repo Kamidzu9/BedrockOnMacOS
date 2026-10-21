@@ -18,8 +18,13 @@ than lowering deployment metadata. Older-system testing remains necessary.
 ## Source build and installation
 
 No release asset is published for the new commits. The lockfile therefore names
-local archive `mcsoda-2e65fdd4d801.tar.xz`, without a speculative download URL.
+local archive `current-mcsoda-build/mcsoda-2e65fdd4d801.tar.xz`, without a speculative download URL.
 A prepared app contains the complete engine and needs no separate download.
+
+The October 21 rebuild replaces the unavailable fs4 release pin. The installed
+driver is checked for the fullscreen/menu-bar selectors and native host icon
+key, in addition to archive, component and complete-tree hashes. Source patch
+filenames alone do not establish that a binary includes those changes.
 
 Build in a directory **without spaces**; FreeType and Wine build machinery
 cannot reliably handle the repository's `GitHub Desktop` path. From a fresh
@@ -41,7 +46,7 @@ git -C work/wine checkout --detach 7fc704ef49c50e9702c9983a5250d5738697bb04
 Then, from this repository:
 
 ```sh
-python3 scripts/package-mcsoda.py --source /private/tmp/blockintosh-mcsoda-2e65fdd4
+python3 scripts/package-mcsoda.py --source /private/tmp/blockintosh-mcsoda-2e65fdd4 --output artifacts/current-mcsoda-build
 python3 scripts/setup-mcsoda.py
 python3 scripts/build-native-app.py --output artifacts/beta-0.6.5-build46/Blockintosh-Beta.app
 ```
