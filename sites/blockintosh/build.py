@@ -13,26 +13,27 @@ def icon(name):
     return f'<svg aria-hidden="true"><use href="#{name}"/></svg>'
 
 def button(text='Get Blockintosh'):
-    return f'<button class="button primary" data-download>{icon("apple")} {text} {icon("download")}</button>'
+    return f'<button class="button primary" data-download>{icon("apple")} <span>{text}</span> {icon("download")}</button>'
 
-links = [('Features', 'features.html'), ('Changelog', 'changelog.html'), ('Documentation', 'docs.html')]
+DISCORD = 'https://discord.gg/GhkEQ6zz9R'
+links = [('Features', 'features.html'), ('Changelog', 'changelog.html'), ('Documentation', 'docs.html'), ('Discord ↗', DISCORD)]
 
 def page(filename, title, description, content):
     def nav():
-        return ''.join(f'<a href="{url}"'+(' aria-current="page"' if url == filename else '')+f'>{label}</a>' for label,url in links)
+        return ''.join(f'<a href="{url}"'+(' aria-current="page"' if url == filename else '')+(' target="_blank" rel="noopener noreferrer"' if url == DISCORD else '')+f'>{label}</a>' for label,url in links)
     html = f'''<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101114"><meta name="description" content="{description}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description}"><meta property="og:type" content="website">
-<title>{title}</title><link rel="icon" href="assets/blockintosh-icon.png" type="image/png"><link rel="apple-touch-icon" href="assets/blockintosh-icon.png"><link rel="stylesheet" href="styles.css?v=5"></head><body>
+<title>{title}</title><link rel="icon" href="assets/blockintosh-icon.png" type="image/png"><link rel="apple-touch-icon" href="assets/blockintosh-icon.png"><link rel="stylesheet" href="styles.css?v=7"></head><body>
 <a class="skip-link" href="#main">Skip to content</a>
 {icons}
 <header class="site-header"><div class="header-inner"><a class="brand" href="index.html" aria-label="Blockintosh home"><img class="pixel-logo" src="assets/blockintosh.svg" alt="" width="28" height="35">Blockintosh</a><nav class="desktop-nav" aria-label="Main navigation">{nav()}</nav><button class="menu-toggle icon-button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open navigation"><span></span><span></span><span></span></button></div><nav id="mobile-menu" aria-label="Mobile navigation" hidden>{nav()}</nav></header>
 <main id="main">{content}</main>
-<footer class="wrap"><div class="footer-main"><div class="footer-brand"><a class="brand" href="index.html"><img class="pixel-logo" src="assets/blockintosh.svg" alt="" width="25" height="31">Blockintosh</a><p>Your worlds. Your friends.<br>Now on your Mac.</p></div><div><h3>Explore</h3><a href="features.html">Features</a><a href="changelog.html">Changelog</a><a href="docs.html">Documentation</a></div><div><h3>Help</h3><a href="docs.html#requirements">Requirements</a><a href="docs.html#troubleshooting">Troubleshooting</a><a href="faq.html">Frequently asked questions</a></div></div><div class="footer-bottom"><span>Blockintosh · An independent community project.</span><span>Not an official Minecraft product. Not associated with Mojang, Microsoft, or Apple.</span></div></footer>
+<footer class="wrap"><div class="footer-main"><div class="footer-brand"><a class="brand" href="index.html"><img class="pixel-logo" src="assets/blockintosh.svg" alt="" width="25" height="31">Blockintosh</a><p>Your worlds. Your friends.<br>Now on your Mac.</p></div><div><h3>Explore</h3><a href="features.html">Features</a><a href="changelog.html">Changelog</a><a href="docs.html">Documentation</a></div><div><h3>Help</h3><a href="docs.html#requirements">Requirements</a><a href="docs.html#troubleshooting">Troubleshooting</a><a href="faq.html">Frequently asked questions</a><a class="discord-link" href="{DISCORD}" target="_blank" rel="noopener noreferrer">Join our Discord ↗</a></div></div><div class="footer-bottom"><span>Blockintosh · An independent community project.</span><span>Not an official Minecraft product. Not associated with Mojang, Microsoft, or Apple.</span></div></footer>
 <dialog id="download-dialog" aria-labelledby="dialog-title"><button class="dialog-close icon-button" aria-label="Close download information">×</button><img src="assets/blockintosh-icon.png" alt="" width="56" height="56"><span class="card-label">BLOCKINTOSH BETA</span><h2 id="dialog-title">Let’s get you ready.</h2><p data-download-status role="status">Checking for a published download…</p><ul class="requirements"><li>Apple Silicon Mac and Rosetta</li><li>macOS 26.4+ with bundled GPTK 4</li><li>Optional GPTK 3 setup for gameplay on macOS 15.4+</li><li>Your own Minecraft for Windows license</li></ul><a class="button primary" data-release-download hidden>Download for macOS {icon('download')}</a><a class="dialog-source" href="docs.html">Read installation & compatibility notes {icon('arrow')}</a></dialog>
-<script src="app.js?v=6" defer></script></body></html>'''
+<script src="app.js?v=7" defer></script></body></html>'''
     (DIST / filename).write_text(html)
 
 def intro(kicker, title, description):
@@ -51,7 +52,7 @@ def cards(items):
         image, alt = artwork[url]
         result += (f'<a class="news-card" href="{url}"><div class="news-image">'
                    f'<img src="assets/{image}" alt="{alt}" loading="lazy">'
-                   f'<span class="image-badge">{icon(symbol)}</span></div>'
+                   '</div>'
                    f'<div class="news-copy"><h3>{title}</h3><p>{text}</p>'
                    f'<span class="text-link">Take a closer look {icon("arrow")}</span></div></a>')
     return result + '</div>'
@@ -66,7 +67,7 @@ page('index.html', 'Blockintosh — Bedrock on your Mac', 'Minecraft Bedrock on 
 <section class="hero"><div class="hero-grid" aria-hidden="true"></div><div class="wrap hero-content"><img class="hero-logo official-icon" src="assets/blockintosh-icon.png" alt="" width="76" height="76"><h1>Minecraft Bedrock.<br>Right at home on your Mac.</h1>{button('Get Blockintosh for macOS')}<p class="hero-support">Made for <strong>Apple Silicon.</strong> Currently in beta.</p><figure class="hero-preview"><img class="launcher-screenshot" src="assets/launcher-screenshot.png" alt="The Blockintosh launcher showing Play, Minecraft and launcher news, Xbox friends, worlds, installed builds, and recent activity." width="1398" height="872" fetchpriority="high"><figcaption class="preview-caption">This is Blockintosh.<span>The native macOS launcher.</span></figcaption></figure></div></section>
 <section class="wrap section"><div class="section-heading"><span class="section-icon">{icon('cube')}</span><div><h2>Make yourself at home.</h2><p>Your favorite game. A launcher made for your Mac.</p></div><a class="button secondary heading-link" href="features.html">Explore features {icon('arrow')}</a></div>{cards([features[1], features[2], ('download', 'Follow the next chapter.', 'Release notes, straight from the published launcher update feed.', 'changelog.html')])}</section>
 <section class="wrap section"><div class="documentation"><div><span class="section-icon">{icon('home')}</span><h2>A little help getting started.</h2><p>From your first launch to your next world. Requirements, setup, profiles, and troubleshooting, all in one place.</p><a class="button secondary" href="docs.html">Read the documentation {icon('arrow')}</a></div><div class="docs-art" aria-hidden="true"><span class="doc-window"><span class="doc-dots">● ● ●</span><span class="doc-title">Hello, Blockintosh.</span><span class="doc-line"></span><span class="doc-line short"></span><span class="doc-check">✓ &nbsp; Check your Mac</span><span class="doc-check">✓ &nbsp; Sign in to your account</span><span class="doc-check">✓ &nbsp; Pick your next world</span></span></div></div></section>
-<section class="wrap section"><div class="bottom-cta"><img src="assets/blockintosh-icon.png" alt="" width="64" height="64"><h2>Your next world is waiting.</h2><p>Bring Bedrock to your Mac with Blockintosh.</p><div class="cta-highlights"><span>{icon('check')} Native launcher</span><span>{icon('check')} Apple Silicon</span><span>{icon('check')} Your Minecraft license</span></div>{button()}</div></section>''')
+<section class="wrap section"><div class="bottom-cta"><img src="assets/blockintosh-icon.png" alt="" width="64" height="64"><h2>Your next world is waiting.</h2><p>Bring Bedrock to your Mac with Blockintosh.</p><div class="cta-highlights"><span>{icon('check')} Native launcher</span><span>{icon('check')} Apple Silicon</span><span>{icon('check')} Your Minecraft license</span></div><div class="cta-actions">{button()}<a class="button secondary discord-button" href="{DISCORD}" target="_blank" rel="noopener noreferrer">{icon('users')} Join our Discord</a></div></div></section>''')
 page('features.html', 'Features — Blockintosh', 'Explore Blockintosh’s native Mac launcher, worlds, profiles, add-ons and Xbox features.', intro('THE BLOCKINTOSH EXPERIENCE', 'All your possibilities.<br>One familiar home.', 'Explore the tools that bring Minecraft Bedrock to your Mac. Each feature has its own guide.') + '<section class="wrap content-section">'+ cards(features) + '</section><section class="wrap section"><div class="notice"><h2>A beta, shaped with its testers.</h2><p>Features continue to evolve. Singleplayer, Vibrant Visuals, Xbox sign-in, server joins, and in-game friends joining have been confirmed in development. Realms, Marketplace, and sustained performance still need wider testing.</p><a href="docs.html#requirements" class="text-link">Check compatibility '+icon('arrow')+'</a></div></section>')
 
 feature_bodies = {

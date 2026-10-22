@@ -39,3 +39,7 @@ When the feed is missing, malformed, empty, or unreachable, the website shows an
 ## cPanel upload
 
 See [CPANEL.md](CPANEL.md). Upload the **contents** of `dist/` to the subdomain's dedicated document root. Include `.htaccess` and all `.html` pages, not just the homepage. Preserve the server's `updates/` directory across page deployments. The upload ZIP contains only public static assets, not private repository sources or this generator.
+
+## Responsive layout
+
+Phone layouts use single-column cards, full-width primary actions, compact spacing, and larger touch targets. Tablet layouts pair cards and turn an odd last card into a horizontal feature. Documentation navigation scrolls within its own row. The menu collapses below 951px and resets when returning to desktop. Discord uses the direct `https://discord.gg/GhkEQ6zz9R` invite in navigation, footer, and homepage actions. Cards have no image overlays.

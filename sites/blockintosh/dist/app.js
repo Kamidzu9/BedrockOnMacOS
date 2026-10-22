@@ -19,6 +19,9 @@ menuToggle.addEventListener('click', () => {
   mobileMenu.hidden = !open;
 });
 mobileMenu.querySelectorAll('a').forEach(link => link.addEventListener('click', closeMenu));
+window.matchMedia('(max-width: 950px)').addEventListener('change', event => {
+  if (!event.matches) closeMenu();
+});
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !mobileMenu.hidden) {
     closeMenu();
@@ -27,6 +30,7 @@ document.addEventListener('keydown', event => {
 });
 document.querySelectorAll('[data-download]').forEach(button => {
   button.addEventListener('click', () => {
+    closeMenu();
     dialog.showModal();
     updateDownload();
   });
