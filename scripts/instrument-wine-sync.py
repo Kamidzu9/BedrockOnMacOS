@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def instrument(source, patch):
     source = Path(source)
-    files = ['dlls/ntdll/unix/' + name for name in ('sync.c', 'server.c', 'signal_x86_64.c', 'bom_sync_trace.h', 'thread.c')]
+    files = ['dlls/ntdll/unix/' + name for name in ('sync.c', 'server.c', 'signal_x86_64.c', 'bom_sync_trace.h', 'thread.c', 'file.c')]
     before = {name: (source / name).read_text() if (source / name).exists() else '' for name in files}
     if 'bom_sync_trace.h' in before[files[0]]:
         raise RuntimeError('Diagnostic instrumentation is already applied.')
@@ -46,6 +46,7 @@ def instrument(source, patch):
              '    status = bom_end(slot, status);\n', decl)
     for name, args, op, handle, type_, state in (
         ('NtCreateEvent','handle, access, attr, type, state',1,'*handle',1,'state'),
+        ('NtOpenEvent','handle, access, attr',13,'*handle',1,'-1'),
         ('NtCreateSemaphore','handle, access, attr, initial, max',1,'*handle',2,'initial'),
         ('NtCreateMutant','handle, access, attr, owned',1,'*handle',3,'owned'),
         ('NtSetEvent','handle, prev_state',2,'handle',1,'1'),
@@ -54,7 +55,10 @@ def instrument(source, patch):
         ('NtReleaseSemaphore','handle, count, previous',4,'handle',2,'-1'),
         ('NtReleaseMutant','handle, prev_count',4,'handle',3,'-1'),
         ('NtAlertThreadByThreadId','tid',8,'tid',0,'-1')):
-        wrap(name,args,post=f'    if (!status) bom_object({op}, {handle}, {type_}, {state});\n')
+        post = f'    if (!status) bom_object({op}, {handle}, {type_}, {state});\n'
+        if name == 'NtCreateEvent':
+            post = '    if (!status) bom_object_event(1,*handle,1,state,status,0,0,0,type,0,0);\n'
+        wrap(name,args,post=post)
     (source / files[0]).write_text(sync)
     server = before[files[1]]
     server = server.replace('unsigned int server_wait( const union select_op',
@@ -66,6 +70,11 @@ def instrument(source, patch):
     server = server.replace('    if (ret != STATUS_INVALID_HANDLE || !handle) return ret;',
         '    if (!ret) bom_sync_closed(handle);\n    if (ret != STATUS_INVALID_HANDLE || !handle) return ret;',1)
     server = server.replace('    close( reply_pipe );\n}', '    close( reply_pipe );\n    bom_sync_thread_register();\n}', 1)
+    sync = server
+    wrap('NtDuplicateObject', 'source_process, source, dest_process, dest, access, attributes, options',
+         post='    bom_sync_duplicate(source_process,source,dest_process,(!status && dest)?*dest:0,options,status);\n')
+    server = sync.replace('extern void bom_sync_closed(HANDLE handle);',
+        'extern void bom_sync_closed(HANDLE handle);\nextern void bom_sync_duplicate(HANDLE,HANDLE,HANDLE,HANDLE,unsigned,unsigned);')
     (source / files[1]).write_text(server)
     signal = before[files[2]]
     position = signal.index('C_ASSERT( offsetof( struct syscall_frame, xsave )')
@@ -87,10 +96,14 @@ void bom_sync_context(ULONG64 *rip, ULONG64 *rsp, ULONG64 *rbp, unsigned *syscal
     thread = thread.replace('    pthread_exit( UIntToPtr(status) );', '    bom_sync_thread_exit();\n    pthread_exit( UIntToPtr(status) );', 1)
     thread = thread.replace('    pthread_setname_np( nameA );', '    pthread_setname_np( nameA );\n    bom_sync_thread_name(nameA);', 1)
     (source / files[4]).write_text(thread)
+    sync = before[files[5]].replace('WINE_DEFAULT_DEBUG_CHANNEL(file);',
+        'WINE_DEFAULT_DEBUG_CHANNEL(file);\nextern void bom_sync_device_io(HANDLE,HANDLE,void *,unsigned,unsigned);', 1)
+    wrap('NtDeviceIoControlFile', 'handle, event, apc, apc_context, io, code, in_buffer, in_size, out_buffer, out_size',
+         post='    bom_sync_device_io(handle,event,io,code,status);\n')
+    (source / files[5]).write_text(sync)
     diff = ''.join(''.join(difflib.unified_diff(before[name].splitlines(True), (source/name).read_text().splitlines(True),
-                           fromfile='a/'+name if before[name] else '/dev/null', tofile='b/'+name)) for name in files)
-    # Git accepts empty context lines without a space; keep patch artifacts
-    # free of trailing whitespace while retaining every hunk's context/counts.
+                           fromfile='a/'+name if before[name] else '/dev/null', tofile='b/'+name)) for name in files[:4]+[files[5],files[4]])
+    # Git accepts empty context lines without a space; retain clean patch text.
     diff = ''.join('\n' if line == ' \n' else line for line in diff.splitlines(True))
     Path(patch).write_text(diff)
     print('Recorded diagnostic-only Wine patch:', patch)

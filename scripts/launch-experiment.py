@@ -311,6 +311,9 @@ def main(launch_context):
         return
     edition = 'preview' if launcher_game_host.bundle_for_game(game) == launcher_game_host.PREVIEW_BUNDLE else 'release'
     if not args.gameinput_probe and not args.winrt_probe and graphics in launcher_graphics.BACKENDS:
+        import launcher_treatment_cache
+        launcher_treatment_cache.prepare(env['WINEPREFIX'], edition, env,
+                                        emit=lambda message: print(message, flush=True))
         launcher_video.prepare(env['WINEPREFIX'], edition, graphics, env)
     print("Starting licensed Minecraft" + (" with Metal HUD enabled." if args.metal_hud else "."), flush=True)
     if args.gameinput_probe:

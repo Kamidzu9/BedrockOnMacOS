@@ -92,6 +92,8 @@ struct BackendStatus: Codable {
     let graphicsBackends: [GraphicsBackend]
     let highDPI: Bool?
     var metal3Fallback: Bool? = nil
+    var treatmentCacheWorkaround: [String: Bool]? = nil
+    var treatmentCacheBackupsPath: String? = nil
     let runtimeCompatibilityRetry: Bool
     let xboxPresence: Bool
     let xodusAvailable: Bool
@@ -191,6 +193,11 @@ final class LauncherModel: ObservableObject {
         }
     }
     private var graphicsByEdition: [String: VideoSettings] = [:]
+    @Published private(set) var treatmentCacheWorkaround: [String: Bool] = [:]
+    @Published private(set) var treatmentCacheBackupsPath: String?
+    var treatmentCacheEdition: String { selectedBuild?.edition ?? "release" }
+    var treatmentCacheEditionName: String { treatmentCacheEdition == "preview" ? "Preview" : "Release" }
+    var treatmentCacheWorkaroundEnabled: Bool { treatmentCacheWorkaround[treatmentCacheEdition] ?? false }
     @Published var profiles: [GameProfile] = []
     @Published var removedProfiles: [RemovedProfile] = []
     @Published var worlds: [SavedWorld] = []
@@ -212,6 +219,8 @@ final class LauncherModel: ObservableObject {
     @Published var selectedProfileID: String {
         didSet {
             graphicsByEdition = [:]
+            treatmentCacheWorkaround = [:]
+            treatmentCacheBackupsPath = nil
             videoAvailable = false
             if !preview { UserDefaults.standard.set(selectedProfileID, forKey: "profile") }
         }
@@ -481,6 +490,8 @@ final class LauncherModel: ObservableObject {
             graphicsByEdition = result.graphicsByEdition
             highDPI = result.highDPI ?? false
             metal3Fallback = result.metal3Fallback ?? (ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27)
+            treatmentCacheWorkaround = result.treatmentCacheWorkaround ?? [:]
+            treatmentCacheBackupsPath = result.treatmentCacheBackupsPath
             graphicsBackend = result.graphicsBackend
             graphicsBackends = result.graphicsBackends
             runtimeCompatibilityRetry = result.runtimeCompatibilityRetry
@@ -1031,6 +1042,15 @@ final class LauncherModel: ObservableObject {
     func setMetal3Fallback(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
         run(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
+    }
+    func setTreatmentCacheWorkaround(_ enabled: Bool) {
+        guard canOperate, supportedRuntime, selectedProfile != nil else { return }
+        run(["treatment-cache-setting", "--edition", treatmentCacheEdition, "--enabled", enabled ? "on" : "off"],
+            label: "Saving treatment cache workaround")
+    }
+    func clearTreatmentCache() {
+        guard canOperate, supportedRuntime, selectedProfile != nil else { return }
+        run(["clear-treatment-cache", "--edition", treatmentCacheEdition], label: "Backing up and clearing treatment caches")
     }
     func setHighDPI(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }

@@ -12,7 +12,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(wine, output, expect_missing):
+def check(wine, output, expect_missing, lifecycle=False):
     output.mkdir(parents=True, exist_ok=False)
     probe = output / 'probe.exe'
     subprocess.run(['x86_64-w64-mingw32-gcc', str(ROOT / 'tests/freeze_sync_probe.c'), '-o', str(probe)], check=True)
@@ -30,11 +30,11 @@ def check(wine, output, expect_missing):
         began = None
         try:
             with log_path.open('w') as log:
-                child = subprocess.Popen([str(wine), str(probe), '--churn'], env=env, stdout=log, stderr=subprocess.STDOUT)
+                child = subprocess.Popen([str(wine), str(probe), '--lifecycle' if lifecycle else '--churn'], env=env, stdout=log, stderr=subprocess.STDOUT)
                 deadline = time.monotonic() + 180
                 while child.poll() is None and time.monotonic() < deadline:
                     text = log_path.read_text(errors='replace')
-                    match = re.search(r'SYNC_PROBE_THREAD wine_id=(\d+) churn=128', text)
+                    match = re.search(r'SYNC_PROBE_THREAD wine_id=(\d+) churn=\d+', text)
                     if match and 'SYNC_PROBE event=' not in text:
                         if began is None:
                             began = time.monotonic()
@@ -63,7 +63,25 @@ def check(wine, output, expect_missing):
                 registry = next(row for row in sampled['threads'] if row['thread_id'] == observed['thread_id'])
                 assert registry['native_thread_id'] == observed['native_thread_id']
                 assert registry['thread_name'] == 'MINECRAFT MAIN THREAD'
-            report = {'host_pid': child.pid, 'worker_threads': 128, 'main_wait_observed': bool(observed),
+            lifecycle_report = None
+            if lifecycle:
+                final = json.loads((output / f'{child.pid}.sync.json').read_text())
+                original = int(re.search(r'SYNC_PROBE_BEGIN event=(\w+)', log_path.read_text())[1],16)
+                alias_match = re.search(r'SYNC_LIFECYCLE alias=(\w+) signal_thread=(\d+)',log_path.read_text())
+                alias,signaler = int(alias_match[1],16),int(alias_match[2])
+                row = next(h for h in final['object_histories'] if int(h['handle'],16)==original and h['wait_id']==observed['id'])
+                events = row['pre_wait_anchors_and_recent_events']+row['events']
+                assert any(e['op']==1 for e in events) and any(e['op']==3 for e in events)
+                assert any(e['op']==10 and int(e['handle'],16)==alias for e in events)
+                assert any(e['op']==2 and int(e['handle'],16)==alias and e['thread_id']==signaler for e in events)
+                assert any(e['op']==6 and int(e['handle'],16)==original for e in events)
+                assert any(e['op']==7 for e in events)
+                assert final['event_overwrites']>32768
+                lifecycle_report = {'object_id':row['object_id'],'generation_at_wait':row['generation_at_wait'],
+                    'signal_thread':signaler,'alias':hex(alias),'global_event_overwrites':final['event_overwrites'],
+                    'dedicated_events':len(events),'history_dropped':final['object_history_dropped'],'coverage':'create/reset/wait/duplicate/cross-thread alias signal/end/close retained'}
+                (output / 'final-snapshot.json').write_text(json.dumps(final,indent=2)+'\n')
+            report = {'host_pid': child.pid, 'worker_threads': 0 if lifecycle else 128, 'event_lifecycle':lifecycle_report, 'main_wait_observed': bool(observed),
                       'expected_legacy_blind_spot': expect_missing, 'exit_code': child.returncode,
                       'main_wait': observed, 'drop_counters': {key: sampled.get(key) for key in
                           ('dropped', 'begin_contended', 'registration_unavailable', 'nested_waits', 'event_overwrites')}}
@@ -79,6 +97,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wine', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--lifecycle', action='store_true')
     parser.add_argument('--expect-missing', action='store_true')
     args = parser.parse_args()
-    check(args.wine.resolve(), args.output.resolve(), args.expect_missing)
+    check(args.wine.resolve(), args.output.resolve(), args.expect_missing, args.lifecycle)

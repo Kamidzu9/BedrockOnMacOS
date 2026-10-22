@@ -123,6 +123,18 @@ struct SettingsPage: View {
                             LauncherNote("Every launch already writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
                         }
                     }
+                    LauncherPanel(title: "MINECRAFT STARTUP") {
+                        LauncherDetail(title: "Applies to", value: model.selectedProfileName + " · " + model.treatmentCacheEditionName)
+                        LauncherToggle(title: "Treatment cache workaround", detail: "For a menu freeze after the first successful launch. Backs up and clears Minecraft’s Flighting and treatments folders before every launch of this profile and edition. Minecraft downloads these caches again.",
+                                       isOn: Binding(get: { model.treatmentCacheWorkaroundEnabled }, set: model.setTreatmentCacheWorkaround))
+                            .disabled(!model.canOperate || !model.supportedRuntime || model.selectedProfile == nil)
+                        LauncherAction(title: "Back up & clear caches now", symbol: "arrow.clockwise") { model.clearTreatmentCache() }
+                            .disabled(!model.canOperate || !model.supportedRuntime || model.selectedProfile == nil)
+                        if let path = model.treatmentCacheBackupsPath {
+                            LauncherAction(title: "Open cache backups", symbol: "folder") { model.reveal(path) }
+                        }
+                        LauncherNote("Close Minecraft first. Worlds, game options and sign-ins are kept. Switch the selected build to configure its Release or Preview edition.")
+                    }
                     LauncherPanel(title: "APP & STORAGE") {
                         LauncherDetail(title: "Version", value: LauncherRelease.label)
                         LauncherAction(title: "Sign-in & Rosetta setup", symbol: "person.badge.key") { model.onboardingPresented = true }

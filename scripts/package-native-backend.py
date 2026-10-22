@@ -201,11 +201,17 @@ def package(destination, runtime_source, python_source):
     shutil.copy2(ROOT / 'docs/mcsoda.md', destination / 'docs/mcsoda.md')
     shutil.copy2(ROOT / 'docs/mcsoda-compatibility.md', destination / 'docs/mcsoda-compatibility.md')
     shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
+    shutil.copy2(ROOT / 'docs/treatment-cache-workaround.md', destination / 'docs/treatment-cache-workaround.md')
     shutil.copy2(ROOT / 'docs/fullscreen-memory-audit.md', destination / 'docs/fullscreen-memory-audit.md')
     shutil.copy2(ROOT / 'docs/native-game-icon.md', destination / 'docs/native-game-icon.md')
     shutil.copy2(ROOT / 'docs/mouse-input-audit.md', destination / 'docs/mouse-input-audit.md')
     if DIAGNOSTIC:
         shutil.copy2(ROOT / 'docs/freeze-diagnostics.md', destination / 'docs/freeze-diagnostics.md')
+        symbols = ROOT / 'artifacts/diagnostic-wait-symbols.json'
+        if not symbols.is_file():
+            raise RuntimeError('Build the diagnostic wait symbol map before packaging.')
+        (destination / 'artifacts').mkdir(exist_ok=True)
+        shutil.copy2(symbols, destination / 'artifacts/diagnostic-wait-symbols.json')
     shutil.copytree(ROOT / 'patches', destination / 'patches')
     for origin, relative in (
             (ROOT / 'upstream/xodus/target/release/xodus-cli', 'upstream/xodus/target/release/xodus-cli'),
@@ -260,7 +266,7 @@ def package(destination, runtime_source, python_source):
                 (framework_source.resolve(), framework)]
     release = json.loads((ROOT / 'release.json').read_text())
     if DIAGNOSTIC:
-        release.update(build=release['build'] + '.2', diagnosticBuild=True, diagnosticID='freeze2')
+        release.update(build=release['build'] + '.3', diagnosticBuild=True, diagnosticID='freeze3')
         (destination / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
     python_libraries = package_python_libraries(destination)
     relocate_libraries(destination, mappings, release['minimumMacOS'], release['minimumGameMacOS'], python_libraries)

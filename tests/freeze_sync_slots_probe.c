@@ -21,6 +21,7 @@ typedef struct {PEB_LDR_DATA *LdrData;void *ImageBaseAddress;} TEST_PEB;
 typedef struct {struct {HANDLE UniqueThread;} ClientId;TEST_PEB *Peb;} TEST_TEB;
 static __thread TEST_TEB test_teb;
 static __thread TEST_PEB test_peb;
+#define NtCurrentProcess() ((HANDLE)(intptr_t)-1)
 #define NtCurrentTeb() (&test_teb)
 #define HandleToULong(x) ((unsigned)(uintptr_t)(x))
 #ifdef BOM_SYNC_LEGACY

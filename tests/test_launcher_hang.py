@@ -69,6 +69,20 @@ class HangTests(unittest.TestCase):
         self.assertEqual(gdk['operations'][0]['callback_begin_monotonic_estimate'], 79.75)
         self.assertEqual(gdk['operations'][0]['callback_end_monotonic_estimate'], 84.75)
 
+    def test_pinned_history_keeps_its_clock_independent_of_global_eviction(self):
+        hang.atomic_json(self.directory / '4321.sync.json', {
+            'clock': 'macOS CLOCK_MONOTONIC', 'monotonic': 90100,
+            'object_histories': [{'wait_started_monotonic': 90000,
+                'pre_wait_anchors_and_recent_events': [{'seq': 1, 'monotonic': 89900}],
+                'events': [{'seq': 2, 'monotonic': 90001}]}]})
+        with patch.object(hang.time, 'monotonic', return_value=100), patch.object(hang.time, 'clock_gettime', return_value=90100):
+            sync, _, _ = self.monitor.snapshots()
+        row = sync['object_histories'][0]
+        self.assertEqual(row['wait_started_monotonic'], 0)
+        self.assertEqual(row['pre_wait_anchors_and_recent_events'][0]['monotonic'], -100)
+        self.assertEqual(row['events'][0]['monotonic'], 1)
+        self.assertEqual(row['events'][0]['monotonic_native'], 90001)
+
     def test_unavailable_monitor_does_not_change_child_lifecycle(self):
         with patch.object(hang.threading.Thread, 'start', side_effect=RuntimeError('resource limit')):
             with hang.supervise(self.child, self.env):

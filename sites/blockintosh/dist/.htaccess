@@ -1,0 +1,8 @@
+# Apache / Namecheap cPanel static hosting.
+Options -Indexes
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|xml|json)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

@@ -15,6 +15,7 @@ import zipfile
 
 from launcher_paths import DATA, ROOT
 from launcher_wait_graph import relationships
+from launcher_wait_symbols import resolve as resolve_wait_symbol
 
 FLAGS = ('BOM_HANG_TRACE', 'BOM_SYNC_TRACE', 'BOM_METAL_FENCE_TRACE', 'BOM_GDK_ASYNC_TRACE')
 MAX_FILE = 16 * 1024 * 1024
@@ -157,7 +158,7 @@ def export(destination, data=DATA):
     # Only generated evidence, never full session logs, credential stores or worlds.
     allowed = {'session.json', 'test-runs.json', 'summary.json', 'wine-sync.json', 'gpu-events.json',
                'gdk-async.json', 'memory-timeline.json', 'process-sample.txt', 'recent-runtime.log',
-               'sync-history.json', 'wait-relationships.json', 'observation-timeline.json'}
+               'sync-history.json', 'wait-relationships.json', 'observation-timeline.json', 'event-lifecycle.json'}
     items = []
     for path in sorted(directory.rglob('*')):
         if path.name in allowed and path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_FILE:
@@ -229,6 +230,10 @@ class Monitor:
                     mapped(value, 'monotonic')
                     for event in value.get('events', []):
                         mapped(event, 'monotonic')
+                    for history in value.get('object_histories', []):
+                        mapped(history, 'wait_started_monotonic')
+                        for event in history.get('pre_wait_anchors_and_recent_events', []) + history.get('events', []):
+                            mapped(event, 'monotonic')
                     for wait in value.get('waits', []):
                         mapped(wait, 'wait_started_monotonic')
                         for obj in wait.get('handles', []):
@@ -243,8 +248,17 @@ class Monitor:
                     for wait in value.get('waits', []):
                         base = int(wait.get('main_image_base', '0'), 16)
                         wait['start_monotonic'] = wait.get('wait_started_monotonic', value['monotonic'] - wait['elapsed_ms'] / 1000)
-                        wait['stack_callers'] = [dict(address=word, module=module['name'], rva=hex(int(word,16)-int(module['base'],16))) for word in wait.get('stack_words',[]) for module in value.get('modules',[]) if int(module['base'],16)<=int(word,16)<int(module['base'],16)+module['size']]
+                        wait['stack_callers'] = [dict(address=word, module=module['name'], rva=hex(int(word,16)-int(module['base'],16)), source='mapped stack word; not an unwound frame') for word in wait.get('stack_words',[]) for module in value.get('modules',[]) if int(module['base'],16)<=int(word,16)<int(module['base'],16)+module['size']]
                         wait['main_image_stack_rvas'] = [hex(int(word, 16) - base) for word in wait.get('stack_words', []) if base <= int(word, 16) < base + size]
+                        for candidate in wait['stack_callers']:
+                            module = next(m for m in value.get('modules', []) if m['name'] == candidate['module'])
+                            resolve_wait_symbol(candidate, module)
+                    for history in value.get('object_histories', []):
+                        for event in history.get('pre_wait_anchors_and_recent_events', []) + history.get('events', []):
+                            for candidate in event.get('caller_candidates', []):
+                                module = next((m for m in value.get('modules', []) if m['name'] == candidate['module']), None)
+                                if module:
+                                    resolve_wait_symbol(candidate, module)
                 except (ValueError, KeyError):
                     pass
                 self.remember_sync(value)
@@ -368,6 +382,10 @@ class Monitor:
         print('World-loading stall candidate detected.' if not manual else 'Manual diagnostic capture started.', flush=True)
         print('Collecting Wine synchronization state…\nCapturing GPU command status…', flush=True)
         atomic_json(target / 'wine-sync.json', sync or {'unsupported': 'No Wine synchronization snapshot received.'})
+        atomic_json(target / 'event-lifecycle.json', {
+            'clock': sync.get('clock'), 'object_histories': sync.get('object_histories', []),
+            'dropped': sync.get('object_history_dropped'),
+            'interpretation': 'Pinned main-thread wait objects; creation/latest transition anchors plus bounded first/tail history. Client-observed operations only; server-internal signaling remains unobserved.'})
         atomic_json(target / 'gpu-events.json', gpu or {'unsupported': 'No Metal snapshot received.'})
         atomic_json(target / 'gdk-async.json', gdk or {'unsupported': 'No GDK async snapshot received.'})
         atomic_json(target / 'memory-timeline.json', list(self.memory))

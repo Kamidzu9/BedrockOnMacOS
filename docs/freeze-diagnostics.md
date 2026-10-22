@@ -1,4 +1,10 @@
-# Blockintosh Debug — Freeze2 (0.6.5 beta, build 48.2)
+# Blockintosh Debug — Freeze3 (0.6.5 beta, build 49.3)
+
+Build 49.3 also includes Settings → Minecraft startup → Treatment cache
+workaround. This opt-in profile/edition setting backs up and clears Flighting
+and treatments before each launch, following Luki's successful repeat-launch
+workaround. A one-time clear is available beside it. It does not sign out or
+reset the launcher. See `treatment-cache-workaround.md`.
 
 This is an evidence-gathering beta for Luki's world-loading stall, not a freeze
 fix. GPU allocation growth does not establish exhaustion, and repeated
@@ -10,10 +16,37 @@ runtime pin and installed application are retained. Diagnostic settings are
 off initially and use the Debug app's separate preferences. Missing selected-profile,
 setup-completion and launcher choices are imported once from the normal app;
 explicit Debug choices are preserved. Existing profiles and sign-in storage are
-shared. Build 48.2 loads the profile chooser even when a saved selection is
+shared. Build 48.3 loads the profile chooser even when a saved selection is
 unavailable; discovery reports metadata problems without migrating or hiding
 valid identities. Creation, restore and recovery remain available. No different
 profile or account is selected automatically.
+
+## Focused event-wait follow-up
+
+Freeze3 adds a dedicated history for up to eight Minecraft main-thread wait
+objects. It snapshots creation/open and latest reset/signal/I/O anchors plus
+eight recent pre-wait operations, then retains the first 64 and latest 64
+operations while a wait is pinned. Active histories are independent of global
+ring eviction; completed long waits are retained for up to 90 seconds, subject
+to the eight-slot bound. Pre-wait/middle overwrites and contention/capacity loss
+are explicit. This is bounded evidence, not a complete lifetime audit.
+
+`event-lifecycle.json` contains handle generations, observed same-process
+alias identity, cross-thread signalers, wait begin/end, close and event-associated
+`NtDeviceIoControlFile` results. Live pending I/O records can include a best-effort
+IOSB status read, qualified by pointer-lifetime limits. No payload, network
+endpoint, or keyboard event contents are captured. Server-internal reset/signal
+operations and foreign-process aliases remain unobserved; a source-derived AFD
+completion expectation is not a recorded signal.
+
+Safe eight-word stack copies occur only for pinned-object operations. Exported
+words must map to known PE modules and remain caller candidates, not unwound
+frames. Matching Wine function ranges resolve names only after bundled binary
+SHA-256 and captured PE identity checks. Module snapshots now carry PE timestamp,
+checksum and CodeView GUID/age; private V8 function names remain unavailable
+without matching symbols. Existing GameInput, GDK and input-layout collection
+is unchanged. No callback, keyboard, graphics or event-signaling behavior is
+modified. The 8192-event native and 32768-event launcher global bounds remain.
 
 ## Luki's test sequence
 
@@ -54,6 +87,7 @@ Services retry cannot overwrite an earlier attempt's capture.
 | --- | --- |
 | `session.json` | Build/runtime hash, macOS, chip, flags, threshold and limitations |
 | `summary.json` | Exact native host PID, attempt, configuration, candidate classification and snapshot ages |
+| `event-lifecycle.json` | Pinned wait-object anchors and lifecycle, generations/aliases, I/O association, bounded caller candidates and loss counts |
 | `wine-sync.json` | Outstanding waits, raw RIP/RSP/RBP, mapped stack addresses, Windows DLL bases/RVAs, observed object type, generation, signaler and owner hints |
 | `gpu-events.json` | Command create/submit/complete/status/error, CPU completion waits, observed event/fence operations, encoder relationships, presentation age, pending work, per-thread kernel states and CPU activity |
 | `gdk-async.json` | Async blocks, completion announcements, actual callback entry/return, queue handles, and read-only keyboard/locale context |
@@ -107,8 +141,9 @@ or synthetic wakeup is performed.
   and at most 256 safely read loader entries. Multi-object waits retain up to
   64 handles. Contention/capacity drops diagnostic records instead of waiting
   for locks, and reports separate capacity/contention counters. The launcher retains up to 32768 deduplicated events over 90 seconds.
-- Symbol lookup, module-list reads, snapshot I/O and stack reads occur off the
-  syscall hot path. Saved syscall registers are kept; only mapped stack words
+- Symbol lookup, module-list reads and snapshot file I/O occur off the
+  syscall hot path. Pinned lifecycle operations safely copy up to eight stack words;
+  existing wait-stack snapshot reads remain on the worker. Saved syscall registers are kept; only mapped stack words
   are retained. Loader traversal is a best-effort safe memory read without
   acquiring Wine's loader lock, so concurrent unloads can leave gaps. DLL names
   and RVAs are available; private Windows PDB function names generally are not.
@@ -163,7 +198,7 @@ or synthetic wakeup is performed.
 
 The mcSoda recipe remains `2e65fdd4d801f6df18b96966db5cd93d4f6782b7` on Wine
 `7fc704ef49c50e9702c9983a5250d5738697bb04`. The diagnostic engine is
-`mcsoda-2e65fdd4d801-freeze2`; its archive/components/tree/local patch hashes are
+`mcsoda-2e65fdd4d801-freeze3`; its archive/components/tree/local patch hashes are
 under `runtime_downloads.mcsoda_diagnostic`. Normal builds use the independent
 `mcsoda_community` pin. Both retain upstream patches 0001–0012.
 

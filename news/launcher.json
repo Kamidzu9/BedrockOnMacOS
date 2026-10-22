@@ -1,7 +1,7 @@
 {
   "id": "blockintosh-0.6.5-beta-build51",
   "title": "Blockintosh 0.6.5 · Build 51 Formatting Playground 🧪",
-  "summary": "0.6.5-beta build 51: sample logs, random words, wrapping, punctuation and Unicode. These are display fixtures, not real runtime logs.",
+  "summary": "0.6.5-beta build 51: sample logs, random words, wrapping, punctuation and Unicode. These are display fixtures, not real runtime logs. Local changes also add the optional treatment cache workaround.",
   "publishedAt": "2026-10-21T23:27:35.238928Z",
   "source": "Blockintosh release test",
   "sourceUrl": null,
@@ -57,6 +57,14 @@
     {
       "kind": "bullet",
       "text": "If you can read this, the bottom of the notes is reachable. Build 51 keeps the build 50 relaunch fix; this update changes build metadata and display-test notes only."
+    },
+    {
+      "kind": "heading",
+      "text": "Local compatibility changes"
+    },
+    {
+      "kind": "bullet",
+      "text": "Settings → Minecraft startup offers a treatment cache workaround for menu freezes after the first successful launch. Enable it to back up and clear Flighting and treatments before every launch of the selected profile and edition, or clear them once. Worlds, options and sign-ins are kept. Close Minecraft first."
     }
   ]
 }

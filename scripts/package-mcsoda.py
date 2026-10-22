@@ -57,7 +57,7 @@ def main():
         raise RuntimeError('Wine base must match sources.lock.json.')
     if not args.diagnostic and (wine / 'dlls/ntdll/unix/bom_sync_trace.h').exists():
         raise RuntimeError('Diagnostic source requires --diagnostic; the production runtime pin is unchanged.')
-    engine = 'mcsoda-' + lock['commit'][:12] + ('-freeze2' if args.diagnostic else '')
+    engine = 'mcsoda-' + lock['commit'][:12] + ('-freeze3' if args.diagnostic else '')
     if args.diagnostic:
         subprocess.run(['git', 'apply', '--reverse', '--check', str(ROOT / 'patches/mcsoda/0013-bounded-sync-diagnostics.patch')], cwd=wine, check=True)
     args.output.mkdir(parents=True, exist_ok=True)

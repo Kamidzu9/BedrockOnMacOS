@@ -31,6 +31,7 @@ import launcher_graphics as graphics_backend
 import launcher_gptk
 import launcher_display as display
 import launcher_video as video
+import launcher_treatment_cache as treatment_cache
 import launcher_friends
 import launcher_notifications
 import launcher_runtime_compat as runtime_compat
@@ -323,6 +324,11 @@ def main():
     display_setting.add_argument('--hidpi', choices=('on', 'off'), required=True)
     metal3_setting = commands.add_parser('metal3-setting')
     metal3_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
+    cache_setting = commands.add_parser('treatment-cache-setting')
+    cache_setting.add_argument('--edition', choices=PRODUCTS, required=True)
+    cache_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
+    cache_clear = commands.add_parser('clear-treatment-cache')
+    cache_clear.add_argument('--edition', choices=PRODUCTS, required=True)
     compatibility = commands.add_parser('runtime-compatibility', aliases=['preview-compatibility'])
     compatibility.add_argument('--enabled', choices=('on', 'off'), required=True)
     commands.add_parser('discord-presence', help='Launcher-owned local Discord IPC worker')
@@ -380,6 +386,9 @@ def main():
                           'launchLogsPath': str(diagnostics.logs_directory(DATA)) if diagnostics.logs_directory(DATA).is_dir() else None,
                           'highDPI': display.enabled(args.profile),
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
+                          'treatmentCacheWorkaround': treatment_cache.preferences(args.profile),
+                          'treatmentCacheBackupsPath': (str(treatment_cache.backup_root(args.profile))
+                                                       if treatment_cache.backup_root(args.profile).is_dir() else None),
                           'graphicsBackends': graphics_backend.available_backends(),
                           'runtimeCompatibilityRetry': runtime_compat.enabled(),
                           'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
@@ -489,6 +498,13 @@ def main():
             elif args.command == 'metal3-setting':
                 graphics_backend.save_metal3_fallback(args.profile, args.enabled == 'on')
                 print('Metal 3 fallback ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
+            elif args.command == 'treatment-cache-setting':
+                treatment_cache.save(args.profile, args.edition, args.enabled == 'on')
+                print('Treatment cache workaround ' + ('enabled' if args.enabled == 'on' else 'disabled')
+                      + ' for this profile’s ' + args.edition + ' launches.', flush=True)
+            elif args.command == 'clear-treatment-cache':
+                treatment_cache.clear(prefix, args.edition, args.profile,
+                                      emit=lambda message: print(message, flush=True))
             elif args.command == 'graphics-backend':
                 plan = graphics_backend.runtime_plan(args.backend)
                 if not plan['available']:
@@ -578,6 +594,7 @@ def main():
                     online = False
                     if args.command == 'play':
                         video.configure_launch(args.profile, env)
+                        treatment_cache.configure_launch(args.profile, env)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)
                             run_streamed(game_command(args.game_dir, prefix, engine, selected_backend) + ['--setup-only'],

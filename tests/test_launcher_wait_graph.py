@@ -6,6 +6,18 @@ from launcher_wait_graph import relationships
 
 
 class RelationshipTests(unittest.TestCase):
+    def test_pinned_alias_signal_and_pending_afd_are_distinct_from_reused_handle(self):
+        row = {'wait_id': 30, 'object_id': 9, 'handle': '0x47c', 'generation_at_wait': 10,
+               'wait_started_monotonic': 5, 'pre_wait_anchors_and_recent_events': [
+                   {'seq': 1, 'op': 11, 'object_id': 9, 'monotonic': 4, 'detail': 0x120338, 'ntstatus': 0x103}],
+               'events': [{'seq': 2, 'op': 2, 'object_id': 9, 'handle': '0x480', 'generation': 11, 'thread_id': 548},
+                          {'seq': 3, 'op': 2, 'object_id': 12, 'handle': '0x47c', 'generation': 12}]}
+        result = relationships({'object_histories': [row]}, {}, {})['event_lifecycle'][0]
+        self.assertEqual(len(result['observed_client_signals']), 1)
+        self.assertEqual(result['observed_client_signals'][0]['handle'], '0x480')
+        self.assertIn('not an observed signal', result['expected_completion_path'])
+        self.assertEqual(result['generation_at_wait'], 10)
+
     def test_unavailable_native_ids_do_not_join_unrelated_threads(self):
         graph = relationships({'waits': [{'id': 9, 'thread_id': 44}]},
                               {'threads': [{'name': 'MINECRAFT MAIN THREAD'}]}, {})

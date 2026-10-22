@@ -57,6 +57,24 @@ def relationships(sync, gpu, gdk, history=()):
                               'relationship': 'observed signal/release of matching handle',
                               'generation_verified': bool(generation and last.get('generation') == generation)})
     delivery = Counter()
+    lifecycle = []
+    for history_row in sync.get('object_histories', []):
+        object_id = history_row.get('object_id')
+        # Distinct numeric handles may be aliases; only explicit object identity
+        # joins from observed duplication establish that relationship here.
+        pinned = {e['seq']: e for e in history_row.get('pre_wait_anchors_and_recent_events', []) + history_row.get('events', [])
+                  if 'seq' in e and object_id and e.get('object_id') == object_id}
+        io = [e for e in pinned.values() if e.get('op') == 11 and e.get('monotonic', 0) <= history_row.get('wait_started_monotonic', 0)]
+        latest_io = max(io, key=lambda e: e['seq']) if io else None
+        lifecycle.append({'wait_id': history_row.get('wait_id'), 'object_id': object_id,
+            'handle_at_wait': history_row.get('handle'), 'generation_at_wait': history_row.get('generation_at_wait'),
+            'observed_client_signals': [e for e in pinned.values() if e.get('op') in (2, 4)],
+            'io_association': latest_io,
+            'expected_completion_path': ('Wine AFD send completion; server async_set_result -> set_event (source-derived expectation, not an observed signal)'
+                if latest_io and latest_io.get('detail') == 0x120338 and latest_io.get('ntstatus') == 0x103 else 'unresolved'),
+            'middle_events_overwritten': history_row.get('middle_events_overwritten'),
+            'pre_wait_recent_overwritten': history_row.get('pre_wait_recent_overwritten'),
+            'coverage': history_row.get('coverage')})
     for operation in operations:
         if operation.get('callback_returned'):
             delivery['callback_returned'] += 1
@@ -68,7 +86,7 @@ def relationships(sync, gpu, gdk, history=()):
             delivery['callback_not_yet_observed'] += 1
         else:
             delivery['callback_delivery_unverified'] += 1
-    return {'main_threads': main_rows, 'waits': wait_details, 'edges': edges, 'gdk_callback_delivery': dict(delivery),
+    return {'main_threads': main_rows, 'waits': wait_details, 'edges': edges, 'event_lifecycle': lifecycle, 'gdk_callback_delivery': dict(delivery),
             'limitations': ['Matching inactivity is not a dependency.',
                            'An async operation initiated by a waiting thread need not be what it is waiting for.',
                            'Private GameInput/GDK dependencies are unknown unless captured handles or calls establish them.']}
