@@ -3,7 +3,7 @@
 const dialog = document.querySelector('#download-dialog');
 const menuToggle = document.querySelector('.menu-toggle');
 const mobileMenu = document.querySelector('#mobile-menu');
-const feedURL = new URL('updates/appcast.xml', document.baseURI);
+const feedURL = new URL('https://raw.githubusercontent.com/multision/blockintosh-releases/main/updates/appcast.xml');
 const sparkleNS = 'http://www.andymatuschak.org/xml-namespaces/sparkle';
 let releaseRequest;
 
@@ -54,7 +54,14 @@ function safeURL(value, base = feedURL) {
       ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !localHTTP) return null;
     if (url.username || url.password) return null;
-    if (/(^|\.)(github\.com|github\.io|githubusercontent\.com)$/i.test(url.hostname)) return null;
+    if (/(^|\.)(github\.com|github\.io|githubusercontent\.com)$/i.test(url.hostname)) {
+      // Only binary release assets in our public distribution repo are allowed.
+      const publicAsset = url.hostname === 'github.com' &&
+        /^\/multision\/blockintosh-releases\/releases\/download\/[^/]+\/[^/]+$/.test(url.pathname);
+      const publicNotes = url.hostname === 'raw.githubusercontent.com' &&
+        /^\/multision\/blockintosh-releases\/main\/updates\/[^/]+\.(html?|json|xml|md)$/.test(url.pathname);
+      if (!publicAsset && !publicNotes) return null;
+    }
     return url;
   } catch { return null; }
 }
@@ -175,8 +182,8 @@ async function loadNotes(release, target) {
   try {
     if (release.notesURL) {
       // The existing release publisher emits structured JSON beside its HTML notes.
-      // Only request same-origin sidecars; third-party notes can use the HTML fallback.
-      if (release.notesURL.origin === location.origin && /\.(html?|md)$/i.test(release.notesURL.pathname)) {
+      // Sidecars on the feed host are public and support cross-origin website reads.
+      if (release.notesURL.origin === feedURL.origin && /\.(html?|md)$/i.test(release.notesURL.pathname)) {
         const jsonURL = new URL(release.notesURL);
         jsonURL.pathname = jsonURL.pathname.replace(/\.[^/.]+$/, '.json');
         try {

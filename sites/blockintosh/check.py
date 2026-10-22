@@ -23,7 +23,8 @@ for path, page in pages.items():
     assert page.headings == 1, f'Expected one page heading: {path}'
     for ref in page.refs:
         url = urlsplit(ref)
-        assert 'github' not in url.netloc.lower(), f'Private repository link: {path}: {ref}'
+        public_feed = ref == 'https://raw.githubusercontent.com/multision/blockintosh-releases/main/updates/appcast.xml'
+        assert 'github' not in url.netloc.lower() or public_feed, f'Private repository link: {path}: {ref}'
         if url.scheme or url.netloc: continue
         target = (path.parent / unquote(url.path)).resolve() if url.path else path
         if url.path == 'updates/appcast.xml': continue  # Published separately, never fabricate a feed.

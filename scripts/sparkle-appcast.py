@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Maintain a local Sparkle appcast so update installs can be tested end to end."""
+"""Create signed Sparkle updates for local testing or public release hosting."""
 import argparse
 import hashlib
 import html
@@ -64,7 +64,8 @@ def release_notes() -> str:
         if bullets:
             body.append('<ul>' + ''.join(bullets) + '</ul>')
             bullets = []
-        body.append(f'<h2>{text}</h2>')
+        tag = 'h2' if block['kind'] == 'heading' else 'p'
+        body.append(f'<{tag}>{text}</{tag}>')
     if bullets:
         body.append('<ul>' + ''.join(bullets) + '</ul>')
     return ('<!DOCTYPE html>\n<html><head><meta charset="utf-8">\n<style>' + STYLE
@@ -75,6 +76,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--keys', action='store_true', help='Create the signing keypair (private key goes to the login keychain)')
 parser.add_argument('--app', type=Path, default=ROOT / 'artifacts/Blockintosh-Beta.app', help='App bundle to publish as an update')
 parser.add_argument('--download-url-prefix', default='http://127.0.0.1:8585/')
+parser.add_argument('--release-notes-url-prefix', help='Host HTML/JSON notes separately from update archives')
 parser.add_argument('--serve', action='store_true', help='Serve the feed on port 8585 until interrupted')
 args = parser.parse_args()
 binaries = tools()
@@ -102,7 +104,10 @@ subprocess.run(['/usr/bin/ditto', '-c', '-k', '--sequesterRsrc', '--keepParent',
 archive.with_suffix('.html').write_text(release_notes())
 # The launcher renders this copy natively; the HTML is for any standard Sparkle UI.
 shutil.copy2(ROOT / 'news/launcher.json', archive.with_suffix('.json'))
-subprocess.run([str(binaries / 'generate_appcast'), '--download-url-prefix', args.download_url_prefix, str(FEED)], check=True)
+command = [str(binaries / 'generate_appcast'), '--download-url-prefix', args.download_url_prefix]
+if args.release_notes_url_prefix:
+    command += ['--release-notes-url-prefix', args.release_notes_url_prefix]
+subprocess.run([*command, str(FEED)], check=True)
 print(FEED / 'appcast.xml')
 if args.serve:
     subprocess.run(['/usr/bin/python3', '-m', 'http.server', '8585', '--bind', '127.0.0.1', '-d', str(FEED)])

@@ -102,24 +102,24 @@
     },
     "mcsoda_community": {
       "archive": "current-mcsoda-build/mcsoda-2e65fdd4d801.tar.xz",
-      "bytes": 292019376,
-      "sha256": "05b49ecfeed0ad8937552c1f742b7356731daeb4af6d4ef1e457fb15251ba2f8",
+      "bytes": 292024584,
+      "sha256": "430b6d183a8953b2f33ea7bc2f7634bf04c9c2d697ba7bb63d99c273c995f7d4",
       "engine": "mcsoda-2e65fdd4d801",
       "version": "wine-11.0",
       "source_commit": "2e65fdd4d801f6df18b96966db5cd93d4f6782b7",
       "wine_base_commit": "7fc704ef49c50e9702c9983a5250d5738697bb04",
       "minimumMacOS": "15.4",
       "input_sha256": {
-        "bin/wine": "508d14ba1c3dbf15a08cbae2481162b81aece4a897ae0912e90aaf74aae0def1",
-        "bin/wineserver": "22012ad550c192ae9ec777e0ca8e7dd80d8080328d4dde5a8167b4ce30e10479",
-        "lib/wine/x86_64-unix/ntdll.so": "a4e8d43f78f41aa27cff3ba654a5a3e8ecd3aa3dfa37271cca8f765c0b4370a2",
-        "lib/wine/x86_64-unix/win32u.so": "524c6f7b2c3281ae64484cb290cc6ab7f892a1b22fb13e388c51f1655405652b",
-        "lib/wine/x86_64-unix/winemac.so": "3d604142426c6342d448dc1227b2265773e940a1540eb1ee601bded551fcfdbc",
-        "lib/wine/x86_64-windows/ntdll.dll": "1ee25bd3b61d31757e0c27a6b48a6bb96dd59f82547ebd419f77bce07bffbc8e",
-        "lib/wine/x86_64-windows/kernel32.dll": "e560db53c7c4dfba31487400fe393aa1c3132289f19c9b499ae3d5fe0527a24c",
-        "lib/wine/x86_64-windows/winemac.drv": "14ddb69108ed63f5f1f454f5b5e78bebacc78a687b038af65178d9ea7fd6c297"
+        "bin/wine": "5c20c8d58822f03c0326476638759392b017304a242e7cd28d2b988feae93cde",
+        "bin/wineserver": "2a8411de8e7d9981e1726ba7d426ba9d623751655c6b8a2e0e5e32338709bc49",
+        "lib/wine/x86_64-unix/ntdll.so": "a1b83a5f3b471de081c5c1cecb1134c7f904165f35e5b071d32caee7e76cc519",
+        "lib/wine/x86_64-unix/win32u.so": "8b436a8208dd5bf6a2b324f06c338ceef814e8f0887c96dde4380dd97ecf9f11",
+        "lib/wine/x86_64-unix/winemac.so": "6626d15c44679fa6d6125a821a2047740c0aa39b198a2cf6e3ae2eb0b6b9eae7",
+        "lib/wine/x86_64-windows/ntdll.dll": "5fa057b50fcd855a8b6809afa10105e6272f4621e7c1134d88560647da89378c",
+        "lib/wine/x86_64-windows/kernel32.dll": "cf214df509539cf8c185d4fb82a3fed36ac60d2e8cab44d124028f049170fa00",
+        "lib/wine/x86_64-windows/winemac.drv": "27a4552fd85db1f858c5f93998eaa7c926085c4930682220437e90096c783010"
       },
-      "tree_sha256": "9a60f074b8039e08a8225ee117c7a13783ac09c89f6baccbfe6f486346df5b15",
+      "tree_sha256": "1a3c576e024b58bb890418b295a2e7c545b2ee378134841120f08e89c414ab88",
       "upstream_patches": {
         "0001-macos-build-portability.patch": "e19099174730aefc07face5dcc682112352ef52026f4673b70088afc51ed2b85",
         "0002-msync-from-crossover-11.0.patch": "7bd548200216123752232cfa60621e4da040b8eef14dda9d6d7a435a7bba1538",
@@ -140,8 +140,9 @@
       "replaces": {
         "engine": "mcsoda-v0.1.2-blockintosh-fs4",
         "sha256": "9b04677fc092da60c20c84343084cdc67bb4709b0287e7243cc2867398c63047",
-        "reason": "The unpublished fs4 archive is unavailable locally and its release URL returns HTTP 404. Rebuilt the pinned upstream recipe with patches 0001–0012. The binaries are a local rebuild: the recipe, Wine base and patched source tree match the earlier build, but the archive and component hashes differ because the build is not byte-reproducible."
-      }
+        "reason": "The unpublished fs4 archive is unavailable locally and its release URL returns HTTP 404. Rebuilt the pinned upstream recipe with patches 0001\u20130012."
+      },
+      "release_input_note": "Build 52 uses the checksum-verified archive previously recorded before 0348f06. The later 05b49e archive is absent locally. Recipe, Wine base, patched source hashes and upstream patch hashes are identical; no checksum check is skipped."
     },
     "mcsoda_diagnostic": {
       "archive": "freeze3-runtime-delivery/mcsoda-2e65fdd4d801-freeze3.tar.xz",

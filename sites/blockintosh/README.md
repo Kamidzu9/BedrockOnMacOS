@@ -26,15 +26,15 @@ node --check sites/blockintosh/dist/app.js
 python3 -m http.server 4173 --directory sites/blockintosh/dist
 ```
 
-Visit http://localhost:4173. The site uses HTTP only for local development; public archive and release-note links must use HTTPS.
+Visit http://localhost:4173. Public archive and release-note links use HTTPS; GitHub permissions remain unchanged.
 
 ## Release data
 
-Both changelog and download buttons use `updates/appcast.xml` on the site's own host. There is no separate hand-maintained website changelog. The reader supports Sparkle version metadata on items or enclosures, sorts builds newest first, and excludes future-dated or non-macOS items. It does not silently offer an older download if the latest entry has an unusable archive URL.
+Both changelog and download buttons use the public `blockintosh-releases/main/updates/appcast.xml` feed on raw.githubusercontent.com. There is no separate hand-maintained website changelog. The reader supports Sparkle version metadata on items or enclosures, sorts builds newest first, and excludes future-dated or non-macOS items. It does not silently offer an older download if the latest entry has an unusable archive URL.
 
-For release notes it prefers the structured JSON sidecar emitted by `scripts/sparkle-appcast.py` beside the HTML notes. It falls back to sanitized linked HTML, plain Markdown, or inline RSS descriptions. Feed content is rendered as data; scripts, embeds, event handlers, unsafe links, and private-repository links are not inserted into the page. The web page does not verify Sparkle signatures; the launcher handles update verification.
+For release notes it prefers the structured JSON sidecar emitted by `scripts/sparkle-appcast.py` beside the HTML notes. The public feed and sidecar host supports cross-origin reads. It falls back to sanitized linked HTML, plain Markdown, or inline RSS descriptions. Feed content is rendered as data; scripts, embeds, event handlers, unsafe links, and private-repository links are not inserted into the page. The web page does not verify Sparkle signatures; the launcher handles update verification.
 
-When the feed is missing, malformed, empty, or unreachable, the website shows an honest empty/unavailable state. No fixture news or fake downloads are bundled. A missing feed is expected until release hosting is set up. The publisher's current build 51 notes are test fixtures: replace them with real release notes before publishing.
+When the feed is missing, malformed, empty, or unreachable, the website shows an honest empty/unavailable state. No fixture news or fake downloads are bundled. A missing feed is expected until release hosting is set up. Build 52 replaces the previous formatting-test notes with real beta release notes.
 
 ## cPanel upload
 

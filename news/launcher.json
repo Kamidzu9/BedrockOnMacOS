@@ -1,70 +1,46 @@
 {
-  "id": "blockintosh-0.6.5-beta-build51",
-  "title": "Blockintosh 0.6.5 · Build 51 Formatting Playground 🧪",
-  "summary": "0.6.5-beta build 51: sample logs, random words, wrapping, punctuation and Unicode. These are display fixtures, not real runtime logs. Local changes also add the optional treatment cache workaround.",
-  "publishedAt": "2026-10-21T23:27:35.238928Z",
-  "source": "Blockintosh release test",
+  "id": "blockintosh-0.6.5-beta-build52",
+  "title": "Blockintosh 0.6.5 Beta · Build 52",
+  "summary": "0.6.5-beta build 52: Alrighty, first update-enabled beta. Bedrock on your Mac, with the native launcher and bundled mcSoda runtime.",
+  "publishedAt": "2026-10-22T13:50:06.479764Z",
+  "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "What’s new in 0.6.5"
-    },
-    {
-      "kind": "heading",
-      "text": "Hello, build 51!"
-    },
-    {
-      "kind": "paragraph",
-      "text": "Banana orbit. Pixel waffle. Moon cheese. The quick brown fox jumps over the lazy dog. 0123456789 — Aa Bb Cc."
-    },
-    {
-      "kind": "heading",
-      "text": "Bullets, wrapping & spacing"
+      "text": "First public beta"
     },
     {
       "kind": "bullet",
-      "text": "Short line. Tiny potato. ✅"
+      "text": "Native macOS launcher with worlds, profiles, add-ons, Release and Preview builds, and Xbox sign-in."
     },
     {
       "kind": "bullet",
-      "text": "A deliberately longer bullet to check how release notes wrap inside the updater sheet: mint-colored pixels, floating islands, wandering llamas, a pocket full of redstone, and one extremely confused chicken inspecting the Relaunch Now button."
+      "text": "The packaged app includes the mcSoda runtime and backend. Minecraft still comes from your own Microsoft account and license."
+    },
+    {
+      "kind": "heading",
+      "text": "Launcher updates"
     },
     {
       "kind": "bullet",
-      "text": "Symbols: <hello> & goodbye > tomorrow | [brackets] {braces} (parentheses) / slash \\ backslash."
-    },
-    {
-      "kind": "heading",
-      "text": "Sample log block — simulated"
-    },
-    {
-      "kind": "paragraph",
-      "text": "[18:30:00] INFO  banana.engine: warming up the waffle reactor\n[18:30:01] DEBUG pixels=4096 llamas=3 sparkle=yes\n[18:30:02] WARN  moon_cheese: imaginary cheese level is low\n[18:30:03] OK    update fixture complete; no real errors occurred"
-    },
-    {
-      "kind": "heading",
-      "text": "Unicode & literal formatting markers"
-    },
-    {
-      "kind": "paragraph",
-      "text": "Café · naïve · résumé · 日本語 · 한국어 · Español · Deutsch · 🦙 🧱 ✨\nLiteral markers for inspection: **bold** _italic_ `code` [example](https://example.com). The native notes renderer currently shows these markers as text."
-    },
-    {
-      "kind": "heading",
-      "text": "Last line / scroll test"
+      "text": "This build connects to the Blockintosh update feed. Future downloads are signed and hosted separately from the launcher source."
     },
     {
       "kind": "bullet",
-      "text": "If you can read this, the bottom of the notes is reachable. Build 51 keeps the build 50 relaunch fix; this update changes build metadata and display-test notes only."
+      "text": "Update checks are manual for now. Older builds without a feed need this first install done manually."
     },
     {
       "kind": "heading",
-      "text": "Local compatibility changes"
+      "text": "Before you jump in"
     },
     {
       "kind": "bullet",
-      "text": "Settings → Minecraft startup offers a treatment cache workaround for menu freezes after the first successful launch. Enable it to back up and clear Flighting and treatments before every launch of the selected profile and edition, or clear them once. Worlds, options and sign-ins are kept. Close Minecraft first."
+      "text": "Apple Silicon and Rosetta are required. The launcher needs macOS 15.0+, while gameplay needs macOS 26.4+ with bundled GPTK 4 or macOS 15.4+ with the optional GPTK 3 setup."
+    },
+    {
+      "kind": "bullet",
+      "text": "This is still a beta. Realms, Marketplace, sustained performance, and wider Mac compatibility are still being tested. Back up important worlds before testing a new build."
     }
   ]
 }
