@@ -124,6 +124,11 @@ prevent a fair FPS comparison so far. The launcher default is unchanged.
 
 Optional input routes:
 
+DualShock 4 and DualSense now use mcSoda's SDL Xbox-compatible mapping
+automatically. See [controller setup and hardware validation](docs/controllers.md)
+for Bluetooth pairing and the isolated input probe. Physical Sony controller
+gameplay validation is still pending.
+
     python3 scripts/launch-experiment.py --winrt --native-gameinput
     python3 scripts/launch-experiment.py --winrt --winegdk-gameinput
 

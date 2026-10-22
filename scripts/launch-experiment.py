@@ -12,6 +12,7 @@ from prefix_setup import configure_registry, install_dll, install_gameinput, ens
 from threading_runtime import verify_delegate
 import launcher_graphics
 import launcher_display
+import launcher_controllers
 import launcher_user_paths
 import launcher_engine
 import launcher_content_migration
@@ -102,6 +103,7 @@ def main(launch_context):
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
+    launcher_controllers.environment(env)
     if args.advanced_freeze_diagnostics or env.get('BOM_HANG_TRACE') == '1':
         import launcher_hang
         if b'BOM_SYNC_WAIT_' not in (wine.parent.parent / 'lib/wine/x86_64-unix/ntdll.so').read_bytes():
@@ -262,6 +264,7 @@ def main(launch_context):
     require_loadable_runtime(wine, env)
     retained_user = launcher_user_paths.user_directory(env["WINEPREFIX"])
     launcher_engine.prepare(wine, env["WINEPREFIX"], env)
+    launcher_controllers.apply(wine, env["WINEPREFIX"], env)
     if graphics != "builtin":
         launcher_graphics.prepare_session(wine, env["WINEPREFIX"], env, graphics)
     roaming = launcher_user_paths.apply(wine, env["WINEPREFIX"], env, user=retained_user)

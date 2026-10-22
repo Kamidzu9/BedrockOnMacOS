@@ -199,6 +199,7 @@ def package(destination, runtime_source, python_source):
     shutil.copy2(ROOT / 'docs/gptk4-macos27-ui.md', destination / 'docs/gptk4-macos27-ui.md')
     shutil.copy2(ROOT / 'docs/frame-pacing.md', destination / 'docs/frame-pacing.md')
     shutil.copy2(ROOT / 'docs/mcsoda.md', destination / 'docs/mcsoda.md')
+    shutil.copy2(ROOT / 'docs/controllers.md', destination / 'docs/controllers.md')
     shutil.copy2(ROOT / 'docs/mcsoda-compatibility.md', destination / 'docs/mcsoda-compatibility.md')
     shutil.copy2(ROOT / 'docs/discord-presence.md', destination / 'docs/discord-presence.md')
     shutil.copy2(ROOT / 'docs/treatment-cache-workaround.md', destination / 'docs/treatment-cache-workaround.md')
