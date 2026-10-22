@@ -1,11 +1,27 @@
 {
-  "id": "blockintosh-0.6.5-beta-build52",
-  "title": "Blockintosh 0.6.5 Beta · Build 52",
-  "summary": "0.6.5-beta build 52: Alrighty, first update-enabled beta. Bedrock on your Mac, with the native launcher and bundled mcSoda runtime.",
-  "publishedAt": "2026-10-22T13:50:06.479764Z",
+  "id": "blockintosh-0.6.5-beta-build53",
+  "title": "Blockintosh 0.6.5 Beta · Build 53",
+  "summary": "0.6.5-beta build 53: DualShock 4 and DualSense controller mapping through the bundled mcSoda runtime.",
+  "publishedAt": "2026-10-22T22:15:59.879789Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
+    {
+      "kind": "heading",
+      "text": "What’s new in 0.6.5"
+    },
+    {
+      "kind": "bullet",
+      "text": "DualShock 4 and DualSense now use the bundled SDL Xbox-compatible controller mapping automatically, including Bluetooth and USB input."
+    },
+    {
+      "kind": "bullet",
+      "text": "Existing profiles receive the controller settings on their next launch. No separate controller mapper or mcSoda download is needed."
+    },
+    {
+      "kind": "bullet",
+      "text": "PlayStation buttons map to the Xbox controls Minecraft expects. The game may show Xbox button labels."
+    },
     {
       "kind": "heading",
       "text": "First public beta"

@@ -1,5 +1,9 @@
 # Blockintosh 0.6.5-beta preparation
 
+Build 53 enables mcSoda's SDL Xbox-compatible mapping for DualShock 4 and
+DualSense automatically, including existing profiles. The mcSoda runtime is
+unchanged. See [controller setup and validation](controllers.md).
+
 Build 47 rebuilds the launcher and backend together. An older installed build
 that only accepts `gamehub-x64` can show an empty home screen after a newer
 launcher saves `mcsoda-x64`; Activity says **Choose Bundled Wine in Settings**
