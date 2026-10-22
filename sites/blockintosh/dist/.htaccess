@@ -1,8 +1,60 @@
-# Apache / Namecheap cPanel static hosting.
-Options -Indexes
+# Blockintosh static site — Apache / Namecheap cPanel (LiteSpeed).
+# Install in the blockintosh.multision.dev document root with SSL active.
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+AddDefaultCharset UTF-8
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Keep certificate issuance and renewal validation reachable over HTTP.
+  RewriteRule ^\.well-known/(acme-challenge|pki-validation)/ - [L]
+
+  # Do not serve hidden files or Git metadata if accidentally uploaded.
+  RewriteRule (^|/)\. - [F,L]
+
+  # Use the known hostname rather than reflecting an arbitrary Host header.
+  RewriteCond %{HTTPS} !=on
+  RewriteRule ^ https://blockintosh.multision.dev%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+<IfModule mod_authz_core.c>
+  <FilesMatch "(?i)(^\.|\.(bak|conf|ini|log|orig|sql|swp|tmp)$)">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_mime.c>
+  AddType text/css .css
+  AddType application/javascript .js
+  AddType application/json .json
+  AddType application/xml .xml
+  AddType image/svg+xml .svg
+  AddType image/webp .webp
+  AddType image/avif .avif
+  AddType font/woff2 .woff2
+</IfModule>
 
 <IfModule mod_headers.c>
-  <FilesMatch "\.(html|xml|json)$">
-    Header set Cache-Control "no-cache"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  # The release reader fetches the public GitHub feed and HTML/JSON notes.
+  # GitHub downloads and Discord invites are ordinary navigation links.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'; upgrade-insecure-requests"
+
+  # Revalidate pages and metadata, so new site uploads and releases appear.
+  <FilesMatch "(?i)\.(html?|xml|json)$">
+    Header set Cache-Control "no-cache, max-age=0, must-revalidate"
   </FilesMatch>
+
+  # CSS/JS URLs are versioned by build.py. Images retain reusable filenames,
+  # so use a bounded cache lifetime rather than year-long immutable caching.
+  <FilesMatch "(?i)\.(css|js|svg|png|jpe?g|gif|webp|avif|ico|woff2?)$">
+    Header set Cache-Control "public, max-age=86400"
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json application/xml text/xml image/svg+xml
 </IfModule>

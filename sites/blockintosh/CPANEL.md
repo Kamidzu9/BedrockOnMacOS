@@ -35,3 +35,11 @@ python3 scripts/sparkle-appcast.py \
 7. Confirm feed, notes, archive URL, signature, and install/relaunch behavior. Builds without a feed require a manual first install. Background automatic checks remain disabled.
 
 The appcast is public metadata. Keep signing private keys, tokens, player data, and unreleased runtime implementations out of both the release repo and web uploads.
+
+## Static-host configuration
+
+The bundled `.htaccess` redirects HTTP requests to `https://blockintosh.multision.dev`, preserves certificate-validation endpoints, disables directory listing/content negotiation, and blocks hidden files, Git metadata, and common backup files. Pages and metadata revalidate; versioned scripts/styles and image assets have a one-day browser cache. Text responses can use gzip when the server module is available.
+
+Security headers include MIME sniffing protection, a referrer policy, same-origin framing, and a Content Security Policy. The CSP allows the site's own scripts/styles/assets and fetches to `raw.githubusercontent.com` for release data. Normal GitHub download and Discord navigation links remain usable. Add new external resource hosts to that policy deliberately if the website's dependencies change.
+
+Apache 2.4 syntax and local HTTP/HTTPS response behavior were checked. The live Namecheap configuration still needs the uploaded file; place it in this subdomain's document root, not the parent site's root. SSL must already be active for the subdomain.
