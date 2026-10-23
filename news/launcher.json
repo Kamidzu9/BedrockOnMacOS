@@ -1,8 +1,8 @@
 {
-  "id": "blockintosh-0.6.5-beta-build53",
-  "title": "Blockintosh 0.6.5 Beta · Build 53",
-  "summary": "0.6.5-beta build 53: DualShock 4 and DualSense controller mapping through the bundled mcSoda runtime.",
-  "publishedAt": "2026-10-22T22:15:59.879789Z",
+  "id": "blockintosh-0.6.5-beta-build54",
+  "title": "Blockintosh 0.6.5 Beta · Build 54",
+  "summary": "0.6.5-beta build 54: Microsoft licensing compatibility fix with the bundled mcSoda runtime.",
+  "publishedAt": "2026-10-23T06:11:53.485675Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
@@ -12,15 +12,15 @@
     },
     {
       "kind": "bullet",
-      "text": "DualShock 4 and DualSense now use the bundled SDL Xbox-compatible controller mapping automatically, including Bluetooth and USB input."
+      "text": "Fixed Microsoft licensing requests failing when Microsoft issues the newer sign-in ticket format."
     },
     {
       "kind": "bullet",
-      "text": "Existing profiles receive the controller settings on their next launch. No separate controller mapper or mcSoda download is needed."
+      "text": "Licensing service refusals now show the HTTP status and service error instead of a generic response decoding error."
     },
     {
       "kind": "bullet",
-      "text": "PlayStation buttons map to the Xbox controls Minecraft expects. The game may show Xbox button labels."
+      "text": "Includes build 53’s PlayStation controller support and the same bundled mcSoda runtime."
     },
     {
       "kind": "heading",

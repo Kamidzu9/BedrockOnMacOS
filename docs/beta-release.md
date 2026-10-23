@@ -1,5 +1,29 @@
 # Blockintosh 0.6.5-beta preparation
 
+## Next release requirement
+
+Ship the application as `Blockintosh.app` inside the versioned release ZIP.
+The owner requested that the next update also rename existing versioned app
+installations to `Blockintosh.app`. Implement explicit Sparkle update handling
+and verify a real update from build 54 (including an installation still named
+after build 52), Dock shortcut resolution, relaunch, and subsequent update checks
+before publishing. Changing only the archived app filename is not sufficient
+evidence that an existing installation will be renamed safely.
+
+Build 54 fixes Microsoft licensing requests with the newer delegation ticket
+format and reports licensing service refusals with their HTTP status and service
+error. It reuses build 53’s packaged mcSoda runtime; Minecraft launch was
+confirmed by the owner using the licensing test app.
+
+Build 54 is published at `multision/blockintosh-releases`, tag
+`v0.6.5-beta.54`, with only the application ZIP attached. The production
+Sparkle feed is `updates/appcast.xml` on that repository's `main` branch.
+Sign the exact uploaded ZIP using `sign_update --account blockintosh-releases`;
+the default `ed25519` Keychain account is a different development identity.
+Verify its signature against the installed production app's `SUPublicEDKey`
+before publishing the feed entry. Build 54's signature was verified against
+build 53, and an update check in the installed build 53 offered build 54.
+
 Build 53 enables mcSoda's SDL Xbox-compatible mapping for DualShock 4 and
 DualSense automatically, including existing profiles. The mcSoda runtime is
 unchanged. See [controller setup and validation](controllers.md).
