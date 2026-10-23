@@ -194,7 +194,9 @@
     "0008-launcher-download-progress.patch": "b051340cf0d30b1ed278196001c6999c8f087c3fafa931871c2b51797c72cf99",
     "0009-preserve-handoff-exit-status.patch": "3fddec5621283125f6739ba9119bac54f35a613e9086727bbc6806dcc99f5241",
     "0010-repair-missing-extracted-files.patch": "cc3a884bdf9c8c8eae97e6d7994c8e33f7f4f383f4f258ac3b473d5fc0fd44dc",
-    "0011-offline-install-integrity-check.patch": "09265f17f3f51f4120944ed5ba22d061718e37d46ad2326a9891a05712618b16"
+    "0011-offline-install-integrity-check.patch": "09265f17f3f51f4120944ed5ba22d061718e37d46ad2326a9891a05712618b16",
+    "0012-licensing-send-a-jose-delegation-ticket-unprefixed.patch": "6697a4ab561b2ef8b74181df3078ec804ea0d3c2a8008f84cd953d17476a71e8",
+    "0013-licensing-report-a-refused-request-with-its-status.patch": "d26cd89640711215bed4206150e2586a7ea4c3dc9080903783771e8479ca66e4"
   },
   "local_gdk_patches": {
     "0001-json-failed-output-cleanup.patch": "7f8a00bbcc984fe2271fdee07345af2d1b7e5dce66a256e7331f05dc7441b031",

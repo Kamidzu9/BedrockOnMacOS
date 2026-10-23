@@ -1,0 +1,120 @@
+--- a/crates/xodus/src/licensing/content.rs
++++ b/crates/xodus/src/licensing/content.rs
+@@ -27,6 +27,49 @@ pub enum LicenseContentError {
+     /// than one panicking in a library.
+     #[error("the license could not be read: {0}")]
+     Unreadable(String),
++
++    /// The service refused the request outright. Decoding the body as a
++    /// license first turned every refusal -- an expired session, a rejected
++    /// ticket format, a throttle, a proxy's HTML -- into the same
++    /// "error decoding response body", which names no cause at all.
++    #[error("the licensing service refused the request (HTTP {status}): {reason}")]
++    Refused { status: u16, reason: String },
++}
++
++/// What a refusal says, as far as it can be read.
++///
++/// Only the service's own codes are reported. A body that is not the expected
++/// error shape is described by its type and length, never quoted: these
++/// responses carry tickets and account identifiers, and the launcher's logs
++/// get attached to public issues.
++fn refusal_reason(status: reqwest::StatusCode, content_type: Option<String>, body: &str) -> String {
++    #[derive(serde::Deserialize)]
++    struct Inner {
++        code: Option<String>,
++        message: Option<String>,
++    }
++    #[derive(serde::Deserialize)]
++    struct Refusal {
++        code: Option<String>,
++        innererror: Option<Inner>,
++    }
++
++    if let Ok(refusal) = serde_json::from_str::<Refusal>(body) {
++        let inner = refusal.innererror.unwrap_or(Inner { code: None, message: None });
++        let code = inner.code.or(refusal.code);
++        if let Some(code) = code {
++            return match inner.message {
++                Some(message) => format!("{code}: {message}"),
++                None => code,
++            };
++        }
++    }
++    format!(
++        "{} answered {}, {} bytes",
++        content_type.as_deref().unwrap_or("an untyped body"),
++        status.canonical_reason().unwrap_or("with an unknown status"),
++        body.len()
++    )
+ }
+ 
+ // we might need a bump in xal-rs concerning reqwest,
+@@ -67,6 +110,20 @@ pub async fn get_license_content(
+         .send()
+         .await?;
+ 
++    let status = response.status();
++    if !status.is_success() {
++        let content_type = response
++            .headers()
++            .get(reqwest::header::CONTENT_TYPE)
++            .and_then(|value| value.to_str().ok())
++            .map(str::to_owned);
++        let body = response.text().await.unwrap_or_default();
++        return Err(LicenseContentError::Refused {
++            status: status.as_u16(),
++            reason: refusal_reason(status, content_type, &body),
++        });
++    }
++
+     let content_res = response.json::<LicenseContentResponse>().await?;
+     let content = match content_res {
+         LicenseContentResponse::Success { license } => license,
+@@ -143,6 +200,46 @@ mod tests {
+ 
+     use super::*;
+ 
++    const UNAUTHORIZED: reqwest::StatusCode = reqwest::StatusCode::UNAUTHORIZED;
++
++    #[test]
++    fn reports_the_inner_reason_a_request_was_refused() {
++        let body = r#"{"code":"Unauthorized","innererror":{"faultcode":4003,
++                       "code":"InvalidMsaTicketFormat",
++                       "message":"There was a problem parsing the request."}}"#;
++
++        let reason = refusal_reason(UNAUTHORIZED, Some("application/json".into()), body);
++
++        assert_eq!(
++            reason,
++            "InvalidMsaTicketFormat: There was a problem parsing the request."
++        );
++    }
++
++    #[test]
++    fn falls_back_to_the_outer_code() {
++        let reason = refusal_reason(UNAUTHORIZED, Some("application/json".into()), r#"{"code":"Unauthorized"}"#);
++
++        assert_eq!(reason, "Unauthorized");
++    }
++
++    #[test]
++    fn describes_a_body_that_is_not_the_error_shape_without_quoting_it() {
++        let body = "<html>ticket=secret</html>";
++
++        let reason = refusal_reason(UNAUTHORIZED, Some("text/html".into()), body);
++
++        assert_eq!(reason, "text/html answered Unauthorized, 26 bytes");
++        assert!(!reason.contains("secret"), "the body must not be quoted");
++    }
++
++    #[test]
++    fn describes_an_untyped_body() {
++        let reason = refusal_reason(UNAUTHORIZED, None, "");
++
++        assert_eq!(reason, "an untyped body answered Unauthorized, 0 bytes");
++    }
++
+     fn response(keys: Vec<&str>) -> LicenseContent {
+         LicenseContent {
+             keys: keys

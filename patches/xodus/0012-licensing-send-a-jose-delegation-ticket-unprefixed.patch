@@ -1,0 +1,79 @@
+--- a/crates/xodus/src/models/secrets.rs
++++ b/crates/xodus/src/models/secrets.rs
+@@ -29,6 +29,17 @@ pub enum Token {
+     Compact(String),
+ }
+ 
++/// Whether a delegation ticket is a compact JOSE token rather than an opaque
++/// one.
++///
++/// A JWS has three dot-separated segments and a JWE five, and the first is
++/// always a base64url JSON header -- `{"` encodes to `eyJ`. An opaque ticket
++/// may contain dots, so segment count alone does not separate them.
++fn is_compact_jose(ticket: &str) -> bool {
++    let segments: Vec<&str> = ticket.split('.').collect();
++    matches!(segments.len(), 3 | 5) && segments[0].starts_with("eyJ")
++}
++
+ impl From<soap::RequestSecurityTokenResponse> for Token {
+     fn from(value: soap::RequestSecurityTokenResponse) -> Self {
+         match value.token_type.as_str() {
+@@ -58,14 +69,22 @@ impl From<soap::RequestSecurityTokenResponse> for Token {
+                     .unwrap()
+                     .value,
+             ),
+-            "urn:passport:delegationcompact" => Self::Compact(format!(
+-                "d={}",
+-                value
++            "urn:passport:delegationcompact" => {
++                let ticket = value
+                     .requested_security_token
+                     .binary_security_token
+                     .unwrap()
+-                    .value
+-            )),
++                    .value;
++                // Live issues two shapes here. An opaque ticket goes in a
++                // `d=` envelope; a compact JOSE token is sent as-is, because
++                // licensing answers `d=<jose>` with 401
++                // InvalidMsaTicketFormat.
++                Self::Compact(if is_compact_jose(&ticket) {
++                    ticket
++                } else {
++                    format!("d={ticket}")
++                })
++            }
+             _ => unreachable!(),
+         }
+     }
+@@ -83,3 +102,30 @@ pub struct User {
+     pub username: String,
+ }
+ 
++#[cfg(test)]
++mod tests {
++    use super::is_compact_jose;
++
++    #[test]
++    fn sends_a_jwe_delegation_ticket_unprefixed() {
++        // Five segments, the second empty: `alg: dir`, what Live issues now.
++        assert!(is_compact_jose("eyJhbGciOiJkaXIifQ..aXY.Y3Q.dGFn"));
++    }
++
++    #[test]
++    fn sends_a_jws_delegation_ticket_unprefixed() {
++        assert!(is_compact_jose("eyJhbGciOiJIUzI1NiJ9.cGF5bG9hZA.c2ln"));
++    }
++
++    #[test]
++    fn keeps_the_envelope_for_an_opaque_ticket() {
++        assert!(!is_compact_jose("t=EwAoA+pvBAAUK..."));
++        assert!(!is_compact_jose("ticket"));
++    }
++
++    #[test]
++    fn keeps_the_envelope_for_an_opaque_ticket_that_only_looks_dotted() {
++        // Three segments, but no JSON header: an opaque ticket, not a JWS.
++        assert!(!is_compact_jose("EwAoA.pvBAAUK.abc"));
++    }
++}
