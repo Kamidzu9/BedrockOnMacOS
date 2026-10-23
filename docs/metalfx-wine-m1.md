@@ -216,9 +216,13 @@ This build records `BlockintoshMetalFXNvidiaTest=true` in its Info.plist and
 uses a separate `dev.bedrockonmacos.launcher.metalfx-test` app identity. Every
 Play action enables GPTK 3, MetalFX, NVIDIA identity and the HUD; no launch
 arguments are needed. The launcher prints the selected experiment and source
-workspace. Its recorded workspace takes precedence over a stale saved
-checkout, while an explicit `BOM_ROOT` override is still honored. This does
-not save a backend preference. Ordinary builds retain the existing behavior,
+workspace. A source folder chosen in Settings is preserved across relaunches,
+including in the dedicated test build. The bundled build path is only a fallback
+when no folder has been saved; an explicit `BOM_ROOT` override is still honored.
+Before launch checks or game startup, the experiment queries the selected
+backend’s `play --help` and verifies support for both experiment switches. An
+older checkout produces an update/select-source message with its actual path.
+This does not save a backend preference. Ordinary builds retain the existing behavior,
 and explicit command-line test flags remain supported there.
 
 Select an isolated test profile before pressing Play. The installed app was not replaced.
@@ -242,12 +246,19 @@ Check the next run for the explicit MetalFX/NVIDIA configuration messages,
 `D3DM_DEVICE_ID=0x2684`, and `nvngx,_nvngx,nvapi64=b`. Only then use NGX
 loader/capability errors to diagnose the unavailable in-game Upscaling option.
 
+The source-folder follow-up passed the native mode probe, all 23 launcher-service
+tests, a release-mode development app rebuild, and strict/deep signature verification.
+Koels must update his source checkout as well as the app; replacing the app alone
+does not update `scripts/launcher_service.py` in his chosen source folder.
+
 The native mode regression probe checks normal builds, explicit switches,
-double-click test defaults, stale-workspace precedence and the built bundle:
+double-click test defaults, persisted source selection, backend switch support
+and the built bundle:
 
 ```sh
 xcrun swiftc -module-cache-path /private/tmp/blockintosh-metalfx-module-cache \
   native/BedrockOnMacOS/Sources/BedrockOnMacOS/LauncherMetalFX.swift \
   tests/launcher_metalfx_probe.swift -o artifacts/launcher_metalfx_probe
-artifacts/launcher_metalfx_probe artifacts/Blockintosh-MetalFX-NVIDIA.app
+artifacts/launcher_metalfx_probe artifacts/Blockintosh-MetalFX-NVIDIA.app \
+  artifacts/launcher-python/bin/python3
 ```

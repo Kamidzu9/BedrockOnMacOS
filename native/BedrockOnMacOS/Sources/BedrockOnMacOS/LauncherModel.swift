@@ -403,6 +403,11 @@ final class LauncherModel: ObservableObject {
     }
 
     func request<T: Decodable>(_ arguments: [String], as type: T.Type) async throws -> T {
+        let data = try await backendOutput(arguments)
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private func backendOutput(_ arguments: [String]) async throws -> Data {
         let task = try command(arguments)
         return try await Task.detached {
             let pipe = Pipe(), errors = Pipe()
@@ -415,7 +420,7 @@ final class LauncherModel: ObservableObject {
             guard task.terminationStatus == 0 else {
                 throw NSError(domain: "Backend", code: Int(task.terminationStatus), userInfo: [NSLocalizedDescriptionKey: String(decoding: errorData, as: UTF8.self)])
             }
-            return try JSONDecoder().decode(T.self, from: data)
+            return data
         }.value
     }
 
@@ -950,6 +955,14 @@ final class LauncherModel: ObservableObject {
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
             do {
+                if metalFX.enabled {
+                    let help = try await backendOutput(["play", "--help"])
+                    let missing = metalFX.unsupportedArguments(in: String(decoding: help, as: UTF8.self))
+                    guard missing.isEmpty else {
+                        throw NSError(domain: "Launcher", code: 3, userInfo: [NSLocalizedDescriptionKey:
+                            "The selected source folder has an older launcher backend that does not support \(missing.joined(separator: ", ")). Update that checkout to the current MetalFX test code, or choose the updated source folder in Settings.\nSource folder: \(workspace)"])
+                    }
+                }
                 let check = try await request(["launch-check", "--game-dir", game, "--graphics-backend", backend], as: LaunchCheck.self)
                 busy = false
                 guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }

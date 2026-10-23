@@ -23,8 +23,14 @@ struct MetalFXLaunchOptions {
         (enabled ? ["--metalfx"] : []) + (nvidiaIdentity ? ["--metalfx-nvidia"] : [])
     }
 
+    func unsupportedArguments(in help: String) -> [String] {
+        let separators = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_" )).inverted
+        let supported = Set(help.components(separatedBy: separators))
+        return launchArguments.filter { !supported.contains($0) }
+    }
+
     func developmentWorkspace(saved: String?, bundled: String?) -> String? {
-        // A dedicated test bundle must not silently run an older saved checkout.
-        nvidiaTestBuild ? (bundled ?? saved) : (saved ?? bundled)
+        // A folder chosen in Settings belongs to this Mac and survives relaunches.
+        saved ?? bundled
     }
 }
