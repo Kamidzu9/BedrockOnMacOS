@@ -330,7 +330,7 @@ final class LauncherModel: ObservableObject {
         let bundled = Bundle.main.url(forResource: "Workspace", withExtension: "plist")
             .flatMap { NSDictionary(contentsOf: $0) }?["Path"] as? String
         workspace = LauncherRelease.isPackaged ? LauncherRelease.backend!.path :
-            ProcessInfo.processInfo.environment["BOM_ROOT"] ?? saved ?? bundled ?? FileManager.default.currentDirectoryPath
+            ProcessInfo.processInfo.environment["BOM_ROOT"] ?? MetalFXLaunchOptions.current.developmentWorkspace(saved: saved, bundled: bundled) ?? FileManager.default.currentDirectoryPath
         let direct = Bundle.main.url(forResource: "DirectLaunch", withExtension: "plist")
             .flatMap { NSDictionary(contentsOf: $0) as? [String: Any] }
         directConfiguration = direct
@@ -944,7 +944,8 @@ final class LauncherModel: ObservableObject {
     private func launchMinecraft(editor: Bool) {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
-        let backend = ProcessInfo.processInfo.arguments.contains("--metalfx-gptk3")
+        let metalFX = MetalFXLaunchOptions.current
+        let backend = metalFX.gptk3
             ? "d3dmetal-gptk3" : (directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend)
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
@@ -959,13 +960,12 @@ final class LauncherModel: ObservableObject {
                     return
                 }
                 var args = ["play", "--game-dir", game, "--engine", runtime, "--graphics-backend", backend]
-                // Explicit local test runs opt in without changing profile preferences.
-                let nvidiaIdentity = ProcessInfo.processInfo.arguments.contains("--metalfx-nvidia")
-                let metalFX = nvidiaIdentity || ProcessInfo.processInfo.arguments.contains("--metalfx")
-                if metalFX { args.append("--metalfx") }
-                if nvidiaIdentity { args.append("--metalfx-nvidia") }
+                args += metalFX.launchArguments
+                if metalFX.enabled {
+                    appendLog("MetalFX experiment: \(backend), NVIDIA identity \(metalFX.nvidiaIdentity ? "on" : "off").\nWorkspace: \(workspace)\n")
+                }
                 if editor { args.append("--editor") }
-                if metalHUD || metalFX { args.append("--metal-hud") }
+                if metalHUD || metalFX.enabled { args.append("--metal-hud") }
                 if LauncherRelease.isDiagnostic && advancedFreezeDiagnostics { args.append("--advanced-freeze-diagnostics") }
                 if verboseLogging { args.append("--debug-channels=" + Self.verboseDebugChannels) }
                 run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")

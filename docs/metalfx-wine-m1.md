@@ -202,17 +202,52 @@ Minecraft's embedded NGX publisher restriction is fixed, or enable RT on M1.**
 The next RT-capable game test should distinguish publisher rejection from
 feature initialization and actual scaler encoding.
 
-A separate local development app was built at
+A dedicated local development app can be built at
 `artifacts/Blockintosh-MetalFX-NVIDIA.app`. It uses this source workspace and
-is not a portable release archive. Start it with:
+is not a portable release archive. Build and open it with:
 
 ```sh
-open -n artifacts/Blockintosh-MetalFX-NVIDIA.app --args \
-  --metalfx-nvidia --metalfx-gptk3
+artifacts/launcher-python/bin/python3 scripts/build-native-app.py \
+  --development --metalfx-nvidia-test
+open -n artifacts/Blockintosh-MetalFX-NVIDIA.app
 ```
 
-Select an isolated test profile before pressing Play. Opening normally does
-not enable these experimental switches. The installed app was not replaced.
+This build records `BlockintoshMetalFXNvidiaTest=true` in its Info.plist and
+uses a separate `dev.bedrockonmacos.launcher.metalfx-test` app identity. Every
+Play action enables GPTK 3, MetalFX, NVIDIA identity and the HUD; no launch
+arguments are needed. The launcher prints the selected experiment and source
+workspace. Its recorded workspace takes precedence over a stale saved
+checkout, while an explicit `BOM_ROOT` override is still honored. This does
+not save a backend preference. Ordinary builds retain the existing behavior,
+and explicit command-line test flags remain supported there.
+
+Select an isolated test profile before pressing Play. The installed app was not replaced.
 Native debug compilation, the candidate build, strict/deep code-signature
 verification, and 69 targeted Python tests (MetalFX, graphics, game host,
 launch diagnostics and launcher service) passed.
+
+### Koels's M4 follow-up
+
+The supplied successful in-game log reaches player spawn and exits with status
+0. The reported hang was resolved after placing the development launcher in
+its development folder. That report does not establish a graphics deadlock.
+The same launch's child environment still has `D3DM_ENABLE_METALFX` and
+`BOM_METALFX_TRACE` unset and lacks NGX overrides. It therefore does not
+demonstrate a failed, enabled NVIDIA/MetalFX bridge run. The earlier test-app
+filename alone did not activate the experiment; it still required launch
+arguments. The dedicated build preset above removes that ambiguity.
+
+Check the next run for the explicit MetalFX/NVIDIA configuration messages,
+`D3DM_ENABLE_METALFX=1`, `D3DM_VENDOR_ID=0x10de`,
+`D3DM_DEVICE_ID=0x2684`, and `nvngx,_nvngx,nvapi64=b`. Only then use NGX
+loader/capability errors to diagnose the unavailable in-game Upscaling option.
+
+The native mode regression probe checks normal builds, explicit switches,
+double-click test defaults, stale-workspace precedence and the built bundle:
+
+```sh
+xcrun swiftc -module-cache-path /private/tmp/blockintosh-metalfx-module-cache \
+  native/BedrockOnMacOS/Sources/BedrockOnMacOS/LauncherMetalFX.swift \
+  tests/launcher_metalfx_probe.swift -o artifacts/launcher_metalfx_probe
+artifacts/launcher_metalfx_probe artifacts/Blockintosh-MetalFX-NVIDIA.app
+```

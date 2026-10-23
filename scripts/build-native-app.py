@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--diagnostic', action='store_true', help='Build the separate opt-in freeze diagnostic beta')
 parser.add_argument('--development', action='store_true', help='Skip backend packaging and retain the source-folder workflow')
+parser.add_argument('--metalfx-nvidia-test', action='store_true', help='Dedicated development app: enable GPTK 3, MetalFX and NVIDIA identity on every Play')
 parser.add_argument('--metadata-only', action='store_true', help='Refresh release metadata/news and re-sign an existing candidate; does not rebuild code')
 parser.add_argument('--output', type=Path, help='Write the app to a separate candidate path')
 parser.add_argument('--runtime-source', type=Path, default=ROOT / 'artifacts/runtime')
@@ -26,6 +27,8 @@ parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/laun
 parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
 parser.add_argument('--compiled-icon-cache', type=Path, help='Reuse source-matched, checksum-pinned compiled artwork')
 args = parser.parse_args()
+if args.metalfx_nvidia_test and (not args.development or args.metadata_only):
+    parser.error('--metalfx-nvidia-test requires --development and a full build')
 if args.diagnostic:
     os.environ['BOM_BUILD_FLAVOR'] = 'diagnostic'
 from launcher_paths import ENGINE_VERSION
@@ -35,7 +38,10 @@ if args.diagnostic:
     release.update(build=release['build'] + '.3', diagnosticBuild=True, diagnosticID='freeze3')
 if release['channel'] not in ('release', 'beta', 'development'):
     raise RuntimeError('Unknown release channel.')
-output = (args.output or ROOT / ('artifacts/Blockintosh Debug.app' if args.diagnostic else ('artifacts/BedrockOnMacOS.app' if args.development else 'artifacts/Blockintosh-Beta.app'))).resolve()
+default_app = 'Blockintosh Debug.app' if args.diagnostic else ('BedrockOnMacOS.app' if args.development else 'Blockintosh-Beta.app')
+if args.metalfx_nvidia_test:
+    default_app = 'Blockintosh-MetalFX-NVIDIA.app'
+output = (args.output or ROOT / 'artifacts' / default_app).resolve()
 output.parent.mkdir(parents=True, exist_ok=True)
 if args.diagnostic and output.exists():
     old_info = plistlib.loads((output / 'Contents/Info.plist').read_bytes())
@@ -157,6 +163,10 @@ subprocess.run([sys.executable, str(ROOT / 'scripts/build-metal-frame-pacing.py'
 if args.development:
     info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.development',
                 CFBundleName='Blockintosh Development', CFBundleDisplayName='Blockintosh Development')
+    if args.metalfx_nvidia_test:
+        info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.metalfx-test',
+                    CFBundleName='Blockintosh MetalFX Test', CFBundleDisplayName='Blockintosh MetalFX Test',
+                    BlockintoshMetalFXNvidiaTest=True)
     (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
     (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
     # Development uses the same pinned runtime as the beta.
