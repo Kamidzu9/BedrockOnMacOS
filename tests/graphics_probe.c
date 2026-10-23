@@ -2,7 +2,7 @@
 #define COBJMACROS
 #include <windows.h>
 #include <initguid.h>
-#include <dxgi1_4.h>
+#include <dxgi1_6.h>
 #include <d3d11.h>
 #include <d3d12.h>
 #include <stdio.h>
@@ -17,6 +17,45 @@
 
 static int execute_indirect_test, render_success, ray_build_success = 1;
 static int ngx_dispatch_success = 1;
+static int adapter_identity_success = 1;
+
+static int probe_nvidia_identity(IDXGIAdapter1 *adapter) {
+    int passed = 1;
+    DXGI_ADAPTER_DESC desc = {0};
+    DXGI_ADAPTER_DESC1 desc1 = {0};
+    HRESULT hr = IDXGIAdapter1_GetDesc(adapter, &desc);
+    printf("NVIDIA_DESC GetDesc hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc.VendorId, desc.DeviceId);
+    passed = SUCCEEDED(hr) && desc.VendorId == 0x10de && desc.DeviceId == 0x2684;
+    hr = IDXGIAdapter1_GetDesc1(adapter, &desc1);
+    printf("NVIDIA_DESC GetDesc1 hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc1.VendorId, desc1.DeviceId);
+    passed = passed && SUCCEEDED(hr) && desc1.VendorId == 0x10de && desc1.DeviceId == 0x2684;
+    IDXGIAdapter2 *adapter2 = NULL;
+    hr = IDXGIAdapter1_QueryInterface(adapter, &IID_IDXGIAdapter2, (void **)&adapter2);
+    if (SUCCEEDED(hr) && adapter2) {
+        DXGI_ADAPTER_DESC2 desc2 = {0};
+        hr = IDXGIAdapter2_GetDesc2(adapter2, &desc2);
+        printf("NVIDIA_DESC GetDesc2 hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc2.VendorId, desc2.DeviceId);
+        passed = passed && SUCCEEDED(hr) && desc2.VendorId == 0x10de && desc2.DeviceId == 0x2684;
+        IDXGIAdapter2_Release(adapter2);
+    } else {
+        printf("NVIDIA_DESC IDXGIAdapter2 unavailable hr=0x%08lx\n", (unsigned long)hr);
+        if (hr != E_NOINTERFACE) passed = 0;
+    }
+    IDXGIAdapter4 *adapter4 = NULL;
+    hr = IDXGIAdapter1_QueryInterface(adapter, &IID_IDXGIAdapter4, (void **)&adapter4);
+    if (SUCCEEDED(hr) && adapter4) {
+        DXGI_ADAPTER_DESC3 desc3 = {0};
+        hr = IDXGIAdapter4_GetDesc3(adapter4, &desc3);
+        printf("NVIDIA_DESC GetDesc3 hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc3.VendorId, desc3.DeviceId);
+        passed = passed && SUCCEEDED(hr) && desc3.VendorId == 0x10de && desc3.DeviceId == 0x2684;
+        IDXGIAdapter4_Release(adapter4);
+    } else {
+        printf("NVIDIA_DESC IDXGIAdapter4 unavailable hr=0x%08lx\n", (unsigned long)hr);
+        if (hr != E_NOINTERFACE) passed = 0;
+    }
+    printf("NVIDIA_IDENTITY %s\n", passed ? "passed" : "FAILED");
+    return passed;
+}
 
 static void probe_nvapi(HMODULE module) {
     typedef void * (WINAPI *query_fn)(unsigned int);
@@ -222,6 +261,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     IDXGIAdapter1 *adapter = NULL;
+    if (getenv("BOM_PROBE_NVIDIA_IDENTITY")) adapter_identity_success = 0;
     if (factory) {
         hr = IDXGIFactory1_EnumAdapters1(factory, 0, &adapter);
         printf("ENUM_ADAPTER hr=0x%08lx\n", (unsigned long)hr);
@@ -232,6 +272,7 @@ int main(int argc, char **argv) {
             WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, NULL, NULL);
             printf("ADAPTER hr=0x%08lx name=%s vendor=0x%x device=0x%x flags=0x%x\n",
                 (unsigned long)hr, name, desc.VendorId, desc.DeviceId, desc.Flags);
+            if (getenv("BOM_PROBE_NVIDIA_IDENTITY")) adapter_identity_success = probe_nvidia_identity(adapter);
         }
     }
     int success = 0, bedrock_level = 0;
@@ -291,5 +332,5 @@ int main(int argc, char **argv) {
     printf("RESULT %s\n", success ? "device-created" : "no-device");
     if (execute_indirect_test)
         printf("%s %s\n", INDIRECT_TEST_FEATURE_LEVEL == D3D_FEATURE_LEVEL_12_1 ? "BEDROCK_INDIRECT_RENDER" : "DIAGNOSTIC_INDIRECT_RENDER", render_success ? "passed" : "failed");
-    return success && (!execute_indirect_test || render_success) && ray_build_success && ngx_dispatch_success ? 0 : 1;
+    return success && (!execute_indirect_test || render_success) && ray_build_success && ngx_dispatch_success && adapter_identity_success ? 0 : 1;
 }

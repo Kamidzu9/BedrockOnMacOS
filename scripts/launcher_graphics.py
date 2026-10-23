@@ -145,7 +145,8 @@ def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
                 'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', 'BOM_EXPERIMENTAL_VKD3D_RUNTIME',
                 'BOM_METAL_COMPATIBILITY_LIBRARY', 'BOM_METALFX_TRACE', 'BOM_METALFX_PRIVATE_OUTPUT',
-                'D3DM_MTL4', 'D3DM_ENABLE_METALFX', 'D3DM_SUPPORT_DXR', 'BOM_PROBE_METALFX'):
+                'D3DM_MTL4', 'D3DM_ENABLE_METALFX', 'D3DM_SUPPORT_DXR', 'D3DM_VENDOR_ID', 'D3DM_DEVICE_ID',
+                'BOM_PROBE_METALFX', 'BOM_PROBE_NVIDIA_IDENTITY'):
         env.pop(key, None)
     env.update(plan['environment'])
     env['WINEDLLPATH'] = ':'.join(plan['components'])

@@ -76,7 +76,8 @@ class GraphicsTests(unittest.TestCase):
             env = {'WINE_GPTK_LIBD3DSHARED_PATH': 'old-gptk', 'WINEDLLPATH': 'old-gptk',
                    'WINE_SONAME_LIBVULKAN': 'old-vulkan', 'VK_ICD_FILENAMES': 'inherited-driver', 'KEEP': 'yes',
                    'D3DM_ENABLE_METALFX': '1', 'BOM_PROBE_METALFX': '1', 'BOM_METALFX_TRACE': '1',
-                   'BOM_METALFX_PRIVATE_OUTPUT': '1'}
+                   'BOM_METALFX_PRIVATE_OUTPUT': '1', 'D3DM_VENDOR_ID': '0x10de',
+                   'D3DM_DEVICE_ID': '0x2684', 'BOM_PROBE_NVIDIA_IDENTITY': '1'}
             configured = graphics.apply_environment(backend, env, self.data)
             self.assertEqual(env['KEEP'], 'yes')
             self.assertNotIn('VK_ICD_FILENAMES', env)
@@ -87,6 +88,9 @@ class GraphicsTests(unittest.TestCase):
             self.assertNotIn('BOM_PROBE_METALFX', env)
             self.assertNotIn('BOM_METALFX_TRACE', env)
             self.assertNotIn('BOM_METALFX_PRIVATE_OUTPUT', env)
+            self.assertNotIn('D3DM_VENDOR_ID', env)
+            self.assertNotIn('D3DM_DEVICE_ID', env)
+            self.assertNotIn('BOM_PROBE_NVIDIA_IDENTITY', env)
             if backend == 'dxmt':
                 self.assertNotIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
                 self.assertEqual(env['CX_ACTIVE_GRAPHICS_BACKEND'], 'dxmt')

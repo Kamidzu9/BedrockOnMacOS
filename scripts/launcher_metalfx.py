@@ -25,7 +25,7 @@ def stage_bridge(environment, directory):
 
 
 @contextmanager
-def launch_environment(plan, environment, *, metal4_diagnostic=False):
+def launch_environment(plan, environment, *, metal4_diagnostic=False, nvidia=False):
     """Keep the pinned renderer immutable and use its own PE/Unix bridge pair."""
     if plan['id'] not in ('d3dmetal', 'd3dmetal-gptk3'):
         raise RuntimeError('Experimental MetalFX requires a complete GPTK renderer.')
@@ -53,6 +53,13 @@ def launch_environment(plan, environment, *, metal4_diagnostic=False):
                 alias.unlink(missing_ok=True)
                 alias.symlink_to((wine / folder / ('nvngx-on-metalfx' + suffix)).resolve())
         env = dict(environment)
+        # Identity is a separate experiment from selecting the NGX bridge.
+        # Never inherit a partial/mismatched vendor and device pair.
+        env.pop('D3DM_VENDOR_ID', None)
+        env.pop('D3DM_DEVICE_ID', None)
+        if nvidia:
+            env['D3DM_VENDOR_ID'] = '0x10de'
+            env['D3DM_DEVICE_ID'] = '0x2684'
         env['WINEDLLPATH_PREPEND'] = str(overlay)
         env['WINEDLLPATH'] = ':'.join(filter(None, (str(overlay), env.get('WINEDLLPATH'))))
         env['WINEDLLOVERRIDES'] = ';'.join(filter(None, (env.get('WINEDLLOVERRIDES'), 'nvngx,_nvngx,nvapi64=b')))

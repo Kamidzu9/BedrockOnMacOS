@@ -960,9 +960,12 @@ final class LauncherModel: ObservableObject {
                 }
                 var args = ["play", "--game-dir", game, "--engine", runtime, "--graphics-backend", backend]
                 // Explicit local test runs opt in without changing profile preferences.
-                if ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metalfx") }
+                let nvidiaIdentity = ProcessInfo.processInfo.arguments.contains("--metalfx-nvidia")
+                let metalFX = nvidiaIdentity || ProcessInfo.processInfo.arguments.contains("--metalfx")
+                if metalFX { args.append("--metalfx") }
+                if nvidiaIdentity { args.append("--metalfx-nvidia") }
                 if editor { args.append("--editor") }
-                if metalHUD || ProcessInfo.processInfo.arguments.contains("--metalfx") { args.append("--metal-hud") }
+                if metalHUD || metalFX { args.append("--metal-hud") }
                 if LauncherRelease.isDiagnostic && advancedFreezeDiagnostics { args.append("--advanced-freeze-diagnostics") }
                 if verboseLogging { args.append("--debug-channels=" + Self.verboseDebugChannels) }
                 run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")

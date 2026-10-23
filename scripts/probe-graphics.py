@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ from contextlib import ExitStack
 
 import launcher_graphics as graphics
 import launcher_metalfx
+import launcher_game_host
 from launcher_paths import ENGINE as ENGINE_ID, engine_root
 
 
@@ -21,6 +23,8 @@ def main():
     parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: opt back into GPTK 4 Metal 4 instead of the macOS 27 compatibility backend')
     parser.add_argument('--api', choices=('d3d11', 'd3d12'), action='append')
     parser.add_argument('--metalfx', action='store_true', help='Load the selected GPTK renderer’s own DLSS-to-MetalFX bridge in this disposable prefix')
+    parser.add_argument('--metalfx-nvidia', action='store_true', help='Verify NVIDIA vendor/device identity through DXGI while using the matched bridge; requires --metalfx')
+    parser.add_argument('--metalfx-system32', action='store_true', help='Compare Apple’s documented physical nvngx/nvapi64 copies in the disposable prefix; requires --metalfx')
     parser.add_argument('--metalfx-feature', action='store_true', help='Submit synthetic color/depth/motion through NGX and verify output readback; requires --metalfx --api d3d12')
     parser.add_argument('--metal-trace-library', type=Path, help='Inject the local MetalFX trace helper into Wine children only; requires --metalfx-feature')
     parser.add_argument('--metalfx-private-output', action='store_true', help='Experimental MetalFX private-output copy adapter; requires --metal-trace-library')
@@ -44,11 +48,18 @@ def main():
     parser.add_argument('--vkd3d-dir', type=Path, help='Use independently verified native d3d12.dll and d3d12core.dll')
     parser.add_argument('--dxgi-dll', type=Path, help='Stage the DXGI provider matched to an external D3D12 runtime')
     parser.add_argument('--wine', type=Path, help='Compare an independently installed Wine executable')
+    parser.add_argument('--game-host', type=Path, help='Run the probe through a validated MinecraftGameHost.app, using the same Wine runtime')
     parser.add_argument('--fex', action='store_true', help='Use the installed ARM64EC Wine/FEX engine in the new diagnostic prefix')
     parser.add_argument('--builtin-dllpath', type=Path, help='Compare a dedicated Wine builtin graphics overlay')
     parser.add_argument('--allow-no-transform-feedback', action='store_true', help='Opt into the local VKD3D experiment; does not implement missing stream-output support')
     parser.add_argument('--output', type=Path, default=root / 'artifacts/graphics-investigation')
     args = parser.parse_args()
+    if args.metalfx_nvidia and not args.metalfx:
+        parser.error('--metalfx-nvidia requires --metalfx')
+    if args.metalfx_system32 and not args.metalfx:
+        parser.error('--metalfx-system32 requires --metalfx')
+    if args.game_host and args.fex:
+        parser.error('--game-host requires x86_64 Wine, not FEX')
     if args.metalfx_feature and (not args.metalfx or args.api != ['d3d12']):
         parser.error('--metalfx-feature requires --metalfx --api d3d12')
     if args.metal_trace_library and (not args.metalfx_feature or not args.metal_trace_library.is_file()):
@@ -102,6 +113,7 @@ def main():
     if args.wine:
         wine = args.wine.resolve()
         server = wine.parent / 'wineserver'
+    runner = launcher_game_host.executable(wine, bundle=args.game_host.resolve()) if args.game_host else wine
     compiler = shutil.which('x86_64-w64-mingw32-gcc')
     if not compiler or not wine.is_file() or not server.is_file():
         raise SystemExit('Install the diagnostic compiler and community mcSoda x64 runtime first.')
@@ -176,10 +188,27 @@ def main():
             env['WINEDLLOVERRIDES'] = ';'.join(['winemenubuilder.exe=d', *plan['overrides']])
             if args.metalfx:
                 env = bridge_context.enter_context(launcher_metalfx.launch_environment(plan, env,
-                    metal4_diagnostic=args.gptk4_metal4))
+                    metal4_diagnostic=args.gptk4_metal4, nvidia=args.metalfx_nvidia))
                 env['BOM_PROBE_METALFX'] = '1'
+                if args.metalfx_nvidia:
+                    env['BOM_PROBE_NVIDIA_IDENTITY'] = '1'
                 if args.metalfx_private_output:
                     env['BOM_METALFX_PRIVATE_OUTPUT'] = '1'
+                if args.metalfx_system32:
+                    # This prefix was created above for this probe only. Follow
+                    # Apple's recipe exactly, rather than Wine's generated PE
+                    # placeholders, which cannot satisfy filesystem/signature
+                    # checks made before LoadLibrary.
+                    with (output / 'metalfx-prefix-init.log').open('w') as diagnostics:
+                        subprocess.run([str(wine), 'wineboot', '-u'], env=env,
+                                       stdout=diagnostics, stderr=subprocess.STDOUT,
+                                       timeout=90, check=True)
+                    system = prefix / 'drive_c/windows/system32'
+                    selected = Path(env['WINEDLLPATH_PREPEND']) / 'x86_64-windows'
+                    for name in ('nvngx.dll', 'nvapi64.dll'):
+                        destination = system / name
+                        destination.unlink(missing_ok=True)
+                        shutil.copy2(selected / name, destination)
             env.pop('BOM_PROBE_DXR_BUILD', None)
             env.pop('BOM_PROBE_DXR_PLACED', None)
             env.pop('BOM_PROBE_DXR_SHARED', None)
@@ -207,6 +236,8 @@ def main():
                                 stdout=diagnostics, stderr=subprocess.STDOUT, timeout=60)
                     fex_initialized = True
             component_files = [wine, binary, *map(Path, plan['native'].values()), *driver_files]
+            if args.game_host:
+                component_files.append(runner)
             if args.metal_trace_library:
                 component_files.append(args.metal_trace_library.resolve())
             if args.metalfx:
@@ -214,6 +245,8 @@ def main():
                 component_files.extend(selected_wine / folder / name for folder, name in (
                     ('x86_64-windows', 'nvngx-on-metalfx.dll'), ('x86_64-unix', 'nvngx-on-metalfx.so'),
                     ('x86_64-windows', 'nvapi64.dll'), ('x86_64-unix', 'nvapi64.so')))
+                component_files.extend((selected_wine.parent / 'external' / name) for name in (
+                    'libd3dshared.dylib', 'D3DMetal.framework/Versions/A/D3DMetal'))
             if env.get('WINE_SONAME_LIBVULKAN'):
                 component_files.append(Path(env['WINE_SONAME_LIBVULKAN']))
             provenance = []
@@ -231,9 +264,11 @@ def main():
             for api in args.api or ('d3d11', 'd3d12'):
                 label = backend + '-' + api
                 log = output / (label + '.log')
+                # A failed repeat must never inherit a previous GPU readback.
+                log.unlink(missing_ok=True)
                 with (output / (label + '-wine.log')).open('w') as diagnostics:
                     try:
-                        result = subprocess.run([str(wine), str(staged_binary), api,
+                        result = subprocess.run([str(runner), str(staged_binary), api,
                             'Z:' + str(log).replace('/', '\\')] + (['indirect'] if args.execute_indirect else []), env=env,
                             stdout=diagnostics, stderr=subprocess.STDOUT, timeout=60)
                         code = result.returncode
@@ -245,6 +280,8 @@ def main():
                           'wineDllPath': env['WINEDLLPATH'], 'components': provenance,
                           'vulkanDriverManifest': env.get('VK_DRIVER_FILES'),
                           'fex': args.fex,
+                          'macOS': platform.mac_ver()[0],
+                          'gameHost': str(args.game_host.resolve()) if args.game_host else None,
                           'probeSourceSha256': {str(source): hashlib.sha256(source.read_bytes()).hexdigest() for source in (root / 'tests/graphics_probe.c', root / 'tests/ngx_feature_probe.h', root / 'tests/d3d12_raytracing_probe.h', root / 'tests/graphics_indirect_probe.h', root / 'tests/graphics_msaa_probe.h', root / 'tests/graphics_rov_probe.h', root / 'tests/graphics_rov_shaders.h', root / 'tests/graphics_rov_shaders.LICENSE')},
                           'runnerSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                           'executeIndirectPixelTest': args.execute_indirect,
@@ -255,6 +292,9 @@ def main():
                           'metalValidation': env.get('MTL_DEBUG_LAYER'),
                           'gptkMetal4': env.get('D3DM_MTL4'),
                           'experimentalMetalFX': args.metalfx,
+                          'metalFXNvidiaIdentity': args.metalfx_nvidia,
+                          'adapterIdentityOverrides': {key: env.get(key) for key in ('D3DM_VENDOR_ID', 'D3DM_DEVICE_ID')},
+                          'metalFXSystem32Copies': args.metalfx_system32,
                           'metalFXFeatureSubmission': args.metalfx_feature,
                           'metalFXPrivateOutputAdapter': args.metalfx_private_output,
                           'raytracingBuildTest': args.raytracing_build,
@@ -273,6 +313,8 @@ def main():
                 subprocess.run([str(server), '-k'], env=env, timeout=10, check=False)
                 if args.raytracing_build and (code != 0 or 'DXR_BUILD passed' not in report):
                     raise RuntimeError('D3D12 acceleration-structure build did not complete; see ' + str(log))
+                if args.metalfx_nvidia and (code != 0 or 'NVIDIA_IDENTITY passed' not in report):
+                    raise RuntimeError('NVIDIA adapter identity verification did not pass; see ' + str(log))
                 if args.metalfx_feature and (code != 0 or 'NGX_FEATURE readback_grid=9/9' not in report or
                     not any(line.startswith('NGX_FEATURE readback=') and line.endswith(' passed') for line in report.splitlines())):
                     raise RuntimeError('NGX feature GPU readback did not pass; see ' + str(log))

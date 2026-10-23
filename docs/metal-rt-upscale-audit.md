@@ -1,5 +1,9 @@
 # Metal ray tracing and MetalFX audit — October 20, 2026
 
+For the later M1 tests, actual game-host comparison and reproducible commands,
+see [MetalFX through Wine on M1](metalfx-wine-m1.md). This audit's GPU
+measurements below were made on M4.
+
 ## Result and limits
 
 The local M4 supports Metal ray tracing and spatial, temporal, and temporal

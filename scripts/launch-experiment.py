@@ -34,6 +34,7 @@ def main(launch_context):
     parser.add_argument("--graphics", type=launcher_graphics.canonical_backend, choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal GPTK 4 beta 3")
     parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: reproduce the macOS 27 Metal 4 regression; requires GPTK 4 and an explicit test prefix')
     parser.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge; requires an explicit test prefix and in-game upscaling')
+    parser.add_argument('--metalfx-nvidia', action='store_true', help='Experimental NVIDIA vendor/device identity for the MetalFX launch; requires --metalfx')
     parser.add_argument('--experimental-vkd3d-runtime', type=Path, help='Matched DXGI/D3D12/MoltenVK diagnostic bundle; requires an explicit isolated prefix')
     parser.add_argument('--metal-compatibility-library', type=Path, help='Explicit experimental Metal attachment bridge; requires --experimental-vkd3d-runtime')
     api = parser.add_mutually_exclusive_group()
@@ -90,6 +91,8 @@ def main(launch_context):
         parser.error('--gptk4-metal4 requires an explicit test prefix and GPTK 4 graphics')
     if args.metalfx and (not args.prefix or graphics not in ('d3dmetal', 'd3dmetal-gptk3') or args.wine_dllpath or args.disable_d3d12 or args.experimental_vkd3d_runtime):
         parser.error('--metalfx requires an explicit test prefix and a complete GPTK D3D12 stack')
+    if args.metalfx_nvidia and not args.metalfx:
+        parser.error('--metalfx-nvidia requires --metalfx')
     if graphics != "builtin":
         launcher_graphics.require_supported(graphics)
     if graphics in launcher_graphics.BACKENDS:
@@ -230,7 +233,9 @@ def main(launch_context):
     env["WINEDLLOVERRIDES"] = ";".join(overrides)
     if args.metalfx:
         env = launch_context.enter_context(launcher_metalfx.launch_environment(plan, env,
-            metal4_diagnostic=args.gptk4_metal4))
+            metal4_diagnostic=args.gptk4_metal4, nvidia=args.metalfx_nvidia))
+        if args.metalfx_nvidia:
+            print('Experimental NVIDIA adapter identity: 10de:2684; D3D12 and device capability queries remain enabled.', flush=True)
         print('MetalFX test backend: Metal ' + ('4 diagnostic' if args.gptk4_metal4 else '3 compatibility (per-launch override)'), flush=True)
         print('Experimental MetalFX bridge enabled; select upscaling in the game. Gameplay is unverified.', flush=True)
     if args.disable_d3d12:

@@ -305,6 +305,7 @@ def main():
         if name == 'play':
             command.add_argument('--advanced-freeze-diagnostics', action='store_true')
             command.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge for this launch')
+            command.add_argument('--metalfx-nvidia', action='store_true', help='Experimental NVIDIA identity; requires --metalfx')
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
             command.add_argument('--no-game-mode', action='store_true', help='Use the original Wine loader instead of the native Game Mode host')
             command.add_argument('--debug-channels', default=diagnostics.DEFAULT_DEBUG_CHANNELS,
@@ -347,6 +348,8 @@ def main():
         if name == 'export-world':
             command.add_argument('--destination', type=Path, required=True)
     args = parser.parse_args()
+    if getattr(args, 'metalfx_nvidia', False) and not getattr(args, 'metalfx', False):
+        parser.error('--metalfx-nvidia requires --metalfx')
     if args.command == 'discord-presence':
         import launcher_discord
         launcher_discord.main()
@@ -584,6 +587,8 @@ def main():
                         command.append('--advanced-freeze-diagnostics')
                     if getattr(args, 'metalfx', False):
                         command.append('--metalfx')
+                    if getattr(args, 'metalfx_nvidia', False):
+                        command.append('--metalfx-nvidia')
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')

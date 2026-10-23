@@ -272,8 +272,10 @@ class LauncherTests(unittest.TestCase):
 
     def test_editor_and_metalfx_use_normal_launch_checks_and_forward_modes(self):
         (self.path.parent / 'system.reg').write_text('prepared prefix')
-        for editor, metalfx in ((False, False), (True, False), (False, True), (True, True)):
-            with self.subTest(editor=editor, metalfx=metalfx), \
+        for editor, metalfx, nvidia in ((False, False, False), (True, False, False),
+                                       (False, True, False), (True, True, False),
+                                       (False, True, True), (True, True, True)):
+            with self.subTest(editor=editor, metalfx=metalfx, nvidia=nvidia), \
                     patch.object(service, 'DATA', self.path.parent), \
                     patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.path.parent)}}), \
                     patch.object(service, 'game_running', return_value=False), \
@@ -287,13 +289,15 @@ class LauncherTests(unittest.TestCase):
                     patch.object(service.runtime_compat, 'launch') as launch, \
                     patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)] +
                                  (['--editor', '--debug-channels=' + service.diagnostics.WINRT_DEBUG_CHANNELS] if editor else []) +
-                                 (['--metalfx'] if metalfx else [])):
+                                 (['--metalfx'] if metalfx else []) +
+                                 (['--metalfx-nvidia'] if nvidia else [])):
                 service.main()
                 check.assert_called_once()
                 prepare.assert_called_once()
                 command = launch.call_args.args[0]
                 self.assertEqual('--editor' in command, editor)
                 self.assertEqual('--metalfx' in command, metalfx)
+                self.assertEqual('--metalfx-nvidia' in command, nvidia)
                 self.assertIn('--game-mode', command)
                 self.assertIn('--native-gameinput', command)
                 channels = service.diagnostics.WINRT_DEBUG_CHANNELS if editor else service.diagnostics.DEFAULT_DEBUG_CHANNELS

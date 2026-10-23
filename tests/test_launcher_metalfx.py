@@ -56,6 +56,19 @@ class MetalFXTests(unittest.TestCase):
             with launcher_metalfx.launch_environment(self.plan, {}):
                 self.fail('incomplete renderer was accepted')
 
+    def test_nvidia_identity_is_explicit_complete_and_scoped(self):
+        for backend in ('d3dmetal', 'd3dmetal-gptk3'):
+            self.plan['id'] = backend
+            inherited = {'D3DM_VENDOR_ID': '0x1002', 'D3DM_DEVICE_ID': '0x66af'}
+            with launcher_metalfx.launch_environment(self.plan, inherited, nvidia=True) as env:
+                self.assertEqual(env['D3DM_VENDOR_ID'], '0x10de')
+                self.assertEqual(env['D3DM_DEVICE_ID'], '0x2684')
+                self.assertNotIn('D3DM_SUPPORT_DXR', env)
+            self.assertEqual(inherited, {'D3DM_VENDOR_ID': '0x1002', 'D3DM_DEVICE_ID': '0x66af'})
+            with launcher_metalfx.launch_environment(self.plan, inherited) as env:
+                self.assertNotIn('D3DM_VENDOR_ID', env)
+                self.assertNotIn('D3DM_DEVICE_ID', env)
+
     def test_sdk_core_file_exists_only_in_temporary_game_stage(self):
         stage = self.root / 'staged-game'
         stage.mkdir()
