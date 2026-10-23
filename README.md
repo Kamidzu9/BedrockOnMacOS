@@ -180,19 +180,25 @@ by Git; scripts/prepare-sources.py --gdk recreates the pinned modules.
 
     python3 scripts/prepare-launcher-auth.py
     python3 scripts/build-native-app.py
-    open artifacts/Blockintosh-Beta.app
+    open artifacts/Blockintosh.app
 
 Open native/BedrockOnMacOS/Package.swift in Xcode to edit the native app. The
 build script honors the selected Xcode, explicitly resolves its macOS SDK,
-and ad-hoc signs a local development app. macOS 14+ is targeted. The launcher
+and ad-hoc signs a local development app. macOS 15+ is targeted. The launcher
 uses the Sense reference's visual language throughout all seven native SwiftUI
-pages: a blurred backdrop, compact icon rails, nested black cards, mint controls,
+pages: a blurred desktop wallpaper, compact icon rails, nested cards, green controls,
 and staged page transitions. Cards show real installed builds, saved worlds,
 the active profile and account. Installed Minecraft artwork and world thumbnails
 are loaded locally when available. Account portraits use the selected readable
 classic skin or a cached Xbox gamerpic, with a neutral initial as the fallback.
 Use the rail tooltips or Command–1 through Command–7 to navigate. Window
 content scrolls at smaller sizes, and motion respects Reduce Motion.
+The background follows the wallpaper on the launcher window’s display and
+refreshes when it or the system’s light/dark appearance changes. HEIC wallpapers
+use their appearance metadata to select the matching image. An unavailable
+wallpaper uses a neutral background. Light appearance uses pale cards and rails
+with dark text; dark appearance uses dark cards and mint controls. The wallpaper
+wash adapts to image brightness so exposed text stays readable in both modes.
 
 The 0.5.0 preview detects the existing licensed build and connects Play, Microsoft
 Store sign-in, Release/Preview acquisition, build-catalogue selection,
@@ -203,6 +209,19 @@ live in ~/Library/Application Support/BedrockOnMacOS. Prepare runtime installs
 the licensed game’s bundled GameInput payload directly into a fresh profile. Profiles
 inherit the selected account’s Store sign-in for licensed launch. Acquisition remains through your Microsoft license.
 Historical builds use BedrockOnLinux's indexed official-CDN validation.
+
+Use **Profiles → Minecraft version → Update or change version** to
+update an existing profile or choose another installed/catalogued build. The
+launcher remembers a build for each profile and keeps its worlds, settings,
+skins, packs, and account. Updates install alongside existing shared builds and
+select the downloaded build only after verification and runtime setup succeed.
+Back up the profile first using the action in the version sheet: worlds saved
+by newer Minecraft versions may not work in older versions. Release and Preview
+use separate game data. Existing direct-launch shortcuts keep their configured
+build; recreate a shortcut to follow a changed version choice.
+
+The world-loading test controls in Activity appear only while **Advanced Freeze
+Diagnostics** is enabled in Settings.
 
 Xbox gamerpics are retrieved from Microsoft's profile service during sign-in,
 once for a missing picture when opening the launcher/Accounts, or through

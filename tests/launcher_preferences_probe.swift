@@ -1,5 +1,11 @@
 import Foundation
 
+private final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func dictionary(forKey defaultName: String) -> [String: Any]? { values[defaultName] as? [String: Any] }
+    override func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
+}
+
 @main struct LauncherPreferencesProbe {
     static func main() {
         let original: [String: Any] = [
@@ -24,6 +30,16 @@ import Foundation
         precondition(LauncherPreferences.diagnosticAdditions(
             existing: [LauncherPreferences.diagnosticMigration: true], normal: original).isEmpty)
         precondition(LauncherPreferences.diagnosticAdditions(existing: [:], normal: [:]).isEmpty)
+        let defaults = MemoryDefaults()
+        precondition(LauncherPreferences.buildPath(for: "default", fallback: "/legacy", defaults: defaults) == "/legacy")
+        LauncherPreferences.saveBuildPath("/release-old", for: "default", defaults: defaults)
+        LauncherPreferences.saveBuildPath("/release-new", for: "creative", defaults: defaults)
+        precondition(LauncherPreferences.buildPath(for: "default", fallback: "/release-new", defaults: defaults) == "/release-old")
+        precondition(LauncherPreferences.buildPath(for: "creative", fallback: "", defaults: defaults) == "/release-new")
+        // Fresh profiles inherit the current build without resetting existing profiles.
+        precondition(LauncherPreferences.buildPath(for: "new", fallback: "/release-new", defaults: defaults) == "/release-new")
+        let inherited = LauncherPreferences.diagnosticAdditions(existing: [:], normal: ["profileBuildPaths": ["default": "/release-old"]])
+        precondition((inherited["profileBuildPaths"] as? [String: String])?["default"] == "/release-old")
         print("Existing profile/setup choices inherited; explicit choices, reset, and diagnostic opt-in preserved.")
     }
 }

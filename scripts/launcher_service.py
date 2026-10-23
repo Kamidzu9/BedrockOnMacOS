@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -85,7 +86,7 @@ def install_progress(phase):
                       'completedBytes': 0, 'totalBytes': 0}), flush=True)
 
 
-def download_build(edition, version, env):
+def download_build(edition, version, env, *, side_by_side=False):
     install_progress('preparing')
     source = PRODUCTS[edition][0]
     if version != 'latest':
@@ -93,6 +94,34 @@ def download_build(edition, version, env):
         if not entry:
             raise RuntimeError('The selected build is no longer in the catalogue.')
         source = entry['urls'][0]
+    if side_by_side:
+        # Updating a profile must never overwrite a shared build (especially
+        # games/<edition>/latest) still selected by another profile or shortcut.
+        parent = ARTIFACTS / 'games' / edition
+        parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='.download-', dir=parent) as temporary:
+            staged = Path(temporary) / 'game'
+            staged.mkdir()
+            subprocess.run([str(XODUS), 'streaming', source, str(staged)],
+                           env={**env, 'BOM_XODUS_PROGRESS': '1'}, check=True)
+            install_progress('verifying')
+            record = game_record(staged)
+            if record is None or record['edition'] != edition:
+                raise RuntimeError('The download did not produce a complete build of the selected edition.')
+            launcher_installation.verify(staged)
+            for existing in installed_games():
+                if existing['edition'] == edition and existing['version'] == record['version']:
+                    try:
+                        launcher_installation.verify(Path(existing['path']))
+                    except RuntimeError:
+                        continue
+                    return Path(existing['path'])
+            # The staging suffix makes publication collision-free. The manifest
+            # version, rather than the catalogue label, identifies the build.
+            destination = parent / ('build-' + Path(temporary).name.removeprefix('.download-'))
+            staged.rename(destination)
+            print('Downloaded:', destination, flush=True)
+            return destination
     destination = ARTIFACTS / 'games' / edition / version
     destination.mkdir(parents=True, exist_ok=True)
     subprocess.run([str(XODUS), 'streaming', source, str(destination)],
@@ -112,8 +141,9 @@ def game_command(game, prefix, engine, backend, debug_channels=diagnostics.DEFAU
             '--debug-channels=' + debug_channels + ',+bomruntime', '--install-gameinput']
 
 
-def install_build(edition, version, prefix, engine, backend, env, *, profile='default'):
-    destination = download_build(edition, version, env)
+def install_build(edition, version, prefix, engine, backend, env, *, profile='default', side_by_side=False):
+    destination = (download_build(edition, version, env, side_by_side=True) if side_by_side
+                   else download_build(edition, version, env))
     install_progress('runtime')
     print('Preparing runtime for the selected profile…', flush=True)
     env = diagnostics.new_launch(env, profile=profile, engine=engine, backend=backend,
@@ -126,6 +156,8 @@ def install_build(edition, version, prefix, engine, backend, env, *, profile='de
                            'Retry installation or use Prepare runtime in Settings. '
                            'See the setup output above for details.') from error
     install_progress('complete')
+    if side_by_side:
+        print(json.dumps({'type': 'installed-build', 'build': game_record(destination)}), flush=True)
     print('Installed and runtime ready:', destination, flush=True)
 
 
@@ -295,6 +327,7 @@ def main():
     download = commands.add_parser('download')
     download.add_argument('--edition', choices=PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
+    download.add_argument('--side-by-side', action='store_true', help='Keep existing shared builds when updating a profile')
     download.add_argument('--graphics-backend', type=graphics_backend.canonical_backend, choices=graphics_backend.BACKENDS)
     for name in ('play', 'setup', 'repair', 'shortcut'):
         command = commands.add_parser(name)
@@ -569,7 +602,7 @@ def main():
                 elif args.command == 'download':
                     selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
                     install_build(args.edition, args.version, prefix, engine, selected_backend, env,
-                                  profile=args.profile)
+                                  profile=args.profile, side_by_side=args.side_by_side)
                 else:
                     selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
                     if args.command == 'play' and not launch_check(args.profile, args.game_dir, selected_backend)['ready']:

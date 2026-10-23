@@ -19,29 +19,30 @@ extension FocusedValues {
 struct LauncherView: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var page: LauncherPage = .play
-    @State private var panoramaPath: String?
+    private let wallpaperImage: NSImage?
     @StateObject private var onboarding = LauncherOnboardingModel()
     @ObservedObject private var updater = LauncherUpdater.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var navigation
     private let accent = LauncherTheme.mint
 
-    init(initialPage: LauncherPage = .play) {
+    init(initialPage: LauncherPage = .play, wallpaperImage: NSImage? = nil) {
         _page = State(initialValue: initialPage)
+        self.wallpaperImage = wallpaperImage
     }
 
     var body: some View {
         layout
         .ignoresSafeArea()
         .tint(accent)
+        .foregroundStyle(LauncherTheme.text)
         .buttonStyle(LauncherButtonStyle())
-        .preferredColorScheme(.dark)
+
         .focusedSceneValue(\.launcherNavigation, model.onboardingPresented ? nil : navigate)
         .onAppear { if model.directLaunch { page = .activity }; model.discordPage = page.rawValue }
         .onChange(of: page) { model.discordPage = page.rawValue }
         .task { await model.refresh(); await model.refreshAccountPictures() }
         .task(id: notificationContext) { await model.watchNotifications() }
-        .task(id: model.selectedPath) { await loadPanorama() }
         .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -49,6 +50,9 @@ struct LauncherView: View {
             Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in Text(prompt.message) }
+        .sheet(isPresented: $model.versionPickerPresented) {
+            ProfileVersionSheet(edition: model.selectedBuild?.edition ?? model.edition).environmentObject(model)
+        }
         .sheet(isPresented: Binding(get: { updater.isPresented }, set: { _ in }),
                onDismiss: { updater.updateSheetDidDismiss() }) {
             UpdateSheet(updater: updater)
@@ -61,24 +65,11 @@ struct LauncherView: View {
          model.selectedBuild?.edition ?? "release", model.engine].joined(separator: ":")
     }
 
-    private func loadPanorama() async {
-        let build = model.selectedPath
-        guard !build.isEmpty else { panoramaPath = nil; return }
-        // Keep the previous scene while resolving the next one. Retry so
-        // a just-installed build can acquire its panorama without restart.
-        while !Task.isCancelled {
-            let work = Task.detached(priority: .utility) { LauncherPanorama.cachedPath(build) }
-            let path = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
-            guard !Task.isCancelled, model.selectedPath == build else { return }
-            panoramaPath = path
-            do { try await Task.sleep(for: .seconds(15)) } catch { return }
-        }
-    }
-
     private var layout: some View {
         GeometryReader { geometry in
             ZStack {
-                LauncherBackdrop(imagePath: panoramaPath ?? LauncherImages.defaultBackgroundPath, isPanorama: panoramaPath != nil)
+                if let wallpaperImage { LauncherWallpaperSurface(image: wallpaperImage) }
+                else { LauncherWallpaperBackdrop() }
                 if model.onboardingPresented && !model.directLaunch {
                     LauncherOnboardingView(setup: onboarding) {
                         navigate(model.installed.isEmpty ? .builds : .play)
@@ -131,14 +122,14 @@ struct LauncherView: View {
                 railButton(.play)
                 VStack(spacing: 5) {
                     ForEach(LauncherPage.allCases.filter { $0 != .play }) { item in railButton(item) }
-                }.padding(6).background(.black, in: Capsule())
+                }.padding(6).background(LauncherTheme.frame, in: Capsule())
             }
             Spacer(minLength: 80)
         }
         .frame(width: 100)
         .frame(maxHeight: .infinity)
-        .background(.black.opacity(0.08))
-        .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.075)).frame(width: 1) }
+        .background(LauncherTheme.rail)
+        .overlay(alignment: .trailing) { Rectangle().fill(LauncherTheme.text.opacity(0.075)).frame(width: 1) }
     }
 
     private func railButton(_ item: LauncherPage) -> some View {
@@ -149,10 +140,10 @@ struct LauncherView: View {
                     Circle().fill(accent).matchedGeometryEffect(id: "navigation", in: navigation)
                 }
                 Image(systemName: item.symbol).font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(page == item ? Color.black : LauncherTheme.muted)
+                    .foregroundStyle(page == item ? LauncherTheme.onAccent : LauncherTheme.muted)
             }.frame(width: 38, height: 38)
                 .padding(item == .play ? 6 : 0)
-                .background(item == .play ? Color.black : .clear, in: Circle())
+                .background(item == .play ? LauncherTheme.frame : .clear, in: Circle())
         }.buttonStyle(RailButtonStyle()).help(item.rawValue).accessibilityLabel(item.rawValue)
             .accessibilityAddTraits(page == item ? .isSelected : [])
     }
@@ -174,14 +165,14 @@ struct LauncherView: View {
                         .foregroundStyle(LauncherTheme.muted).frame(width: 32, height: 32)
                         .background(LauncherTheme.surface, in: Circle())
                 }.buttonStyle(RailButtonStyle()).help("Manage profiles").accessibilityLabel("Manage profiles")
-            }.padding(6).background(.black, in: Capsule())
+            }.padding(6).background(LauncherTheme.frame, in: Capsule())
             Spacer(minLength: 60)
             Text(LauncherRelease.label).font(.system(size: 8, weight: .medium, design: .monospaced))
                 .foregroundStyle(LauncherTheme.muted).padding(.bottom, 26)
                 .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6)
         }.frame(width: 100).frame(maxHeight: .infinity)
-            .background(.black.opacity(0.08))
-            .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.075)).frame(width: 1) }
+            .background(LauncherTheme.rail)
+            .overlay(alignment: .leading) { Rectangle().fill(LauncherTheme.text.opacity(0.075)).frame(width: 1) }
     }
 
 }

@@ -172,9 +172,9 @@ struct AccountNotificationButton: View {
                         if inbox.unreadCount > 0 {
                             Text(inbox.unreadCount > 99 ? "99+" : String(inbox.unreadCount))
                                 .font(.system(size: 8, weight: .heavy)).monospacedDigit()
-                                .foregroundStyle(.black).padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+                                .foregroundStyle(LauncherTheme.onAccent).padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                                 .background(LauncherTheme.mint, in: Capsule())
-                                .overlay(Capsule().stroke(.black, lineWidth: 2))
+                                .overlay(Capsule().stroke(LauncherTheme.frame, lineWidth: 2))
                                 .offset(x: 1, y: 1)
                         }
                     }.allowsHitTesting(false)
@@ -235,12 +235,12 @@ private struct NotificationPopover: View {
             }
             Text("Live updates while Blockintosh is open. Join games from Minecraft’s Friends tab; review friend requests in the Xbox app.")
                 .font(.system(size: 9)).foregroundStyle(LauncherTheme.muted).fixedSize(horizontal: false, vertical: true)
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            Rectangle().fill(LauncherTheme.text.opacity(0.08)).frame(height: 1)
             Button(action: manageAccounts) {
                 Label("Manage accounts", systemImage: "person.crop.circle").frame(maxWidth: .infinity)
             }
         }.padding(20).frame(width: 360)
-            .background(Color.black).preferredColorScheme(.dark).tint(LauncherTheme.mint)
+            .background(LauncherTheme.frame).tint(LauncherTheme.mint)
     }
 
     private func notificationRow(_ item: LauncherNotification) -> some View {
@@ -249,7 +249,7 @@ private struct NotificationPopover: View {
                 .frame(width: 28, height: 28).background(LauncherTheme.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text(item.title).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    Text(item.title).font(.system(size: 11, weight: .bold)).foregroundStyle(LauncherTheme.text)
                     if !item.read && !item.expired { Circle().fill(LauncherTheme.mint).frame(width: 5, height: 5) }
                 }
                 Text(item.message).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)

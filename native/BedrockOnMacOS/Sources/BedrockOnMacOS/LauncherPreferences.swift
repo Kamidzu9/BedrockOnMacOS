@@ -3,9 +3,21 @@ import Foundation
 enum LauncherPreferences {
     static let diagnosticMigration = "normalLauncherPreferencesImported.v1"
     static let inheritedKeys = [
-        "onboardingCompleted.v1", "profile", "engine", "selectedBuildPath",
+        "onboardingCompleted.v1", "profile", "engine", "selectedBuildPath", "profileBuildPaths",
         "metalHUD", "verboseLogging", "discordPresence", "discordShowLauncher", "discordShareActivity"
     ]
+
+    static func buildPath(for profile: String, fallback: String, defaults: UserDefaults = .standard) -> String {
+        (defaults.dictionary(forKey: "profileBuildPaths") as? [String: String])?[profile] ?? fallback
+    }
+
+    static func saveBuildPath(_ path: String, for profile: String, defaults: UserDefaults = .standard) {
+        var paths = defaults.dictionary(forKey: "profileBuildPaths") as? [String: String] ?? [:]
+        paths[profile] = path
+        defaults.set(paths, forKey: "profileBuildPaths")
+        // Keep the legacy choice for profiles that have never selected a build.
+        defaults.set(path, forKey: "selectedBuildPath")
+    }
 
     // Copy only missing launcher choices. Accounts, secrets, graphics settings
     // and profiles already use shared storage and must not be copied or reset.

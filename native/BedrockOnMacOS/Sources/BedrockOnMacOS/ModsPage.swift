@@ -319,7 +319,7 @@ private struct ModProjectCard: View {
                 ZStack(alignment: .bottomLeading) {
                     ModThumbnail(url: project.thumbnailUrl).frame(height: 130).clipped()
                     LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
-                    if installed { Text("INSTALLED").font(.system(size: 8, weight: .heavy)).padding(7).background(.black.opacity(0.8), in: Capsule()).padding(10) }
+                    if installed { Text("INSTALLED").foregroundStyle(.white).font(.system(size: 8, weight: .heavy)).padding(7).background(.black.opacity(0.8), in: Capsule()).padding(10) }
                 }.frame(height: 130)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(project.name).font(.system(size: 14, weight: .bold)).lineLimit(2).frame(height: 36, alignment: .topLeading)
@@ -450,7 +450,7 @@ struct ModDetailPage: View {
                 ModThumbnail(url: detail?.screenshots.first?.url ?? detail?.logoUrl ?? project.thumbnailUrl, placeholder: false)
                     .frame(width: geometry.size.width, height: geometry.size.height).clipped()
             }.allowsHitTesting(false)
-            LinearGradient(colors: [.black.opacity(0.95), .black.opacity(0.75), .black.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [LauncherTheme.canvas.opacity(0.95), LauncherTheme.canvas.opacity(0.75), LauncherTheme.canvas.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
                 .allowsHitTesting(false)
             HStack(alignment: .top, spacing: 20) {
                 ModThumbnail(url: detail?.logoUrl ?? project.thumbnailUrl, fit: true)
@@ -463,8 +463,8 @@ struct ModDetailPage: View {
                 Spacer(minLength: 0)
             }.padding(26)
         }.frame(height: 208).clipShape(RoundedRectangle(cornerRadius: 20))
-            .padding(8).background(.black, in: RoundedRectangle(cornerRadius: 28))
-            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.08)))
+            .padding(8).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 28))
+            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(LauncherTheme.border))
     }
 
     private var overview: some View {
@@ -575,7 +575,7 @@ struct ModDetailPage: View {
                         .accessibilityLabel("Install \(file.name) into \(destination)")
                 }
             }
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 15))
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(LauncherTheme.frame.opacity(0.4), in: RoundedRectangle(cornerRadius: 15))
     }
 }
 
@@ -674,7 +674,7 @@ private struct ModTab: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(.system(size: 11, weight: .semibold)).padding(.horizontal, 16).padding(.vertical, 10)
-                .foregroundStyle(selected ? Color.black : LauncherTheme.muted)
+                .foregroundStyle(selected ? LauncherTheme.onAccent : LauncherTheme.muted)
                 .background(selected ? LauncherTheme.mint : LauncherTheme.surface, in: Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             .launcherAnimation(value: selected)

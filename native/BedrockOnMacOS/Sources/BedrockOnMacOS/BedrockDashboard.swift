@@ -61,7 +61,7 @@ struct BedrockDashboard: View {
                         .lineLimit(1).truncationMode(.tail)
                     if let subtitle = model.gameStatusSubtitle(at: context.date) {
                         Text(subtitle).font(.system(size: 8, weight: .bold)).monospacedDigit()
-                            .foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                            .foregroundStyle(LauncherTheme.wallpaperSecondary).lineLimit(1)
                     }
                 }.frame(maxWidth: 260, alignment: .trailing)
             }
@@ -73,7 +73,7 @@ struct BedrockDashboard: View {
                 }.font(.system(size: 17, weight: .semibold))
                     .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 9))
                     .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 9))
-                    .padding(5).background(.black, in: RoundedRectangle(cornerRadius: 13))
+                    .padding(5).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 13))
             }.buttonStyle(RailButtonStyle()).accessibilityLabel(model.gameStatusTitle)
         }.frame(height: 38)
     }
@@ -81,7 +81,8 @@ struct BedrockDashboard: View {
     private var hero: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("Blockintosh").font(.system(size: 42, weight: .bold)).tracking(-0.9)
-                .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                .foregroundStyle(LauncherTheme.text).lineLimit(1).minimumScaleFactor(0.75)
+                .shadow(color: LauncherTheme.textShadow, radius: 3, y: 1)
             HStack(spacing: 18) {
                 if let progress = model.buildDownload {
                     BuildDownloadIndicator(progress: progress)
@@ -112,11 +113,12 @@ struct BedrockDashboard: View {
         HStack(spacing: 7) {
             Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.90))
-                Text(value).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
+                Text(title).font(.system(size: 8, weight: .heavy)).foregroundStyle(LauncherTheme.text.opacity(0.90))
+                Text(value).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.wallpaperSecondary)
                     .lineLimit(1).truncationMode(.tail)
             }
-        }.accessibilityElement(children: .combine)
+        }.shadow(color: LauncherTheme.textShadow, radius: 2, y: 1)
+            .accessibilityElement(children: .combine)
     }
 
     private var session: some View {
@@ -195,7 +197,7 @@ struct BedrockDashboard: View {
                                 let count = model.worldActivity.first { $0.day == day }?.count ?? 0
                                 VStack(spacing: 5) {
                                     ZStack(alignment: .bottom) {
-                                        RoundedRectangle(cornerRadius: 3).fill(.white.opacity(0.025))
+                                        RoundedRectangle(cornerRadius: 3).fill(LauncherTheme.text.opacity(0.025))
                                         RoundedRectangle(cornerRadius: 3).fill(Color(red: 0.43, green: 0.68, blue: 0.73))
                                             .frame(height: count == 0 ? 0 : min(48, CGFloat(count) * 12 + 5))
                                     }.frame(height: 48)
@@ -262,7 +264,7 @@ struct BedrockDashboard: View {
                         HStack(spacing: 10) {
                             WorldArtwork(path: world.path).frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 10))
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(world.name).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                                Text(world.name).font(.system(size: 9, weight: .semibold)).foregroundStyle(LauncherTheme.text.opacity(0.8)).lineLimit(1)
                                 Text("World saved").font(.system(size: 7)).foregroundStyle(LauncherTheme.muted)
                             }
                             Spacer(minLength: 0)
@@ -273,7 +275,7 @@ struct BedrockDashboard: View {
                 }
                 if recentWorlds.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Your next adventure starts here").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        Text("Your next adventure starts here").font(.system(size: 13, weight: .bold)).foregroundStyle(LauncherTheme.text)
                         Text("Launch Minecraft to see your recent activity.").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                         Button(model.selectedBuild == nil ? "VIEW BUILDS" : "PLAY MINECRAFT") {
                             if model.selectedBuild == nil { navigate(.builds) } else { model.play() }

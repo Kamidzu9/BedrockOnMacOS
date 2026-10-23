@@ -12,6 +12,10 @@ struct CatalogueBuild: Codable, Identifiable {
     let version: String
     var id: String { version }
 }
+private struct InstalledBuildResult: Decodable {
+    let type: String
+    let build: InstalledBuild
+}
 struct VideoSettings: Codable {
     let available: Bool
     var vsync: Bool?
@@ -184,10 +188,13 @@ final class LauncherModel: ObservableObject {
     private var friendsUpdated = Date.distantPast
     @Published var installed: [InstalledBuild] = []
     @Published var catalogue: [CatalogueBuild] = []
+    @Published var versionPickerPresented = false
+    private var versionChangeContext: (profile: String, previousPath: String, edition: String)?
+    private var versionChangeBuild: InstalledBuild?
     @Published var selectedPath = "" {
         didSet {
             if !preview && !directLaunch {
-                UserDefaults.standard.set(selectedPath, forKey: "selectedBuildPath")
+                LauncherPreferences.saveBuildPath(selectedPath, for: selectedProfileID)
             }
             loadSelectedVideoSettings()
         }
@@ -222,7 +229,10 @@ final class LauncherModel: ObservableObject {
             treatmentCacheWorkaround = [:]
             treatmentCacheBackupsPath = nil
             videoAvailable = false
-            if !preview { UserDefaults.standard.set(selectedProfileID, forKey: "profile") }
+            if !preview && !directLaunch {
+                UserDefaults.standard.set(selectedProfileID, forKey: "profile")
+                selectedPath = LauncherPreferences.buildPath(for: selectedProfileID, fallback: selectedPath)
+            }
         }
     }
     @Published var xbox = XboxAccount(linked: false, gamertag: nil, prepared: false)
@@ -344,8 +354,10 @@ final class LauncherModel: ObservableObject {
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
         advancedFreezeDiagnostics = UserDefaults.standard.bool(forKey: "advancedFreezeDiagnostics")
-        selectedPath = direct?["gamePath"] as? String ?? UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
+        let legacyBuild = UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
+        selectedPath = direct?["gamePath"] as? String ?? LauncherPreferences.buildPath(for: selectedProfileID, fallback: legacyBuild)
         guard !preview else { return }
+        if direct == nil { LauncherPreferences.saveBuildPath(selectedPath, for: selectedProfileID) }
         if direct == nil && UserDefaults.standard.string(forKey: "engine") != engine {
             UserDefaults.standard.set(engine, forKey: "engine")
         }
@@ -501,9 +513,10 @@ final class LauncherModel: ObservableObject {
             graphicsBackends = result.graphicsBackends
             runtimeCompatibilityRetry = result.runtimeCompatibilityRetry
             xboxPresence = result.xboxPresence
-            if !installed.contains(where: { $0.path == selectedPath }) && !directLaunch { selectedPath = installed.first?.path ?? "" }
+            if selectedPath.isEmpty && !directLaunch { selectedPath = installed.first?.path ?? "" }
             loadSelectedVideoSettings()
             status = running ? "Minecraft is running" : installed.isEmpty ? "Install Minecraft to begin" : "Ready to play"
+            if !running && !installed.isEmpty && selectedBuild == nil { status = "Choose an installed build for this profile" }
             if directLaunch && !attemptedDirectLaunch {
                 attemptedDirectLaunch = true
                 guard selectedProfile != nil, selectedBuild != nil, !running else {
@@ -685,6 +698,10 @@ final class LauncherModel: ObservableObject {
         }
     }
 
+    func versions(for edition: String) async throws -> [CatalogueBuild] {
+        try await request(["catalogue", "--edition", edition], as: [CatalogueBuild].self)
+    }
+
     func run(_ arguments: [String], label: String) {
         guard !busy else { return }
         guard ["play", "setup", "repair", "download"].contains(arguments.first ?? "") else {
@@ -702,6 +719,7 @@ final class LauncherModel: ObservableObject {
                 runOperation(arguments, label: label)
             } catch {
                 busy = false; status = "Runtime requirements not met"
+                versionChangeContext = nil; versionChangeBuild = nil
                 self.error = error.localizedDescription
                 appendLog(error.localizedDescription + "\n")
             }
@@ -770,6 +788,7 @@ final class LauncherModel: ObservableObject {
             try task.run()
         } catch {
             busy = false
+            versionChangeContext = nil; versionChangeBuild = nil
             buildDownload = nil
             gptk3Download = nil
             process = nil
@@ -828,6 +847,9 @@ final class LauncherModel: ObservableObject {
                 task.waitUntilExit()
             }.value
             let runtimeFailed = buildDownload?.phase == "runtime"
+            let changingContext = versionChangeContext
+            let changedBuild = versionChangeBuild
+            versionChangeContext = nil; versionChangeBuild = nil
             process = nil; outputPipe = nil; busy = false
             buildDownload = nil; discordInstalling = false
             let succeeded = task.terminationStatus == 0
@@ -839,7 +861,24 @@ final class LauncherModel: ObservableObject {
                     ? "Minecraft was downloaded, but runtime preparation failed. Retry installation or use Prepare runtime in Settings. See Activity for details."
                     : "The installation failed. See Activity for details."
             }
+            // Commit the backend's verified result before status polling can
+            // choose a fallback build or the user starts another operation.
+            if succeeded, let changingContext {
+                if changingContext.profile == selectedProfileID, changingContext.previousPath == selectedPath,
+                   canOperate, let changedBuild, changedBuild.edition == changingContext.edition {
+                    if !installed.contains(changedBuild) { installed.append(changedBuild) }
+                    selectedPath = changedBuild.path
+                    appendLog("Selected Minecraft \(changedBuild.version) for \(selectedProfileName). Existing profile data and settings kept.\n")
+                } else {
+                    error = "The build was installed, but could not be selected for this profile. Choose it in Builds."
+                }
+            }
             await refresh()
+            if !succeeded, let changingContext, changingContext.profile == selectedProfileID,
+               changingContext.previousPath.isEmpty { selectedPath = "" }
+            if succeeded, changingContext?.profile == selectedProfileID, let changedBuild, selectedPath == changedBuild.path {
+                status = "Minecraft \(changedBuild.version) ready for \(selectedProfileName)"
+            }
             if !succeeded { status = failureStatus }
             updateDiscordPresence()
         }
@@ -856,6 +895,8 @@ final class LauncherModel: ObservableObject {
                 if event.phase == "runtime" { appendLog("Preparing runtime for the selected profile…\n") }
                 if event.phase == "complete" { appendLog("Minecraft installed and runtime ready.\n") }
             }
+        } else if let result = try? JSONDecoder().decode(InstalledBuildResult.self, from: Data(text.utf8)), result.type == "installed-build" {
+            if versionChangeContext != nil { versionChangeBuild = result.build }
         } else {
             appendLog(text)
         }
@@ -996,6 +1037,25 @@ final class LauncherModel: ObservableObject {
     func install() {
         guard canOperate else { return }
         run(["download", "--edition", edition, "--version", downloadVersion, "--graphics-backend", graphicsBackend], label: "Installing licensed Minecraft")
+    }
+    func openVersionPicker() {
+        guard canOperate, selectedProfile != nil, !directLaunch else { return }
+        versionPickerPresented = true
+    }
+    func changeVersion(to build: InstalledBuild) {
+        guard canOperate, selectedProfile != nil, !directLaunch,
+              installed.contains(build), build.edition == (selectedBuild?.edition ?? edition) else { return }
+        selectedPath = build.path
+        status = "Minecraft \(build.version) selected for \(selectedProfileName)"
+        appendLog("Selected Minecraft \(build.version) for \(selectedProfileName). Existing profile data and settings kept.\n")
+    }
+    func installProfileVersion(_ version: String, edition targetEdition: String) {
+        guard canOperate, selectedProfile != nil, !directLaunch,
+              targetEdition == (selectedBuild?.edition ?? edition) else { return }
+        versionChangeContext = (selectedProfileID, selectedPath, targetEdition)
+        versionChangeBuild = nil
+        run(["download", "--edition", targetEdition, "--version", version, "--side-by-side", "--graphics-backend", graphicsBackend],
+            label: "Updating Minecraft for \(selectedProfileName)")
     }
     func applyVideo(vsync: Bool, fps: Int) {
         guard canOperate else { return }

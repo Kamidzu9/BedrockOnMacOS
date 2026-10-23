@@ -79,6 +79,80 @@ class LauncherTests(unittest.TestCase):
                 service.download_build('release', 'latest', {})
         self.assertNotIn('Downloaded:', output.getvalue())
 
+    def test_profile_update_publishes_separate_build_and_preserves_existing_data(self):
+        old = self.path.parent / 'games/release/latest'
+        old.mkdir(parents=True)
+        (old / 'Minecraft.Windows.exe').write_bytes(b'old shared build')
+        saved_data = self.path.parent / 'profile/worlds/level.dat'
+        saved_data.parent.mkdir(parents=True)
+        saved_data.write_bytes(b'world and settings fixture')
+
+        def download(command, **kwargs):
+            self.assertEqual(command[2], service.PRODUCTS['release'][0])
+            Path(command[3], 'Minecraft.Windows.exe').write_bytes(b'new verified build')
+
+        record = {'version': '1.26.6001.0', 'edition': 'release'}
+        with patch.object(service, 'ARTIFACTS', self.path.parent), \
+                patch.object(service.subprocess, 'run', side_effect=download), \
+                patch.object(service, 'installed_games', return_value=[]), \
+                patch.object(service, 'game_record', return_value=record), \
+                contextlib.redirect_stdout(io.StringIO()):
+            destination = service.download_build('release', 'latest', {}, side_by_side=True)
+        self.assertNotEqual(destination, old)
+        self.assertEqual((destination / 'Minecraft.Windows.exe').read_bytes(), b'new verified build')
+        self.assertEqual((old / 'Minecraft.Windows.exe').read_bytes(), b'old shared build')
+        self.assertEqual(saved_data.read_bytes(), b'world and settings fixture')
+        self.assertFalse(list(old.parent.glob('.download-*')))
+
+    def test_failed_profile_update_cleans_staging_and_keeps_old_build(self):
+        old = self.path.parent / 'games/release/latest'
+        old.mkdir(parents=True)
+        (old / 'Minecraft.Windows.exe').write_bytes(b'old build')
+        for failure in ('download', 'verification', 'edition'):
+            with self.subTest(failure=failure), \
+                    patch.object(service, 'ARTIFACTS', self.path.parent), \
+                    patch.object(service.subprocess, 'run', side_effect=RuntimeError('download failed') if failure == 'download' else None), \
+                    patch.object(service, 'game_record', return_value={'version': '1.26.1.0', 'edition': 'preview' if failure == 'edition' else 'release'}), \
+                    patch.object(service.launcher_installation, 'verify', side_effect=RuntimeError('verification failed') if failure == 'verification' else None), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    service.download_build('release', 'latest', {}, side_by_side=True)
+            self.assertEqual((old / 'Minecraft.Windows.exe').read_bytes(), b'old build')
+            self.assertEqual(list(old.parent.iterdir()), [old])
+
+    def test_profile_update_reuses_verified_build_of_same_version_and_edition(self):
+        existing = self.path.parent / 'games/release/existing'
+        existing.mkdir(parents=True)
+        record = {'path': str(existing), 'version': '1.26.1.0', 'edition': 'release'}
+        with patch.object(service, 'ARTIFACTS', self.path.parent), \
+                patch.object(service.subprocess, 'run'), \
+                patch.object(service, 'game_record', return_value=record), \
+                patch.object(service, 'installed_games', return_value=[dict(record, edition='preview'), record]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            destination = service.download_build('release', 'latest', {}, side_by_side=True)
+        self.assertEqual(destination, existing)
+        self.assertEqual(list(existing.parent.iterdir()), [existing])
+
+    def test_profile_update_reports_exact_manifest_build_only_after_runtime_success(self):
+        destination = self.path.parent / 'games/release/build-fixture'
+        record = {'path': str(destination), 'version': '1.26.6001.0', 'edition': 'release'}
+        for succeeds in (True, False):
+            with self.subTest(succeeds=succeeds), \
+                    patch.object(service, 'download_build', return_value=destination) as download, \
+                    patch.object(service, 'game_record', return_value=record), \
+                    patch.object(service.diagnostics, 'new_launch', return_value={}), \
+                    patch.object(service, 'run_streamed', side_effect=None if succeeds else OSError('setup failed')), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                if succeeds:
+                    service.install_build('release', 'latest', self.path.parent / 'same-profile', 'mcsoda-x64', 'd3dmetal', {}, side_by_side=True)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'runtime preparation failed'):
+                        service.install_build('release', 'latest', self.path.parent / 'same-profile', 'mcsoda-x64', 'd3dmetal', {}, side_by_side=True)
+                download.assert_called_once_with('release', 'latest', {}, side_by_side=True)
+            results = [json.loads(line) for line in output.getvalue().splitlines() if line.startswith('{')]
+            installed = [result for result in results if result['type'] == 'installed-build']
+            self.assertEqual(installed, [{'type': 'installed-build', 'build': record}] if succeeds else [])
+
     def test_install_prepares_downloaded_build_in_selected_profile_under_same_lock(self):
         destination = self.path.parent / 'games/preview/latest'
         prefix = self.path.parent / 'Selected profile/prefix'

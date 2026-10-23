@@ -13,7 +13,7 @@ struct UpdateSheet: View {
         }
         .frame(width: 560)
         .background(LauncherTheme.surface)
-        .preferredColorScheme(.dark)
+
         .tint(LauncherTheme.mint)
     }
 
@@ -54,7 +54,7 @@ struct UpdateSheet: View {
                             if block.kind == "bullet" { Text("•").foregroundStyle(LauncherTheme.mint) }
                             Text(block.text)
                                 .font(.system(size: block.kind == "heading" ? 15 : 12, weight: block.kind == "heading" ? .bold : .regular))
-                                .foregroundStyle(block.kind == "heading" ? Color.white : Color.white.opacity(0.84))
+                                .foregroundStyle(block.kind == "heading" ? LauncherTheme.text : LauncherTheme.text.opacity(0.84))
                                 .lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                         }.padding(.top, block.kind == "heading" ? 8 : 0)
                     }
@@ -64,8 +64,8 @@ struct UpdateSheet: View {
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20).textSelection(.enabled)
         }.scrollIndicators(.automatic)
             .frame(maxHeight: 280)
-            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.07)))
+            .background(LauncherTheme.frame.opacity(0.45), in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(LauncherTheme.border))
             .padding(.horizontal, 26)
     }
 

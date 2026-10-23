@@ -110,7 +110,7 @@ struct LauncherOnboardingView: View {
             Text("Blockintosh").font(.system(size: 17, weight: .heavy))
             Spacer()
             Text("LET’S GET YOU SET UP").font(.system(size: 9, weight: .heavy)).tracking(1.8)
-                .foregroundStyle(LauncherTheme.muted)
+                .foregroundStyle(LauncherTheme.wallpaperSecondary)
         }
     }
 
@@ -124,25 +124,25 @@ struct LauncherOnboardingView: View {
                 .font(.system(size: 40, weight: .heavy)).tracking(-1.4).lineSpacing(-1)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Let’s get Minecraft Bedrock ready for your Mac. We’ll walk you through the important bits.")
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.58))
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(LauncherTheme.text.opacity(0.58))
                 .lineSpacing(5).frame(maxWidth: 320, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(OnboardingStep.allCases, id: \.rawValue) { step in
                     HStack(spacing: 13) {
                         ZStack {
-                            Circle().fill(step == setup.step ? LauncherTheme.mint : .white.opacity(0.06))
+                            Circle().fill(step == setup.step ? LauncherTheme.mint : LauncherTheme.text.opacity(0.06))
                             if completed(step) {
                                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
                             } else {
                                 Text(String(step.rawValue + 1)).font(.system(size: 11, weight: .heavy, design: .monospaced))
                             }
-                        }.foregroundStyle(step == setup.step ? .black : LauncherTheme.mint)
+                        }.foregroundStyle(step == setup.step ? LauncherTheme.onAccent : LauncherTheme.mint)
                             .frame(width: 30, height: 30)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(step.title).font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(step == setup.step ? .white : .white.opacity(0.60))
-                            Text(step.subtitle).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                                .foregroundStyle(step == setup.step ? LauncherTheme.text : LauncherTheme.text.opacity(0.60))
+                            Text(step.subtitle).font(.system(size: 10)).foregroundStyle(LauncherTheme.wallpaperSecondary)
                         }
                     }.accessibilityElement(children: .combine)
                         .accessibilityAddTraits(step == setup.step ? .isSelected : [])
@@ -182,14 +182,14 @@ struct LauncherOnboardingView: View {
             actions
             HStack(spacing: 8) {
                 ForEach(OnboardingStep.allCases, id: \.rawValue) { step in
-                    Capsule().fill(step.rawValue <= setup.step.rawValue ? LauncherTheme.mint : .white.opacity(0.10)).frame(height: 3)
+                    Capsule().fill(step.rawValue <= setup.step.rawValue ? LauncherTheme.mint : LauncherTheme.text.opacity(0.10)).frame(height: 3)
                 }
             }.accessibilityHidden(true)
         }
         .padding(24)
         .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 23))
-        .padding(9).background(.black, in: RoundedRectangle(cornerRadius: 32))
-        .overlay(RoundedRectangle(cornerRadius: 32).strokeBorder(.white.opacity(0.09)))
+        .padding(9).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 32))
+        .overlay(RoundedRectangle(cornerRadius: 32).strokeBorder(LauncherTheme.border))
         .launcherEntrance(delay: 0.07)
     }
 
@@ -197,7 +197,7 @@ struct LauncherOnboardingView: View {
         Group {
             HStack {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.04))
+                    RoundedRectangle(cornerRadius: 18).fill(LauncherTheme.text.opacity(0.04))
                     MicrosoftSetupMark().padding(17)
                 }.frame(width: 64, height: 64)
                 Spacer()
@@ -216,7 +216,7 @@ struct LauncherOnboardingView: View {
                 instruction("2", title: "Use the account that owns Minecraft", detail: "Finish every Microsoft prompt, including verification.")
                 instruction("3", title: "Come back here", detail: "We’ll confirm your sign-in was saved before you continue.")
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 15))
+                .background(LauncherTheme.frame.opacity(0.38), in: RoundedRectangle(cornerRadius: 15))
             if setup.working { workingStatus }
             else if setup.snapshot?.xodusAvailable == false {
                 note("Xodus is missing from this launcher. Reinstall Blockintosh to sign in.", symbol: "exclamationmark.circle")
@@ -250,7 +250,7 @@ struct LauncherOnboardingView: View {
                         .font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
                 }
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 15))
+                .background(LauncherTheme.frame.opacity(0.38), in: RoundedRectangle(cornerRadius: 15))
             if setup.snapshot?.rosetta.ready != true {
                 if let message = setup.snapshot?.rosetta.message, !message.contains("Rosetta 2 is required") {
                     note(message, symbol: "exclamationmark.circle")
@@ -285,7 +285,7 @@ struct LauncherOnboardingView: View {
                     Label("Mac compatibility checked", systemImage: "checkmark.circle.fill")
                 }.font(.system(size: 11, weight: .medium)).foregroundStyle(LauncherTheme.mint)
             }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 15))
+                .background(LauncherTheme.frame.opacity(0.38), in: RoundedRectangle(cornerRadius: 15))
             note("Minecraft checks your license when you download or play. Use the same Microsoft account for Xbox online play.", symbol: "checkmark.shield")
         }
     }

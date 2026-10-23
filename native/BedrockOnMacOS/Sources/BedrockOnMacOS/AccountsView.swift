@@ -67,7 +67,7 @@ struct AccountsPage: View {
                     .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                 Spacer(minLength: 0)
             }.padding(.top, 8)
-            Rectangle().fill(.white.opacity(0.07)).frame(height: 1).padding(.vertical, 3)
+            Rectangle().fill(LauncherTheme.text.opacity(0.07)).frame(height: 1).padding(.vertical, 3)
             HStack(spacing: 5) {
                 Image(systemName: account.store.saved ? "checkmark.shield" : "bag").foregroundStyle(LauncherTheme.mint)
                 Text(account.store.label).font(.system(size: 9)).foregroundStyle(LauncherTheme.muted)
@@ -80,7 +80,7 @@ struct AccountsPage: View {
             LauncherNote(model.xboxMessage)
             if let code = model.xboxCode {
                 Text(code).font(.system(size: 27, weight: .bold, design: .monospaced)).tracking(2).textSelection(.enabled)
-                    .frame(maxWidth: .infinity).padding(.vertical, 16).background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 13))
+                    .frame(maxWidth: .infinity).padding(.vertical, 16).background(LauncherTheme.frame.opacity(0.4), in: RoundedRectangle(cornerRadius: 13))
                 Button("OPEN MICROSOFT", action: model.openXboxSignIn).buttonStyle(MintButtonStyle())
                 HStack { Button("Copy code", action: model.copyXboxCode); Button("Cancel", action: model.cancelXboxSignIn) }
                 if let deadline = model.xboxExpires { LauncherNote("Expires at " + deadline.formatted(date: .omitted, time: .shortened)) }

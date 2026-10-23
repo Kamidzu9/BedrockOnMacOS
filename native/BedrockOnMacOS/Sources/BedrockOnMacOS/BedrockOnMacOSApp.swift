@@ -7,8 +7,12 @@ struct BedrockOnMacOSApp: App {
     @StateObject private var model: LauncherModel
     @FocusedValue(\.launcherNavigation) private var navigate
     init() {
+        let migration = LauncherInstallation.migrateIfNeeded()
+        if case .relaunched = migration { exit(EXIT_SUCCESS) }
         LauncherPreferences.importNormalChoices()
-        _model = StateObject(wrappedValue: LauncherModel())
+        let model = LauncherModel()
+        if case let .failed(message) = migration { model.error = message }
+        _model = StateObject(wrappedValue: model)
     }
     var body: some Scene {
         WindowGroup {

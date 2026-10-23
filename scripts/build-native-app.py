@@ -38,7 +38,7 @@ if args.diagnostic:
     release.update(build=release['build'] + '.3', diagnosticBuild=True, diagnosticID='freeze3')
 if release['channel'] not in ('release', 'beta', 'development'):
     raise RuntimeError('Unknown release channel.')
-default_app = 'Blockintosh Debug.app' if args.diagnostic else ('BedrockOnMacOS.app' if args.development else 'Blockintosh-Beta.app')
+default_app = 'Blockintosh Debug.app' if args.diagnostic else ('BedrockOnMacOS.app' if args.development else 'Blockintosh.app')
 if args.metalfx_nvidia_test:
     default_app = 'Blockintosh-MetalFX-NVIDIA.app'
 output = (args.output or ROOT / 'artifacts' / default_app).resolve()
@@ -55,6 +55,7 @@ if args.metadata_only:
     info.update(CFBundleShortVersionString=release['version'], CFBundleVersion=release['build'],
                 BlockintoshReleaseChannel='development' if args.development else release['channel'],
                 LSMinimumSystemVersion=release['minimumMacOS'])
+    if not args.development and not args.diagnostic: info['BlockintoshCanonicalAppName'] = 'Blockintosh.app'
     configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt', os.environ.get('BOM_SPARKLE_FEED_URL'))
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     shutil.copy2(ROOT / 'news/launcher.json', contents / 'Resources/launcher-news.json')
@@ -142,6 +143,8 @@ info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Bl
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
         'CFBundleVersion': release['build'], 'BlockintoshReleaseChannel': 'development' if args.development else release['channel'],
         'LSMinimumSystemVersion': release['minimumMacOS'], 'NSHighResolutionCapable': True}
+if not args.development and not args.diagnostic:
+    info['BlockintoshCanonicalAppName'] = 'Blockintosh.app'
 # Updates stay dormant until a feed URL is explicitly supplied at build time.
 configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt', os.environ.get('BOM_SPARKLE_FEED_URL'))
 info.update(plistlib.loads(icon_info.read_bytes()))

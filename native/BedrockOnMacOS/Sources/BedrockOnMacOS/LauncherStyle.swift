@@ -1,10 +1,26 @@
+import AppKit
 import SwiftUI
 
 enum LauncherTheme {
-    static let mint = Color(red: 0.80, green: 0.91, blue: 0.88)
-    static let surface = Color(red: 0.066, green: 0.064, blue: 0.070)
-    static let muted = Color(red: 0.58, green: 0.58, blue: 0.60)
-    static let sand = Color(red: 0.75, green: 0.56, blue: 0.44)
+    private static func adaptive(_ light: NSColor, _ dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        })
+    }
+    static let text = Color.primary
+    static let mint = adaptive(NSColor(srgbRed: 0.13, green: 0.36, blue: 0.30, alpha: 1), NSColor(srgbRed: 0.80, green: 0.91, blue: 0.88, alpha: 1))
+    static let onAccent = adaptive(.white, .black)
+    static let canvas = adaptive(.white, .black)
+    static let frame = adaptive(NSColor(srgbRed: 0.89, green: 0.90, blue: 0.91, alpha: 1), .black)
+    static let surface = adaptive(NSColor(srgbRed: 0.97, green: 0.975, blue: 0.98, alpha: 1), NSColor(srgbRed: 0.066, green: 0.064, blue: 0.070, alpha: 1))
+    static let muted = adaptive(NSColor(srgbRed: 0.34, green: 0.35, blue: 0.37, alpha: 1), NSColor(srgbRed: 0.58, green: 0.58, blue: 0.60, alpha: 1))
+    static let wallpaperSecondary = Color.primary.opacity(0.80)
+    static let border = adaptive(NSColor.black.withAlphaComponent(0.10), NSColor.white.withAlphaComponent(0.08))
+    static let rail = adaptive(NSColor.white.withAlphaComponent(0.48), NSColor.black.withAlphaComponent(0.08))
+    static let textShadow = adaptive(.clear, NSColor.black.withAlphaComponent(0.35))
+    static let brandSurface = adaptive(NSColor(srgbRed: 0.85, green: 0.92, blue: 0.90, alpha: 1), NSColor(srgbRed: 0.075, green: 0.095, blue: 0.095, alpha: 1))
+    static let badgeFill = Color(red: 0.75, green: 0.56, blue: 0.44)
+    static let sand = adaptive(NSColor(srgbRed: 0.48, green: 0.27, blue: 0.14, alpha: 1), NSColor(srgbRed: 0.75, green: 0.56, blue: 0.44, alpha: 1))
     static let blue = Color(red: 0.26, green: 0.29, blue: 0.94)
 }
 
@@ -21,7 +37,7 @@ struct LauncherButtonStyle: ButtonStyle {
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 16).padding(.vertical, 10)
             .foregroundStyle(enabled ? LauncherTheme.mint : LauncherTheme.muted)
-            .background(configuration.isPressed ? LauncherTheme.mint.opacity(0.18) : .white.opacity(0.06), in: Capsule())
+            .background(configuration.isPressed ? LauncherTheme.mint.opacity(0.18) : LauncherTheme.text.opacity(0.06), in: Capsule())
             .opacity(enabled ? 1 : 0.5)
     }
 }
@@ -34,8 +50,9 @@ struct LauncherIconButtonStyle: ButtonStyle {
             .font(.system(size: 16, weight: .bold))
             .frame(width: 38, height: 38)
             .foregroundStyle(enabled ? LauncherTheme.mint : LauncherTheme.muted)
-            .background(configuration.isPressed ? LauncherTheme.mint.opacity(0.20) : .white.opacity(hovered && enabled ? 0.14 : 0.10), in: Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.10), lineWidth: 1))
+            .background(LauncherTheme.surface.opacity(0.72), in: Circle())
+            .background(configuration.isPressed ? LauncherTheme.mint.opacity(0.20) : LauncherTheme.text.opacity(hovered && enabled ? 0.14 : 0.10), in: Circle())
+            .overlay(Circle().strokeBorder(LauncherTheme.border, lineWidth: 1))
             .contentShape(Circle())
             .opacity(enabled ? 1 : 0.5)
             .onHover { hovered = $0 }
@@ -49,7 +66,7 @@ struct MintButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .heavy))
-            .foregroundStyle(Color.black)
+            .foregroundStyle(LauncherTheme.onAccent)
             .padding(.horizontal, 20).padding(.vertical, 9)
             .background(LauncherTheme.mint.opacity(hovered ? 1 : 0.95), in: Capsule())
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
@@ -88,7 +105,8 @@ struct DashboardSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.system(size: 14, weight: .heavy)).tracking(1.5)
-                .foregroundStyle(LauncherTheme.muted)
+                .foregroundStyle(LauncherTheme.wallpaperSecondary)
+                .shadow(color: LauncherTheme.textShadow, radius: 2, y: 1)
             content
         }
     }
@@ -100,8 +118,8 @@ struct DashboardFrame<Content: View>: View {
     var body: some View {
         content.padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(.black, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+            .background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(LauncherTheme.border, lineWidth: 1))
     }
 }
 
@@ -162,7 +180,7 @@ struct LauncherBackdrop: View {
 
 struct BedrockMark: View {
     var body: some View {
-        LauncherAssetImage(.navigationLogo)
+        LauncherAssetImage(.navigationLogo, template: true).foregroundStyle(LauncherTheme.text)
             .shadow(color: .black.opacity(0.12), radius: 12, y: 1)
     }
 }
@@ -228,12 +246,12 @@ struct LauncherPageShell<Actions: View, Content: View>: View {
                                             Image(nsImage: image).resizable().scaledToFill()
                                                 .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                                         }
-                                        LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.4), .black.opacity(0.08)], startPoint: .leading, endPoint: .trailing)
+                                        LinearGradient(colors: [LauncherTheme.canvas.opacity(0.85), LauncherTheme.canvas.opacity(0.4), LauncherTheme.canvas.opacity(0.08)], startPoint: .leading, endPoint: .trailing)
                                     }.allowsHitTesting(false)
                                 }
                                 .clipShape(RoundedRectangle(cornerRadius: 20))
-                                .padding(8).background(.black, in: RoundedRectangle(cornerRadius: 28))
-                                .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.08)))
+                                .padding(8).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 28))
+                                .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(LauncherTheme.border))
                         } else { header }
                     }.padding(.top, 30).launcherEntrance(delay: 0)
                     content.padding(.top, artwork == nil ? 38 : 24).launcherEntrance(delay: 0.07)
@@ -251,10 +269,11 @@ struct LauncherPageShell<Actions: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.system(size: 42, weight: .bold)).tracking(-0.9)
                 .lineLimit(titleLines).minimumScaleFactor(0.75)
+                .shadow(color: LauncherTheme.textShadow, radius: 3, y: 1)
             HStack(spacing: 16) {
                 actions
                 Text(subtitle).font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(artwork == nil ? LauncherTheme.muted : .white.opacity(0.8)).lineLimit(2)
+                    .foregroundStyle(LauncherTheme.wallpaperSecondary).lineLimit(2)
                 Spacer(minLength: 0)
             }.frame(minHeight: 38)
         }
@@ -269,14 +288,14 @@ struct LauncherStatus: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(model.running ? "MINECRAFT · IN GAME" : model.busy ? "LAUNCHER · WORKING" : "BLOCKINTOSH · " + LauncherRelease.channel.uppercased())
                     .font(.system(size: 9, weight: .heavy))
-                Text(model.status.uppercased()).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
+                Text(model.status.uppercased()).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.wallpaperSecondary)
             }
             Group {
                 if model.busy { Image(systemName: "ellipsis").foregroundStyle(LauncherTheme.mint) }
                 else { LauncherAssetImage(.minecraftBlock).padding(3) }
             }.font(.system(size: 17, weight: .semibold))
                 .frame(width: 28, height: 28).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 9))
-                .padding(5).background(.black, in: RoundedRectangle(cornerRadius: 13))
+                .padding(5).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 13))
         }.frame(height: 38)
     }
 }
@@ -298,12 +317,12 @@ struct LauncherPanel<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(20)
         .background(LauncherTheme.surface.opacity(0.97), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(LauncherTheme.border))
     }
 }
 
 struct LauncherDivider: View {
-    var body: some View { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
+    var body: some View { Rectangle().fill(LauncherTheme.text.opacity(0.07)).frame(height: 1) }
 }
 
 struct LauncherToggle: View {
@@ -362,7 +381,7 @@ struct LauncherRowButtonStyle: ButtonStyle {
         configuration.label.font(.system(size: 11, weight: .medium))
             .foregroundStyle(destructive ? LauncherTheme.sand : LauncherTheme.mint)
             .padding(.vertical, 9).padding(.horizontal, 10)
-            .background(.white.opacity(configuration.isPressed ? 0.09 : hovered ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .background(LauncherTheme.text.opacity(configuration.isPressed ? 0.09 : hovered ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .opacity(enabled ? 1 : 0.4).onHover { hovered = $0 }
     }
@@ -431,7 +450,7 @@ struct LauncherMetric: View {
                 else if symbol == "globe.americas" { LauncherAssetImage(.worldsBlock).padding(5) }
                 else { Image(systemName: symbol) }
             }.font(.system(size: 17)).foregroundStyle(LauncherTheme.mint)
-                .frame(width: 32, height: 32).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                .frame(width: 32, height: 32).background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title.uppercased()).font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
                 Text(value).font(.system(size: 11, weight: .semibold)).lineLimit(2)
@@ -481,7 +500,7 @@ struct LauncherMenu<Content: View>: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.muted)
             }.padding(.horizontal, 12).padding(.vertical, compact ? 8 : 12)
                     .frame(maxWidth: .infinity)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                    .background(LauncherTheme.text.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                     .contentShape(RoundedRectangle(cornerRadius: 12))
             }.menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
@@ -496,7 +515,7 @@ struct LauncherField: View {
     @Binding var text: String
     var body: some View {
         TextField(placeholder, text: $text).textFieldStyle(.plain).font(.system(size: 11))
-            .padding(12).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+            .padding(12).background(LauncherTheme.text.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -520,8 +539,8 @@ struct LauncherChoice: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(.system(size: 9, weight: .heavy)).frame(maxWidth: .infinity)
-                .padding(.vertical, 10).foregroundStyle(selected ? Color.black : LauncherTheme.muted)
-                .background(selected ? LauncherTheme.mint : .white.opacity(0.04), in: Capsule())
+                .padding(.vertical, 10).foregroundStyle(selected ? LauncherTheme.onAccent : LauncherTheme.muted)
+                .background(selected ? LauncherTheme.mint : LauncherTheme.text.opacity(0.04), in: Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

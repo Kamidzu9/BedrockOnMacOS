@@ -83,7 +83,7 @@ struct DashboardNews: View {
                     Color.black.opacity(0.2)
                     BuildWordmark(edition: edition).padding(.horizontal, 24).padding(.vertical, 26)
                 } else {
-                    Color(red: 0.075, green: 0.095, blue: 0.095)
+                    LauncherTheme.brandSurface
                     VStack(spacing: 10) {
                         BedrockMark().frame(width: 34, height: 34)
                         VStack(spacing: 6) {
@@ -99,7 +99,7 @@ struct DashboardNews: View {
                     Text(minecraft ? edition.uppercased() : "LAUNCHER")
                         .font(.system(size: 7, weight: .heavy)).tracking(1.1)
                         .foregroundStyle(.black).padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(LauncherTheme.sand, in: Capsule())
+                        .background(LauncherTheme.badgeFill, in: Capsule())
                     Spacer(minLength: 0)
                     Text(article?.dateLabel ?? "").font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
                 }
@@ -144,7 +144,7 @@ struct NewsReader: View {
                             if block.kind == "bullet" { Text("•").foregroundStyle(LauncherTheme.mint) }
                             Text(block.text)
                                 .font(.system(size: block.kind == "heading" ? 19 : 13, weight: block.kind == "heading" ? .bold : .regular))
-                                .foregroundStyle(block.kind == "heading" ? Color.white : Color.white.opacity(0.84))
+                                .foregroundStyle(block.kind == "heading" ? LauncherTheme.text : LauncherTheme.text.opacity(0.84))
                                 .lineSpacing(6).fixedSize(horizontal: false, vertical: true)
                         }.padding(.top, block.kind == "heading" ? 13 : 0)
                     }
@@ -155,7 +155,7 @@ struct NewsReader: View {
                 }
             }.padding(28).frame(maxWidth: 820, alignment: .leading)
                 .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                .padding(10).background(.black, in: RoundedRectangle(cornerRadius: 28))
+                .padding(10).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 28))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }.onExitCommand(perform: back)
     }

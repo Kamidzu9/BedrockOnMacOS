@@ -24,7 +24,7 @@ struct ProfilesPage: View {
                                                 Spacer()
                                                 if profile.id == model.selectedProfileID { Image(systemName: "checkmark.circle.fill").foregroundStyle(LauncherTheme.mint) }
                                             }
-                                            Text(profile.name).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                                            Text(profile.name).font(.system(size: 17, weight: .bold)).foregroundStyle(LauncherTheme.text)
                                             Text(profile.managed ? "SEPARATE GAME DATA" : "EXISTING GAME DATA")
                                                 .font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
                                             Text(profile.id == model.selectedProfileID ? "CURRENT PROFILE" : "SWITCH PROFILE")
@@ -53,6 +53,13 @@ struct ProfilesPage: View {
                 }
             } aside: {
                 VStack(spacing: 20) {
+                    LauncherPanel(title: "MINECRAFT VERSION") {
+                        Text(model.selectedBuild?.version ?? "Choose a build").font(.system(size: 17, weight: .semibold))
+                        LauncherNote(model.selectedProfileName)
+                        LauncherAction(title: "Update or change version", symbol: "arrow.triangle.2.circlepath", action: model.openVersionPicker)
+                            .disabled(!model.canOperate || model.selectedProfile == nil || model.directLaunch)
+                        LauncherNote("Keep your worlds, settings, skins, and packs in this profile when updating Minecraft.")
+                    }
                     LauncherPanel(title: "PROFILE ACCOUNT") {
                         HStack(spacing: 10) {
                             PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath, skin: model.showingSkin, size: 42, online: model.xbox.linked)

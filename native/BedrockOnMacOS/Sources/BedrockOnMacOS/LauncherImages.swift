@@ -78,11 +78,12 @@ enum LauncherAsset: String, CaseIterable {
 
 struct LauncherAssetImage: View {
     let asset: LauncherAsset
-    init(_ asset: LauncherAsset) { self.asset = asset }
+    var template = false
+    init(_ asset: LauncherAsset, template: Bool = false) { self.asset = asset; self.template = template }
     var body: some View {
         Group {
             if let image = LauncherImages.asset(asset) {
-                Image(nsImage: image).resizable().scaledToFit()
+                Image(nsImage: image).renderingMode(template ? .template : .original).resizable().scaledToFit()
             } else { Color.clear }
         }.accessibilityHidden(true)
     }
@@ -112,10 +113,10 @@ struct PlayerPortrait: View {
                         .foregroundStyle(LauncherTheme.mint.opacity(0.8))
                 }
             }.frame(width: size * 0.77, height: size * 0.77).clipShape(Circle()).padding(size * 0.115)
-                .background(.black, in: Circle())
+                .background(LauncherTheme.frame, in: Circle())
             if online {
                 Circle().fill(LauncherTheme.mint).frame(width: size * 0.14, height: size * 0.14)
-                    .overlay(Circle().stroke(.black, lineWidth: 1.5)).offset(x: -size * 0.12, y: -size * 0.12)
+                    .overlay(Circle().stroke(LauncherTheme.frame, lineWidth: 1.5)).offset(x: -size * 0.12, y: -size * 0.12)
             }
         }.frame(width: size, height: size).accessibilityHidden(true)
     }

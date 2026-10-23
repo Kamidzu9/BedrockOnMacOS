@@ -240,21 +240,23 @@ struct ActivityPage: View {
                     DashboardFrame {
                         ScrollView {
                             Text(model.log.isEmpty ? "Ready when you are.\nLauncher output will appear here." : model.log)
-                                .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.75)).lineSpacing(5)
+                                .font(.system(size: 11, design: .monospaced)).foregroundStyle(LauncherTheme.text.opacity(0.75)).lineSpacing(5)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(18)
                         }.frame(height: 360).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 19))
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             } aside: {
                 VStack(spacing: 20) {
-                    LauncherPanel(title: "WORLD-LOADING DIAGNOSTICS") {
-                        TextField("Nonpersonal test ID", text: $model.diagnosticTestID)
-                        TextField("Render distance (chunks, recorded only)", text: $model.diagnosticRenderDistance)
-                        LauncherAction(title: "Begin world-loading test", symbol: "record.circle") { model.diagnosticControl("observe") }
-                        LauncherAction(title: "Confirm game is frozen", symbol: "pause.circle") { model.diagnosticControl("frozen") }
-                        LauncherAction(title: "World loaded / recovered", symbol: "checkmark.circle") { model.diagnosticControl("recovered") }
-                        LauncherAction(title: "Capture now (10 seconds)", symbol: "waveform.path") { model.diagnosticControl("capture") }
-                        LauncherNote("Enable Advanced Freeze Diagnostics before launch. Begin immediately before loading the test world; observation lasts five minutes. Record the distance selected in Minecraft. This does not edit the world or video settings.")
+                    if model.advancedFreezeDiagnostics {
+                        LauncherPanel(title: "WORLD-LOADING DIAGNOSTICS") {
+                            TextField("Nonpersonal test ID", text: $model.diagnosticTestID)
+                            TextField("Render distance (chunks, recorded only)", text: $model.diagnosticRenderDistance)
+                            LauncherAction(title: "Begin world-loading test", symbol: "record.circle") { model.diagnosticControl("observe") }
+                            LauncherAction(title: "Confirm game is frozen", symbol: "pause.circle") { model.diagnosticControl("frozen") }
+                            LauncherAction(title: "World loaded / recovered", symbol: "checkmark.circle") { model.diagnosticControl("recovered") }
+                            LauncherAction(title: "Capture now (10 seconds)", symbol: "waveform.path") { model.diagnosticControl("capture") }
+                            LauncherNote("Enable Advanced Freeze Diagnostics before launch. Begin immediately before loading the test world; observation lasts five minutes. Record the distance selected in Minecraft. This does not edit the world or video settings.")
+                        }
                     }
                     LauncherPanel(title: "CURRENT SESSION") {
                         Text(model.status).font(.system(size: 16, weight: .semibold))

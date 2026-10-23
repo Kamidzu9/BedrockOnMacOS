@@ -1,14 +1,57 @@
 # Blockintosh 0.6.5-beta preparation
 
-## Next release requirement
+## Build 55 prepared locally
 
-Ship the application as `Blockintosh.app` inside the versioned release ZIP.
-The owner requested that the next update also rename existing versioned app
-installations to `Blockintosh.app`. Implement explicit Sparkle update handling
-and verify a real update from build 54 (including an installation still named
-after build 52), Dock shortcut resolution, relaunch, and subsequent update checks
-before publishing. Changing only the archived app filename is not sufficient
-evidence that an existing installation will be renamed safely.
+`artifacts/beta-0.6.5-build55-final/Blockintosh-0.6.5-build55.zip` contains
+`Blockintosh.app`, version 0.6.5-beta, build 55. The same folder contains release
+notes, SHA-256, a signing record, and `updates/appcast.xml` with the prepared
+build 55 item and the existing 54/53/52 history. Nothing has been published.
+See [build 55 release notes](build55-release-notes.md).
+
+Build 55 adds per-profile Minecraft version switching, desktop wallpaper with
+matching HEIC appearance, light cards/rails with dark text in light appearance,
+and opt-in Activity freeze controls. Version changes are in Profiles; the Play
+page has no update button. Minecraft downloads stage alongside existing builds
+and select the verified result only after runtime setup succeeds.
+
+Versioned application names migrate on the first updated launch. The migration
+uses an exclusive rename, relaunches from `Blockintosh.app`, and renews matching
+Dock tile URLs and bookmarks. Existing canonical apps, custom filenames,
+diagnostic apps and direct shortcuts are preserved. A relaunch failure rolls
+the rename back when possible.
+
+Validation on 2026-10-23:
+
+- 434 Python regression tests passed. Native download/preferences, installation
+  migration, and wallpaper probes passed. Light and dark renders covered all
+  launcher pages. HEIC tests cover reversed light/dark indices, invalid metadata,
+  live appearance changes and bounded 6K decoding.
+- The final full package passed strict signatures, payload hashes, relocation,
+  bundled Python/TLS dependencies and native runtime/bootstrap/host checks.
+  No Minecraft launch or sign-in was performed as part of these checks.
+- A copied production build 54 still named `Blockintosh-0.6.5-build52.app`
+  accepted the signed local update, installed build 55, renamed itself and
+  relaunched as `Blockintosh.app`. The final uninterrupted startup took longer
+  than the initial 40-second probe deadline. A subsequent menu update check
+  reported **You are up to date**.
+- The actual packaged migration repaired an isolated Dock preference fixture;
+  its renewed bookmark resolved to the canonical app, with the tile GUID,
+  position and unrelated entry retained. This tests Dock URL/bookmark resolution
+  without changing the user's live Dock. Collision and rollback probes also pass.
+- Disposable world/settings/skin/profile fixture hashes were retained. Launcher
+  choices were isolated from the user's defaults; test-generated window frame
+  values were restored after testing. The update used disposable app copies.
+- Test copies used a loopback feed and redirected preference domains, with a
+  test library added to their Mach-O load commands. Their native instruction
+  sections matched the production executables; the release archive contains no
+  test library or preference redirection.
+
+The exact release ZIP's Ed25519 signature was independently verified against the
+public key embedded in installed production build 54. The named Keychain account
+was unavailable on this run; the existing protected release key backup signed the
+archive. No key was generated or changed. `release-record.json` records the
+archive hash, signature, size and unpublished status. The usual wider beta and
+supported-OS gameplay validation below still applies.
 
 Build 54 fixes Microsoft licensing requests with the newer delegation ticket
 format and reports licensing service refusals with their HTTP status and service
@@ -88,7 +131,7 @@ python3 scripts/build-native-app.py \
 Use `--output artifacts/beta-0.6.5-build46/Blockintosh-Beta.app` to retain a versioned
 candidate separately from the default development output.
 
-The output is `artifacts/Blockintosh-Beta.app`, locally ad-hoc signed. The
+The output is `artifacts/Blockintosh.app`, locally ad-hoc signed. The
 builder stages a new app and verifies its signature before replacing an
 existing candidate; an older candidate is retained with a `.previous-…` name.
 Failed staging folders remain under `artifacts/.native-app-*` for diagnosis.

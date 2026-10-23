@@ -1,14 +1,34 @@
 {
-  "id": "blockintosh-0.6.5-beta-build54",
-  "title": "Blockintosh 0.6.5 Beta · Build 54",
-  "summary": "0.6.5-beta build 54: Microsoft licensing compatibility fix with the bundled mcSoda runtime.",
-  "publishedAt": "2026-10-23T06:11:53.485675Z",
+  "id": "blockintosh-0.6.5-beta-build55",
+  "title": "Blockintosh 0.6.5 Beta · Build 55",
+  "summary": "0.6.5-beta build 55: profile version switching, desktop wallpaper backgrounds, cleaner diagnostics, and a stable app name.",
+  "publishedAt": "2026-10-23T13:39:33.068592Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
       "text": "What’s new in 0.6.5"
+    },
+    {
+      "kind": "bullet",
+      "text": "Update or change Minecraft versions from Profiles while keeping the same worlds, settings, skins, packs, and account. Each profile remembers its selected build."
+    },
+    {
+      "kind": "bullet",
+      "text": "Minecraft updates install alongside existing shared builds and select the new version only after verification and runtime setup succeed. Back up before changing versions; newer worlds may not work in older Minecraft versions."
+    },
+    {
+      "kind": "bullet",
+      "text": "World-loading test controls in Activity are now hidden unless Advanced Freeze Diagnostics is enabled."
+    },
+    {
+      "kind": "bullet",
+      "text": "The launcher now mirrors the desktop wallpaper and its matching light or dark HEIC image on the current display. Light mode uses pale cards and rails with dark text; dark mode keeps dark cards and mint controls. Wallpaper contrast adapts for readability."
+    },
+    {
+      "kind": "bullet",
+      "text": "The app is now distributed as Blockintosh.app. Updated copies with an older versioned filename rename themselves safely and relaunch, refreshing matching Dock shortcuts. Existing Blockintosh.app copies are never overwritten."
     },
     {
       "kind": "bullet",
