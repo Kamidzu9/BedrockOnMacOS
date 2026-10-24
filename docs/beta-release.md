@@ -1,5 +1,14 @@
 # Blockintosh 0.6.5-beta preparation
 
+## Build 56 hostname initialization fix
+
+Build 56 includes the user-verified null canonical hostname fix in the bundled
+mcSoda runtime. See [release notes](build56-release-notes.md) and
+[runtime regression evidence](runtime-setup-diagnostics.md). The public payload
+is Blockintosh-0.6.5-build56.zip containing Blockintosh.app, with the existing
+Sparkle feed and signing key retained. No source archive is uploaded.
+
+
 ## Build 55 prepared locally
 
 `artifacts/beta-0.6.5-build55-final/Blockintosh-0.6.5-build55.zip` contains

@@ -1,0 +1,21 @@
+From: Blockintosh maintainers
+Subject: [PATCH] wineboot: retain hostname when resolver returns no canonical name
+
+On macOS a numeric hostname can resolve successfully with AI_CANONNAME while
+ai_canonname is NULL. Passing it to strcasecmp aborts wineboot with c0000417.
+Keep the gethostname fallback for missing or empty canonical names, just as
+for localhost and failed lookups.
+
+diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
+--- a/programs/wineboot/wineboot.c
++++ b/programs/wineboot/wineboot.c
+@@ -852,7 +852,8 @@ static void create_computer_name_keys(void)
+     hints.ai_flags = AI_CANONNAME;
+     if (getaddrinfo( buffer, NULL, &hints, &res ) != 0)
+         res = NULL;
+-    else if (strcasecmp( res->ai_canonname, "localhost" ) != 0)
++    else if (res && res->ai_canonname && res->ai_canonname[0] &&
++             strcasecmp( res->ai_canonname, "localhost" ) != 0)
+         name = res->ai_canonname;
+     dot = strchr( name, '.' );
+     if (dot) *dot++ = 0;

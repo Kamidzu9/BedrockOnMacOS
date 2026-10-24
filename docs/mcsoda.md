@@ -214,3 +214,18 @@ for raw button/wheel separation. Local setup uses
 `--archive artifacts/mcsoda-wine-macos-x86_64-v0.1.2-blockintosh-fs4.tar.xz`;
 the reserved release URL remains unpublished. See `mouse-input-audit.md` for
 validation and the separately unresolved pointer-alignment report.
+
+## Build 56 hostname initialization fix
+
+Production engine: `mcsoda-2e65fdd4d801-hostname1`. Apply
+`patches/mcsoda/0014-wineboot-null-canonical-hostname.patch` to the pinned Wine
+source, rebuild `programs/wineboot/x86_64-windows/wineboot.exe`, and copy that
+file to the same path beneath `work/dist/usr/local/opt/mcsoda/lib/wine/`.
+Package with `scripts/package-mcsoda.py --hostname-fix --source RECIPE_PATH
+--output artifacts/build56-runtime`, then install with `scripts/setup-mcsoda.py`.
+For this release the production Build 55 app runtime was used with
+`--runtime-base /Applications/Blockintosh.app/Contents/Resources/backend/runtime/wine`.
+The packager checks every pinned production component and the complete app
+payload inventory before copying it, then replaces only the rebuilt wineboot.
+The runtime archive, tree and component hashes are pinned in sources.lock.json.
+All other runtime components retain the previous production build.

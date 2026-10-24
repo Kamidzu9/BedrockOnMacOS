@@ -1,11 +1,15 @@
 {
-  "id": "blockintosh-0.6.5-beta-build55",
-  "title": "Blockintosh 0.6.5 Beta · Build 55",
-  "summary": "0.6.5-beta build 55: profile version switching, desktop wallpaper backgrounds, cleaner diagnostics, and a stable app name.",
-  "publishedAt": "2026-10-23T13:39:33.068592Z",
+  "id": "blockintosh-0.6.5-beta-build56",
+  "title": "Blockintosh 0.6.5 Beta · Build 56",
+  "summary": "0.6.5-beta build 56 fixes runtime preparation failures caused by missing canonical hostnames.",
+  "publishedAt": "2026-10-24T06:16:05.569124Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
+    {
+      "kind": "bullet",
+      "text": "Build 56 fixes a Wine initialization crash on Macs whose hostname resolves without a canonical name. Minecraft can finish runtime preparation without resetting the launcher or changing the Mac hostname."
+    },
     {
       "kind": "heading",
       "text": "What’s new in 0.6.5"

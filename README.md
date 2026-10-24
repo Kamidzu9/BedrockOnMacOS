@@ -2,7 +2,7 @@
 
 **Blockintosh 0.6.5-beta:** both launchers use the community-patched
 [mcSoda recipe `2e65fdd4d801`](https://github.com/koels-net/mcsoda/commit/2e65fdd4d801f6df18b96966db5cd93d4f6782b7).
-Build 46 uses a local source archive; follow [runtime setup](docs/mcsoda.md), then
+Build 56 adds the verified Wine hostname initialization fix and uses a local source archive; follow [runtime setup](docs/mcsoda.md), then
 run `python3 scripts/setup-mcsoda.py` before `python3 scripts/build-native-app.py`.
 The packaged app includes the backend, Python, Wine and required runtime
 components. Existing profiles and saves keep their paths. macOS requirements
