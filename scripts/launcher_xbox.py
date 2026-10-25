@@ -246,7 +246,8 @@ def stop_prefix(prefix, engine):
     server = engine_root(engine) / 'bin/wineserver'
     if not server.is_file():
         raise RuntimeError('The selected runtime cannot stop its prefix for a safe credential update.')
-    env = dict(os.environ, WINEPREFIX=str(prefix), WINEDEBUG='-all')
+    from launcher_wine_paths import wine_prefix
+    env = dict(os.environ, WINEPREFIX=str(wine_prefix(prefix)), WINEDEBUG='-all')
     try:
         for flag in ('-k', '-w'):
             result = subprocess.run([str(server), flag], env=env, capture_output=True, timeout=25)

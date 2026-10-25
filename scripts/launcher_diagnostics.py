@@ -9,6 +9,7 @@ import sys
 import uuid
 
 from launcher_paths import DATA, ROOT
+from launcher_log_capture import prune_logs, append_bounded, MAX_EVENT_BYTES
 
 FORCE_LOCALE = 'BOM_FORCE_EN_US'
 LOCALE_ENVIRONMENT = ('LANG', 'LANGUAGE', 'LC_ALL', 'LC_COLLATE', 'LC_CTYPE',
@@ -64,6 +65,7 @@ def new_launch(env, *, profile, engine, backend, data=None, operation='launch'):
         raise ValueError('Unsupported runtime log operation')
     directory = logs_directory(data)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    prune_logs(directory)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     path = directory / (operation + '-' + stamp + '-' + uuid.uuid4().hex[:8] + '.log')
     for target in (path, path.with_suffix('.events.jsonl')):
@@ -97,8 +99,9 @@ def record(event, env):
     if env.get('BOM_LAUNCH_EVENTS'):
         try:
             descriptor = os.open(env['BOM_LAUNCH_EVENTS'], os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
-            with os.fdopen(descriptor, 'a') as output:
-                output.write(payload + '\n')
+            with os.fdopen(descriptor, 'ab', buffering=0) as output:
+                append_bounded(output, (payload + '\n').encode('utf-8'),
+                               limit=MAX_EVENT_BYTES, notice=b'', whole=True)
         except OSError as error:
             print('Could not save launch event: ' + str(error), file=sys.stderr, flush=True)
     print('BOM_DIAGNOSTIC ' + payload, flush=True)

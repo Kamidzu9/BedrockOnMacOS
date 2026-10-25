@@ -21,10 +21,27 @@ the app version/build, macOS version and process architecture.
 Clearing Activity or quitting the launcher does not remove them.
 
 The launcher sends the launch worker's stdout and stderr directly to the log,
-including prefix preparation, Xodus, Wine and the Game Mode host. It tails that
-file into Activity without truncating the saved output. Background Wine services
-can keep writing after the monitored process exits without blocking relaunch.
+including prefix preparation, Xodus, Wine and the Game Mode host. A separate collector drains runtime output and tails the saved file into Activity.
+Each runtime log is capped at 16 MiB, including a notice when further output is
+being discarded. The beginning of the session is retained; output after the cap
+is not saved or shown in Activity. Structured exit events remain in the separate
+`.events.jsonl` file, capped at 1 MiB with only complete JSON records retained.
+Background Wine services can keep writing after the monitored
+process exits without blocking relaunch or bypassing the size cap.
+Before creating a session, cleanup reserves space among the newest 20 session logs
+and removes older logs with their matching event files. Active capture processes
+hold a lock and are skipped, so more than 20 sessions can remain while active.
+Existing oversized logs are removed when they age out of this retention window.
 The log is local; Blockintosh does not upload it automatically.
+
+Home directories with a trailing dot (for example `/Users/jaire./`) can make
+Wine prefix initialization fail with `could not load kernel32.dll, status
+c0000135` (exit 53). Embedded dots such as `jai.re` did not reproduce this.
+The launcher gives affected prefixes a stable symlink beneath the current
+user's private `/private/tmp/blockintosh-wine-<uid>/` directory. The actual
+prefix and worlds stay in their original location. The alias is recreated
+after temporary-directory cleanup; it must not be resolved before passing it
+to Wine. Registry imports and profile shutdown use the same alias.
 
 Immediately before the final Wine/Game Mode host spawn, `child-graphics` records
 the selected backend, actual child executable, DLL search paths and overrides,

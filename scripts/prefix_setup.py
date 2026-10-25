@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import launcher_setup
+from launcher_wine_paths import wine_prefix
 
 
 def quoted(value):
@@ -166,7 +167,7 @@ def ensure_gameinput_registration(wine, prefix, env):
 def configure_registry(wine, prefix, env, entries, *, hive="HKEY_LOCAL_MACHINE"):
     if hive not in ("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"):
         raise ValueError("Unsupported registry hive")
-    prefix = Path(prefix)
+    prefix = wine_prefix(prefix)
     if registry_matches(prefix / ("user.reg" if hive == "HKEY_CURRENT_USER" else "system.reg"), entries):
         print("Registry setup already present; skipping Wine registry helpers.", flush=True)
         return False

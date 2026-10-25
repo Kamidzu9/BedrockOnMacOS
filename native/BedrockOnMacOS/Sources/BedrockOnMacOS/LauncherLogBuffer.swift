@@ -38,7 +38,7 @@ final class LauncherLogBuffer: @unchecked Sendable {
     func take() -> String {
         lock.lock()
         defer { lock.unlock() }
-        let text = (truncated ? "\n[Activity output trimmed; full runtime output is in the persistent launch log.]\n" : "")
+        let text = (truncated ? "\n[Activity output trimmed; saved runtime output is in the persistent launch log (up to 16 MiB).]\n" : "")
             + (truncated && staged ? "Licensed main image staged on verified RAM disk.\n" : "")
             + String(decoding: pending, as: UTF8.self)
         pending.removeAll(keepingCapacity: true)

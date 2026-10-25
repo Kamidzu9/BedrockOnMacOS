@@ -14,6 +14,7 @@ import launcher_graphics
 import launcher_display
 import launcher_controllers
 import launcher_user_paths
+from launcher_wine_paths import wine_prefix
 import launcher_engine
 import launcher_content_migration
 import launcher_video
@@ -135,7 +136,7 @@ def main(launch_context):
             parser.error('--game-mode requires a normal community mcSoda x64 Minecraft launch')
         env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
-    env["WINEPREFIX"] = str((args.prefix or default_prefix(args.engine)).resolve())
+    env["WINEPREFIX"] = str(wine_prefix(args.prefix or default_prefix(args.engine)))
     env["WINEDEBUG"] = args.debug_channels
     env['BOM_GRAPHICS_BACKEND'] = graphics
     env.pop('BOM_EXPERIMENTAL_VKD3D_RUNTIME', None)

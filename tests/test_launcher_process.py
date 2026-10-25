@@ -13,6 +13,40 @@ from launcher_process import run_streamed
 
 
 class RuntimeProcessTests(unittest.TestCase):
+    def test_background_crash_flood_stays_capped_after_parent_exits(self):
+        from launcher_log_capture import MAX_LOG_BYTES, LIMIT_NOTICE
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'launch.log'
+            path.touch()
+            marker = Path(temporary) / 'finished'
+            script = ("import os,time,pathlib; pid=os.fork(); "
+                      "os._exit(0) if pid else None; time.sleep(0.3); "
+                      "[os.write(2,b'crash loop\\n'*8192) for _ in range(220)]; "
+                      f"pathlib.Path({str(marker)!r}).touch()")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(run_streamed([sys.executable, '-c', script],
+                    env=dict(os.environ, BOM_LAUNCH_LOG=str(path))), 0)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if marker.exists() and path.stat().st_size == MAX_LOG_BYTES:
+                    break
+                time.sleep(0.05)
+            self.assertTrue(marker.exists(), 'Collector must keep draining after reaching the cap')
+            self.assertEqual(path.stat().st_size, MAX_LOG_BYTES)
+            self.assertTrue(path.read_bytes().endswith(LIMIT_NOTICE))
+
+    def test_log_cap_drains_large_output_and_marks_truncation(self):
+        from launcher_log_capture import MAX_LOG_BYTES, LIMIT_NOTICE
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'launch.log'
+            path.touch()
+            script = "import os; data=b'x'*65536; [os.write(1,data) for _ in range(300)]"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(run_streamed([sys.executable, '-c', script],
+                    env=dict(os.environ, BOM_LAUNCH_LOG=str(path))), 0)
+            self.assertEqual(path.stat().st_size, MAX_LOG_BYTES)
+            self.assertTrue(path.read_bytes().endswith(LIMIT_NOTICE))
+
     def test_persistent_output_is_byte_complete_beyond_old_drain_limit(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'launch.log'

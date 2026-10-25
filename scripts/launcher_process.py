@@ -3,6 +3,9 @@ import os
 import selectors
 import subprocess
 import time
+import sys
+import threading
+from pathlib import Path
 
 
 def run_streamed(command, *, env, check=False, on_line=None):
@@ -25,11 +28,13 @@ def run_streamed(command, *, env, check=False, on_line=None):
             on_line(line)
 
     if env.get('BOM_LAUNCH_LOG'):
-        # A regular file captures every byte, including output from descendants
-        # retaining stdout. Read it independently for Activity; no pipe drain cap.
+        # A detached collector bounds disk writes and keeps draining descendants.
         path = env['BOM_LAUNCH_LOG']
-        descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
-        with os.fdopen(descriptor, 'ab', buffering=0) as output, open(path, 'rb') as reader:
+        collector = subprocess.Popen(
+            [sys.executable, str(Path(__file__).with_name('launcher_log_capture.py')), path],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+        with collector.stdin as output, open(path, 'rb') as reader:
             reader.seek(0, os.SEEK_END)
             with subprocess.Popen(command, env=env, stdout=output, stderr=subprocess.STDOUT) as child:
                 while child.poll() is None:
@@ -38,8 +43,13 @@ def run_streamed(command, *, env, check=False, on_line=None):
                         consume(data)
                     else:
                         time.sleep(0.05)
-                # Drain all output present at exit without following a service
-                # forever. Its later writes still land in the persistent file.
+                output.close()
+                try:
+                    collector.wait(timeout=0.1)
+                except subprocess.TimeoutExpired:
+                    # Reap the collector when the last background writer exits.
+                    threading.Thread(target=collector.wait, daemon=True).start()
+                # Drain saved output without waiting for background services.
                 end = os.fstat(reader.fileno()).st_size
                 while reader.tell() < end:
                     consume(reader.read(min(65536, end - reader.tell())))

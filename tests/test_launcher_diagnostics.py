@@ -18,6 +18,17 @@ import launcher_service as service
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_event_flood_is_bounded_and_keeps_complete_json_records(self):
+        from launcher_log_capture import MAX_EVENT_BYTES
+        with contextlib.redirect_stdout(io.StringIO()):
+            for _ in range(300):
+                diagnostics.record({'type': 'flood', 'detail': 'x' * 8192}, self.env)
+        path = Path(self.env['BOM_LAUNCH_EVENTS'])
+        self.assertLessEqual(path.stat().st_size, MAX_EVENT_BYTES)
+        self.assertGreater(path.stat().st_size, MAX_EVENT_BYTES - 16384)
+        for line in path.read_text().splitlines():
+            self.assertEqual(json.loads(line)['type'], 'flood')
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -26,6 +37,24 @@ class DiagnosticsTests(unittest.TestCase):
             self.env = diagnostics.new_launch({'PRIVATE_TOKEN': 'do-not-record'}, profile='test',
                                              engine='mcsoda-x64', backend='d3dmetal-gptk3', data=self.root)
         self.env['BOM_LAUNCH_ATTEMPT'] = 'current'
+
+    def test_retention_removes_old_pairs_but_preserves_active_logs(self):
+        import fcntl
+        from launcher_log_capture import prune_logs, KEEP_LOGS
+        directory = Path(self.env['BOM_LAUNCH_LOG']).parent
+        active = directory / 'old.log'
+        active.touch()
+        with active.with_suffix('.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            for index in range(KEEP_LOGS + 3):
+                path = directory / f'test-{index}.log'
+                path.touch()
+                path.with_suffix('.events.jsonl').touch()
+            prune_logs(directory)
+            self.assertTrue(active.exists())
+            self.assertLessEqual(len(list(directory.glob('*.log'))), KEEP_LOGS)
+            for event in directory.glob('*.events.jsonl'):
+                self.assertTrue(event.with_suffix('').with_suffix('.log').exists())
 
     def events(self):
         return [json.loads(line) for line in Path(self.env['BOM_LAUNCH_EVENTS']).read_text().splitlines()]

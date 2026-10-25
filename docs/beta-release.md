@@ -1,5 +1,13 @@
 # Blockintosh 0.6.5-beta preparation
 
+## Build 57 path and log fixes
+
+Build 57 fixes Wine initialization with trailing-dot/space home folders and bounds
+runtime and event logs, including output from background Wine services. See
+[release notes](build57-release-notes.md). The release asset is
+`Blockintosh-0.6.5-build57.zip` containing `Blockintosh.app`; Sparkle uses the
+existing production feed and signing identity.
+
 ## Build 56 hostname initialization fix
 
 Build 56 includes the user-verified null canonical hostname fix in the bundled
