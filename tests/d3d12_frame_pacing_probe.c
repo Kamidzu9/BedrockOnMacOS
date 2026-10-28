@@ -61,6 +61,8 @@ int main(int argc, char **argv)
     }
     HANDLE event = CreateEventW(NULL, FALSE, FALSE, NULL); UINT64 serial = 0;
     LARGE_INTEGER frequency, start, now, measured; QueryPerformanceFrequency(&frequency);
+    const char *warmup = getenv("BOM_PACING_PROBE_WARMUP_SECONDS");
+    double warmup_seconds = warmup ? atof(warmup) : 0.5;
     QueryPerformanceCounter(&start); measured = start; unsigned frames = 0; BOOL measuring = FALSE;
     for (;;) {
         MSG message; while (PeekMessageA(&message, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&message); DispatchMessageA(&message); }
@@ -85,7 +87,7 @@ int main(int argc, char **argv)
             if (WaitForSingleObject(event, 10000) != WAIT_OBJECT_0) return 6;
         }
         QueryPerformanceCounter(&now);
-        if (!measuring && (double)(now.QuadPart-start.QuadPart)/frequency.QuadPart >= 0.5) { measuring = TRUE; measured = now; }
+        if (!measuring && (double)(now.QuadPart-start.QuadPart)/frequency.QuadPart >= warmup_seconds) { measuring = TRUE; measured = now; }
         else if (measuring && ++frames && (double)(now.QuadPart-measured.QuadPart)/frequency.QuadPart >= 3) break;
     }
     double seconds = (double)(now.QuadPart-measured.QuadPart)/frequency.QuadPart;

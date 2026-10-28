@@ -60,6 +60,21 @@ class GameHostTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Configured Wine library .* differs from expected library'):
             host.executable(self.wine, self.bundle)
 
+    def test_fex_host_pins_arm64_core_and_uses_separate_preview_identity(self):
+        self.runtime = self.root / 'engine/lib/wine/aarch64-unix/ntdll.so'
+        self.runtime.parent.mkdir(parents=True); self.runtime.write_bytes(b'arm64-runtime')
+        self.config.update(ntdll=str(self.runtime), architecture='arm64',
+                           sha256=hashlib.sha256(self.runtime.read_bytes()).hexdigest())
+        self.config_path.write_bytes(plistlib.dumps(self.config))
+        game = self.root / 'game'; game.mkdir()
+        (game / 'appxmanifest.xml').write_text('<Package><Identity Name="Microsoft.MinecraftWindowsBeta" /></Package>')
+        with patch.object(host, 'FEX_PREVIEW_BUNDLE', self.bundle), patch.object(host.subprocess, 'run'):
+            self.assertEqual(host.executable(self.wine, game=game), self.bundle / 'Contents/MacOS/MinecraftGameHost')
+        self.config['architecture'] = 'x86_64'
+        self.config_path.write_bytes(plistlib.dumps(self.config))
+        with self.assertRaisesRegex(RuntimeError, 'Host architecture differs'):
+            host.executable(self.wine, self.bundle)
+
     def test_signature_failure_preserves_codesign_diagnostic(self):
         failure = subprocess.CalledProcessError(1, ['codesign'], stderr='a sealed resource is missing or invalid\n')
         with patch.object(host.subprocess, 'run', side_effect=failure), self.assertRaises(RuntimeError) as raised:

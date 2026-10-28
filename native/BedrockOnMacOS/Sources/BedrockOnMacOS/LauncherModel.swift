@@ -991,7 +991,7 @@ final class LauncherModel: ObservableObject {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let metalFX = MetalFXLaunchOptions.current
-        let backend = runtime == Self.fexEngineID ? "fex-vkd3d" : metalFX.gptk3
+        let backend = runtime == Self.fexEngineID ? graphicsBackend : metalFX.gptk3
             ? "d3dmetal-gptk3" : (directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend)
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
@@ -1100,7 +1100,7 @@ final class LauncherModel: ObservableObject {
     }
     func installMetalSharp() {
         guard canOperate else { return }
-        run(["install-metalsharp"], label: "Installing MetalSharp 3.0 FEX and VKD3D")
+        run(["install-metalsharp"], label: "Installing MetalSharp 4.0 FEX runtime")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }

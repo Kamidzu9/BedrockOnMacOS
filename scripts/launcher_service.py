@@ -163,7 +163,9 @@ def install_build(edition, version, prefix, engine, backend, env, *, profile='de
     print('Installed and runtime ready:', destination, flush=True)
 
 
-def effective_backend(engine, backend):
+def effective_backend(engine, backend, profile=None):
+    if engine == metalsharp.ENGINE and profile is not None and not backend.startswith('fex-'):
+        backend = graphics_backend.read_fex_backend(profile)
     return metalsharp.graphics_for(engine, backend)
 
 
@@ -432,7 +434,7 @@ def main():
         print(json.dumps({'installed': games, 'running': game_state['running'], 'gameSession': game_state,
                           'graphics': read_graphics(prefix, identifier=args.profile),
                           'graphicsByEdition': {edition: read_graphics(prefix, edition, args.profile) for edition in PRODUCTS},
-                          'graphicsBackend': effective_backend(engine, graphics_backend.read_backend(args.profile)),
+                          'graphicsBackend': effective_backend(engine, graphics_backend.read_backend(args.profile), args.profile),
                           'launchLogsPath': str(diagnostics.logs_directory(DATA)) if diagnostics.logs_directory(DATA).is_dir() else None,
                           'highDPI': display.enabled(args.profile),
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
@@ -560,8 +562,8 @@ def main():
                 treatment_cache.clear(prefix, args.edition, args.profile,
                                       emit=lambda message: print(message, flush=True))
             elif args.command == 'graphics-backend':
-                if args.backend == 'fex-vkd3d' or engine == metalsharp.ENGINE:
-                    raise RuntimeError('Disable experimental FEX to select mcSoda/Rosetta graphics.')
+                if args.backend.startswith('fex-') != (engine == metalsharp.ENGINE):
+                    raise RuntimeError('Select graphics for the active CPU runtime.')
                 plan = graphics_backend.runtime_plan(args.backend)
                 if not plan['available']:
                     raise RuntimeError('Install the selected graphics runtime in Settings first.')
@@ -598,7 +600,7 @@ def main():
                     destination = args.destination
                 print('World archive:', export_world(prefix, args.world, destination), flush=True)
             elif args.command == 'shortcut':
-                selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile)))
+                selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile), args.profile))
                 if game_record(args.game_dir.resolve()) is None:
                     raise RuntimeError('Select an installed build for the shortcut.')
                 destination = create_shortcut(args.template_app, args.destination, ROOT, args.profile,
@@ -620,11 +622,11 @@ def main():
                         raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
                 elif args.command == 'download':
-                    selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile)))
+                    selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile), args.profile))
                     install_build(args.edition, args.version, prefix, engine, selected_backend, env,
                                   profile=args.profile, side_by_side=args.side_by_side)
                 else:
-                    selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile)))
+                    selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile), args.profile))
                     if args.command == 'play' and not launch_check(args.profile, args.game_dir, selected_backend, engine)['ready']:
                         raise RuntimeError('Microsoft Store sign-in is still required for this profile. Sign in with the account that owns Minecraft, then press Play again.')
                     if args.command in ('play', 'setup', 'repair'):
@@ -661,7 +663,7 @@ def main():
                                 raise RuntimeError('Runtime preparation did not create the selected profile. See Activity for details.')
                         if args.editor:
                             command.append('--editor')
-                        if not args.no_game_mode and engine == ENGINE:
+                        if not args.no_game_mode and engine in (ENGINE, metalsharp.ENGINE):
                             command.append('--game-mode')
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
                         if online:

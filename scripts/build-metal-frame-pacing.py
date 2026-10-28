@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def build(output):
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-dynamiclib', '-fobjc-arc',
+    subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-arch', 'arm64', '-dynamiclib', '-fobjc-arc',
                     '-mmacosx-version-min=14.0', '-Wall', '-Wextra', '-Werror',
                     '-framework', 'Foundation', '-framework', 'QuartzCore', '-framework', 'AppKit',
                     '-framework', 'Metal', '-framework', 'MetalFX', '-lc++',

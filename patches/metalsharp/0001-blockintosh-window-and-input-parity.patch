@@ -1,0 +1,360 @@
+diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+index 1132545..622a1be 100644
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -77,6 +77,8 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
+     NSMutableDictionary* originalDisplayModes;
+     NSMutableDictionary* latentDisplayModes;
+     BOOL displaysCapturedForFullscreen;
++    BOOL fullscreenPresentationActive;
++    NSApplicationPresentationOptions savedFullscreenPresentationOptions;
+ 
+     NSArray*    cursorFrames;
+     int         cursorFrame;
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index b1cab32..3f15adb 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -226,7 +226,9 @@ - (void) dealloc
+ 
+     - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+     {
+-        if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
++        /* A native app host is already Regular before Wine initializes.
++         * It still needs Wine's Window menu and fullscreen exit action. */
++        if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular || ![NSApp windowsMenu])
+         {
+             NSMenu* mainMenu;
+             NSMenu* submenu;
+@@ -305,7 +307,10 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+             [NSApp setMainMenu:mainMenu];
+             [NSApp setWindowsMenu:submenu];
+ 
+-            [NSApp setApplicationIconImage:self.applicationIcon];
++            /* Native game hosts supply a compiled macOS icon (including
++             * appearance variants). Do not replace it with a square HICON. */
++            if (![[[NSBundle mainBundle] objectForInfoDictionaryKey:@"BlockintoshPreserveApplicationIcon"] boolValue])
++                [NSApp setApplicationIconImage:self.applicationIcon];
+         }
+     }
+ 
+@@ -705,6 +710,38 @@ - (void) adjustWindowLevels
+ 
+     - (void) updateFullscreenWindows
+     {
++        BOOL gameFullscreen = FALSE, nativeFullscreen = FALSE;
++        for (WineWindow* window in [NSApp windows])
++        {
++            if (![window isKindOfClass:[WineWindow class]] || ![window isVisible] ||
++                [window isMiniaturized] || ![window isOnActiveSpace]) continue;
++            nativeFullscreen |= [window isInNativeFullScreen];
++            gameFullscreen |= window.fullscreen;
++        }
++
++        /* Native fullscreen presentation may still be installed while AppKit
++         * delivers its exit notifications. Never save that transient policy as
++         * the windowed baseline for a subsequent in-game fullscreen toggle. */
++        if (!fullscreenPresentationActive && !([NSApp presentationOptions] & NSApplicationPresentationFullScreen))
++            savedFullscreenPresentationOptions = [NSApp presentationOptions];
++
++        BOOL usePresentation = [NSApp isActive] && !capture_displays_for_fullscreen &&
++                               gameFullscreen && !nativeFullscreen;
++        if (usePresentation && !fullscreenPresentationActive)
++        {
++            NSApplicationPresentationOptions options = savedFullscreenPresentationOptions &
++                ~(NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock |
++                  NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideToolbar);
++            [NSApp setPresentationOptions:options | NSApplicationPresentationAutoHideMenuBar |
++                                                  NSApplicationPresentationAutoHideDock];
++            fullscreenPresentationActive = TRUE;
++        }
++        else if (!usePresentation && fullscreenPresentationActive)
++        {
++            [NSApp setPresentationOptions:savedFullscreenPresentationOptions];
++            fullscreenPresentationActive = FALSE;
++        }
++
+         if (capture_displays_for_fullscreen && [NSApp isActive])
+         {
+             BOOL anyFullscreen = FALSE;
+@@ -2278,6 +2315,8 @@ - (void)applicationDidResignActive:(NSNotification *)notification
+         macdrv_release_event(event);
+ 
+         [self releaseMouseCapture];
++        [self updateFullscreenWindows];
++        [self adjustWindowLevels:NO];
+     }
+ 
+     - (void) applicationDidUnhide:(NSNotification*)aNotification
+diff --git a/dlls/winemac.drv/cocoa_fullscreen.m b/dlls/winemac.drv/cocoa_fullscreen.m
+index 2c69ed1..4e48f11 100644
+--- a/dlls/winemac.drv/cocoa_fullscreen.m
++++ b/dlls/winemac.drv/cocoa_fullscreen.m
+@@ -53,6 +53,10 @@ - (void) update;
+ 
+ int macdrv_cocoa_fullscreen_available(void)
+ {
++    /* Blockintosh's native host uses the same reversible fullscreen controls
++     * on both CPU runtimes, rather than MetalSharp's macOS 27 promotion path. */
++    if ([[[NSBundle mainBundle] objectForInfoDictionaryKey:@"BlockintoshPreserveApplicationIcon"] boolValue])
++        return FALSE;
+ #ifdef MAC_OS_VERSION_27_0
+     if (@available(macOS 27.0, *)) return TRUE;
+ #endif
+diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
+index a5ee46d..3c328a6 100644
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -65,6 +65,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+ 
+     BOOL enteringFullScreen;
+     BOOL exitingFullScreen;
++    BOOL hasDeferredWindowStyle;
++    NSUInteger deferredWindowStyle;
+     NSRect nonFullscreenFrame;
+     NSTimeInterval enteredFullScreenTime;
+ 
+@@ -99,6 +101,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+ 
+     - (NSInteger) minimumLevelForActive:(BOOL)active;
+     - (void) updateFullscreen;
++    - (BOOL) isInNativeFullScreen;
+ 
+     - (void) postKeyEvent:(NSEvent *)theEvent;
+     - (void) postBroughtForwardEvent;
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+index e2e2084..495a249 100644
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -228,6 +228,12 @@ @interface WineBaseView : NSView
+ @end
+ 
+ 
++/* Give local and remote swapchains the same launcher presentation identity. */
++@interface WineMetalLayer : CAMetalLayer
++@end
++@implementation WineMetalLayer
++@end
++
+ @interface WineMetalView : WineBaseView
+ {
+     id<MTLDevice> _device;
+@@ -875,7 +881,7 @@ - (void) setRetinaMode:(BOOL)mode
+ 
+     - (CALayer*) makeBackingLayer
+     {
+-        CAMetalLayer *layer = [CAMetalLayer layer];
++        CAMetalLayer *layer = [WineMetalLayer layer];
+         layer.device = _device;
+         layer.framebufferOnly = YES;
+         layer.magnificationFilter = kCAFilterNearest;
+@@ -1037,11 +1043,27 @@ - (void) adjustFeaturesForState
+             [self setMovable:[self allowsMovingWithMaximized:maximized]];
+     }
+ 
++    - (BOOL) isInNativeFullScreen
++    {
++        return enteringFullScreen || exitingFullScreen || ([self styleMask] & NSWindowStyleMaskFullScreen);
++    }
++
++    - (void) restoreDeferredWindowStyle
++    {
++        if (!hasDeferredWindowStyle) return;
++        hasDeferredWindowStyle = FALSE;
++        [self setStyleMask:deferredWindowStyle & ~NSWindowStyleMaskFullScreen];
++        if ([[self contentView] acceptsFirstResponder])
++            [self makeFirstResponder:[self contentView]];
++        [self adjustFullScreenBehavior:[self collectionBehavior]];
++        [self adjustFeaturesForState];
++    }
++
+     - (void) adjustFullScreenBehavior:(NSWindowCollectionBehavior)behavior
+     {
+         NSUInteger style = [self styleMask];
+ 
+-        if (macdrv_cocoa_fullscreen_managed(self) || (behavior & NSWindowCollectionBehaviorParticipatesInCycle &&
++        if ([self isInNativeFullScreen] || macdrv_cocoa_fullscreen_managed(self) || (behavior & NSWindowCollectionBehaviorParticipatesInCycle &&
+             style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
+             !(self.parentWindow || self.latentParentWindow)))
+         {
+@@ -1071,6 +1093,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+         NSUInteger currentStyle = [self styleMask];
+         NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
+         newStyle = macdrv_cocoa_fullscreen_style(self, newStyle);
++        if ([self isInNativeFullScreen])
++        {
++            deferredWindowStyle = newStyle;
++            hasDeferredWindowStyle = TRUE;
++            newStyle |= currentStyle & (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable);
++        }
+ 
+         self.preventsAppActivation = wf->prevents_app_activation;
+ 
+@@ -1144,13 +1172,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+ 
+             captured = (fullscreen || [self screen]) && [[WineApplicationController sharedController] areDisplaysCaptured];
+ 
+-            if (captured || fullscreen)
++            /* Non-captured fullscreen uses AppKit's reversible auto-hide
++             * presentation, not a window above the system menu bar. */
++            if (captured)
+             {
+-                if (captured)
+-                    level = CGShieldingWindowLevel() + 1; /* Need +1 or we don't get mouse moves */
+-                else
+-                    level = NSStatusWindowLevel + 1;
+-
++                level = CGShieldingWindowLevel() + 1; /* Need +1 or we don't get mouse moves */
+                 if (self.floating)
+                     level++;
+             }
+@@ -1795,7 +1821,7 @@ - (void) doOrderOut
+     - (void) updateFullscreen
+     {
+         NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
+-        BOOL nowFullscreen = !([self styleMask] & NSWindowStyleMaskFullScreen) && screen_covered_by_rect(contentRect, [NSScreen screens]);
++        BOOL nowFullscreen = ![self isInNativeFullScreen] && screen_covered_by_rect(contentRect, [NSScreen screens]);
+ 
+         if (nowFullscreen != fullscreen)
+         {
+@@ -2328,8 +2354,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
+ 
+         if ([menuItem action] == @selector(makeKeyAndOrderFront:))
+             ret = [self isKeyWindow] || (!self.disabled && !self.noForeground);
+-        if ([menuItem action] == @selector(toggleFullScreen:) && (self.disabled || maximized))
+-            ret = NO;
++        if ([menuItem action] == @selector(toggleFullScreen:))
++            ret = !self.disabled && (([self styleMask] & NSWindowStyleMaskFullScreen) || !maximized);
+ 
+         return ret;
+     }
+@@ -2467,7 +2493,7 @@ - (void) miniaturize:(id)sender
+ 
+     - (void) toggleFullScreen:(id)sender
+     {
+-        if (!self.disabled && !maximized)
++        if (!self.disabled && (([self styleMask] & NSWindowStyleMaskFullScreen) || !maximized))
+             [super toggleFullScreen:sender];
+     }
+ 
+@@ -2683,6 +2709,17 @@ - (void) applicationDidUnhide
+     /*
+      * ---------- NSWindowDelegate methods ----------
+      */
++    - (NSApplicationPresentationOptions) window:(NSWindow*)window willUseFullScreenPresentationOptions:(NSApplicationPresentationOptions)options
++    {
++        /* Let AppKit reveal the title/exit controls together with the menu bar,
++         * instead of overlaying the menu bar on a separately revealed title. */
++        if (macdrv_cocoa_fullscreen_managed(window))
++            return macdrv_cocoa_fullscreen_options(window, options);
++        return (options & ~(NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock)) |
++               NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideMenuBar |
++               NSApplicationPresentationAutoHideDock | NSApplicationPresentationAutoHideToolbar;
++    }
++
+     - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)proposedSize
+     {
+         macdrv_query* query;
+@@ -2772,6 +2809,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+         enteringFullScreen = FALSE;
+         enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
+         macdrv_cocoa_fullscreen_transition(self, YES, YES, NO);
++        [self updateFullscreen];
++        [[WineApplicationController sharedController] adjustWindowLevels];
+         /* Native activation can reset clipping without changing Win32 geometry. */
+         if (macdrv_cocoa_fullscreen_managed(self))
+             [self postWindowFrameChanged:self.frame fullscreen:TRUE resizing:FALSE skipSizeMove:TRUE];
+@@ -2782,6 +2821,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+     - (void) windowDidExitFullScreen:(NSNotification*)notification
+     {
+         exitingFullScreen = FALSE;
++        [self restoreDeferredWindowStyle];
+         [self setFrameAndWineFrame:nonFullscreenFrame];
+         [self windowDidResize:nil];
+         macdrv_cocoa_fullscreen_transition(self, NO, YES, NO);
+@@ -2794,6 +2834,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+         enteringFullScreen = FALSE;
+         enteredFullScreenTime = 0;
+         macdrv_cocoa_fullscreen_transition(self, YES, YES, YES);
++        [self restoreDeferredWindowStyle];
++        [self updateFullscreen];
++        [[WineApplicationController sharedController] adjustWindowLevels];
+         if (pendingOrderOut)
+             [self doOrderOut];
+     }
+@@ -2920,9 +2963,11 @@ - (void) windowWillClose:(NSNotification*)notification
+ 
+     - (void) windowWillEnterFullScreen:(NSNotification*)notification
+     {
++        nonFullscreenFrame = self.wine_fractionalFrame;
+         enteringFullScreen = TRUE;
+         macdrv_cocoa_fullscreen_transition(self, YES, NO, NO);
+-        nonFullscreenFrame = self.wine_fractionalFrame;
++        [self updateFullscreen];
++        [[WineApplicationController sharedController] adjustWindowLevels];
+     }
+ 
+     - (void) windowWillExitFullScreen:(NSNotification*)notification
+@@ -2932,12 +2977,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
+         [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
+     }
+ 
+-    - (NSApplicationPresentationOptions) window:(NSWindow*)window
+-                        willUseFullScreenPresentationOptions:(NSApplicationPresentationOptions)options
+-    {
+-        return macdrv_cocoa_fullscreen_options(window, options);
+-    }
+-
+     - (void)windowWillMiniaturize:(NSNotification *)notification
+     {
+         [self becameIneligibleParentOrChild];
+@@ -3438,7 +3477,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
+ @autoreleasepool
+ {
+     OnMainThread(^{
+-        [window setMask:rect];
++        [window setMask:cgrect_mac_from_win(rect)];
+     });
+ }
+ }
+@@ -3783,7 +3822,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
+         return nil;
+     }
+ 
+-    offscreen_layer = [[CAMetalLayer alloc] init];
++    offscreen_layer = [[WineMetalLayer alloc] init];
+     if (!offscreen_layer)
+     {
+         macdrv_release_metal_device(device);
+diff --git a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
+index 09ee967..2054c29 100644
+--- a/dlls/winemac.drv/mouse.c
++++ b/dlls/winemac.drv/mouse.c
+@@ -137,7 +137,12 @@ static void send_mouse_input(HWND hwnd, WineWindow *cocoa_window, UINT flags, in
+     input.mi.dwExtraInfo    = 0;
+ 
+     /* GCMouse provides WM_INPUT movement; keep NSEvents for legacy cursor updates without duplicating it. */
+-    NtUserSendHardwareInput(hwnd, macdrv_gcmouse_input_active() ? SEND_HWMSG_RAWINPUT : 0, &input, 0);
++    /* Wine 11.20 carries raw deltas separately. Buttons/wheels contain only
++     * cooked cursor coordinates: send their raw event with zero movement,
++     * including when GCMouse is disabled, to avoid a camera jump on click. */
++    NtUserSendHardwareInput(hwnd, (macdrv_gcmouse_input_active() ||
++                           (flags & ~(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE_NOCOALESCE)))
++                           ? SEND_HWMSG_RAWINPUT : 0, &input, 0);
+ }
+ 
+ 
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index a1e1a50..6370ae8 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1720,6 +1720,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+     if (fullscreen || fullscreen != data->fullscreen)
+     {
+         CGRect rect = (fullscreen && !EqualRect(&data->rects.window, &data->rects.visible)) ? cgrect_from_rect(data->rects.window) : CGRectZero;
++        /* Masks use content-local pixels; preserve desktop origins for input. */
++        if (!CGRectIsEmpty(rect))
++            rect = CGRectOffset(rect, -data->rects.visible.left, -data->rects.visible.top);
+         macdrv_set_window_mask(data->cocoa_window, rect);
+         data->fullscreen = fullscreen;
+     }

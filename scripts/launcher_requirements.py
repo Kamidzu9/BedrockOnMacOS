@@ -12,7 +12,7 @@ ROSETTA_MESSAGE = ('Rosetta 2 is required to run Minecraft on this Apple-silicon
 def require_game_macos(backend='d3dmetal'):
     if platform.system() != 'Darwin':
         return
-    if backend == 'fex-vkd3d':
+    if backend in ('fex-vkd3d', 'fex-mullion'):
         import launcher_metalsharp
         launcher_metalsharp.require_supported()
         return
@@ -20,8 +20,8 @@ def require_game_macos(backend='d3dmetal'):
     minimum = release.get('minimumGameMacOSByBackend', {}).get(backend, release['minimumGameMacOS'])
     current = platform.mac_ver()[0]
     if not current or tuple(map(int, current.split('.'))) < tuple(map(int, minimum.split('.'))):
-        renderer = {'d3dmetal-gptk3': 'GPTK 3', 'dxmt': 'DXMT'}.get(backend, 'GPTK 4')
-        fallback = (' Install and select GPTK 3 in Settings → Runtime → Advanced compatibility for macOS 15.4+.'
+        renderer = {'d3dmetal-gptk3': 'GPTK 3', 'dxmt': 'DXMT', 'fex-vkd3d': 'VKD3D-Proton', 'fex-mullion': 'Mullion'}.get(backend, 'GPTK 4')
+        fallback = (' Select GPTK 3 or DXMT in Settings → Runtime for macOS 15.4+.'
                     if backend == 'd3dmetal' else '')
         raise RuntimeError(f'Minecraft gameplay requires macOS {minimum} or later with the {renderer} renderer.' + fallback)
 

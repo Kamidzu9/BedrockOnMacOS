@@ -93,47 +93,7 @@ struct SettingsPage: View {
             LauncherColumns {
                 VStack(spacing: 20) {
                     VideoSettingsView().id(model.selectedProfileID + model.engine)
-                        .disabled(model.engine == LauncherModel.fexEngineID)
-                    LauncherPanel(title: "RUNTIME") {
-                        LauncherDetail(title: "Wine", value: model.engine == LauncherModel.fexEngineID ? "MetalSharp 3.0 · FEX · Experimental" : "mcSoda · Rosetta")
-                        if !model.graphicsBackends.contains(where: { $0.id == "fex-vkd3d" && $0.available }) {
-                            LauncherAction(title: "Install MetalSharp 3.0 (937 MiB)", symbol: "arrow.down.circle") { model.installMetalSharp() }
-                                .disabled(!model.canOperate)
-                        }
-                        LauncherToggle(title: "Use FEX (Experimental)", detail: "Experimental CPU translation with VKD3D-Proton/MoltenVK for DirectX 12. Turn off to use mcSoda through Rosetta, with D3DMetal or its DXMT fallback. Each runtime retains its own prefix.",
-                            isOn: Binding(get: { model.engine == LauncherModel.fexEngineID },
-                                          set: { model.switchRuntime($0 ? LauncherModel.fexEngineID : LauncherModel.engineID) }))
-                            .disabled(!model.canOperate)
-                        LauncherDetail(title: "Graphics", value: model.engine == LauncherModel.fexEngineID ? "VKD3D-Proton · MoltenVK · Experimental" : (model.graphicsBackend == "dxmt" ? "DXMT · Rosetta · DirectX 11" : (model.graphicsBackend == "d3dmetal-gptk3" ? "D3DMetal · GPTK 3 · D3D12 enabled" : "D3DMetal · GPTK 4 · D3D12 enabled")))
-                        if !model.supportedRuntime {
-                            LauncherAction(title: "Use community mcSoda", symbol: "cpu") { model.switchRuntime(LauncherModel.engineID) }
-                                .disabled(!model.canOperate)
-                            LauncherNote("Existing runtime files and saves are retained.")
-                        }
-                        LauncherDivider()
-                        LauncherDetails(title: "Advanced compatibility") {
-                            LauncherToggle(title: "Use DXMT fallback (Rosetta only)", detail: "Use mcSoda’s DirectX 11 renderer through Rosetta. Disables D3D12 and AMD AGS. Turn off to return to D3DMetal with DirectX 12. DXMT is unavailable with FEX.",
-                                isOn: Binding(get: { model.graphicsBackend == "dxmt" },
-                                              set: { model.selectGraphicsBackend($0 ? "dxmt" : "d3dmetal") }))
-                                .disabled(!model.canOperate || model.engine != LauncherModel.engineID || !model.graphicsBackends.contains { $0.id == "dxmt" && $0.available })
-                            LauncherDivider()
-                            GPTKCompatibilityView().disabled(model.engine != LauncherModel.engineID)
-                            LauncherNote("FEX is experimental and uses VKD3D/MoltenVK. Game Mode and launcher frame pacing are unavailable on that path.")
-                            LauncherDivider()
-                            LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
-                                           isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
-                                .disabled(!model.canOperate || !model.supportedRuntime)
-                            LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
-                            LauncherDivider()
-                            LauncherToggle(title: "Detailed launch logging", detail: "Record module loading and exception traces in the launch log, which helps identify a missing or rejected component. Applies to all profiles, from the next launch. Leave off for normal play; detailed logs are larger.",
-                                           isOn: $model.verboseLogging)
-                                .disabled(model.engine == LauncherModel.fexEngineID)
-                            LauncherToggle(title: "Advanced Freeze Diagnostics", detail: "Captures detailed information about rendering stalls, Wine synchronization waits, and GPU activity. Intended for beta troubleshooting.", isOn: $model.advancedFreezeDiagnostics)
-                                .disabled(!LauncherRelease.isDiagnostic || model.engine == LauncherModel.fexEngineID)
-                            LauncherNote("Applies on the next launch. While loading a world, arm an observation from Launcher activity. No graphics or compatibility settings are changed.")
-                            LauncherNote("Every launch already writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
-                        }
-                    }
+                    RuntimeSettingsView()
                     LauncherPanel(title: "MINECRAFT STARTUP") {
                         LauncherDetail(title: "Applies to", value: model.selectedProfileName + " · " + model.treatmentCacheEditionName)
                         LauncherToggle(title: "Treatment cache workaround", detail: "For a menu freeze after the first successful launch. Backs up and clears Minecraft’s Flighting and treatments folders before every launch of this profile and edition. Minecraft downloads these caches again.",
@@ -197,10 +157,6 @@ private struct VideoSettingsView: View {
             LauncherToggle(title: "HiDPI resolution", detail: "Render at Retina resolution. Higher resolution may reduce performance.",
                            isOn: Binding(get: { model.highDPI }, set: model.setHighDPI))
                 .disabled(!model.supportedRuntime)
-            LauncherDivider()
-            LauncherToggle(title: "Use Metal 3 fallback", detail: "Recommended on macOS Golden Gate: Metal 4 can cause a purple or transparent Minecraft UI in Simple and Fancy graphics. Applies on the next launch.",
-                           isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback))
-                .disabled(!model.supportedRuntime || model.graphicsBackend != "d3dmetal")
             LauncherDivider()
             LauncherToggle(title: "VSync", detail: "Match presentation to your display’s refresh rate.", isOn: $proposedVSync).disabled(!model.videoAvailable)
             HStack(alignment: .center, spacing: 20) {

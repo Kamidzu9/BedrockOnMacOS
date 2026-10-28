@@ -37,12 +37,17 @@ class MetalSharpTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'requires'):
             service.effective_backend(paths.ENGINE, 'fex-vkd3d')
 
-    def test_arm64_never_injects_the_x64_pacing_helper(self):
-        env = {video.ENVIRONMENT: '{"release":{"vsync":true,"fps":30}}',
-               video.HELPER_ENVIRONMENT: 'old', 'DYLD_INSERT_LIBRARIES': str(video.HELPER)}
-        video.prepare('/unused', 'release', 'fex-vkd3d', env)
-        self.assertNotIn(video.HELPER_ENVIRONMENT, env)
-        self.assertNotIn('DYLD_INSERT_LIBRARIES', env)
+    def test_fex_uses_the_same_final_process_pacing_and_clears_bootstrap_injection(self):
+        for backend in ('fex-vkd3d', 'fex-mullion'):
+            env = {video.ENVIRONMENT: '{"release":{"vsync":true,"fps":30}}',
+                   video.HELPER_ENVIRONMENT: 'old', 'DYLD_INSERT_LIBRARIES': str(video.HELPER)}
+            with patch.object(video.content, 'options_files', return_value=[]):
+                video.prepare('/unused', 'release', backend, env)
+            self.assertEqual(env[video.HELPER_ENVIRONMENT], str(video.HELPER))
+            self.assertEqual(env['BOM_METAL_MAX_FPS'], '30')
+            self.assertEqual(env['BOM_METAL_VSYNC'], '1')
+            self.assertNotIn('DYLD_INSERT_LIBRARIES', env)
+            self.assertEqual(video.wine_environment(env)['DYLD_INSERT_LIBRARIES'], str(video.HELPER))
 
     def test_command_uses_matched_renderer(self):
         command = service.game_command('/game', '/prefix', metalsharp.ENGINE, 'dxmt')
@@ -80,3 +85,31 @@ class MetalSharpTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class RuntimeRendererSelectionTests(unittest.TestCase):
+    def test_both_cpu_runtimes_keep_their_renderer_preferences(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
+            profile = profiles.create_profile('Runtime switching')
+            identifier = profile['id']
+            graphics.save_backend(identifier, 'd3dmetal-gptk3')
+            graphics.save_backend(identifier, 'fex-mullion')
+            self.assertEqual(graphics.read_backend(identifier), 'd3dmetal-gptk3')
+            self.assertEqual(graphics.read_fex_backend(identifier), 'fex-mullion')
+            self.assertEqual(service.effective_backend(metalsharp.ENGINE, graphics.read_backend(identifier), identifier), 'fex-mullion')
+            self.assertEqual(service.effective_backend(paths.ENGINE, graphics.read_backend(identifier), identifier), 'd3dmetal-gptk3')
+            command = service.game_command('/game', '/prefix', metalsharp.ENGINE, 'fex-mullion')
+            self.assertEqual(command[command.index('--graphics') + 1], 'fex-mullion')
+
+    def test_mullion_uses_its_matched_metal_stack_without_gptk_or_vulkan_forcing(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(metalsharp, 'installed_root', return_value=Path(folder)):
+            plan = graphics.runtime_plan('fex-mullion')
+            for name in plan['missing']:
+                p = Path(name); p.parent.mkdir(parents=True, exist_ok=True); p.touch()
+            env = {'GRAPHICS_BACKEND': 'vkd3d', 'WINE_SONAME_LIBVULKAN': 'old', 'WINE_GPTK_LIBD3DSHARED_PATH': 'old'}
+            plan = graphics.apply_environment('fex-mullion', env)
+            self.assertEqual(env['GRAPHICS_BACKEND'], 'dxmt')
+            self.assertNotIn('WINE_SONAME_LIBVULKAN', env)
+            self.assertNotIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
+            self.assertIn('d3d11,d3d10core=d', plan['overrides'])
+            with self.assertRaises(RuntimeError):
+                service.effective_backend(paths.ENGINE, 'fex-mullion')

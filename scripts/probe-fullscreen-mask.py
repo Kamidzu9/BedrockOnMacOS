@@ -23,6 +23,10 @@ def probe(source, *, original=False):
             rect = CGRectOffset(rect, -data->rects.visible.left, -data->rects.visible.top);
 ''', '')
         cocoa = cocoa.replace('[window setMask:cgrect_mac_from_win(rect)];', '[window setMask:rect];')
+        # The MetalSharp port uses the same transform with a shorter comment.
+        window = window.replace('''        if (!CGRectIsEmpty(rect))
+            rect = CGRectOffset(rect, -data->rects.visible.left, -data->rects.visible.top);
+''', '')
     mask = '    - (void) setMask:(CGRect)rect' + section(cocoa, '    - (void) setMask:(CGRect)rect', '\n\n\n    /*')
     bridge = 'void macdrv_set_window_mask' + section(cocoa, 'void macdrv_set_window_mask', '\n/***********************************************************************')
     conversion = 'static inline CGRect cgrect_mac_from_win' + section(header, 'static inline CGRect cgrect_mac_from_win', '\nstatic inline CGRect cgrect_win_from_mac')

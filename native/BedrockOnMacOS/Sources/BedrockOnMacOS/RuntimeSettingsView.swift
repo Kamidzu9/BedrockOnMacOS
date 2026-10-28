@@ -1,0 +1,109 @@
+import SwiftUI
+
+struct RuntimeSettingsView: View {
+    @EnvironmentObject private var model: LauncherModel
+    private var fex: Bool { model.engine == LauncherModel.fexEngineID }
+    private var fexInstalled: Bool { model.graphicsBackends.contains { $0.id == "fex-vkd3d" && $0.available } }
+    private var graphicsName: String {
+        if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion · Experimental" : "VKD3D-Proton" }
+        return model.graphicsBackend == "dxmt" ? "DXMT · Experimental" : model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"
+    }
+    private var graphicsNote: String {
+        switch model.graphicsBackend {
+        case "d3dmetal-gptk3":
+            return "GPTK 3 offers performance close to GPTK 4 and supports experimental RTX features. Requires macOS 15.4 or later."
+        case "dxmt":
+            return "DXMT is an experimental DirectX 11 fallback for macOS 15.4 or later. DirectX 12 and Vibrant Visuals are unavailable."
+        case "fex-vkd3d":
+            return "VKD3D-Proton is the default graphics pipeline for FEX and offers the best performance."
+        case "fex-mullion":
+            return "Mullion is an experimental DXMT-based renderer with DirectX 12 support. It uses a lot of RAM and is not expected to outperform VKD3D-Proton."
+        default:
+            return "GPTK 4 is the default graphics pipeline for Rosetta and offers the best performance. Requires macOS 26.4 or later."
+        }
+    }
+
+    var body: some View {
+        LauncherPanel(title: "RUNTIME") {
+            HStack(spacing: 8) {
+                runtimeButton("Rosetta", detail: "mcSoda", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
+                runtimeButton("FEX", detail: "MetalSharp 4.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+            }
+            .padding(.bottom, 6)
+            LauncherDetail(title: "Wine", value: fex ? "MetalSharp 4.0 · FEX" : "mcSoda · Rosetta")
+            LauncherDetail(title: "Graphics", value: graphicsName)
+            if fex {
+                if !fexInstalled {
+                    LauncherNote("The bundled FEX runtime is unavailable. Reinstall Blockintosh to restore it.")
+                }
+            }
+            LauncherDivider()
+            if fex {
+                HStack(spacing: 8) {
+                    rendererButton("VKD3D-Proton", identifier: "fex-vkd3d")
+                    rendererButton("Mullion", identifier: "fex-mullion")
+                }
+            } else {
+                HStack(spacing: 8) {
+                    rendererButton("GPTK 4", identifier: "d3dmetal")
+                    rendererButton("GPTK 3", identifier: "d3dmetal-gptk3")
+                    rendererButton("DXMT", identifier: "dxmt")
+                }
+            }
+            LauncherNote(graphicsNote)
+            if !fex && !model.gptk3Installed { GPTKCompatibilityView() }
+            LauncherDivider()
+            LauncherDetails(title: "Advanced compatibility") {
+                if !fex {
+                    LauncherToggle(title: "Use Metal 3 fallback", detail: "Recommended on macOS Golden Gate to avoid purple or transparent UI with GPTK 4. Applies on the next launch.",
+                        isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback))
+                        .disabled(!model.canOperate || model.graphicsBackend != "d3dmetal")
+                    LauncherDivider()
+                }
+                LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
+                    isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
+                    .disabled(!model.canOperate || !model.supportedRuntime)
+                LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
+                LauncherDivider()
+                LauncherToggle(title: "Detailed launch logging", detail: "Record module loading in the launch log to diagnose missing or rejected components. Leave off for normal play.", isOn: $model.verboseLogging)
+                    .disabled(fex)
+                LauncherNote("Every launch writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
+            }
+        }
+    }
+
+    private func runtimeButton(_ title: String, detail: String, symbol: String, selected: Bool, engine: String) -> some View {
+        Button { model.switchRuntime(engine) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 13, weight: .bold))
+                    Text(detail).font(.system(size: 10)).foregroundStyle(selected ? LauncherTheme.mint.opacity(0.8) : LauncherTheme.muted)
+                }
+                Spacer(minLength: 0)
+                if selected { Image(systemName: "checkmark.circle.fill") }
+            }
+            .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
+            .padding(14).frame(maxWidth: .infinity)
+            .background(selected ? LauncherTheme.mint.opacity(0.1) : Color.white.opacity(0.025))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(selected ? LauncherTheme.mint.opacity(0.45) : Color.white.opacity(0.08)))
+        }.buttonStyle(.plain).disabled(!model.canOperate).accessibilityLabel("Use " + title)
+    }
+
+    private func rendererButton(_ title: String, identifier: String) -> some View {
+        let selected = model.graphicsBackend == identifier
+        return Button { model.selectGraphicsBackend(identifier) } label: {
+            HStack(spacing: 7) {
+                if selected { Image(systemName: "checkmark") }
+                Text(title).font(.system(size: 12, weight: .semibold))
+            }.frame(maxWidth: .infinity).padding(.vertical, 11)
+                .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
+                .background(selected ? LauncherTheme.mint.opacity(0.1) : Color.white.opacity(0.025))
+                .clipShape(RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? LauncherTheme.mint.opacity(0.4) : Color.white.opacity(0.08)))
+        }.buttonStyle(.plain)
+            .disabled(!model.canOperate || !model.graphicsBackends.contains { $0.id == identifier && $0.available })
+            .accessibilityValue(selected ? "Selected" : "Not selected")
+    }
+}

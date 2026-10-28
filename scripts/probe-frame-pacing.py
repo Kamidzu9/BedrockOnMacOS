@@ -43,11 +43,16 @@ with tempfile.TemporaryDirectory(prefix='prefix-', dir=output) as temporary:
         env['BOM_PACING_PROBE_FULLSCREEN'] = '1'
     plan = graphics.apply_environment(args.backend, env, metal4=args.metal4)
     env['WINEDLLOVERRIDES'] = 'winemenubuilder.exe=d;mscoree,mshtml=d;' + ';'.join(plan['overrides'])
+    # Match the launcher: initialize the prefix without the game-only helper.
+    with (output / 'prefix-setup.log').open('w') as log:
+        subprocess.run([wine, 'wineboot', '-u'], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=90, check=True)
+        subprocess.run([wine.parent / 'wineserver', '-w'], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=30, check=True)
     try:
         for fps in args.fps or (30, 60, 120, 144, 0):
             env[video.ENVIRONMENT] = json.dumps({'release': {'vsync': args.vsync, 'fps': fps}})
             video.prepare(prefix, 'release', args.backend, env)
             report = output / (str(fps) + '.json')
+            report.unlink(missing_ok=True)
             with (output / (str(fps) + '-wine.log')).open('w') as log:
                 subprocess.run([args.host.resolve() if args.host else wine, binary, 'Z:' + str(report).replace('/', '\\')],
                                env=video.wine_environment(env), stdout=log, stderr=subprocess.STDOUT, timeout=75, check=True)

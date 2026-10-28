@@ -346,22 +346,25 @@ class LauncherTests(unittest.TestCase):
 
     def test_editor_and_metalfx_use_normal_launch_checks_and_forward_modes(self):
         (self.path.parent / 'system.reg').write_text('prepared prefix')
-        for editor, metalfx, nvidia in ((False, False, False), (True, False, False),
-                                       (False, True, False), (True, True, False),
-                                       (False, True, True), (True, True, True)):
-            with self.subTest(editor=editor, metalfx=metalfx, nvidia=nvidia), \
+        cases = [('mcsoda-x64', 'd3dmetal', *modes) for modes in
+                 ((False, False, False), (True, False, False), (False, True, False),
+                  (True, True, False), (False, True, True), (True, True, True))]
+        cases += [('metalsharp-fex', backend, editor, False, False)
+                  for backend in ('fex-vkd3d', 'fex-mullion') for editor in (False, True)]
+        for engine, backend, editor, metalfx, nvidia in cases:
+            with self.subTest(engine=engine, backend=backend, editor=editor, metalfx=metalfx, nvidia=nvidia), \
                     patch.object(service, 'DATA', self.path.parent), \
-                    patch.object(service, 'find_profile', return_value={'prefixes': {'mcsoda-x64': str(self.path.parent)}}), \
+                    patch.object(service, 'find_profile', return_value={'prefixes': {engine: str(self.path.parent)}}), \
                     patch.object(service, 'game_running', return_value=False), \
                     patch.object(service.accounts, 'store_scope', return_value='default'), \
                     patch.object(service.accounts, 'scope_environment', return_value={}), \
                     patch.object(service, 'launch_check', return_value={'ready': True}) as check, \
                     patch.object(service, 'game_record', return_value={'edition': 'release'}), \
-                    patch.object(service.graphics_backend, 'require_supported', return_value='d3dmetal'), \
+                    patch.object(service.graphics_backend, 'require_supported', return_value=backend), \
                     patch.object(service.xbox, 'prepare_launch', return_value=({}, False)) as prepare, \
                     patch.object(service.runtime_compat, 'enabled', return_value=False), \
                     patch.object(service.runtime_compat, 'launch') as launch, \
-                    patch.object(sys, 'argv', ['launcher_service', 'play', '--game-dir', str(self.path.parent)] +
+                    patch.object(sys, 'argv', ['launcher_service', '--runtime', engine, 'play', '--engine', engine, '--graphics-backend', backend, '--game-dir', str(self.path.parent)] +
                                  (['--editor', '--debug-channels=' + service.diagnostics.WINRT_DEBUG_CHANNELS] if editor else []) +
                                  (['--metalfx'] if metalfx else []) +
                                  (['--metalfx-nvidia'] if nvidia else [])):

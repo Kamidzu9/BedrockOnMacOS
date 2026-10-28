@@ -240,6 +240,10 @@ def package(destination, runtime_source, python_source):
     source_graphics = runtime_source / 'downloads/gptk-4.0-3'
     graphics = destination / 'runtime/downloads/gptk-4.0-3'
     shutil.copytree(source_graphics, graphics, symlinks=True)
+    import launcher_metalsharp
+    fex = runtime_source / 'engines/metalsharp-wine-4.0-arm64-blockintosh1'
+    launcher_metalsharp.require_integration(fex)
+    fex_runtime = destination / 'runtime' / launcher_metalsharp.RUNTIME_NAME
 
     details = json.loads(run([python_source, '-c',
         'import json,sys,sysconfig,ssl; print(json.dumps({"prefix":sys.base_prefix,"version":sysconfig.get_python_version(),"sites":sysconfig.get_path("purelib"),"cert":ssl.get_default_verify_paths().cafile}))'],
@@ -271,6 +275,9 @@ def package(destination, runtime_source, python_source):
         (destination / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
     python_libraries = package_python_libraries(destination)
     relocate_libraries(destination, mappings, release['minimumMacOS'], release['minimumGameMacOS'], python_libraries)
+    # MetalSharp is already relocatable and signed. Preserve the official
+    # renderer/core signatures and the pinned patched-driver digest.
+    shutil.copytree(fex, fex_runtime, symlinks=True)
     validate_links(destination)
     nested_bundles = [path for path in destination.rglob('*')
                       if path.is_dir() and not path.is_symlink() and path.suffix in ('.app', '.framework')]
@@ -279,6 +286,8 @@ def package(destination, runtime_source, python_source):
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', engine,
          '--output-root', destination / 'artifacts', '--relative-runtime'])
+    run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', fex_runtime,
+         '--architecture', 'arm64', '--output-root', destination / 'artifacts', '--relative-runtime'])
     (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': ENGINE_VERSION, 'graphics': 'gptk-4.0-3',
         'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
         'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')

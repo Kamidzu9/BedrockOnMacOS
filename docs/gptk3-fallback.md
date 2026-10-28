@@ -1,6 +1,6 @@
 # GPTK 3 compatibility renderer
 
-Build 34 restores GPTK 3 under **Settings → Runtime → Advanced compatibility**.
+GPTK 3 is available under **Settings → Runtime → Rosetta**, alongside GPTK 4 and DXMT.
 Choose **Install & use GPTK 3**, read Apple's license in the launcher, and agree
 to download and prepare it. Download progress stays in Settings and Activity.
 No browser, external installer or manual file selection is required.
@@ -22,7 +22,7 @@ a replaced incomplete directory is kept with a `.previous-…` name.
 
 The renderer is shared under Application Support/BedrockOnMacOS/runtimes/gptk-3.0.
 Selection remains per profile. Installing selects GPTK 3 only after success;
-the **Use GPTK 3** switch returns that profile to the included GPTK 4 when off.
+the renderer buttons switch that profile between GPTK 3, included GPTK 4 and DXMT.
 Choices apply to Play, Editor, preparation and newly created shortcuts and
 survive profile archives. Recreate older shortcuts to update their renderer
 selection and backend. The selected prefix's Wine session restarts when its
@@ -33,6 +33,14 @@ its included shader compiler has that Mach-O minimum. GPTK 4 gameplay retains
 its **macOS 26.4+** requirement. The launch checks use the selected renderer,
 including direct shortcuts. These are component requirements; testing on an
 actual macOS 15.4 system remains outstanding.
+
+DXMT also uses a macOS 15.4 gameplay gate, matching the bundled Wine runner's
+deployment target. Its `winemetal.so` declares 15.0, while `ntdll.so` declares
+15.4. This is a component requirement, not a gameplay validation on 15.4.
+DXMT uses DirectX 11 only, so Vibrant Visuals is unavailable. Upstream DXMT's
+[system requirements](https://github.com/3Shain/dxmt/wiki/Device-System-Runtime-Specifications)
+allow macOS 14, but Blockintosh's Swift launcher requires macOS 15 and its Wine
+runner requires 15.4. Adding GPTK 2 alone would not enable macOS 14 support.
 
 GPTK 3 layouts without `d3d12core.dll` use their direct D3D12 implementation;
 Wine's unrelated core stays disabled. The GPTK 4 Metal 3 toggle is disabled

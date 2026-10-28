@@ -281,5 +281,19 @@
     "commit": "2e65fdd4d801f6df18b96966db5cd93d4f6782b7",
     "wine_base_commit": "7fc704ef49c50e9702c9983a5250d5738697bb04",
     "minimumMacOS": "15.4"
+  },
+  "metalsharp_blockintosh": {
+    "integration": "blockintosh1",
+    "metalsharpVersion": "4.0",
+    "wineCommit": "6824dba8ccca8ea3066a76252c769316de7c226b",
+    "patchSHA256": "446b78761733b45b29a10bfbbe42a55d272e776dcd68bea2f7ba02ea8e4382c6",
+    "driverSHA256": "c23028c08ce16cc264ab28f62cbf8c57292d0a7fc29e3bea0921721d8aa14d63",
+    "originalDriverSHA256": "a848c66402980b20f44bc1a9f8abf3a265c05b3f637017ab638574ed72b319b2",
+    "release": "https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v4.0",
+    "sourceCommit": "3ae20287b2126aac66f4f31b4283ddc8268b3f27",
+    "archive": "metalsharp-wine-4.0-arm64.tar.xz",
+    "archiveSHA256": "88ab68b5062ccf45e6aecbeca9bc4c95809c5e39c8df392c660d7ae026786f65",
+    "recipe": "scripts/build-metalsharp-integration.py",
+    "patch": "patches/metalsharp/0001-blockintosh-window-and-input-parity.patch"
   }
 }

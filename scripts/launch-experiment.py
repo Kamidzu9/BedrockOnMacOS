@@ -85,18 +85,18 @@ def main(launch_context):
         raise SystemExit("GameInput repair requires --install-gameinput, --native-gameinput and --setup-only.")
     if args.wine and not args.prefix:
         raise SystemExit("A custom Wine executable requires --prefix to keep runtime comparisons isolated.")
-    if args.engine == metalsharp.ENGINE and (args.wine or args.wine_dllpath or args.game_mode or args.advanced_freeze_diagnostics or args.metalfx):
-        parser.error('MetalSharp FEX requires its matched runtime without custom DLLs, Game Mode, freeze instrumentation or MetalFX')
+    if args.engine == metalsharp.ENGINE and (args.wine or args.wine_dllpath or args.advanced_freeze_diagnostics or args.metalfx):
+        parser.error('MetalSharp FEX requires its matched runtime without custom DLLs, freeze instrumentation or MetalFX')
     label = args.prefix.name if args.wine else args.engine
     fex = args.engine == "gamehub-fex" and args.wine is None
     engine = engine_root(args.engine)
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else "d3dmetal")
     if args.engine == metalsharp.ENGINE:
-        if args.graphics not in (None, 'fex-vkd3d'):
+        if args.graphics not in (None, 'fex-vkd3d', 'fex-mullion'):
             parser.error('MetalSharp FEX requires its matched VKD3D graphics')
         graphics = args.graphics or 'fex-vkd3d'
-    elif graphics == 'fex-vkd3d':
+    elif graphics in ('fex-vkd3d', 'fex-mullion'):
         parser.error('ARM64 graphics requires --engine metalsharp-fex')
     if graphics == 'dxmt' and (args.require_d3d12 or args.wine_dllpath):
         parser.error('DXMT requires its matched DirectX 11 stack; D3D12 and custom DLL paths are unavailable')
@@ -140,6 +140,7 @@ def main(launch_context):
     # The native Game Mode host loads Wine directly.
     env['GST_PLUGIN_SYSTEM_PATH_1_0'] = str(wine.parent.parent / 'lib/gstreamer-1.0')
     env['GST_PLUGIN_SCANNER'] = str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner')
+    env['GST_PLUGIN_SCANNER_1_0'] = env['GST_PLUGIN_SCANNER']
     # Never inherit Editor mode from a previous launch or the parent shell.
     env.pop('BOM_EDITOR_URI', None)
     if args.editor:
@@ -150,8 +151,8 @@ def main(launch_context):
     env["BOM_GDK_DLL"] = str(gdk)
     env.pop('BOM_GAME_HOST_EXEC', None)
     if args.game_mode:
-        if args.wine or args.engine != ENGINE or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
-            parser.error('--game-mode requires a normal community mcSoda x64 Minecraft launch')
+        if args.wine or args.engine not in (ENGINE, metalsharp.ENGINE) or args.debugger or args.debugger_commands or args.startup_trace or args.gameinput_probe or args.winrt_probe or args.setup_only:
+            parser.error('--game-mode requires a normal mcSoda or MetalSharp Minecraft launch')
         env['BOM_GAME_HOST_EXEC'] = str(launcher_game_host.executable(wine, game=game))
 
     env["WINEPREFIX"] = str(wine_prefix(args.prefix or default_prefix(args.engine)))

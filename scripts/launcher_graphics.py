@@ -10,7 +10,7 @@ from launcher_paths import RUNTIME_ROOT, PACKAGED, ENGINE_VERSION
 
 # Retired IDs are accepted only when reading preferences/old shortcuts.
 RETIRED_BACKENDS = ('dxvk', 'd3dmetal-gptk4b3')
-BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt', 'fex-vkd3d')
+BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt', 'fex-vkd3d', 'fex-mullion')
 DEFAULT = 'd3dmetal'
 
 
@@ -52,6 +52,17 @@ def save_metal3_fallback(identifier, enabled):
 def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False):
     """Select a matched graphics stack without changing player prefixes."""
     require_supported(backend)
+    if backend == 'fex-mullion':
+        import launcher_metalsharp as metalsharp
+        engine = metalsharp.installed_root()
+        required = [engine / 'lib/mullion/aarch64-windows' / name
+                    for name in ('d3d12.dll', 'dxgi.dll', 'winemetal.dll')]
+        required.append(engine / 'lib/mullion/aarch64-unix/winemetal.so')
+        missing = [str(path) for path in required if not path.is_file()]
+        return {'id': backend, 'available': not missing, 'experimental': True,
+                'description': 'FEX · Mullion · DirectX 12 · Experimental',
+                'components': [], 'environment': {'GRAPHICS_BACKEND': 'dxmt', 'WINEDEBUG': '-all'},
+                'overrides': ['d3d11,d3d10core=d'], 'native': {}, 'missing': missing}
     if backend == 'fex-vkd3d':
         import launcher_metalsharp as metalsharp
         if metal4 or dxr or d3d11_only:
@@ -233,4 +244,12 @@ def save_settings(identifier, changes):
 
 def save_backend(identifier, backend):
     require_supported(backend)
-    save_settings(identifier, {'graphicsBackend': backend})
+    key = 'fexGraphicsBackend' if backend.startswith('fex-') else 'graphicsBackend'
+    save_settings(identifier, {key: backend})
+
+
+def read_fex_backend(identifier):
+    backend = read_settings(identifier).get('fexGraphicsBackend', 'fex-vkd3d')
+    if backend not in ('fex-vkd3d', 'fex-mullion'):
+        raise RuntimeError('Unknown FEX graphics backend.')
+    return backend

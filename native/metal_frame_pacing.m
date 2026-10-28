@@ -236,12 +236,51 @@ static void start_freeze_watchdog(void)
     });
 }
 
+/* Mullion attaches its own layer without setting a CALayer delegate. Track
+ * that explicit attachment without changing the renderer's delegate/lifetime. */
+static char wine_view_key;
+@interface BOMMetalLayerOwner : NSObject
+@property(weak) NSView *view;
+@end
+@implementation BOMMetalLayerOwner
+@end
+
+@interface NSView (BlockintoshMetalOwner)
+- (void)bom_setLayer:(CALayer *)layer;
+@end
+@implementation NSView (BlockintoshMetalOwner)
++ (void)load
+{
+    method_exchangeImplementations(class_getInstanceMethod(self, @selector(setLayer:)),
+                                   class_getInstanceMethod(self, @selector(bom_setLayer:)));
+}
+- (void)bom_setLayer:(CALayer *)layer
+{
+    [self bom_setLayer:layer];
+    if (layer && [layer isKindOfClass:[CAMetalLayer class]] &&
+        !strcmp(class_getName(object_getClass(self)), "MullionMetalView")) {
+        BOMMetalLayerOwner *owner = [BOMMetalLayerOwner new];
+        owner.view = self;
+        objc_setAssociatedObject(layer, &wine_view_key, owner, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+@end
+
 static BOOL is_wine_layer(CAMetalLayer *layer)
 {
+    if (objc_getAssociatedObject(layer, &wine_view_key)) return YES;
     if (!strcmp(class_getName(object_getClass(layer)), "WineMetalLayer")) return YES;
-    // Community mcSoda uses a plain CAMetalLayer backed by WineMetalView.
+    // The renderers also use plain layers backed by their own Metal views.
     id delegate = layer.delegate;
-    return delegate && !strcmp(class_getName(object_getClass(delegate)), "WineMetalView");
+    const char *name = delegate ? class_getName(object_getClass(delegate)) : "";
+    if (getenv("BOM_METAL_LAYER_TRACE")) {
+        static char reportedKey;
+        if (!objc_getAssociatedObject(layer, &reportedKey)) {
+            objc_setAssociatedObject(layer, &reportedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            fprintf(stderr, "BOM_METAL_LAYER class=%s delegate=%s\n", class_getName(object_getClass(layer)), name);
+        }
+    }
+    return !strcmp(name, "WineMetalView") || !strcmp(name, "MullionMetalView");
 }
 
 /* Report AppKit state on its main thread, without taking a screen capture.
@@ -260,6 +299,8 @@ static void observe_window(CAMetalLayer *layer)
             CAMetalLayer *current = weakLayer;
             if (!current) { [timer invalidate]; return; }
             id delegate = current.delegate;
+            if (![delegate isKindOfClass:[NSView class]])
+                delegate = ((BOMMetalLayerOwner *)objc_getAssociatedObject(current, &wine_view_key)).view;
             if (![delegate isKindOfClass:[NSView class]]) return;
             NSView *view = delegate;
             NSWindow *window = view.window;
@@ -297,6 +338,14 @@ static void observe_window(CAMetalLayer *layer)
 @implementation CAMetalLayer (BlockintoshPacing)
 + (void)load
 {
+    if (getenv("BOM_METAL_SURFACE_TRACE"))
+        fprintf(stderr, "BOM_METAL_HELPER_LOADED pid=%d architecture=%s\n", getpid(),
+#if defined(__aarch64__)
+                "arm64"
+#else
+                "x86_64"
+#endif
+        );
     method_exchangeImplementations(class_getInstanceMethod(self, @selector(nextDrawable)),
                                    class_getInstanceMethod(self, @selector(bom_nextDrawable)));
     method_exchangeImplementations(class_getInstanceMethod(self, @selector(setDisplaySyncEnabled:)),

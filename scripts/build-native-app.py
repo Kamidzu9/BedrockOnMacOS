@@ -22,6 +22,7 @@ parser.add_argument('--development', action='store_true', help='Skip backend pac
 parser.add_argument('--metalfx-nvidia-test', action='store_true', help='Dedicated development app: enable GPTK 3, MetalFX and NVIDIA identity on every Play')
 parser.add_argument('--metadata-only', action='store_true', help='Refresh release metadata/news and re-sign an existing candidate; does not rebuild code')
 parser.add_argument('--output', type=Path, help='Write the app to a separate candidate path')
+parser.add_argument('--test-base-app', type=Path, help='Build a private test candidate using a previously packaged backend and bundled MetalSharp 4.0')
 parser.add_argument('--runtime-source', type=Path, default=ROOT / 'artifacts/runtime')
 parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
 parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
@@ -179,6 +180,31 @@ if args.development:
             shutil.copytree(args.runtime_source / relative, target, symlinks=True,
                             ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
     subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
+elif args.test_base_app:
+    if args.development or args.metadata_only or output == args.test_base_app.resolve():
+        raise RuntimeError('A test candidate requires a separate output and a full packaged build.')
+    backend = bundle / 'Resources/backend'
+    subprocess.run(['/bin/cp', '-cR', str(args.test_base_app / 'Contents/Resources/backend'), str(backend)], check=True)
+    for path in ROOT.joinpath('scripts').glob('*.py'):
+        if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name == 'install-metalsharp.py':
+            shutil.copy2(path, backend / 'scripts' / path.name)
+    for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
+        shutil.copy2(ROOT / name, backend / name)
+    shutil.copytree(ROOT / 'news', backend / 'news', dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'licenses', backend / 'licenses', dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'patches', backend / 'patches', dirs_exist_ok=True)
+    shutil.copy2(ROOT / 'artifacts/libBlockintoshMetal.dylib', backend / 'artifacts/libBlockintoshMetal.dylib')
+    metalsharp = ROOT / 'artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh1'
+    subprocess.run(['/bin/cp', '-cR', str(metalsharp), str(backend / 'runtime/metalsharp-4.0-blockintosh1')], check=True)
+    for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', backend / 'runtime/metalsharp-4.0-blockintosh1')):
+        subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
+                        '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)
+    manifest = json.loads((backend / 'bundle.json').read_text())
+    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh1')
+    (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                 for path in sorted(backend.rglob('*')) if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}
+    (backend / 'payload-sha256.json').write_text(json.dumps(inventory, indent=2) + '\n')
 else:
     subprocess.run([sys.executable, str(ROOT / 'scripts/package-native-backend.py'), str(bundle / 'Resources/backend'),
                     '--runtime-source', str(args.runtime_source), '--python-source', str(args.python_source)], env=env, check=True)

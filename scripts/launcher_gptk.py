@@ -118,7 +118,7 @@ def extract_mirror(archive_path, destination, record):
 def download_and_install(agree_to_license=False, emit=None):
     """Download, verify and prepare GPTK 3 entirely within the launcher."""
     if not agree_to_license:
-        raise RuntimeError('Read and accept the Apple GPTK 3 license in Advanced compatibility before installing.')
+        raise RuntimeError('Read and accept the Apple GPTK 3 license in Settings → Runtime before installing.')
     emit = emit or (lambda event: None)
     record = mirror_record()
     destination = installed_root()

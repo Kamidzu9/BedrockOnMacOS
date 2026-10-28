@@ -80,6 +80,12 @@ class GraphicsTests(unittest.TestCase):
                    'D3DM_DEVICE_ID': '0x2684', 'BOM_PROBE_NVIDIA_IDENTITY': '1'}
             configured = graphics.apply_environment(backend, env, self.data)
             self.assertEqual(env['KEEP'], 'yes')
+            if backend.startswith('fex-'):
+                self.assertEqual(env['GRAPHICS_BACKEND'], 'vkd3d' if backend == 'fex-vkd3d' else 'dxmt')
+                self.assertNotEqual(env.get('WINE_SONAME_LIBVULKAN'), 'old-vulkan')
+                self.assertNotIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
+                self.assertNotIn('WINEDLLPATH_PREPEND', env)
+                continue
             self.assertNotIn('VK_ICD_FILENAMES', env)
             self.assertNotIn('CX_APPLEGPTK_LIBD3DSHARED_PATH', env)
             self.assertEqual(env['WINEDLLPATH_PREPEND'], env['WINEDLLPATH'])
@@ -266,11 +272,13 @@ class GraphicsTests(unittest.TestCase):
         # Probes may still re-advertise it deliberately.
         self.assertIsNone(graphics.runtime_plan('d3dmetal', dxr=True)['environment'].get('D3DM_SUPPORT_DXR'))
         # An inherited value is cleared before the renderer is selected.
+        for name in graphics.runtime_plan('d3dmetal', self.data)['missing']:
+            path = Path(name); path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'component')
         env = {'D3DM_SUPPORT_DXR': '1'}
-        graphics.apply_environment('d3dmetal', env)
+        graphics.apply_environment('d3dmetal', env, self.data)
         self.assertEqual(env['D3DM_SUPPORT_DXR'], '0')
         env = {'D3DM_SUPPORT_DXR': '1'}
-        graphics.apply_environment('d3dmetal', env, dxr=True)
+        graphics.apply_environment('d3dmetal', env, self.data, dxr=True)
         self.assertNotIn('D3DM_SUPPORT_DXR', env)
 
 

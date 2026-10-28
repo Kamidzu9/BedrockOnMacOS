@@ -29,6 +29,7 @@ static int resolve_runtime(void)
 
 /* Match the installed x64 Wine loader's reserved address ranges before dyld
  * loads frameworks. ntdll reads this exported list during virtual_init. */
+#if defined(__x86_64__)
 __asm__(".zerofill WINE_RESERVE,WINE_RESERVE,_bom_low_reserve,0x1fffff000");
 __asm__(".zerofill WINE_TOP_DOWN,WINE_TOP_DOWN,_bom_high_reserve,0x1ff0000");
 struct reservation { void *address; size_t size; };
@@ -38,6 +39,13 @@ static const struct reservation ranges[] = {
     {NULL, 0}
 };
 __attribute__((visibility("default"))) const struct reservation *wine_main_preload_info = ranges;
+#define BOM_HOST_ARCH "x86_64"
+#else
+/* Native ARM64 Wine retains the Mach-O loader's default 4 GB PAGEZERO.
+ * Its Windows x64 images run through FEX, not Rosetta's address layout. */
+__attribute__((visibility("default"))) const void *wine_main_preload_info = NULL;
+#define BOM_HOST_ARCH "arm64"
+#endif
 
 static int runtime_matches(void)
 {
@@ -64,13 +72,14 @@ int main(int argc, char **argv)
         return 1;
     }
     if (argc == 2 && !strcmp(argv[1], "--verify")) {
-        printf("Minecraft game host verified; architecture=x86_64 pid=%d\n", getpid());
+        printf("Minecraft game host verified; architecture=%s pid=%d\n", BOM_HOST_ARCH, getpid());
         return 0;
     }
     if (argc < 2 || !getenv("WINEPREFIX")) {
         fputs("Launch Minecraft through the BedrockOnMacOS launcher.\n", stderr);
         return 1;
     }
+#if defined(__x86_64__)
     for (unsigned i = 0; ranges[i].size; ++i) {
         if (mmap(ranges[i].address, ranges[i].size, PROT_NONE,
                  MAP_FIXED | MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0) == MAP_FAILED) {
@@ -78,7 +87,8 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    /* This process is already the x64 loader, so Wine must not replace it with
+#endif
+    /* This process is already the native loader, so Wine must not replace it with
      * the unbundled command-line loader during its command-line bootstrap. */
     setenv("WINELOADERNOEXEC", "1", 1);
     char diagnostic_pid[32];
@@ -90,7 +100,7 @@ int main(int argc, char **argv)
         fputs("Minecraft Game Mode host: Wine entry point could not be loaded.\n", stderr);
         return 1;
     }
-    printf("BOM_GAME_HOST_STARTED pid=%d; macOS controls Game Mode activation\n", getpid());
+    printf("BOM_GAME_HOST_STARTED pid=%d architecture=%s; macOS controls Game Mode activation\n", getpid(), BOM_HOST_ARCH);
     fflush(stdout);
     start(argc, argv);
     return 1;

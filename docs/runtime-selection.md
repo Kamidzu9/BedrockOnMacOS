@@ -1,35 +1,61 @@
-# Rosetta and experimental FEX
+# Runtime selection
 
-| Selection | CPU translation | Graphics |
-| --- | --- | --- |
-| Default | mcSoda / Rosetta | D3DMetal (GPTK 4 or GPTK 3), D3D11/12 |
-| Optional fallback | mcSoda / Rosetta | DXMT, D3D11; D3D12 and AMD AGS disabled |
-| Experimental | MetalSharp Wine 3.0 / FEX | Bundled VKD3D-Proton + MoltenVK, D3D12 |
+Settings → Runtime has Rosetta / FEX buttons and a separate renderer row.
+Rosetta offers GPTK 4, optional GPTK 3 and experimental DirectX 11 DXMT.
+FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton or experimental
+Mullion (DXMT with DirectX 12). Each CPU runtime keeps its own prefix and
+renderer choice; switching does not copy worlds between prefixes.
 
-In Settings → Runtime, enable **Use FEX (Experimental)** to try FEX/VKD3D.
-Turn it off for mcSoda/Rosetta. The separate **Use DXMT fallback (Rosetta only)**
-option is available with Rosetta selected. Trying FEX preserves the profile's
-Rosetta renderer selection. Each runtime retains its own prefix; worlds are not
-copied automatically.
+Both launch through a native Minecraft app host, with separate Release and
+Preview identities, game category metadata and Game Mode opt-in. Rosetta's
+host is x86_64; FEX's host is ARM64 and loads the exact pinned Wine core.
+macOS decides Game Mode activation when the player enters native fullscreen.
+Host metadata alone does not prove that macOS activated Game Mode.
 
-Install the optional MetalSharp runtime using the launcher button, or offline:
+The shared launch path prepares licensing, GDK/threading, WinRT/pickers,
+Microsoft GameInput, controllers, user paths, display settings, content
+migration, treatment-cache policy, frame pacing, logging and the Xodus RAM
+handoff. The Metal presentation helper includes both x86_64 and ARM64 slices
+and is injected only into the final Wine/host child. HiDPI, VSync and frame
+limit controls are available for both runtimes.
+
+MetalSharp's exact Wine source is pinned at
+`6824dba8ccca8ea3066a76252c769316de7c226b`. The Blockintosh driver port adds
+local/Retina fullscreen masks, deferred fullscreen styles and exit controls,
+reversible menu/Dock policy, host icon preservation, and raw movement
+separation for button/wheel events. Wine 11.20 already contains the null
+canonical-hostname guard. Its new raw-input API uses separate raw deltas;
+the port selects explicit zero raw motion for cooked button coordinates.
+The debug-only synchronization instrumentation is not in this ordinary build.
+GPTK-specific MetalFX remains a Rosetta/GPTK experiment.
+
+FEX VKD3D uses the matched Vulkan/MoltenVK stack; Mullion uses its matched
+ARM64 graphics modules. `WINEDEBUG=-all` remains required by this release's
+VKD3D device-creation guidance, so detailed Wine logging stays disabled for FEX.
+The launcher's ordinary log still captures setup, graphics selection and exits.
+
+Development recipe:
 
 ```sh
-python3 scripts/install-metalsharp.py --archive /path/to/MetalSharp-Wine-3.0-arm64.zip
+git clone --depth 1 --branch v4.0 https://github.com/metalsharp/MetalSharp-Wine.git artifacts/metalsharp-4-source
+git -C artifacts/metalsharp-4-source submodule update --init --depth 1 src/wine
+python3 scripts/build-metalsharp-integration.py
+python3 scripts/build-game-host.py --engine-root artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh1 --architecture arm64
+python3 scripts/build-metal-frame-pacing.py
 ```
 
-The installer verifies the pinned release ZIP checksum and signatures, preserving
-the original app bundle. Development installs use
-`artifacts/runtime/engines/metalsharp-3.0`; packaged installs use the app's data
-folder under `runtimes/metalsharp-3.0`.
+The first step assumes the official checksum-verified 4.0 relocatable runtime
+has already been extracted into `artifacts/runtime/engines/metalsharp-wine-4.0-arm64`.
+The recipe preserves it, builds only the native driver, and creates a separate
+`metalsharp-wine-4.0-arm64-blockintosh1` tree. The official Wine core, FEX and
+graphics binaries stay unchanged. The app bundles that tree and matching hosts;
+it does not prefer a previous stock runtime under Application Support.
+Runtime provenance and driver hashes are recorded in `sources.lock.json`.
 
-FEX selects the bundled VKD3D, Vulkan loader and MoltenVK ICD. It checks both
-VKD3D/DXVK payloads to avoid the loader falling back to Mullion, and disables
-D3D11. `WINEDEBUG=-all` follows the release's VKD3D device-creation guidance.
-Game Mode, GPTK/MetalFX and the x64 frame-pacing helper are unavailable on this
-experimental path. Configure VSync/frame caps in-game.
+Validation and remaining gameplay checks: see [FEX host parity](fex-host-parity.md).
 
-## Successful run — October 28, 2026
+## Earlier MetalSharp 3.0 observations, before host integration
+
 
 The user reported successful gameplay using MetalSharp Wine 3.0 (Wine 11.20),
 FEX and VKD3D/MoltenVK on an Apple M4 with macOS 27.2 and Minecraft 1.26.5203.0.
@@ -39,8 +65,3 @@ Local launch records confirm the FEX/VKD3D selection and clean Wine/Xodus exits:
 | --- | --- | --- |
 | `launch-20261028T072131.244321Z-e3853edd.log` | 02:21–02:23 AM | 0 / 0 |
 | `launch-20261028T073000.023589Z-85306c76.log` | 02:30–02:38 AM | 0 / 0 |
-
-Prefix setup, WinRT lifecycle and D3D12 feature-level 12_1 device probes also
-pass. Rosetta/DXMT creates a D3D11 device at feature level 11_1. Extended stability
-and FEX Game Mode remain unverified. The earlier Mullion high-memory/rendering
-failure is not fixed by these results; this integration selects VKD3D instead.

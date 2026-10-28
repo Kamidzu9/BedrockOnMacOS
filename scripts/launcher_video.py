@@ -23,7 +23,7 @@ def clear_helper_injection(env):
 
 
 def wine_environment(environment):
-    """Inject only at the final x64 Wine/host spawn, after native bootstrap."""
+    """Inject only at the final Wine/host spawn, after native bootstrap."""
     env = dict(environment)
     helper = env.pop(HELPER_ENVIRONMENT, None)
     clear_helper_injection(env)
@@ -132,10 +132,6 @@ def prepare(prefix, edition, backend, env):
     env.pop(HELPER_ENVIRONMENT, None)
     clear_helper_injection(env)
     payload = json.loads(env.pop(ENVIRONMENT, '{}'))
-    if backend == 'fex-vkd3d':
-        # The existing presentation helper is an x64 mcSoda injection.
-        print('FEX: use in-game frame pacing; launcher Metal injection is disabled.', flush=True)
-        return
     if not isinstance(payload, dict):
         raise RuntimeError('Invalid launch frame-pacing settings.')
     # Presentation setup is needed even when this profile has no saved cap.
@@ -158,8 +154,8 @@ def prepare(prefix, edition, backend, env):
     # A first run has no options.txt yet. The native layer paces this launch on
     # its own; the next launch rewrites the file the game has written by then.
     changed = apply_files(paths, setting, backend) if paths else 0
-    # Xodus and the handoff interpreter are ARM-native. Carry an inert path
-    # through them; wine-handoff adds DYLD injection only to the x64 child.
+    # Carry an inert path through Xodus and Python; wine-handoff adds the
+    # universal helper only to the final Wine game process.
     env[HELPER_ENVIRONMENT] = str(helper)
     env['BOM_METAL_VSYNC'] = '1' if setting['vsync'] else '0'
     env['BOM_METAL_MAX_FPS'] = str(setting['fps'])

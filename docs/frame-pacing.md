@@ -120,3 +120,16 @@ intended 60 did not become the effective launch setting is unconfirmed.
 The tester has not yet checked whether selecting 60, clicking Apply and
 reopening Performance settings retains 60 or reverts to 144. No limiter
 implementation change or public release was made for this report.
+
+
+## 0.6.6: FEX presentation parity
+
+The helper is now universal (x86_64 + ARM64). Integrated MetalSharp identifies
+both local and remote swapchain layers as `WineMetalLayer`; the helper also
+recognizes Mullion's `MullionMetalView`. This keeps caps, VSync and opaque layer
+policy on the actual rendering path for both FEX renderers. Prefix setup,
+Xodus and the native picker remain outside the injection boundary.
+
+Real D3D12 swapchain probes through the ARM64 host are recorded in
+`docs/fex-host-parity.md`. The FEX tests use a three-second warmup to avoid
+counting initial Vulkan swapchain/cache setup as steady pacing.

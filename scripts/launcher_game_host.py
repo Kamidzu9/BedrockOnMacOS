@@ -8,6 +8,13 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 PREVIEW_BUNDLE = ROOT / 'artifacts/MinecraftPreviewGameHost.app'
+FEX_BUNDLE = ROOT / 'artifacts/MinecraftFEXGameHost.app'
+FEX_PREVIEW_BUNDLE = ROOT / 'artifacts/MinecraftPreviewFEXGameHost.app'
+
+
+def runtime_architecture(wine):
+    core = Path(wine).resolve().parent.parent / 'lib/wine'
+    return 'arm64' if (core / 'aarch64-unix/ntdll.so').is_file() else 'x86_64'
 
 
 def bundle_for_game(game):
@@ -24,7 +31,12 @@ def bundle_for_game(game):
 
 
 def executable(wine, bundle=None, *, game=None):
-    bundle = Path(bundle) if bundle is not None else (bundle_for_game(game) if game is not None else BUNDLE)
+    architecture = runtime_architecture(wine)
+    if bundle is None:
+        bundle = bundle_for_game(game) if game is not None else BUNDLE
+        if architecture == 'arm64':
+            bundle = FEX_PREVIEW_BUNDLE if bundle == PREVIEW_BUNDLE else FEX_BUNDLE
+    bundle = Path(bundle)
     binary = bundle / 'Contents/MacOS/MinecraftGameHost'
     stage = 'reading WineRuntime.plist'
     try:
@@ -43,9 +55,12 @@ def executable(wine, bundle=None, *, game=None):
         if not binary.is_file():
             raise ValueError(f'Host executable is missing: {binary}')
         runtime = (binary.parent / config['ntdll']).resolve()
-        expected_runtime = selected_wine.parent.parent / 'lib/wine/x86_64-unix/ntdll.so'
+        unix_arch = 'aarch64' if architecture == 'arm64' else 'x86_64'
+        expected_runtime = selected_wine.parent.parent / ('lib/wine/' + unix_arch + '-unix/ntdll.so')
         if runtime != expected_runtime:
             raise ValueError(f'Configured Wine library {runtime} differs from expected library {expected_runtime}.')
+        if config.get('architecture', 'x86_64') != architecture:
+            raise ValueError('Host architecture differs from the selected Wine runtime.')
         stage = 'checking Wine runtime SHA-256'
         digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
         if digest != config['sha256']:

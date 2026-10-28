@@ -1,18 +1,25 @@
-"""The matched MetalSharp 3.0 FEX runtime."""
+"""The matched MetalSharp 4.0 FEX runtime."""
 import platform
+import hashlib
+import json
+from pathlib import Path
 
-from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT
+from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
-VERSION = '3.0'
-ARCHIVE = 'MetalSharp-Wine-3.0-arm64.zip'
-SHA256 = 'e4922640f98e3f9feea1e900db83e8f1118aeab8a4ff72f000654b5f5884480b'
-URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v3.0/' + ARCHIVE
+VERSION = '4.0'
+RUNTIME_NAME = 'metalsharp-4.0-blockintosh1'
+ARCHIVE = 'metalsharp-wine-4.0-arm64.tar.xz'
+SHA256 = '88ab68b5062ccf45e6aecbeca9bc4c95809c5e39c8df392c660d7ae026786f65'
+URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v4.0/' + ARCHIVE
 
 
 def installed_root():
     base = DATA / 'runtimes' if PACKAGED else RUNTIME_ROOT / 'engines'
-    return base / 'metalsharp-3.0/MetalSharp-Wine.app/Contents'
+    if PACKAGED:
+        # Like Rosetta, use the read-only runtime paired with this app's hosts.
+        return RUNTIME_ROOT / RUNTIME_NAME
+    return base / 'metalsharp-wine-4.0-arm64-blockintosh1'
 
 
 def require_supported():
@@ -23,17 +30,32 @@ def require_supported():
         if not version or int(version.split('.')[0]) < 15:
             raise RuntimeError('MetalSharp FEX requires macOS 15 or later.')
     root = installed_root()
-    for relative in ('MacOS/wine', 'MacOS/wineserver', 'lib/wine/aarch64-unix/ntdll.so',
+    for relative in ('bin/wine', 'bin/wineserver', 'lib/wine/aarch64-unix/ntdll.so',
                      'lib/wine/aarch64-windows/libarm64ecfex.dll'):
         if not (root / relative).is_file():
-            raise RuntimeError('Install MetalSharp 3.0 in Settings → Runtime. Missing: ' + relative)
+            raise RuntimeError('The Blockintosh FEX runtime is incomplete. Reinstall the 0.6.6 test build. Missing: ' + relative)
+    require_integration(root)
+
+
+def require_integration(root):
+    root = Path(root)
+    try:
+        record = json.loads((root / '.blockintosh-runtime.json').read_text())
+        expected = json.loads((ROOT / 'sources.lock.json').read_text())['metalsharp_blockintosh']
+        driver = root / 'lib/wine/aarch64-unix/winemac.so'
+        if (record['integration'] != 'blockintosh1' or
+                any(record[key] != expected[key] for key in ('wineCommit', 'patchSHA256', 'driverSHA256')) or
+                hashlib.sha256(driver.read_bytes()).hexdigest() != record['driverSHA256']):
+            raise ValueError('driver mismatch')
+    except (OSError, KeyError, ValueError, TypeError):
+        raise RuntimeError('The Blockintosh FEX window/input integration is missing or changed. Reinstall the 0.6.6 test build.') from None
 
 
 def graphics_for(engine, backend):
     # FEX uses its matched ARM64 stack. Rosetta retains the profile’s renderer,
     # including D3DMetal/D3D12 and the optional DXMT/D3D11 fallback.
     if engine == ENGINE:
-        return 'fex-vkd3d'
-    if backend == 'fex-vkd3d':
+        return backend if backend in ('fex-vkd3d', 'fex-mullion') else 'fex-vkd3d'
+    if backend in ('fex-vkd3d', 'fex-mullion'):
         raise RuntimeError('The selected ARM64 graphics stack requires the MetalSharp FEX runtime.')
     return backend

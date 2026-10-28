@@ -10,13 +10,8 @@ struct GPTKCompatibilityView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if model.gptk3Installed {
-                LauncherToggle(title: "Use GPTK 3", detail: "Compatibility renderer for older Macs or issues with GPTK 4. Saved for this profile; applies on the next launch.",
-                    isOn: Binding(get: { model.graphicsBackend == "d3dmetal-gptk3" },
-                                  set: { model.selectGraphicsBackend($0 ? "d3dmetal-gptk3" : "d3dmetal") }))
-                    .disabled(!model.canOperate || !model.supportedRuntime)
-            } else {
-                LauncherNote("Try GPTK 3 for compatibility issues with GPTK 4. Supports Apple Silicon and macOS 15.4 or later.")
+            if !model.gptk3Installed {
+                LauncherNote("Install GPTK 3 to enable its renderer button and experimental RTX features. Requires Apple Silicon and macOS 15.4 or later.")
                 LauncherAction(title: "Install & use GPTK 3", symbol: "arrow.down.circle") {
                     agreed = false
                     showingLicense = true

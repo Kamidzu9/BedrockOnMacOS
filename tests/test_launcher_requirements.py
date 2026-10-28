@@ -43,6 +43,15 @@ class RequirementsTests(unittest.TestCase):
                 requirements.require_rosetta()
         self.assertEqual(run.call_args.args[0], ['/usr/bin/arch', '-x86_64', '/usr/bin/true'])
 
+    def test_dxmt_uses_wine_minimum_instead_of_gptk4_minimum(self):
+        for version in ('15.4', '15.7.8', '26.3'):
+            with self.subTest(version=version), patch.object(requirements.platform, 'mac_ver', return_value=(version, (), '')):
+                requirements.require_game_macos('dxmt')
+        for version in ('14.7.8', '15.3', ''):
+            with self.subTest(version=version), patch.object(requirements.platform, 'mac_ver', return_value=(version, (), '')):
+                with self.assertRaisesRegex(RuntimeError, 'macOS 15.4.*DXMT'):
+                    requirements.require_game_macos('dxmt')
+
     def test_rosetta_execution_probe_succeeds(self):
         with patch.object(requirements.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
             requirements.require_rosetta()
