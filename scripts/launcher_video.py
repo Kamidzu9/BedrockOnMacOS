@@ -132,6 +132,10 @@ def prepare(prefix, edition, backend, env):
     env.pop(HELPER_ENVIRONMENT, None)
     clear_helper_injection(env)
     payload = json.loads(env.pop(ENVIRONMENT, '{}'))
+    if backend == 'fex-vkd3d':
+        # The existing presentation helper is an x64 mcSoda injection.
+        print('FEX: use in-game frame pacing; launcher Metal injection is disabled.', flush=True)
+        return
     if not isinstance(payload, dict):
         raise RuntimeError('Invalid launch frame-pacing settings.')
     # Presentation setup is needed even when this profile has no saved cap.

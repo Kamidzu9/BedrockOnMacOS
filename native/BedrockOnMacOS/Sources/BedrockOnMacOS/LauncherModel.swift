@@ -267,7 +267,8 @@ final class LauncherModel: ObservableObject {
     static func canonicalEngine(_ identifier: String) -> String {
         identifier == legacyEngineID ? engineID : identifier
     }
-    var supportedRuntime: Bool { engine == Self.engineID }
+    static let fexEngineID = "metalsharp-fex"
+    var supportedRuntime: Bool { engine == Self.engineID || engine == Self.fexEngineID }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
     // Wine debug channels for the next launch. Every launch already writes a
     // log; this only decides how much detail goes into it.
@@ -348,9 +349,8 @@ final class LauncherModel: ObservableObject {
         onboardingPresented = !preview && direct == nil && !UserDefaults.standard.bool(forKey: "onboardingCompleted.v1")
         selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
         let requestedEngine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.engineID)
-        // There is only one supported bundled runtime. A stale preference must
-        // not prevent the status request that discovers profiles and accounts.
-        engine = direct == nil ? Self.engineID : requestedEngine
+        // Retain either supported runtime while recovering stale legacy preferences.
+        engine = direct == nil && ![Self.engineID, Self.fexEngineID].contains(requestedEngine) ? Self.engineID : requestedEngine
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
         advancedFreezeDiagnostics = UserDefaults.standard.bool(forKey: "advancedFreezeDiagnostics")
@@ -991,7 +991,7 @@ final class LauncherModel: ObservableObject {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let metalFX = MetalFXLaunchOptions.current
-        let backend = metalFX.gptk3
+        let backend = runtime == Self.fexEngineID ? "fex-vkd3d" : metalFX.gptk3
             ? "d3dmetal-gptk3" : (directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend)
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
@@ -1014,13 +1014,13 @@ final class LauncherModel: ObservableObject {
                     return
                 }
                 var args = ["play", "--game-dir", game, "--engine", runtime, "--graphics-backend", backend]
-                args += metalFX.launchArguments
+                if runtime == Self.engineID { args += metalFX.launchArguments }
                 if metalFX.enabled {
                     appendLog("MetalFX experiment: \(backend), NVIDIA identity \(metalFX.nvidiaIdentity ? "on" : "off").\nWorkspace: \(workspace)\n")
                 }
                 if editor { args.append("--editor") }
                 if metalHUD || metalFX.enabled { args.append("--metal-hud") }
-                if LauncherRelease.isDiagnostic && advancedFreezeDiagnostics { args.append("--advanced-freeze-diagnostics") }
+                if runtime == Self.engineID && LauncherRelease.isDiagnostic && advancedFreezeDiagnostics { args.append("--advanced-freeze-diagnostics") }
                 if verboseLogging { args.append("--debug-channels=" + Self.verboseDebugChannels) }
                 run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")
             } catch {
@@ -1087,7 +1087,7 @@ final class LauncherModel: ObservableObject {
     }
     func switchRuntime(_ requested: String) {
         let identifier = Self.canonicalEngine(requested)
-        guard canOperate, identifier == Self.engineID, engine != identifier else { return }
+        guard canOperate, [Self.engineID, Self.fexEngineID].contains(identifier), engine != identifier else { return }
         engine = identifier
         gameSession = nil; richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast; localWorldEnded = .distantPast
         worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil; videoAvailable = false
@@ -1097,6 +1097,10 @@ final class LauncherModel: ObservableObject {
     func selectGraphicsBackend(_ identifier: String) {
         guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
+    }
+    func installMetalSharp() {
+        guard canOperate else { return }
+        run(["install-metalsharp"], label: "Installing MetalSharp 3.0 FEX and VKD3D")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }

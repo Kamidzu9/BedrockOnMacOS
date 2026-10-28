@@ -28,6 +28,9 @@ def canonical_engine(engine):
 
 
 def engine_root(engine):
+    if engine == 'metalsharp-fex':
+        from launcher_metalsharp import installed_root
+        return installed_root()
     if canonical_engine(engine) == ENGINE:
         return RUNTIME_ROOT / 'wine' if PACKAGED else RUNTIME_ROOT / 'engines' / ENGINE_VERSION
     return RUNTIME_ROOT / 'containers/wine_installations' / ENGINE_IDS[engine]
@@ -39,5 +42,6 @@ def default_prefix(engine):
     # Development keeps one probe prefix per engine; the renamed x64 engine
     # reuses the existing folder, so only packaged data needs migrating.
     names = {ENGINE: 'minecraft-probe-prefix', LEGACY_ENGINE: 'minecraft-probe-prefix',
+             'metalsharp-fex': 'minecraft-metalsharp-probe-prefix',
              'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
     return ARTIFACTS / names[engine]

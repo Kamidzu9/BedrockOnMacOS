@@ -16,6 +16,7 @@ import launcher_controllers
 import launcher_user_paths
 from launcher_wine_paths import wine_prefix
 import launcher_engine
+import launcher_metalsharp as metalsharp
 import launcher_content_migration
 import launcher_video
 from launcher_requirements import require_game_macos, require_loadable_runtime, require_rosetta, runtime_os_error
@@ -27,7 +28,7 @@ def main(launch_context):
     ROOT = Path(__file__).resolve().parent.parent
     runtime = RUNTIME_ROOT
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine", choices=(ENGINE, LEGACY_ENGINE, "gamehub-fex", "gamehub-10"), default=ENGINE)
+    parser.add_argument("--engine", choices=(ENGINE, LEGACY_ENGINE, metalsharp.ENGINE, "gamehub-fex", "gamehub-10"), default=ENGINE)
     parser.add_argument("--game-dir", type=Path, help="Launch a separately installed licensed Minecraft build")
     parser.add_argument("--wine", type=Path, help="Use an independently installed macOS Wine executable")
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
@@ -69,7 +70,10 @@ def main(launch_context):
     parser.add_argument("--debug-channels", default=diagnostics.DEFAULT_DEBUG_CHANNELS)
     args = parser.parse_args()
     args.engine = canonical_engine(args.engine)  # Accept the former engine name.
-    require_rosetta()
+    if args.engine == metalsharp.ENGINE:
+        metalsharp.require_supported()
+    else:
+        require_rosetta()
     launcher_installation.verify(args.game_dir or ROOT / 'artifacts/Minecraft')
     if args.metal_compatibility_library and (not args.experimental_vkd3d_runtime or not args.metal_compatibility_library.resolve().is_file()):
         parser.error('--metal-compatibility-library requires an existing dylib and --experimental-vkd3d-runtime')
@@ -81,11 +85,19 @@ def main(launch_context):
         raise SystemExit("GameInput repair requires --install-gameinput, --native-gameinput and --setup-only.")
     if args.wine and not args.prefix:
         raise SystemExit("A custom Wine executable requires --prefix to keep runtime comparisons isolated.")
+    if args.engine == metalsharp.ENGINE and (args.wine or args.wine_dllpath or args.game_mode or args.advanced_freeze_diagnostics or args.metalfx):
+        parser.error('MetalSharp FEX requires its matched runtime without custom DLLs, Game Mode, freeze instrumentation or MetalFX')
     label = args.prefix.name if args.wine else args.engine
     fex = args.engine == "gamehub-fex" and args.wine is None
     engine = engine_root(args.engine)
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else "d3dmetal")
+    if args.engine == metalsharp.ENGINE:
+        if args.graphics not in (None, 'fex-vkd3d'):
+            parser.error('MetalSharp FEX requires its matched VKD3D graphics')
+        graphics = args.graphics or 'fex-vkd3d'
+    elif graphics == 'fex-vkd3d':
+        parser.error('ARM64 graphics requires --engine metalsharp-fex')
     if graphics == 'dxmt' and (args.require_d3d12 or args.wine_dllpath):
         parser.error('DXMT requires its matched DirectX 11 stack; D3D12 and custom DLL paths are unavailable')
     if args.gptk4_metal4 and (not args.prefix or graphics != 'd3dmetal'):
@@ -108,6 +120,7 @@ def main(launch_context):
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
     launcher_controllers.environment(env)
+    env['BOM_CPU_RUNTIME'] = args.engine
     if args.advanced_freeze_diagnostics or env.get('BOM_HANG_TRACE') == '1':
         import launcher_hang
         if b'BOM_SYNC_WAIT_' not in (wine.parent.parent / 'lib/wine/x86_64-unix/ntdll.so').read_bytes():
@@ -117,6 +130,11 @@ def main(launch_context):
             env = diagnostics.new_launch(env, profile='diagnostic', engine=args.engine, backend=graphics)
         if not env.get('BOM_DIAGNOSTICS_DIR'):
             env = launcher_hang.prepare(env)
+    if args.engine == metalsharp.ENGINE:
+        # Pin release defaults for reproducible comparisons; never inherit GPTK.
+        env['WINEMSYNC'] = '1'
+        env['FEX_TSOENABLED'] = '1'
+        env.pop('WINEDLLPATH', None)
     if args.engine == ENGINE and args.wine is None:
         env['WINEMSYNC'] = '0'
     # The native Game Mode host loads Wine directly.

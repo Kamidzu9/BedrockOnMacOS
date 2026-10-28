@@ -170,7 +170,8 @@ def main():
                 env['WINEDLLPATH'] = str(args.builtin_dllpath.resolve())
                 plan['native'] = {}
                 plan['overrides'] = ['dxgi=b', 'd3d12,d3d12core,libvkd3d-1,libvkd3d-utils-1,libvkd3d-shader-1=b']
-            if plan['environment'].get('CX_ACTIVE_GRAPHICS_BACKEND') not in ('d3dmetal', 'dxmt'):
+            if (not plan['environment'].get('WINE_SONAME_LIBVULKAN') and
+                    plan['environment'].get('CX_ACTIVE_GRAPHICS_BACKEND') not in ('d3dmetal', 'dxmt')):
                 version = {'1.4.2': 'MoltenVK-1.4.2-USE_METAL_PRIVATE_API',
                            '1.4.1': 'MoltenVK-v1.4.1', '1.2.1': 'MoltenVK-v1.2.1'}[args.moltenvk]
                 molten = graphics.RUNTIME_ROOT / 'downloads' / version / 'external/libMoltenVK.dylib'

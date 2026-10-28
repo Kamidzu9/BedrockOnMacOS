@@ -20,6 +20,7 @@ from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_prof
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
 from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
+import launcher_metalsharp as metalsharp
 import launcher_hang
 import launcher_installation
 import launcher_news
@@ -135,6 +136,7 @@ def download_build(edition, version, env, *, side_by_side=False):
 
 
 def game_command(game, prefix, engine, backend, debug_channels=diagnostics.DEFAULT_DEBUG_CHANNELS):
+    backend = effective_backend(engine, backend)
     return [sys.executable, '-u', str(ROOT / 'scripts/launch-experiment.py'),
             '--game-dir', str(Path(game).resolve()), '--prefix', str(prefix),
             '--engine', engine, '--graphics', backend, '--winrt', '--native-gameinput',
@@ -161,9 +163,20 @@ def install_build(edition, version, prefix, engine, backend, env, *, profile='de
     print('Installed and runtime ready:', destination, flush=True)
 
 
-def launch_check(profile, game, backend=None):
-    require_game_macos(backend or graphics_backend.read_backend(profile))
-    require_rosetta()
+def effective_backend(engine, backend):
+    return metalsharp.graphics_for(engine, backend)
+
+
+def require_runtime(engine, backend):
+    require_game_macos(effective_backend(engine, backend))
+    if engine == metalsharp.ENGINE:
+        metalsharp.require_supported()
+    else:
+        require_rosetta()
+
+
+def launch_check(profile, game, backend=None, engine=ENGINE):
+    require_runtime(engine, backend or graphics_backend.read_backend(profile))
     if game_record(Path(game).resolve()) is None:
         raise RuntimeError('Select a complete installed Minecraft build.')
     identifier = accounts.resolve(profile)
@@ -257,6 +270,8 @@ def main():
     parser.add_argument('--runtime', choices=(*SUPPORTED_ENGINES, LEGACY_ENGINE), default=ENGINE)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('profile-list')
+    metalsharp_install = commands.add_parser('install-metalsharp')
+    metalsharp_install.add_argument('--archive', type=Path)
     for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
         parsed = commands.add_parser(command)
         if command == 'login':
@@ -400,8 +415,7 @@ def main():
             raise RuntimeError('Managed profiles must use their own prefix.')
         prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
     if args.command == 'runtime-check':
-        require_game_macos(args.graphics_backend or graphics_backend.read_backend(args.profile))
-        require_rosetta()
+        require_runtime(engine, args.graphics_backend or graphics_backend.read_backend(args.profile))
         print(json.dumps({'ready': True}))
     elif args.command == 'onboarding-status':
         print(json.dumps(onboarding.snapshot(args.profile, XODUS)))
@@ -418,7 +432,7 @@ def main():
         print(json.dumps({'installed': games, 'running': game_state['running'], 'gameSession': game_state,
                           'graphics': read_graphics(prefix, identifier=args.profile),
                           'graphicsByEdition': {edition: read_graphics(prefix, edition, args.profile) for edition in PRODUCTS},
-                          'graphicsBackend': graphics_backend.read_backend(args.profile),
+                          'graphicsBackend': effective_backend(engine, graphics_backend.read_backend(args.profile)),
                           'launchLogsPath': str(diagnostics.logs_directory(DATA)) if diagnostics.logs_directory(DATA).is_dir() else None,
                           'highDPI': display.enabled(args.profile),
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
@@ -450,7 +464,7 @@ def main():
     elif args.command == 'diagnostic-control':
         print(json.dumps(launcher_hang.control(args.action, test_id=args.test_id, distance=args.render_distance)))
     elif args.command == 'launch-check':
-        print(json.dumps(launch_check(args.profile, args.game_dir, args.graphics_backend)))
+        print(json.dumps(launch_check(args.profile, args.game_dir, args.graphics_backend, engine)))
     elif args.command == 'friends':
         print(json.dumps(launcher_friends.friends(args.profile)))
     elif args.command == 'social-watch':
@@ -477,10 +491,14 @@ def main():
             if game_running():
                 raise RuntimeError('Close the current Minecraft session first.')
             if args.command in ('play', 'setup', 'repair', 'download'):
-                require_game_macos(args.graphics_backend or graphics_backend.read_backend(args.profile))
-                require_rosetta()
+                require_runtime(engine, args.graphics_backend or graphics_backend.read_backend(args.profile))
             if args.command == 'onboarding-login':
                 print(json.dumps(onboarding.sign_in(args.profile, args.expected_store_scope, XODUS)))
+            elif args.command == 'install-metalsharp':
+                command = [sys.executable, str(ROOT / 'scripts/install-metalsharp.py')]
+                if args.archive:
+                    command += ['--archive', str(args.archive.resolve())]
+                run_streamed(command, check=True)
             elif args.command == 'install-rosetta':
                 onboarding.install_rosetta(args.agree_to_license)
                 print(json.dumps(onboarding.snapshot(args.profile, XODUS)))
@@ -542,6 +560,8 @@ def main():
                 treatment_cache.clear(prefix, args.edition, args.profile,
                                       emit=lambda message: print(message, flush=True))
             elif args.command == 'graphics-backend':
+                if args.backend == 'fex-vkd3d' or engine == metalsharp.ENGINE:
+                    raise RuntimeError('Disable experimental FEX to select mcSoda/Rosetta graphics.')
                 plan = graphics_backend.runtime_plan(args.backend)
                 if not plan['available']:
                     raise RuntimeError('Install the selected graphics runtime in Settings first.')
@@ -578,7 +598,7 @@ def main():
                     destination = args.destination
                 print('World archive:', export_world(prefix, args.world, destination), flush=True)
             elif args.command == 'shortcut':
-                selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
+                selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile)))
                 if game_record(args.game_dir.resolve()) is None:
                     raise RuntimeError('Select an installed build for the shortcut.')
                 destination = create_shortcut(args.template_app, args.destination, ROOT, args.profile,
@@ -600,12 +620,12 @@ def main():
                         raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
                 elif args.command == 'download':
-                    selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
+                    selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile)))
                     install_build(args.edition, args.version, prefix, engine, selected_backend, env,
                                   profile=args.profile, side_by_side=args.side_by_side)
                 else:
-                    selected_backend = graphics_backend.require_supported(args.graphics_backend or graphics_backend.read_backend(args.profile))
-                    if args.command == 'play' and not launch_check(args.profile, args.game_dir, selected_backend)['ready']:
+                    selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile)))
+                    if args.command == 'play' and not launch_check(args.profile, args.game_dir, selected_backend, engine)['ready']:
                         raise RuntimeError('Microsoft Store sign-in is still required for this profile. Sign in with the account that owns Minecraft, then press Play again.')
                     if args.command in ('play', 'setup', 'repair'):
                         env = diagnostics.new_launch(env, profile=args.profile, engine=engine,
@@ -641,7 +661,7 @@ def main():
                                 raise RuntimeError('Runtime preparation did not create the selected profile. See Activity for details.')
                         if args.editor:
                             command.append('--editor')
-                        if not args.no_game_mode:
+                        if not args.no_game_mode and engine == ENGINE:
                             command.append('--game-mode')
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
                         if online:

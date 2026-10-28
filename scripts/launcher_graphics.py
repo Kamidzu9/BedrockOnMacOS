@@ -10,7 +10,7 @@ from launcher_paths import RUNTIME_ROOT, PACKAGED, ENGINE_VERSION
 
 # Retired IDs are accepted only when reading preferences/old shortcuts.
 RETIRED_BACKENDS = ('dxvk', 'd3dmetal-gptk4b3')
-BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
+BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt', 'fex-vkd3d')
 DEFAULT = 'd3dmetal'
 
 
@@ -52,6 +52,28 @@ def save_metal3_fallback(identifier, enabled):
 def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False):
     """Select a matched graphics stack without changing player prefixes."""
     require_supported(backend)
+    if backend == 'fex-vkd3d':
+        import launcher_metalsharp as metalsharp
+        if metal4 or dxr or d3d11_only:
+            raise ValueError('FEX/VKD3D requires its matched D3D12 stack.')
+        engine = metalsharp.installed_root()
+        pe = engine / 'lib/vkd3d-proton/x86_64-windows'
+        required = [pe / name for name in ('d3d12.dll', 'd3d12core.dll', 'dxgi.dll')]
+        # MetalSharp's loader checks both installed payloads before selecting
+        # VKD3D. Check them here so it cannot silently fall back to Mullion.
+        required += [engine / 'lib/dxvk/x86_64-windows' / name for name in ('dxgi.dll', 'd3d11.dll')]
+        required += [engine / 'lib/libvulkan.1.dylib', engine / 'lib/libMoltenVK.dylib',
+                     engine / 'share/vulkan/icd.d/MoltenVK_icd.json']
+        missing = [str(path) for path in required if not path.is_file()]
+        return {'id': backend, 'available': not missing, 'experimental': True,
+                'description': 'FEX · VKD3D-Proton · MoltenVK · DirectX 12',
+                'components': [],
+                'environment': {'GRAPHICS_BACKEND': 'vkd3d',
+                                'WINE_SONAME_LIBVULKAN': str(engine / 'lib/libvulkan.1.dylib'),
+                                'VK_DRIVER_FILES': str(engine / 'share/vulkan/icd.d/MoltenVK_icd.json'),
+                                'VKD3D_DEBUG': 'warn', 'DXVK_LOG_LEVEL': 'warn',
+                                'WINEDEBUG': '-all'},
+                'overrides': ['d3d11,d3d10core=d'], 'native': {}, 'missing': missing}
     if backend == 'dxmt':
         if metal4:
             raise ValueError('The Metal 4 diagnostic requires GPTK 4.')
@@ -141,7 +163,7 @@ def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False
     if plan['missing']:
         raise RuntimeError('Missing ' + backend.upper() + ' component: ' + plan['missing'][0])
     # Clear inherited overrides before selecting the pinned renderer.
-    for key in ('CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
+    for key in ('GRAPHICS_BACKEND', 'ACTIVE_GRAPHICS_BACKEND', 'VKD3D_DEBUG', 'DXVK_LOG_LEVEL', 'CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
                 'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', 'BOM_EXPERIMENTAL_VKD3D_RUNTIME',
                 'BOM_METAL_COMPATIBILITY_LIBRARY', 'BOM_METALFX_TRACE', 'BOM_METALFX_PRIVATE_OUTPUT',

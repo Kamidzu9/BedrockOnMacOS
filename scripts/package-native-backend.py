@@ -186,7 +186,7 @@ def package(destination, runtime_source, python_source):
     scripts.mkdir()
     for path in ROOT.joinpath('scripts').glob('*.py'):
         if path.name.startswith('launcher_') or path.name in (
-                'launch-experiment.py', 'wine-handoff.py', 'prefix_setup.py',
+                'launch-experiment.py', 'wine-handoff.py', 'install-metalsharp.py', 'prefix_setup.py',
                 'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py'):
             shutil.copy2(path, scripts / path.name)
     for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):

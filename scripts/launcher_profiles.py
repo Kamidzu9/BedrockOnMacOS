@@ -7,12 +7,13 @@ import uuid
 from launcher_paths import DATA, ENGINE, LEGACY_ENGINE, default_prefix
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINES = {ENGINE: 'minecraft-probe-prefix', LEGACY_ENGINE: 'minecraft-probe-prefix',
+ENGINES = {'metalsharp-fex': 'minecraft-metalsharp-probe-prefix', ENGINE: 'minecraft-probe-prefix', LEGACY_ENGINE: 'minecraft-probe-prefix',
            'gamehub-fex': 'minecraft-fex-probe-prefix', 'gamehub-10': 'minecraft-10-probe-prefix'}
 # Legacy folders remain part of archive/recovery and credential cleanup. They
-# are storage identifiers, not selectable launcher runtimes. LEGACY_ENGINE also
+# are storage identifiers, not selectable launcher runtimes. MetalSharp uses
+# its own optional prefix. LEGACY_ENGINE also
 # keeps archives written under the former engine name restorable.
-SUPPORTED_ENGINES = (ENGINE,)
+SUPPORTED_ENGINES = (ENGINE, 'metalsharp-fex')
 
 
 def atomic_json(path, value):

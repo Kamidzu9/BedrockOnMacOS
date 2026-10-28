@@ -12,6 +12,10 @@ ROSETTA_MESSAGE = ('Rosetta 2 is required to run Minecraft on this Apple-silicon
 def require_game_macos(backend='d3dmetal'):
     if platform.system() != 'Darwin':
         return
+    if backend == 'fex-vkd3d':
+        import launcher_metalsharp
+        launcher_metalsharp.require_supported()
+        return
     release = json.loads((ROOT / 'release.json').read_text())
     minimum = release.get('minimumGameMacOSByBackend', {}).get(backend, release['minimumGameMacOS'])
     current = platform.mac_ver()[0]

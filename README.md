@@ -1,5 +1,11 @@
 # BedrockOnMacOS
 
+**Current development runtime policy:** mcSoda/Rosetta supports D3DMetal
+with DirectX 12 and an optional Rosetta-only DXMT/DirectX 11 fallback.
+FEX with VKD3D-Proton/MoltenVK is experimental. Mullion is excluded
+from normal launches. See [runtime selection](docs/runtime-selection.md).
+The release and investigation notes below describe their original snapshots.
+
 **Blockintosh 0.6.5-beta:** both launchers use the community-patched
 [mcSoda recipe `2e65fdd4d801`](https://github.com/koels-net/mcsoda/commit/2e65fdd4d801f6df18b96966db5cd93d4f6782b7).
 Build 56 adds the verified Wine hostname initialization fix and uses a local source archive; follow [runtime setup](docs/mcsoda.md), then
@@ -15,13 +21,11 @@ The [Metal RT and MetalFX audit](docs/metal-rt-upscale-audit.md) includes native
 GPU controls and an opt-in GPTK MetalFX bridge experiment. Minecraft visual
 correctness and 60+ FPS ray-traced gameplay remain unverified.
 
-For experimental DirectX 11 launches, enable **Settings → Runtime → Advanced
-compatibility → Use DXMT (DirectX 11)**. This per-profile option uses mcSoda's
-bundled DXMT, disables D3D12 and the optional AMD AGS helper, and applies on the
-next launch. Turn it off to return to GPTK 4. Ray tracing requires D3DMetal;
-sustained DXMT gameplay remains unverified. For an isolated launch, use
-`python3 scripts/launch-experiment.py --graphics dxmt --prefix /path/to/test-prefix`
-with the usual licensed game arguments.
+For the DirectX 11 fallback, disable **Use FEX (Experimental)**, then enable
+**Settings → Runtime → Advanced compatibility → Use DXMT fallback (Rosetta only)**.
+Turn DXMT off for mcSoda/Rosetta with D3DMetal/DirectX 12. FEX/VKD3D is a
+separate experimental option and retains its own prefix. Explicit low-level graphics diagnostics still use
+`launch-experiment.py` with the desired `--engine` and `--graphics` arguments.
 
 Experimental work toward running Minecraft Bedrock for Windows/GDK on
 Apple Silicon using a macOS Wine engine. **A singleplayer world, working inputs and Vibrant Visuals have been

@@ -47,7 +47,7 @@ class GraphicsTests(unittest.TestCase):
         self.assertEqual(save.read_bytes(), b'precious legacy data')
         self.assertEqual(graphics.read_backend(other['id']), 'd3dmetal')
         self.assertFalse(graphics.settings_path(other['id']).exists())
-        self.assertEqual(profiles.SUPPORTED_ENGINES, ('mcsoda-x64',))
+        self.assertEqual(profiles.SUPPORTED_ENGINES, ('mcsoda-x64', 'metalsharp-fex'))
         self.assertIn('gamehub-fex', profiles.find_profile(self.profile['id'])['prefixes'])
 
 
@@ -64,7 +64,7 @@ class GraphicsTests(unittest.TestCase):
         self.assertFalse(runtime_compat.enabled())
 
     def test_each_renderer_uses_its_complete_pair_and_clears_inherited_graphics(self):
-        for backend in graphics.BACKENDS:
+        for backend in (b for b in graphics.BACKENDS if b != 'fex-vkd3d'):
             plan = graphics.runtime_plan(backend, self.data)
             for name in plan['missing']:
                 if name == 'GPTK 3.0 stable version metadata':

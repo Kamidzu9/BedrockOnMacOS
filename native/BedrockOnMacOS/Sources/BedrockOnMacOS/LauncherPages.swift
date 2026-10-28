@@ -93,9 +93,18 @@ struct SettingsPage: View {
             LauncherColumns {
                 VStack(spacing: 20) {
                     VideoSettingsView().id(model.selectedProfileID + model.engine)
+                        .disabled(model.engine == LauncherModel.fexEngineID)
                     LauncherPanel(title: "RUNTIME") {
-                        LauncherDetail(title: "Wine", value: "mcSoda · Rosetta")
-                        LauncherDetail(title: "Graphics", value: model.graphicsBackend == "dxmt" ? "DXMT · DirectX 11" : (model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"))
+                        LauncherDetail(title: "Wine", value: model.engine == LauncherModel.fexEngineID ? "MetalSharp 3.0 · FEX · Experimental" : "mcSoda · Rosetta")
+                        if !model.graphicsBackends.contains(where: { $0.id == "fex-vkd3d" && $0.available }) {
+                            LauncherAction(title: "Install MetalSharp 3.0 (937 MiB)", symbol: "arrow.down.circle") { model.installMetalSharp() }
+                                .disabled(!model.canOperate)
+                        }
+                        LauncherToggle(title: "Use FEX (Experimental)", detail: "Experimental CPU translation with VKD3D-Proton/MoltenVK for DirectX 12. Turn off to use mcSoda through Rosetta, with D3DMetal or its DXMT fallback. Each runtime retains its own prefix.",
+                            isOn: Binding(get: { model.engine == LauncherModel.fexEngineID },
+                                          set: { model.switchRuntime($0 ? LauncherModel.fexEngineID : LauncherModel.engineID) }))
+                            .disabled(!model.canOperate)
+                        LauncherDetail(title: "Graphics", value: model.engine == LauncherModel.fexEngineID ? "VKD3D-Proton · MoltenVK · Experimental" : (model.graphicsBackend == "dxmt" ? "DXMT · Rosetta · DirectX 11" : (model.graphicsBackend == "d3dmetal-gptk3" ? "D3DMetal · GPTK 3 · D3D12 enabled" : "D3DMetal · GPTK 4 · D3D12 enabled")))
                         if !model.supportedRuntime {
                             LauncherAction(title: "Use community mcSoda", symbol: "cpu") { model.switchRuntime(LauncherModel.engineID) }
                                 .disabled(!model.canOperate)
@@ -103,12 +112,13 @@ struct SettingsPage: View {
                         }
                         LauncherDivider()
                         LauncherDetails(title: "Advanced compatibility") {
-                            LauncherToggle(title: "Use DXMT (DirectX 11)", detail: "Experimental. Disables D3D12 and the optional AMD AGS helper so Bedrock can use DirectX 11. Saved for this profile; applies on the next launch. Ray tracing requires D3DMetal.",
+                            LauncherToggle(title: "Use DXMT fallback (Rosetta only)", detail: "Use mcSoda’s DirectX 11 renderer through Rosetta. Disables D3D12 and AMD AGS. Turn off to return to D3DMetal with DirectX 12. DXMT is unavailable with FEX.",
                                 isOn: Binding(get: { model.graphicsBackend == "dxmt" },
                                               set: { model.selectGraphicsBackend($0 ? "dxmt" : "d3dmetal") }))
-                                .disabled(!model.canOperate || !model.supportedRuntime || !model.graphicsBackends.contains { $0.id == "dxmt" && $0.available })
+                                .disabled(!model.canOperate || model.engine != LauncherModel.engineID || !model.graphicsBackends.contains { $0.id == "dxmt" && $0.available })
                             LauncherDivider()
-                            GPTKCompatibilityView()
+                            GPTKCompatibilityView().disabled(model.engine != LauncherModel.engineID)
+                            LauncherNote("FEX is experimental and uses VKD3D/MoltenVK. Game Mode and launcher frame pacing are unavailable on that path.")
                             LauncherDivider()
                             LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
                                            isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
@@ -117,8 +127,9 @@ struct SettingsPage: View {
                             LauncherDivider()
                             LauncherToggle(title: "Detailed launch logging", detail: "Record module loading and exception traces in the launch log, which helps identify a missing or rejected component. Applies to all profiles, from the next launch. Leave off for normal play; detailed logs are larger.",
                                            isOn: $model.verboseLogging)
+                                .disabled(model.engine == LauncherModel.fexEngineID)
                             LauncherToggle(title: "Advanced Freeze Diagnostics", detail: "Captures detailed information about rendering stalls, Wine synchronization waits, and GPU activity. Intended for beta troubleshooting.", isOn: $model.advancedFreezeDiagnostics)
-                                .disabled(!LauncherRelease.isDiagnostic)
+                                .disabled(!LauncherRelease.isDiagnostic || model.engine == LauncherModel.fexEngineID)
                             LauncherNote("Applies on the next launch. While loading a world, arm an observation from Launcher activity. No graphics or compatibility settings are changed.")
                             LauncherNote("Every launch already writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
                         }
