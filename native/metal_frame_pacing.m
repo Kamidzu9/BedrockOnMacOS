@@ -305,6 +305,13 @@ static void observe_window(CAMetalLayer *layer)
             NSView *view = delegate;
             NSWindow *window = view.window;
             if (!window || !window.screen) return;
+            static dispatch_once_t identityOnce;
+            dispatch_once(&identityOnce, ^{
+                NSBundle *bundle = NSBundle.mainBundle;
+                fprintf(stderr, "BOM_GAME_WINDOW_IDENTITY pid=%d bundle=%s executable=%s\n", getpid(),
+                        (bundle.bundleIdentifier ?: @"<none>").UTF8String,
+                        (bundle.executablePath ?: @"<none>").UTF8String);
+            });
             bom_hang_window(window);
             NSRect frame = [window convertRectToScreen:[view convertRect:view.bounds toView:nil]];
             NSRect screen = window.screen.frame;

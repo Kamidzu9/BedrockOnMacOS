@@ -12,6 +12,19 @@ FEX_BUNDLE = ROOT / 'artifacts/MinecraftFEXGameHost.app'
 FEX_PREVIEW_BUNDLE = ROOT / 'artifacts/MinecraftPreviewFEXGameHost.app'
 
 
+def prepare_session(wine, env):
+    """Start each hosted game after the prefix's raw setup processes have exited."""
+    env.pop('BOM_GAME_HOST_CHAIN', None)
+    if not env.get('BOM_GAME_HOST_EXEC'):
+        return
+    server = Path(wine).parent / 'wineserver'
+    for flag in ('-k', '-w'):
+        result = subprocess.run([str(server), flag], env=env, capture_output=True, timeout=25)
+        if result.returncode and not (flag == '-k' and result.returncode == 1):
+            raise RuntimeError('The selected Wine session could not stop before entering the Minecraft app host.')
+    print('Native Minecraft host: previous prefix helpers stopped; starting a fresh hosted session.', flush=True)
+
+
 def runtime_architecture(wine):
     core = Path(wine).resolve().parent.parent / 'lib/wine'
     return 'arm64' if (core / 'aarch64-unix/ntdll.so').is_file() else 'x86_64'

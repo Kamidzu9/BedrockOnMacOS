@@ -21,6 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backend', choices=graphics.BACKENDS, action='append')
     parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: opt back into GPTK 4 Metal 4 instead of the macOS 27 compatibility backend')
+    parser.add_argument('--experimental-gptk2-runtime', type=Path, help='Probe the pinned complete GPTK 2.0 payload in the new disposable prefix')
     parser.add_argument('--api', choices=('d3d11', 'd3d12'), action='append')
     parser.add_argument('--metalfx', action='store_true', help='Load the selected GPTK renderer’s own DLSS-to-MetalFX bridge in this disposable prefix')
     parser.add_argument('--metalfx-nvidia', action='store_true', help='Verify NVIDIA vendor/device identity through DXGI while using the matched bridge; requires --metalfx')
@@ -54,6 +55,9 @@ def main():
     parser.add_argument('--allow-no-transform-feedback', action='store_true', help='Opt into the local VKD3D experiment; does not implement missing stream-output support')
     parser.add_argument('--output', type=Path, default=root / 'artifacts/graphics-investigation')
     args = parser.parse_args()
+    if args.experimental_gptk2_runtime and (args.backend != ['d3dmetal'] or args.fex or args.metalfx or
+            args.gptk4_metal4 or args.gptk4_dxr or args.vkd3d_dir or args.dxgi_dll or args.builtin_dllpath):
+        parser.error('--experimental-gptk2-runtime requires --backend d3dmetal without other renderer overlays')
     if args.metalfx_nvidia and not args.metalfx:
         parser.error('--metalfx-nvidia requires --metalfx')
     if args.metalfx_system32 and not args.metalfx:
@@ -146,7 +150,7 @@ def main():
     try:
         for backend in args.backend or graphics.BACKENDS:
             plan = graphics.apply_environment(backend, env, d3d11_only=args.d3d11_only, metal4=args.gptk4_metal4,
-                                              dxr=args.gptk4_dxr)
+                                              dxr=args.gptk4_dxr, gptk2_runtime=args.experimental_gptk2_runtime)
             if args.allow_no_transform_feedback:
                 env['BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK'] = '1'
             if args.wine_dxgi:

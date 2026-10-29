@@ -1,0 +1,30 @@
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index ee771c7..3bca243 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -573,6 +573,25 @@ static NTSTATUS loader_exec( char **argv, WORD machine )
+ 
+     putenv( noexec );
+ 
++#if defined(__APPLE__) && defined(__aarch64__)
++    /* Set only by the verified Blockintosh host, after prefix setup. Windows
++     * CreateProcess/relaunch must keep its native app identity, not exec the
++     * generic Wine loader and lose fullscreen/Game Mode/window policy. */
++    if (machine == IMAGE_FILE_MACHINE_AMD64 || machine == IMAGE_FILE_MACHINE_ARM64)
++    {
++        const char *chain = getenv( "BOM_GAME_HOST_CHAIN" );
++        if (chain && !strcmp( chain, "1" ))
++        {
++            const char *host = getenv( "BOM_GAME_HOST_EXEC" );
++            if (!host || host[0] != '/' || access( host, X_OK ))
++                fatal_error( "Blockintosh game host is missing; refusing the generic Wine loader\n" );
++            argv[1] = strdup( host );
++            preloader_exec( argv );
++            return STATUS_INVALID_IMAGE_FORMAT;
++        }
++    }
++#endif
++
+     if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
+ 
+     argv[1] = strdup( wineloader );

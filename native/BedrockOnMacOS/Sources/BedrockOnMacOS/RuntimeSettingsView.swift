@@ -5,7 +5,7 @@ struct RuntimeSettingsView: View {
     private var fex: Bool { model.engine == LauncherModel.fexEngineID }
     private var fexInstalled: Bool { model.graphicsBackends.contains { $0.id == "fex-vkd3d" && $0.available } }
     private var graphicsName: String {
-        if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion · Experimental" : "VKD3D-Proton" }
+        if fex { return "VKD3D-Proton" }
         return model.graphicsBackend == "dxmt" ? "DXMT · Experimental" : model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"
     }
     private var graphicsNote: String {
@@ -16,8 +16,6 @@ struct RuntimeSettingsView: View {
             return "DXMT is an experimental DirectX 11 fallback for macOS 15.4 or later. DirectX 12 and Vibrant Visuals are unavailable."
         case "fex-vkd3d":
             return "VKD3D-Proton is the default graphics pipeline for FEX and offers the best performance."
-        case "fex-mullion":
-            return "Mullion is an experimental DXMT-based renderer with DirectX 12 support. It uses a lot of RAM and is not expected to outperform VKD3D-Proton."
         default:
             return "GPTK 4 is the default graphics pipeline for Rosetta and offers the best performance. Requires macOS 26.4 or later."
         }
@@ -41,7 +39,6 @@ struct RuntimeSettingsView: View {
             if fex {
                 HStack(spacing: 8) {
                     rendererButton("VKD3D-Proton", identifier: "fex-vkd3d")
-                    rendererButton("Mullion", identifier: "fex-mullion")
                 }
             } else {
                 HStack(spacing: 8) {

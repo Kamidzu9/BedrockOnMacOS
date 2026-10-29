@@ -2,9 +2,11 @@
 
 Settings → Runtime has Rosetta / FEX buttons and a separate renderer row.
 Rosetta offers GPTK 4, optional GPTK 3 and experimental DirectX 11 DXMT.
-FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton or experimental
-Mullion (DXMT with DirectX 12). Each CPU runtime keeps its own prefix and
-renderer choice; switching does not copy worlds between prefixes.
+FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton. Mullion is temporarily
+disabled as a player option because of rendering corruption. Switching to FEX
+immediately selects VKD3D; saved Mullion choices and old shortcuts also resolve
+to VKD3D. Rosetta keeps its saved renderer choice. Each CPU runtime keeps its
+own prefix; switching does not copy worlds between prefixes.
 
 Both launch through a native Minecraft app host, with separate Release and
 Preview identities, game category metadata and Game Mode opt-in. Rosetta's
@@ -29,8 +31,9 @@ the port selects explicit zero raw motion for cooked button coordinates.
 The debug-only synchronization instrumentation is not in this ordinary build.
 GPTK-specific MetalFX remains a Rosetta/GPTK experiment.
 
-FEX VKD3D uses the matched Vulkan/MoltenVK stack; Mullion uses its matched
-ARM64 graphics modules. `WINEDEBUG=-all` remains required by this release's
+FEX VKD3D uses the matched Vulkan/MoltenVK stack. Mullion's matched ARM64 graphics
+modules remain available only to explicit developer experiments.
+`WINEDEBUG=-all` remains required by this release's
 VKD3D device-creation guidance, so detailed Wine logging stays disabled for FEX.
 The launcher's ordinary log still captures setup, graphics selection and exits.
 
@@ -40,15 +43,16 @@ Development recipe:
 git clone --depth 1 --branch v4.0 https://github.com/metalsharp/MetalSharp-Wine.git artifacts/metalsharp-4-source
 git -C artifacts/metalsharp-4-source submodule update --init --depth 1 src/wine
 python3 scripts/build-metalsharp-integration.py
-python3 scripts/build-game-host.py --engine-root artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh1 --architecture arm64
+python3 scripts/build-game-host.py --engine-root artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh2 --architecture arm64
 python3 scripts/build-metal-frame-pacing.py
 ```
 
 The first step assumes the official checksum-verified 4.0 relocatable runtime
 has already been extracted into `artifacts/runtime/engines/metalsharp-wine-4.0-arm64`.
-The recipe preserves it, builds only the native driver, and creates a separate
-`metalsharp-wine-4.0-arm64-blockintosh1` tree. The official Wine core, FEX and
-graphics binaries stay unchanged. The app bundles that tree and matching hosts;
+The recipe preserves it, builds the native driver and core, and creates a separate
+`metalsharp-wine-4.0-arm64-blockintosh2` tree. The official FEX, Windows PE modules and
+graphics binaries stay unchanged; the native Wine core also carries the
+scoped child-process host-routing fix. The app bundles that tree and matching hosts;
 it does not prefer a previous stock runtime under Application Support.
 Runtime provenance and driver hashes are recorded in `sources.lock.json`.
 

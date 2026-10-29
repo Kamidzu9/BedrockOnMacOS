@@ -367,7 +367,7 @@ def main():
             command.add_argument('--destination', type=Path, required=True)
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
     backend = commands.add_parser('graphics-backend')
-    backend.add_argument('--backend', choices=graphics_backend.BACKENDS, required=True)
+    backend.add_argument('--backend', choices=graphics_backend.SELECTABLE_BACKENDS, required=True)
     gptk_install = commands.add_parser('install-gptk3')
     gptk_install.add_argument('--source', type=Path, help='Developer import of an existing official image')
     gptk_install.add_argument('--agree-to-license', action='store_true')

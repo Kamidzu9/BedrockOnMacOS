@@ -1089,6 +1089,7 @@ final class LauncherModel: ObservableObject {
         let identifier = Self.canonicalEngine(requested)
         guard canOperate, [Self.engineID, Self.fexEngineID].contains(identifier), engine != identifier else { return }
         engine = identifier
+        if identifier == Self.fexEngineID { graphicsBackend = "fex-vkd3d" }
         gameSession = nil; richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast; localWorldEnded = .distantPast
         worlds = []; worldActivity = []; installedPacks = []; contentPath = nil; skinPath = nil; videoAvailable = false
         status = "Checking runtime…"

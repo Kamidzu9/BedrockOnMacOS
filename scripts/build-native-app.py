@@ -115,7 +115,9 @@ shutil.copy2(products / 'BlockintoshFilePicker', picker / 'MacOS/BlockintoshFile
     'CFBundleExecutable': 'BlockintoshFilePicker', 'CFBundlePackageType': 'APPL',
     'LSUIElement': True, 'LSMinimumSystemVersion': release['minimumMacOS']}))
 subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(picker.parent)], check=True)
-staging = Path(tempfile.mkdtemp(prefix='.native-app-', dir=ROOT / 'artifacts'))
+# Keep failed/interrupted Python build runs from leaving full backend copies.
+staging_workspace = tempfile.TemporaryDirectory(prefix='.native-app-', dir=ROOT / 'artifacts')
+staging = Path(staging_workspace.name)
 bundle = staging / output.name / 'Contents'
 (bundle / 'MacOS').mkdir(parents=True, exist_ok=True)
 (bundle / 'Resources').mkdir(exist_ok=True)
@@ -194,13 +196,20 @@ elif args.test_base_app:
     shutil.copytree(ROOT / 'licenses', backend / 'licenses', dirs_exist_ok=True)
     shutil.copytree(ROOT / 'patches', backend / 'patches', dirs_exist_ok=True)
     shutil.copy2(ROOT / 'artifacts/libBlockintoshMetal.dylib', backend / 'artifacts/libBlockintoshMetal.dylib')
-    metalsharp = ROOT / 'artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh1'
-    subprocess.run(['/bin/cp', '-cR', str(metalsharp), str(backend / 'runtime/metalsharp-4.0-blockintosh1')], check=True)
-    for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', backend / 'runtime/metalsharp-4.0-blockintosh1')):
+    metalsharp = ROOT / 'artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh2'
+    fex_destination = backend / 'runtime/metalsharp-4.0-blockintosh2'
+    # A recent base app already contains this directory. cp -R would nest a
+    # second complete runtime inside it instead of replacing the old copy.
+    if fex_destination.is_symlink():
+        fex_destination.unlink()
+    elif fex_destination.exists():
+        shutil.rmtree(fex_destination)
+    subprocess.run(['/bin/cp', '-cR', str(metalsharp), str(fex_destination)], check=True)
+    for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', backend / 'runtime/metalsharp-4.0-blockintosh2')):
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
                         '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)
     manifest = json.loads((backend / 'bundle.json').read_text())
-    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh1')
+    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh2')
     (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
     inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(backend.rglob('*')) if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}
@@ -215,5 +224,5 @@ if output.exists():
 bundle.parent.rename(output)
 # Finder can create metadata while the staging folder is visible during a build.
 (staging / '.DS_Store').unlink(missing_ok=True)
-staging.rmdir()
+staging_workspace.cleanup()
 print(output)

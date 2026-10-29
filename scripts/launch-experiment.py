@@ -38,6 +38,7 @@ def main(launch_context):
     parser.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge; requires an explicit test prefix and in-game upscaling')
     parser.add_argument('--metalfx-nvidia', action='store_true', help='Experimental NVIDIA vendor/device identity for the MetalFX launch; requires --metalfx')
     parser.add_argument('--experimental-vkd3d-runtime', type=Path, help='Matched DXGI/D3D12/MoltenVK diagnostic bundle; requires an explicit isolated prefix')
+    parser.add_argument('--experimental-gptk2-runtime', type=Path, help='Pinned complete GPTK 2.0 renderer; requires an explicit isolated Rosetta prefix')
     parser.add_argument('--metal-compatibility-library', type=Path, help='Explicit experimental Metal attachment bridge; requires --experimental-vkd3d-runtime')
     api = parser.add_mutually_exclusive_group()
     api.add_argument('--disable-d3d12', action='store_true', help='Diagnostic: disable D3D12 DLL loading to test whether this game falls back to D3D11')
@@ -70,6 +71,10 @@ def main(launch_context):
     parser.add_argument("--debug-channels", default=diagnostics.DEFAULT_DEBUG_CHANNELS)
     args = parser.parse_args()
     args.engine = canonical_engine(args.engine)  # Accept the former engine name.
+    if args.experimental_gptk2_runtime and (not args.prefix or args.engine != ENGINE or
+            args.graphics not in (None, 'd3dmetal') or args.experimental_vkd3d_runtime or
+            args.wine_dllpath or args.gptk4_metal4 or args.metalfx):
+        parser.error('--experimental-gptk2-runtime requires an isolated Rosetta D3DMetal launch without other renderer overlays')
     if args.engine == metalsharp.ENGINE:
         metalsharp.require_supported()
     else:
@@ -119,6 +124,7 @@ def main(launch_context):
             raise SystemExit("Missing game, GDK DLL, or Wine executable: " + str(path))
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
+    env.pop('BOM_GAME_HOST_CHAIN', None)
     launcher_controllers.environment(env)
     env['BOM_CPU_RUNTIME'] = args.engine
     if args.advanced_freeze_diagnostics or env.get('BOM_HANG_TRACE') == '1':
@@ -227,7 +233,8 @@ def main(launch_context):
     if graphics != "builtin":
         fallback = None if args.metal3_fallback is None else args.metal3_fallback == 'on'
         plan = launcher_graphics.apply_environment(graphics, env, runtime, d3d11_only=args.disable_d3d12,
-                                                  metal4=args.gptk4_metal4, metal3_fallback=fallback)
+                                                  metal4=args.gptk4_metal4, metal3_fallback=fallback,
+                                                  gptk2_runtime=args.experimental_gptk2_runtime)
         components.extend(Path(path) for path in plan['components'])
         overrides.extend(plan['overrides'])
         print('Graphics stack:', plan['description'], flush=True)
@@ -343,6 +350,8 @@ def main(launch_context):
         launcher_treatment_cache.prepare(env['WINEPREFIX'], edition, env,
                                         emit=lambda message: print(message, flush=True))
         launcher_video.prepare(env['WINEPREFIX'], edition, graphics, env)
+    if args.game_mode:
+        launcher_game_host.prepare_session(wine, env)
     print("Starting licensed Minecraft" + (" with Metal HUD enabled." if args.metal_hud else "."), flush=True)
     if args.gameinput_probe:
         probe = ROOT / "artifacts/gameinput_probe.exe"

@@ -283,7 +283,7 @@
     "minimumMacOS": "15.4"
   },
   "metalsharp_blockintosh": {
-    "integration": "blockintosh1",
+    "integration": "blockintosh2",
     "metalsharpVersion": "4.0",
     "wineCommit": "6824dba8ccca8ea3066a76252c769316de7c226b",
     "patchSHA256": "446b78761733b45b29a10bfbbe42a55d272e776dcd68bea2f7ba02ea8e4382c6",
@@ -294,6 +294,41 @@
     "archive": "metalsharp-wine-4.0-arm64.tar.xz",
     "archiveSHA256": "88ab68b5062ccf45e6aecbeca9bc4c95809c5e39c8df392c660d7ae026786f65",
     "recipe": "scripts/build-metalsharp-integration.py",
-    "patch": "patches/metalsharp/0001-blockintosh-window-and-input-parity.patch"
+    "patch": "patches/metalsharp/0001-blockintosh-window-and-input-parity.patch",
+    "loaderPatchSHA256": "8fa0f1d2eb210feccb9372527848377495f2fd2771ceec080e2be7af737d3ea3",
+    "coreSHA256": "887f432b67e51e9a3bb7988583b869be840f586ccc2075e506e11cfa89b9dc8f",
+    "originalCoreSHA256": "f156c84bef565ee6b3dc96dc23bd3c2f78406a8a4c3e796aa6111d1617f559d3",
+    "loaderPatch": "patches/metalsharp/0002-preserve-game-host-on-process-relaunch.patch"
+  },
+  "gptk2_experiment": {
+    "url": "https://github.com/frankea/Whisky/releases/download/v2.5.0/Libraries.tar.gz",
+    "bytes": 283690079,
+    "sha256": "3283b80fb7ec7b105529a9a3fcd2628685e2c7ea6492536f123e758f79c4c077",
+    "version": "2.0",
+    "files": {
+      "external/D3DMetal.framework/Versions/A/D3DMetal": "48121d2674d6826789e24bca0a70673b5ebed3b41d241eaf08c4517f1e88293b",
+      "external/D3DMetal.framework/Versions/A/Resources/Info.plist": "6023335f54fd5e70bdbd930291412eb58fe176f56c5b30cae8187e45f1a46e55",
+      "external/D3DMetal.framework/Versions/A/Resources/LICENSE": "553d0035773ddd1590045f8fdc3a4c6ead31e36336721aeca8421e88ed1c9f80",
+      "external/D3DMetal.framework/Versions/A/Resources/default.metallib": "6c29e8ba4b1444d3c305b3fce6715dc56d37600ae4e8516a7eaad5737606b134",
+      "external/D3DMetal.framework/Versions/A/Resources/libdxccontainer.dylib": "d3c505b7a3e474ab52d3aea32d661fb641faa463d2b1b337a35a569bfeaffb8e",
+      "external/D3DMetal.framework/Versions/A/Resources/libdxcompiler.dylib": "e771801a83718cf15c7227859b63599439f80e333dc17dd39e7ce2d1225eaa93",
+      "external/D3DMetal.framework/Versions/A/Resources/libdxilconv.dylib": "9a104b757fb74238419f15dab8eb40c98b7f84dea40ac87b4897d710a1351d5a",
+      "external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib": "88a70f48d9e66525494ced2c4d54322d1090a2d3bf7285892eea7b8de6d82953",
+      "external/D3DMetal.framework/Versions/A/Resources/version.plist": "a23b584c921370b094a67dae65ed1945ea57842a6303901f896ba4e2ed598038",
+      "external/D3DMetal.framework/Versions/A/_CodeSignature/CodeResources": "f0c165bb37812e862c6a1271dc31c9ddc079892ba178b06c83fce4dade533cee",
+      "external/libd3dshared.dylib": "ca69ac9f380ee10e4acc8288f26952aded85b7ff5442d8da7ed79ac2f5ba3482",
+      "wine/x86_64-windows/d3d11.dll": "8e49f6b2925d9490da286c95de911c3a68cd3e8e7b70636ba036314ffc1185fa",
+      "wine/x86_64-windows/d3d12.dll": "be876cd36d75a0fd735c52544a61e85d2d616a973ce7073fb87f6917e650e6d4",
+      "wine/x86_64-windows/dxgi.dll": "7972ceb8cd811e9519ae5c17a8db01da813b788bd356984e1fd352fc0888c111"
+    },
+    "links": {
+      "external/D3DMetal.framework/D3DMetal": "Versions/Current/D3DMetal",
+      "external/D3DMetal.framework/Headers": "Versions/Current/Headers",
+      "external/D3DMetal.framework/Resources": "Versions/Current/Resources",
+      "external/D3DMetal.framework/Versions/Current": "A",
+      "wine/x86_64-unix/d3d11.so": "../../external/libd3dshared.dylib",
+      "wine/x86_64-unix/d3d12.so": "../../external/libd3dshared.dylib",
+      "wine/x86_64-unix/dxgi.so": "../../external/libd3dshared.dylib"
+    }
   }
 }

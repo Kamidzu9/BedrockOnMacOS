@@ -241,7 +241,7 @@ def package(destination, runtime_source, python_source):
     graphics = destination / 'runtime/downloads/gptk-4.0-3'
     shutil.copytree(source_graphics, graphics, symlinks=True)
     import launcher_metalsharp
-    fex = runtime_source / 'engines/metalsharp-wine-4.0-arm64-blockintosh1'
+    fex = runtime_source / 'engines/metalsharp-wine-4.0-arm64-blockintosh2'
     launcher_metalsharp.require_integration(fex)
     fex_runtime = destination / 'runtime' / launcher_metalsharp.RUNTIME_NAME
 

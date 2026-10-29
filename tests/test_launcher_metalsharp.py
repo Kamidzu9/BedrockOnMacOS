@@ -87,18 +87,21 @@ if __name__ == '__main__':
     unittest.main()
 
 class RuntimeRendererSelectionTests(unittest.TestCase):
-    def test_both_cpu_runtimes_keep_their_renderer_preferences(self):
+    def test_old_mullion_preferences_and_shortcuts_use_vkd3d_without_changing_rosetta(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
             profile = profiles.create_profile('Runtime switching')
             identifier = profile['id']
             graphics.save_backend(identifier, 'd3dmetal-gptk3')
-            graphics.save_backend(identifier, 'fex-mullion')
+            graphics.save_settings(identifier, {'fexGraphicsBackend': 'fex-mullion'})
             self.assertEqual(graphics.read_backend(identifier), 'd3dmetal-gptk3')
-            self.assertEqual(graphics.read_fex_backend(identifier), 'fex-mullion')
-            self.assertEqual(service.effective_backend(metalsharp.ENGINE, graphics.read_backend(identifier), identifier), 'fex-mullion')
+            self.assertEqual(graphics.read_fex_backend(identifier), 'fex-vkd3d')
+            self.assertEqual(service.effective_backend(metalsharp.ENGINE, graphics.read_backend(identifier), identifier), 'fex-vkd3d')
             self.assertEqual(service.effective_backend(paths.ENGINE, graphics.read_backend(identifier), identifier), 'd3dmetal-gptk3')
             command = service.game_command('/game', '/prefix', metalsharp.ENGINE, 'fex-mullion')
-            self.assertEqual(command[command.index('--graphics') + 1], 'fex-mullion')
+            self.assertEqual(command[command.index('--graphics') + 1], 'fex-vkd3d')
+            with self.assertRaisesRegex(RuntimeError, 'temporarily disabled'):
+                graphics.save_backend(identifier, 'fex-mullion')
+            self.assertNotIn('fex-mullion', [plan['id'] for plan in graphics.available_backends()])
 
     def test_mullion_uses_its_matched_metal_stack_without_gptk_or_vulkan_forcing(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(metalsharp, 'installed_root', return_value=Path(folder)):

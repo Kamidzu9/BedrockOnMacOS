@@ -91,10 +91,23 @@ int main(int argc, char **argv)
     /* This process is already the native loader, so Wine must not replace it with
      * the unbundled command-line loader during its command-line bootstrap. */
     setenv("WINELOADERNOEXEC", "1", 1);
+    /* Children created by Wine must re-enter this same verified app host.
+     * WINELOADERNOEXEC covers only the initial command-line bootstrap. */
+    char host_path[PATH_MAX], resolved_host[PATH_MAX];
+    uint32_t host_size = sizeof(host_path);
+    if (_NSGetExecutablePath(host_path, &host_size) || !realpath(host_path, resolved_host)) {
+        fputs("Minecraft Game Mode host: could not resolve its executable.\n", stderr);
+        return 1;
+    }
+    setenv("BOM_GAME_HOST_EXEC", resolved_host, 1);
+    setenv("BOM_GAME_HOST_CHAIN", "1", 1);
     char diagnostic_pid[32];
     snprintf(diagnostic_pid, sizeof(diagnostic_pid), "%d", getpid());
     setenv("BOM_GAME_HOST_PID", diagnostic_pid, 1);
-    void *runtime = dlopen(runtime_path, RTLD_NOW | RTLD_LOCAL);
+    /* Older D3DMetal bridges resolve Nt* exports through RTLD_DEFAULT (not
+     * through their Unix-call handle). Match Wine's global runtime scope so
+     * those callbacks resolve when the native app is the initial loader. */
+    void *runtime = dlopen(runtime_path, RTLD_NOW | RTLD_GLOBAL);
     void (*start)(int, char **) = runtime ? dlsym(runtime, "__wine_main") : NULL;
     if (!start) {
         fputs("Minecraft Game Mode host: Wine entry point could not be loaded.\n", stderr);

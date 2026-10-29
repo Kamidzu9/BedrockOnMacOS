@@ -13,6 +13,26 @@ import launcher_game_host as host
 
 
 class GameHostTests(unittest.TestCase):
+    def test_each_hosted_launch_clears_setup_helpers_and_cannot_inherit_a_previous_chain(self):
+        env = {'BOM_GAME_HOST_EXEC': '/selected/game-host', 'BOM_GAME_HOST_CHAIN': '1', 'WINEPREFIX': '/selected/prefix'}
+        from types import SimpleNamespace
+        with patch.object(host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run:
+            for attempt in range(3):
+                host.prepare_session(Path('/runtime/bin/wine'), env)
+                self.assertNotIn('BOM_GAME_HOST_CHAIN', env)
+            self.assertEqual([c.args[0] for c in run.call_args_list],
+                             [['/runtime/bin/wineserver', flag] for _ in range(3) for flag in ('-k', '-w')])
+
+    def test_raw_launch_stays_outside_host_chain_and_failed_restart_stops_launch(self):
+        env = {'BOM_GAME_HOST_CHAIN': '1'}
+        with patch.object(host.subprocess, 'run') as run:
+            host.prepare_session('/runtime/bin/wine', env)
+            run.assert_not_called()
+        self.assertNotIn('BOM_GAME_HOST_CHAIN', env)
+        from types import SimpleNamespace
+        with patch.object(host.subprocess, 'run', return_value=SimpleNamespace(returncode=2)), self.assertRaisesRegex(RuntimeError, 'before entering'):
+            host.prepare_session('/runtime/bin/wine', {'BOM_GAME_HOST_EXEC': '/selected/host'})
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

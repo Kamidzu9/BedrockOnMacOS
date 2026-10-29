@@ -8,7 +8,7 @@ from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
 VERSION = '4.0'
-RUNTIME_NAME = 'metalsharp-4.0-blockintosh1'
+RUNTIME_NAME = 'metalsharp-4.0-blockintosh2'
 ARCHIVE = 'metalsharp-wine-4.0-arm64.tar.xz'
 SHA256 = '88ab68b5062ccf45e6aecbeca9bc4c95809c5e39c8df392c660d7ae026786f65'
 URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v4.0/' + ARCHIVE
@@ -19,7 +19,7 @@ def installed_root():
     if PACKAGED:
         # Like Rosetta, use the read-only runtime paired with this app's hosts.
         return RUNTIME_ROOT / RUNTIME_NAME
-    return base / 'metalsharp-wine-4.0-arm64-blockintosh1'
+    return base / 'metalsharp-wine-4.0-arm64-blockintosh2'
 
 
 def require_supported():
@@ -43,9 +43,10 @@ def require_integration(root):
         record = json.loads((root / '.blockintosh-runtime.json').read_text())
         expected = json.loads((ROOT / 'sources.lock.json').read_text())['metalsharp_blockintosh']
         driver = root / 'lib/wine/aarch64-unix/winemac.so'
-        if (record['integration'] != 'blockintosh1' or
-                any(record[key] != expected[key] for key in ('wineCommit', 'patchSHA256', 'driverSHA256')) or
-                hashlib.sha256(driver.read_bytes()).hexdigest() != record['driverSHA256']):
+        if (record['integration'] != 'blockintosh2' or
+                any(record[key] != expected[key] for key in ('wineCommit', 'patchSHA256', 'loaderPatchSHA256', 'driverSHA256', 'coreSHA256')) or
+                hashlib.sha256(driver.read_bytes()).hexdigest() != record['driverSHA256'] or
+                hashlib.sha256((root / 'lib/wine/aarch64-unix/ntdll.so').read_bytes()).hexdigest() != record['coreSHA256']):
             raise ValueError('driver mismatch')
     except (OSError, KeyError, ValueError, TypeError):
         raise RuntimeError('The Blockintosh FEX window/input integration is missing or changed. Reinstall the 0.6.6 test build.') from None
@@ -55,7 +56,9 @@ def graphics_for(engine, backend):
     # FEX uses its matched ARM64 stack. Rosetta retains the profile’s renderer,
     # including D3DMetal/D3D12 and the optional DXMT/D3D11 fallback.
     if engine == ENGINE:
-        return backend if backend in ('fex-vkd3d', 'fex-mullion') else 'fex-vkd3d'
+        # This also upgrades old shortcuts with an explicit Mullion selection.
+        # Developer launch-experiment/probe commands retain a separate path.
+        return 'fex-vkd3d'
     if backend in ('fex-vkd3d', 'fex-mullion'):
         raise RuntimeError('The selected ARM64 graphics stack requires the MetalSharp FEX runtime.')
     return backend

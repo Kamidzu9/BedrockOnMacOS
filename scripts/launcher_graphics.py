@@ -11,6 +11,9 @@ from launcher_paths import RUNTIME_ROOT, PACKAGED, ENGINE_VERSION
 # Retired IDs are accepted only when reading preferences/old shortcuts.
 RETIRED_BACKENDS = ('dxvk', 'd3dmetal-gptk4b3')
 BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt', 'fex-vkd3d', 'fex-mullion')
+# Keep Mullion available to explicit developer probes while its rendering
+# corruption is investigated; player selections must use VKD3D for FEX.
+SELECTABLE_BACKENDS = tuple(backend for backend in BACKENDS if backend != 'fex-mullion')
 DEFAULT = 'd3dmetal'
 
 
@@ -165,19 +168,25 @@ def stage_native(plan, directory):
 def available_backends():
     return [{**{key: plan[key] for key in ('id', 'experimental', 'description')},
              'available': plan['available']}
-            for backend in BACKENDS
+            for backend in SELECTABLE_BACKENDS
             for plan in [runtime_plan(backend)]]
 
 
-def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False):
-    plan = runtime_plan(backend, root, d3d11_only=d3d11_only, metal4=metal4, metal3_fallback=metal3_fallback, dxr=dxr)
+def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False, gptk2_runtime=None):
+    if gptk2_runtime is not None:
+        if backend != DEFAULT or metal4 or dxr:
+            raise ValueError('GPTK 2 diagnostics require Rosetta D3DMetal without Metal 4 or DXR overrides.')
+        import launcher_gptk2
+        plan = launcher_gptk2.plan(gptk2_runtime, d3d11_only=d3d11_only)
+    else:
+        plan = runtime_plan(backend, root, d3d11_only=d3d11_only, metal4=metal4, metal3_fallback=metal3_fallback, dxr=dxr)
     if plan['missing']:
         raise RuntimeError('Missing ' + backend.upper() + ' component: ' + plan['missing'][0])
     # Clear inherited overrides before selecting the pinned renderer.
     for key in ('GRAPHICS_BACKEND', 'ACTIVE_GRAPHICS_BACKEND', 'VKD3D_DEBUG', 'DXVK_LOG_LEVEL', 'CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
                 'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', 'BOM_EXPERIMENTAL_VKD3D_RUNTIME',
-                'BOM_METAL_COMPATIBILITY_LIBRARY', 'BOM_METALFX_TRACE', 'BOM_METALFX_PRIVATE_OUTPUT',
+                'BOM_METAL_COMPATIBILITY_LIBRARY', 'BOM_EXPERIMENTAL_GPTK2_RUNTIME', 'BOM_METALFX_TRACE', 'BOM_METALFX_PRIVATE_OUTPUT',
                 'D3DM_MTL4', 'D3DM_ENABLE_METALFX', 'D3DM_SUPPORT_DXR', 'D3DM_VENDOR_ID', 'D3DM_DEVICE_ID',
                 'BOM_PROBE_METALFX', 'BOM_PROBE_NVIDIA_IDENTITY'):
         env.pop(key, None)
@@ -244,6 +253,8 @@ def save_settings(identifier, changes):
 
 def save_backend(identifier, backend):
     require_supported(backend)
+    if backend not in SELECTABLE_BACKENDS:
+        raise RuntimeError('Mullion is temporarily disabled due to rendering issues. Use VKD3D-Proton for FEX.')
     key = 'fexGraphicsBackend' if backend.startswith('fex-') else 'graphicsBackend'
     save_settings(identifier, {key: backend})
 
@@ -252,4 +263,5 @@ def read_fex_backend(identifier):
     backend = read_settings(identifier).get('fexGraphicsBackend', 'fex-vkd3d')
     if backend not in ('fex-vkd3d', 'fex-mullion'):
         raise RuntimeError('Unknown FEX graphics backend.')
-    return backend
+    # Profiles saved before Mullion was disabled must also launch VKD3D.
+    return 'fex-vkd3d'
