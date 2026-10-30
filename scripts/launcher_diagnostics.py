@@ -8,7 +8,7 @@ import signal
 import sys
 import uuid
 
-from launcher_paths import DATA, ROOT
+from launcher_paths import DATA, ROOT, ARTIFACTS, RUNTIME_ROOT
 from launcher_log_capture import prune_logs, append_bounded, MAX_EVENT_BYTES
 
 FORCE_LOCALE = 'BOM_FORCE_EN_US'
@@ -63,7 +63,7 @@ def logs_directory(data=None):
 
 
 def new_launch(env, *, profile, engine, backend, data=None, operation='launch'):
-    if operation not in ('launch', 'setup', 'repair'):
+    if operation not in ('launch', 'setup', 'repair', 'install'):
         raise ValueError('Unsupported runtime log operation')
     directory = logs_directory(data)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -87,6 +87,10 @@ def new_launch(env, *, profile, engine, backend, data=None, operation='launch'):
         output.write(json.dumps({'type': 'runtime-context', 'version': release.get('version'),
                                 'build': release.get('build'), 'macOS': platform.mac_ver()[0],
                                 'architecture': platform.machine()}) + '\n')
+        output.write(json.dumps({'type': 'storage-context', 'backendDirectory': str(ROOT),
+                                'dataDirectory': str(data if data is not None else DATA),
+                                'gameDirectory': str(ARTIFACTS / 'games'),
+                                'runtimeDirectory': str(RUNTIME_ROOT)}) + '\n')
     return result
 
 

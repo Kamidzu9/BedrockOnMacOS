@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,16 @@ import launcher_installation as installation
 
 
 class InstallationTests(unittest.TestCase):
+    def test_incomplete_download_names_missing_files_without_guessing_sign_in(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'AppxManifest.xml').write_text('<Package/>')
+            reason = installation.download_problem(root)
+            self.assertIn('Minecraft.Windows.exe', reason)
+            self.assertIn('.xodus-streaming.msixvc', reason)
+            self.assertNotIn('AppxManifest.xml', reason)
+            self.assertNotIn('sign-in', reason)
+
     def result(self, code=0, **report):
         return subprocess.CompletedProcess([], code, json.dumps(report), '')
 

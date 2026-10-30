@@ -87,6 +87,47 @@ def install_progress(phase):
                       'completedBytes': 0, 'totalBytes': 0}), flush=True)
 
 
+def acquire_build(source, destination, env):
+    # Check the actual destination before network/license work. Do not silently
+    # redirect an inaccessible library and make installed builds disappear.
+    try:
+        destination.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=destination):
+            pass
+    except OSError as error:
+        raise RuntimeError('Minecraft cannot write to its installation folder: ' + str(destination)
+                           + '. ' + str(error)) from error
+    authentication_failed = False
+    space_failed = False
+    def observe(line):
+        nonlocal authentication_failed, space_failed
+        # Older Xodus builds can print a license error and still exit zero.
+        # Keep recovery specific without copying service response bodies here.
+        if ('not logged in:' in line or 'Failed to get exchange MS token' in line or
+                'Failed to authenticate Xbox user' in line and
+                any(status in line for status in ('Status(400', 'Status(401', 'Status(403'))):
+            authentication_failed = True
+        if line.startswith('not enough free disk space on '):
+            space_failed = True
+    code = run_streamed([str(XODUS), 'streaming', source, str(destination)],
+                        env={**env, 'BOM_XODUS_PROGRESS': '1'}, on_line=observe)
+    diagnostics.record_exit('minecraft-download', code, env)
+    if space_failed:
+        raise RuntimeError('Minecraft download stopped because there is not enough free space in '
+                           + str(destination) + '. Free space on that volume and retry. See the download output for the required size.')
+    if authentication_failed:
+        lookup = ('Microsoft rejected the Xbox package lookup for Latest from Microsoft. '
+                  'Choose a numbered version in Builds and retry. You can also refresh Store sign-in. '
+                  if source in {product[0] for product in PRODUCTS.values()} else '')
+        raise RuntimeError(lookup + 'Microsoft Store sign-in could not be authenticated. Open Microsoft Store sign-in '
+                           'in Accounts or Profiles, sign in again with the account that owns Minecraft, '
+                           'then retry the download. Existing worlds and installed builds were kept.')
+    if code:
+        raise RuntimeError('Minecraft download failed (exit status ' + str(diagnostics.exit_status(code))
+                           + '). See the download output above'
+                           + (' or ' + env['BOM_LAUNCH_LOG'] if env.get('BOM_LAUNCH_LOG') else '') + '.')
+
+
 def download_build(edition, version, env, *, side_by_side=False):
     install_progress('preparing')
     source = PRODUCTS[edition][0]
@@ -103,12 +144,12 @@ def download_build(edition, version, env, *, side_by_side=False):
         with tempfile.TemporaryDirectory(prefix='.download-', dir=parent) as temporary:
             staged = Path(temporary) / 'game'
             staged.mkdir()
-            subprocess.run([str(XODUS), 'streaming', source, str(staged)],
-                           env={**env, 'BOM_XODUS_PROGRESS': '1'}, check=True)
+            acquire_build(source, staged, env)
             install_progress('verifying')
             record = game_record(staged)
             if record is None or record['edition'] != edition:
-                raise RuntimeError('The download did not produce a complete build of the selected edition.')
+                detail = launcher_installation.download_problem(staged) if record is None else 'The downloaded edition does not match the selected edition.'
+                raise RuntimeError('The download did not produce a complete build of the selected edition. ' + detail)
             launcher_installation.verify(staged)
             for existing in installed_games():
                 if existing['edition'] == edition and existing['version'] == record['version']:
@@ -124,12 +165,11 @@ def download_build(edition, version, env, *, side_by_side=False):
             print('Downloaded:', destination, flush=True)
             return destination
     destination = ARTIFACTS / 'games' / edition / version
-    destination.mkdir(parents=True, exist_ok=True)
-    subprocess.run([str(XODUS), 'streaming', source, str(destination)],
-                   env={**env, 'BOM_XODUS_PROGRESS': '1'}, check=True)
+    acquire_build(source, destination, env)
     install_progress('verifying')
     if game_record(destination) is None:
-        raise RuntimeError('The download did not produce a complete licensed game. Check sign-in and available space.')
+        raise RuntimeError('The download did not produce a complete licensed game. '
+                           + launcher_installation.download_problem(destination) + ' Folder: ' + str(destination))
     launcher_installation.verify(destination)
     print('Downloaded:', destination, flush=True)
     return destination
@@ -144,12 +184,16 @@ def game_command(game, prefix, engine, backend, debug_channels=diagnostics.DEFAU
 
 
 def install_build(edition, version, prefix, engine, backend, env, *, profile='default', side_by_side=False):
-    destination = (download_build(edition, version, env, side_by_side=True) if side_by_side
-                   else download_build(edition, version, env))
+    env = diagnostics.new_launch(env, profile=profile, engine=engine, backend=backend,
+                                 data=DATA, operation='install')
+    try:
+        destination = (download_build(edition, version, env, side_by_side=True) if side_by_side
+                       else download_build(edition, version, env))
+    except (RuntimeError, OSError) as error:
+        diagnostics.record({'type': 'install-failure', 'stage': 'download', 'message': str(error)}, env)
+        raise
     install_progress('runtime')
     print('Preparing runtime for the selected profile…', flush=True)
-    env = diagnostics.new_launch(env, profile=profile, engine=engine, backend=backend,
-                                 data=DATA, operation='setup')
     command = game_command(destination, prefix, engine, backend) + ['--setup-only']
     try:
         run_streamed(command, env=env, check=True)

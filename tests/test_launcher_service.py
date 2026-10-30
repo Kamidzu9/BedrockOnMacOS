@@ -57,27 +57,69 @@ class LauncherTests(unittest.TestCase):
             with self.subTest(edition=edition), \
                     patch.object(service, 'ARTIFACTS', self.path.parent), \
                     patch.object(service, 'catalogue', return_value=[{'version': version, 'urls': ['https://example.test/build.msixvc']}]), \
-                    patch.object(service.subprocess, 'run') as run, \
+                    patch.object(service, 'run_streamed', return_value=0) as run, \
                     patch.object(service, 'game_record', return_value={'version': '1.26.1.0'}) as verify, \
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 destination = service.download_build(edition, version, {'BOM_XODUS_PROFILE': 'test-scope'})
             events = [json.loads(line) for line in output.getvalue().splitlines() if line.startswith('{')]
             self.assertEqual([event['phase'] for event in events], ['preparing', 'verifying'])
             self.assertEqual(run.call_args.kwargs['env'], {'BOM_XODUS_PROFILE': 'test-scope', 'BOM_XODUS_PROGRESS': '1'})
-            self.assertTrue(run.call_args.kwargs['check'])
             self.assertEqual(run.call_args.args[0][2], service.PRODUCTS[edition][0] if version == 'latest' else 'https://example.test/build.msixvc')
             verify.assert_called_once_with(self.path.parent / 'games' / edition / version)
             self.assertEqual(destination, self.path.parent / 'games' / edition / version)
 
     def test_incomplete_download_never_reports_success(self):
         with patch.object(service, 'ARTIFACTS', self.path.parent), \
-                patch.object(service.subprocess, 'run'), \
+                patch.object(service, 'run_streamed', return_value=0), \
                 patch.object(service, 'game_record', return_value={'version': '1.26.5203.0'}), \
                 patch.object(service.launcher_installation, 'verify', side_effect=RuntimeError('missing font')), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(RuntimeError, 'missing font'):
                 service.download_build('release', 'latest', {})
         self.assertNotIn('Downloaded:', output.getvalue())
+
+    def test_authentication_failure_even_with_zero_exit_never_prepares_runtime(self):
+        for code in (0, 101):
+            def download(command, *, on_line, **kwargs):
+                on_line('Failed to authenticate Xbox user: reqwest::Error { kind: Status(400, None) }\n')
+                return code
+            with self.subTest(code=code), \
+                    patch.object(service, 'ARTIFACTS', self.path.parent), \
+                    patch.object(service, 'run_streamed', side_effect=download) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, 'Open Microsoft Store sign-in'):
+                    service.install_build('release', 'latest', self.path.parent, 'mcsoda-x64', 'd3dmetal', {})
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][1], 'streaming')
+
+    def test_destination_write_failure_precedes_acquisition(self):
+        destination = self.path.parent / 'unwritable'
+        with patch.object(service.tempfile, 'TemporaryFile', side_effect=PermissionError('access denied')), \
+                patch.object(service, 'run_streamed') as run:
+            with self.assertRaisesRegex(RuntimeError, 'cannot write.*' + str(destination)):
+                service.acquire_build('product', destination, {})
+        run.assert_not_called()
+
+    def test_network_failure_is_not_reported_as_a_rejected_sign_in(self):
+        def download(command, *, on_line, **kwargs):
+            on_line('Failed to authenticate Xbox user: connection timed out\n')
+            return 101
+        with patch.object(service, 'run_streamed', side_effect=download), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'download failed'):
+                service.acquire_build('product', self.path.parent, {})
+
+    def test_zero_exit_after_disk_space_failure_does_not_reach_verification(self):
+        def download(command, *, on_line, **kwargs):
+            on_line('not enough free disk space on /test: need 100 bytes, have 0 bytes\n')
+            return 0
+        with patch.object(service, 'ARTIFACTS', self.path.parent), \
+                patch.object(service, 'run_streamed', side_effect=download), \
+                patch.object(service, 'game_record') as verify, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'not enough free space'):
+                service.download_build('release', 'latest', {})
+        verify.assert_not_called()
 
     def test_profile_update_publishes_separate_build_and_preserves_existing_data(self):
         old = self.path.parent / 'games/release/latest'
@@ -90,10 +132,11 @@ class LauncherTests(unittest.TestCase):
         def download(command, **kwargs):
             self.assertEqual(command[2], service.PRODUCTS['release'][0])
             Path(command[3], 'Minecraft.Windows.exe').write_bytes(b'new verified build')
+            return 0
 
         record = {'version': '1.26.6001.0', 'edition': 'release'}
         with patch.object(service, 'ARTIFACTS', self.path.parent), \
-                patch.object(service.subprocess, 'run', side_effect=download), \
+                patch.object(service, 'run_streamed', side_effect=download), \
                 patch.object(service, 'installed_games', return_value=[]), \
                 patch.object(service, 'game_record', return_value=record), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -111,7 +154,7 @@ class LauncherTests(unittest.TestCase):
         for failure in ('download', 'verification', 'edition'):
             with self.subTest(failure=failure), \
                     patch.object(service, 'ARTIFACTS', self.path.parent), \
-                    patch.object(service.subprocess, 'run', side_effect=RuntimeError('download failed') if failure == 'download' else None), \
+                    patch.object(service, 'run_streamed', return_value=0, side_effect=RuntimeError('download failed') if failure == 'download' else None), \
                     patch.object(service, 'game_record', return_value={'version': '1.26.1.0', 'edition': 'preview' if failure == 'edition' else 'release'}), \
                     patch.object(service.launcher_installation, 'verify', side_effect=RuntimeError('verification failed') if failure == 'verification' else None), \
                     contextlib.redirect_stdout(io.StringIO()):
@@ -125,7 +168,7 @@ class LauncherTests(unittest.TestCase):
         existing.mkdir(parents=True)
         record = {'path': str(existing), 'version': '1.26.1.0', 'edition': 'release'}
         with patch.object(service, 'ARTIFACTS', self.path.parent), \
-                patch.object(service.subprocess, 'run'), \
+                patch.object(service, 'run_streamed', return_value=0), \
                 patch.object(service, 'game_record', return_value=record), \
                 patch.object(service, 'installed_games', return_value=[dict(record, edition='preview'), record]), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -165,6 +208,7 @@ class LauncherTests(unittest.TestCase):
                 with self.assertRaises(BlockingIOError):
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertNotIn('"complete"', output.getvalue())
+            return 0
 
         with patch.object(service.display, 'enabled', return_value=True), \
                 patch.object(service.graphics_backend, 'metal3_fallback', return_value=True), \
@@ -247,7 +291,7 @@ class LauncherTests(unittest.TestCase):
         for failed_process in (False, True):
             with self.subTest(failed_process=failed_process), \
                     patch.object(service, 'ARTIFACTS', self.path.parent), \
-                    patch.object(service.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'xodus') if failed_process else None), \
+                    patch.object(service, 'run_streamed', return_value=1 if failed_process else 0), \
                     patch.object(service, 'game_record', return_value=None), \
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
@@ -257,7 +301,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_unavailable_version_does_not_start_download(self):
         with patch.object(service, 'catalogue', return_value=[]), \
-                patch.object(service.subprocess, 'run') as run, \
+                patch.object(service, 'run_streamed') as run, \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, 'no longer in the catalogue'):
                 service.download_build('preview', '1.2.3.4', {})

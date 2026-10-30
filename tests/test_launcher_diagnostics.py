@@ -59,6 +59,27 @@ class DiagnosticsTests(unittest.TestCase):
     def events(self):
         return [json.loads(line) for line in Path(self.env['BOM_LAUNCH_EVENTS']).read_text().splitlines()]
 
+    def test_download_output_is_saved_before_runtime_setup_even_on_zero_exit_auth_failure(self):
+        child = self.root / 'fake-xodus'
+        child.write_text("#!/bin/sh\nprintf '%s\\n' "
+                         "'not logged in: the Microsoft account session is missing; sign in again'\n")
+        child.chmod(0o700)
+        with patch.object(service, 'XODUS', child), \
+                patch.object(service, 'DATA', self.root), \
+                patch.object(service, 'ARTIFACTS', self.root), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(RuntimeError, 'Open Microsoft Store sign-in'):
+                service.install_build('release', 'latest', self.root / 'prefix', 'mcsoda-x64',
+                                      'd3dmetal', dict(os.environ, PRIVATE_TOKEN='do-not-record'))
+        log = next((self.root / 'logs/launches').glob('install-*.log'))
+        self.assertIn('not logged in:', log.read_text())
+        self.assertNotIn('do-not-record', log.read_text())
+        events = [json.loads(line) for line in log.with_suffix('.events.jsonl').read_text().splitlines()]
+        self.assertEqual(events[-1]['type'], 'install-failure')
+        self.assertEqual(events[-2]['returncode'], 0)
+        self.assertNotIn('Preparing runtime', output.getvalue())
+        self.assertFalse((self.root / 'prefix').exists())
+
     def test_logs_are_unique_private_and_metadata_does_not_dump_parent_environment(self):
         with contextlib.redirect_stdout(io.StringIO()):
             other = diagnostics.new_launch(self.env, profile='other', engine='mcsoda-x64', backend='d3dmetal', data=self.root)
@@ -132,8 +153,8 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(event['environment']['TZ'], 'Europe/Berlin')
         self.assertNotIn('do-not-record', json.dumps(event))
 
-    def test_setup_and_repair_logs_record_build_and_os_context(self):
-        for operation in ('setup', 'repair'):
+    def test_install_setup_and_repair_logs_record_build_os_and_storage_context(self):
+        for operation in ('install', 'setup', 'repair'):
             with self.subTest(operation=operation), contextlib.redirect_stdout(io.StringIO()):
                 env = diagnostics.new_launch({'PRIVATE_TOKEN': 'do-not-record'}, profile='selected',
                                              engine='mcsoda-x64', backend='d3dmetal',
@@ -147,6 +168,10 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertEqual(context['type'], 'runtime-context')
                 self.assertTrue(context['build'])
                 self.assertIn('macOS', context)
+                storage = json.loads(rows[3])
+                self.assertEqual(storage['type'], 'storage-context')
+                self.assertEqual(storage['dataDirectory'], str(self.root))
+                self.assertEqual(storage['runtimeDirectory'], str(diagnostics.RUNTIME_ROOT))
                 self.assertNotIn('do-not-record', path.read_text())
 
     def test_force_locale_replaces_only_the_child_locale_when_opted_in(self):

@@ -8,7 +8,10 @@ PACKAGED = (ROOT / 'bundle.json').is_file() or (ROOT.name == 'backend' and ROOT.
 if PACKAGED and not (ROOT / 'bundle.json').is_file():
     raise RuntimeError('The bundled runtime manifest is missing. Reinstall Blockintosh.')
 DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
-ARTIFACTS = DATA if PACKAGED else ROOT / 'artifacts'
+# An explicit data location isolates development launches too. Keep their
+# compiled runtime in the checkout, but put downloads and prefixes together.
+USER_STORAGE = PACKAGED or 'BOM_DATA_DIR' in os.environ
+ARTIFACTS = DATA if USER_STORAGE else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
 DIAGNOSTIC = (json.loads((ROOT / 'bundle.json').read_text()).get('diagnosticBuild', False)
               if PACKAGED else os.environ.get('BOM_BUILD_FLAVOR') == 'diagnostic')
@@ -37,7 +40,7 @@ def engine_root(engine):
 
 
 def default_prefix(engine):
-    if PACKAGED:
+    if USER_STORAGE:
         return DATA / 'default/prefixes' / engine
     # Development keeps one probe prefix per engine; the renamed x64 engine
     # reuses the existing folder, so only packaged data needs migrating.
