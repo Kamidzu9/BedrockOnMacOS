@@ -1,26 +1,30 @@
 {
-  "id": "blockintosh-0.6.5-beta-build57",
-  "title": "Blockintosh 0.6.5 Beta · Build 57",
-  "summary": "0.6.5-beta build 57 fixes runtime setup with trailing-dot macOS home folders and prevents oversized crash logs.",
-  "publishedAt": "2026-10-25T20:22:32.423139Z",
+  "id": "blockintosh-0.6.6-beta-build64",
+  "title": "Blockintosh 0.6.6 Beta · Build 64",
+  "summary": "Build 64 automatically manages MetalFX input resolution while preserving native output, and retains the VKD3D selection fixes.",
+  "publishedAt": "2026-11-02T10:00:00Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "Bug fixes"
+      "text": "What’s new in this private test build"
     },
     {
       "kind": "bullet",
-      "text": "Fixed runtime preparation failing when the macOS home folder ends with a dot or space. Existing profiles and worlds stay in place."
+      "text": "Updated VKD3D-Proton to macOS 4.9 with its matched MoltenVK. Rebuilt Mullion from the MetalSharp branch at d0745fb and restored its experimental settings option."
     },
     {
       "kind": "bullet",
-      "text": "Fixed runaway crash output creating huge log files. Runtime logs are limited to 16 MiB, event logs to 1 MiB, and older inactive session logs are cleaned up."
+      "text": "FEX defaults to VKD3D-Proton. Your renderer selection now persists across launcher restarts and switching between FEX and Rosetta. Updated VKD3D DLLs load explicitly instead of silently falling back to Mullion."
     },
     {
       "kind": "bullet",
-      "text": "Fixed background runtime output keeping a finished launch connected to the launcher. Output continues draining safely after the main process exits."
+      "text": "MetalFX automatically renders at native output resolution divided by your selected factor: 1.5× Quality, 1.75× Balanced, or 2× Performance. No in-game resolution changes are needed. Available with Mullion; VKD3D retains a pending support stub. Applies on the next launch."
+    },
+    {
+      "kind": "bullet",
+      "text": "Both FEX renderers retain the patched native Minecraft host, fullscreen/input fixes, frame pacing, and the external-storage installation fixes."
     }
   ]
 }

@@ -1,0 +1,262 @@
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -118,73 +118,66 @@
+ extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern bool enable_app_nap;
+ 
++/* Keep the Windows render/input coordinate space smaller than the native
++ * presentation surface. This applies to the complete window/monitor geometry,
++ * so games size their own render targets without editing their video settings. */
++extern double bom_metalfx_input_factor;
++extern double bom_metalfx_output_scale;
++static inline double macdrv_win_scale(void)
++{
++    return bom_metalfx_input_factor > 1.0 ? bom_metalfx_output_scale / bom_metalfx_input_factor
++                                          : (retina_on ? 2.0 : 1.0);
++}
++
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+-    if (retina_on)
+-    {
+-        rect.origin.x /= 2;
+-        rect.origin.y /= 2;
+-        rect.size.width /= 2;
+-        rect.size.height /= 2;
+-    }
+-
++    double scale = macdrv_win_scale();
++    rect.origin.x /= scale;
++    rect.origin.y /= scale;
++    rect.size.width /= scale;
++    rect.size.height /= scale;
+     return rect;
+ }
+ 
+ static inline CGRect cgrect_win_from_mac(CGRect rect)
+ {
+-    if (retina_on)
+-    {
+-        rect.origin.x *= 2;
+-        rect.origin.y *= 2;
+-        rect.size.width *= 2;
+-        rect.size.height *= 2;
+-    }
+-
++    double scale = macdrv_win_scale();
++    rect.origin.x *= scale;
++    rect.origin.y *= scale;
++    rect.size.width *= scale;
++    rect.size.height *= scale;
+     return rect;
+ }
+ 
+ static inline CGSize cgsize_mac_from_win(CGSize size)
+ {
+-    if (retina_on)
+-    {
+-        size.width /= 2;
+-        size.height /= 2;
+-    }
+-
++    double scale = macdrv_win_scale();
++    size.width /= scale;
++    size.height /= scale;
+     return size;
+ }
+ 
+ static inline CGSize cgsize_win_from_mac(CGSize size)
+ {
+-    if (retina_on)
+-    {
+-        size.width *= 2;
+-        size.height *= 2;
+-    }
+-
++    double scale = macdrv_win_scale();
++    size.width *= scale;
++    size.height *= scale;
+     return size;
+ }
+ 
+ static inline CGPoint cgpoint_mac_from_win(CGPoint point)
+ {
+-    if (retina_on)
+-    {
+-        point.x /= 2;
+-        point.y /= 2;
+-    }
+-
++    double scale = macdrv_win_scale();
++    point.x /= scale;
++    point.y /= scale;
+     return point;
+ }
+ 
+ static inline CGPoint cgpoint_win_from_mac(CGPoint point)
+ {
+-    if (retina_on)
+-    {
+-        point.x *= 2;
+-        point.y *= 2;
+-    }
+-
++    double scale = macdrv_win_scale();
++    point.x *= scale;
++    point.y *= scale;
+     return point;
+ }
+ 
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -53,6 +53,8 @@
+ bool use_gcmouse = true;
+ int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+ bool retina_enabled = false;
++double bom_metalfx_input_factor = 1.0;
++double bom_metalfx_output_scale = 1.0;
+ bool enable_app_nap = false;
+ 
+ pthread_key_t macdrv_thread_data_key = 0;
+@@ -370,6 +372,25 @@
+     if (!get_config_key(hkey, NULL, "RetinaMode", buffer, sizeof(buffer)))
+         retina_enabled = IS_OPTION_TRUE(buffer[0]);
+ 
++    /* Prefix helpers and the game must agree on display geometry. Only the
++       launcher-selected Mullion lane enables this; VKD3D remains a stub. */
++    const char *factor = getenv("BOM_FEX_METALFX_SCALE");
++    const char *backend = getenv("GRAPHICS_BACKEND");
++    if (backend && !strcmp(backend, "dxmt") && factor)
++    {
++        if (!strcmp(factor, "1.5")) bom_metalfx_input_factor = 1.5;
++        else if (!strcmp(factor, "1.75")) bom_metalfx_input_factor = 1.75;
++        else if (!strcmp(factor, "2")) bom_metalfx_input_factor = 2.0;
++    }
++    if (bom_metalfx_input_factor > 1.0)
++    {
++        /* MetalFX owns the native output. HiDPI's old 1x/2x render choice
++           must not cancel the requested reduction or double-apply it. */
++        CGDisplayModeRef mode = CGDisplayCopyDisplayMode(kCGDirectMainDisplay);
++        if (mode && CGDisplayModeGetWidth(mode))
++            bom_metalfx_output_scale = (double)CGDisplayModeGetPixelWidth(mode) / CGDisplayModeGetWidth(mode);
++        if (mode) CGDisplayModeRelease(mode);
++    }
+     retina_on = retina_enabled;
+ 
+     if (appkey) NtClose(appkey);
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1482,7 +1482,7 @@
+             }
+             else
+             {
+-                double scale = retina_on ? 2 : 1;
++                double scale = macdrv_win_scale();
+ 
+                 /* Add event delta to accumulated delta error */
+                 /* deltaY is already flipped */
+diff --git a/dlls/winemac.drv/display.c b/dlls/winemac.drv/display.c
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -410,11 +410,19 @@
+     CFStringRef pixel_encoding = CGDisplayModeCopyPixelEncoding(display_mode);
+     CFNumberRef cf_io_flags, cf_width, cf_height, cf_refresh;
+ 
+-    if (retina_enabled && is_original)
++    if (bom_metalfx_input_factor > 1.0)
++    {
++        width *= bom_metalfx_output_scale;
++        height *= bom_metalfx_output_scale;
++    }
++    else if (retina_enabled && is_original)
+     {
+         width *= 2;
+         height *= 2;
+     }
++
++    width = width / bom_metalfx_input_factor;
++    height = height / bom_metalfx_input_factor;
+ 
+     io_flags &= kDisplayModeInterlacedFlag | kDisplayModeStretchedFlag | kDisplayModeTelevisionFlag;
+     cf_io_flags = CFNumberCreate(NULL, kCFNumberSInt32Type, &io_flags);
+@@ -701,11 +709,19 @@
+         if (!refresh_rate)
+             refresh_rate = 60;
+ 
+-        if (is_original && retina_enabled)
++        if (bom_metalfx_input_factor > 1.0)
++        {
++            width *= bom_metalfx_output_scale;
++            height *= bom_metalfx_output_scale;
++        }
++        else if (is_original && retina_enabled)
+         {
+             width *= 2;
+             height *= 2;
+         }
++
++        width = width / bom_metalfx_input_factor;
++        height = height / bom_metalfx_input_factor;
+ 
+         if (bpp != mode_bpp)
+             continue;
+@@ -842,11 +858,18 @@
+ 
+         display_mode_to_devmode_fields(display_id, mode, devmodes + i);
+ 
+-        if (retina_enabled && display_mode_matches_descriptor(mode, desc))
++        if (bom_metalfx_input_factor > 1.0)
++        {
++            devmodes[i].dmPelsWidth *= bom_metalfx_output_scale;
++            devmodes[i].dmPelsHeight *= bom_metalfx_output_scale;
++        }
++        else if (retina_enabled && display_mode_matches_descriptor(mode, desc))
+         {
+             devmodes[i].dmPelsWidth *= 2;
+             devmodes[i].dmPelsHeight *= 2;
+         }
++        devmodes[i].dmPelsWidth /= bom_metalfx_input_factor;
++        devmodes[i].dmPelsHeight /= bom_metalfx_input_factor;
+     }
+     free_display_mode_descriptor(desc);
+ 
+@@ -886,7 +909,12 @@
+     devmode->dmFields |= DM_POSITION;
+ 
+     display_mode_to_devmode_fields(display_id, display_mode, devmode);
+-    if (retina_enabled)
++    if (bom_metalfx_input_factor > 1.0)
++    {
++        devmode->dmPelsWidth *= bom_metalfx_output_scale;
++        devmode->dmPelsHeight *= bom_metalfx_output_scale;
++    }
++    else if (retina_enabled)
+     {
+         struct display_mode_descriptor *desc = create_original_display_mode_descriptor(display_id);
+         if (display_mode_matches_descriptor(display_mode, desc))
+@@ -897,6 +925,8 @@
+         free_display_mode_descriptor(desc);
+     }
+ 
++    devmode->dmPelsWidth /= bom_metalfx_input_factor;
++    devmode->dmPelsHeight /= bom_metalfx_input_factor;
+     CFRelease(display_mode);
+ }
+ 
+diff --git a/dlls/winemac.drv/gdi.c b/dlls/winemac.drv/gdi.c
+--- a/dlls/winemac.drv/gdi.c
++++ b/dlls/winemac.drv/gdi.c
+@@ -217,7 +217,9 @@
+         pthread_mutex_unlock(&device_data_mutex);
+         dev = GET_NEXT_PHYSDEV( dev, pGetDeviceCaps );
+         ret = dev->funcs->pGetDeviceCaps( dev, cap );
+-        if ((cap == HORZRES || cap == VERTRES) && retina_on)
++        /* The delegated device already uses our scaled display modes. Only
++           preserve the legacy Retina adjustment when automatic scaling is off. */
++        if ((cap == HORZRES || cap == VERTRES) && retina_on && bom_metalfx_input_factor == 1.0)
+             ret *= 2;
+         return ret;
+     }

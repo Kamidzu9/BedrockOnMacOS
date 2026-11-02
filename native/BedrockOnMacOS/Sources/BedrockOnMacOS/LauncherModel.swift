@@ -96,6 +96,7 @@ struct BackendStatus: Codable {
     let graphicsBackends: [GraphicsBackend]
     let highDPI: Bool?
     var metal3Fallback: Bool? = nil
+    var fexMetalFXScale: String? = nil
     var treatmentCacheWorkaround: [String: Bool]? = nil
     var treatmentCacheBackupsPath: String? = nil
     let runtimeCompatibilityRetry: Bool
@@ -257,6 +258,8 @@ final class LauncherModel: ObservableObject {
     @Published var engine: String { didSet { if !preview { UserDefaults.standard.set(engine, forKey: "engine") } } }
     @Published private(set) var highDPI = false
     @Published private(set) var metal3Fallback = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    @Published private(set) var fexMetalFXScale = "off"
+    var automaticMetalFXInput: Bool { engine == Self.fexEngineID && graphicsBackend == "fex-mullion" && fexMetalFXScale != "off" }
     @Published private(set) var graphicsBackend = "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
@@ -354,6 +357,7 @@ final class LauncherModel: ObservableObject {
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
         advancedFreezeDiagnostics = UserDefaults.standard.bool(forKey: "advancedFreezeDiagnostics")
+        if engine == Self.fexEngineID { graphicsBackend = "fex-vkd3d" }
         let legacyBuild = UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         selectedPath = direct?["gamePath"] as? String ?? LauncherPreferences.buildPath(for: selectedProfileID, fallback: legacyBuild)
         guard !preview else { return }
@@ -507,6 +511,7 @@ final class LauncherModel: ObservableObject {
             graphicsByEdition = result.graphicsByEdition
             highDPI = result.highDPI ?? false
             metal3Fallback = result.metal3Fallback ?? (ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27)
+            fexMetalFXScale = result.fexMetalFXScale ?? "off"
             treatmentCacheWorkaround = result.treatmentCacheWorkaround ?? [:]
             treatmentCacheBackupsPath = result.treatmentCacheBackupsPath
             graphicsBackend = result.graphicsBackend
@@ -1097,6 +1102,7 @@ final class LauncherModel: ObservableObject {
     }
     func selectGraphicsBackend(_ identifier: String) {
         guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
+        graphicsBackend = identifier
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
     }
     func installMetalSharp() {
@@ -1123,6 +1129,10 @@ final class LauncherModel: ObservableObject {
     func setMetal3Fallback(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
         run(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
+    }
+    func setFEXMetalFXScale(_ scale: String) {
+        guard canOperate, engine == Self.fexEngineID, ["off", "1.5", "1.75", "2"].contains(scale) else { return }
+        run(["fex-metalfx-setting", "--scale", scale], label: "Saving MetalFX scale")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {
         guard canOperate, supportedRuntime, selectedProfile != nil else { return }

@@ -9,6 +9,7 @@ import struct
 import sys
 import launcher_graphics
 import launcher_metalfx
+import launcher_fex_metalfx
 import launcher_video
 import launcher_diagnostics as diagnostics
 
@@ -89,6 +90,7 @@ if len(sys.argv) != 2 or sys.argv[1].casefold() not in entries:
     raise SystemExit("No mapped main executable selected.")
 env = dict(os.environ)
 env.pop("WINE_DLL_FILE_MAP", None)
+launcher_fex_metalfx.prepare(backend, stage, env)
 bridge = None
 if env.get('BOM_METAL_COMPATIBILITY_LIBRARY'):
     if not env.get('BOM_EXPERIMENTAL_VKD3D_RUNTIME'):

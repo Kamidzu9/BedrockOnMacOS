@@ -1,5 +1,7 @@
 """Keep the optional ARM64 stack isolated from Rosetta runtime state."""
 from pathlib import Path
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -15,6 +17,34 @@ import launcher_video as video
 
 
 class MetalSharpTests(unittest.TestCase):
+    def test_integration_checks_updated_graphics_in_addition_to_host_core(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            files = {'lib/wine/aarch64-unix/ntdll.so': b'core',
+                     'lib/wine/aarch64-unix/winemac.so': b'driver',
+                     'lib/mullion/aarch64-windows/d3d12core.dll': b'new-mullion'}
+            for name, data in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            hashes = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+            record = dict(integration='blockintosh4', wineCommit='pinned', patchSHA256='patch',
+                          inputScalePatchSHA256='input-scale', outputScalePatchSHA256='output-scale',
+                          loaderPatchSHA256='loader', driverSHA256=hashes['lib/wine/aarch64-unix/winemac.so'],
+                          coreSHA256=hashes['lib/wine/aarch64-unix/ntdll.so'],
+                          graphicsSHA256={'lib/mullion/aarch64-windows/d3d12core.dll': hashes['lib/mullion/aarch64-windows/d3d12core.dll']})
+            (root / '.blockintosh-runtime.json').write_text(json.dumps(record))
+            (root / 'sources.lock.json').write_text(json.dumps({'metalsharp_blockintosh': record}))
+            with patch.object(metalsharp, 'ROOT', root):
+                metalsharp.require_integration(root)
+                (root / '.blockintosh-runtime.json').write_text(json.dumps({**record, 'inputScalePatchSHA256': 'stale'}))
+                with self.assertRaisesRegex(RuntimeError, 'integration is missing or changed'):
+                    metalsharp.require_integration(root)
+                (root / '.blockintosh-runtime.json').write_text(json.dumps(record))
+                (root / 'lib/mullion/aarch64-windows/d3d12core.dll').write_bytes(b'stale-renderer')
+                with self.assertRaisesRegex(RuntimeError, 'integration is missing or changed'):
+                    metalsharp.require_integration(root)
+
     def test_switch_uses_independent_prefix_and_retains_rosetta_renderer(self):
         self.assertNotEqual(paths.default_prefix(paths.ENGINE), paths.default_prefix(metalsharp.ENGINE))
         with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
@@ -75,6 +105,13 @@ class MetalSharpTests(unittest.TestCase):
             self.assertEqual(env['GRAPHICS_BACKEND'], 'vkd3d')
             self.assertEqual(env['WINEDEBUG'], '-all')
             self.assertIn('d3d11,d3d10core=d', plan['overrides'])
+            self.assertIn('d3d12,d3d12core,dxgi=n', plan['overrides'])
+            self.assertEqual(env['VKD3D_CONFIG'], 'force_raw_va_cbv')
+            stage = Path(folder) / 'stage'
+            stage.mkdir()
+            graphics.stage_native(plan, stage)
+            for name in ('d3d12.dll', 'd3d12core.dll', 'dxgi.dll'):
+                self.assertEqual((stage / name).resolve(), Path(plan['native'][name]).resolve())
             self.assertNotIn('ACTIVE_GRAPHICS_BACKEND', env)
             self.assertNotIn('WINEDLLPATH_PREPEND', env)
             self.assertEqual(env['WINE_SONAME_LIBVULKAN'], str(Path(folder) / 'lib/libvulkan.1.dylib'))
@@ -87,21 +124,37 @@ if __name__ == '__main__':
     unittest.main()
 
 class RuntimeRendererSelectionTests(unittest.TestCase):
-    def test_old_mullion_preferences_and_shortcuts_use_vkd3d_without_changing_rosetta(self):
+    def test_legacy_shared_fex_key_cannot_override_new_selection(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
+            identifier = profiles.create_profile('Legacy FEX')['id']
+            graphics.save_settings(identifier, {'graphicsBackend': 'fex-mullion', 'future': True})
+            self.assertEqual(graphics.read_backend(identifier), 'd3dmetal')
+            self.assertEqual(graphics.read_fex_backend(identifier), 'fex-mullion')
+            graphics.save_backend(identifier, 'd3dmetal-gptk3')
+            self.assertEqual(graphics.read_fex_backend(identifier), 'fex-mullion')
+            graphics.save_backend(identifier, 'fex-vkd3d')
+            # Same resolution used by status after restart and ordinary play.
+            self.assertEqual(service.effective_backend(metalsharp.ENGINE, graphics.read_backend(identifier), identifier), 'fex-vkd3d')
+            self.assertTrue(graphics.read_settings(identifier)['future'])
+            # Explicit old shortcuts continue to select their own renderer.
+            self.assertEqual(service.effective_backend(metalsharp.ENGINE, 'fex-mullion', identifier), 'fex-mullion')
+
+    def test_mullion_selection_is_saved_separately_and_used_by_shortcuts(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
             profile = profiles.create_profile('Runtime switching')
             identifier = profile['id']
             graphics.save_backend(identifier, 'd3dmetal-gptk3')
-            graphics.save_settings(identifier, {'fexGraphicsBackend': 'fex-mullion'})
-            self.assertEqual(graphics.read_backend(identifier), 'd3dmetal-gptk3')
             self.assertEqual(graphics.read_fex_backend(identifier), 'fex-vkd3d')
-            self.assertEqual(service.effective_backend(metalsharp.ENGINE, graphics.read_backend(identifier), identifier), 'fex-vkd3d')
+            graphics.save_backend(identifier, 'fex-mullion')
+            self.assertEqual(graphics.read_backend(identifier), 'd3dmetal-gptk3')
+            self.assertEqual(graphics.read_fex_backend(identifier), 'fex-mullion')
+            self.assertEqual(service.effective_backend(metalsharp.ENGINE, graphics.read_backend(identifier), identifier), 'fex-mullion')
             self.assertEqual(service.effective_backend(paths.ENGINE, graphics.read_backend(identifier), identifier), 'd3dmetal-gptk3')
             command = service.game_command('/game', '/prefix', metalsharp.ENGINE, 'fex-mullion')
-            self.assertEqual(command[command.index('--graphics') + 1], 'fex-vkd3d')
-            with self.assertRaisesRegex(RuntimeError, 'temporarily disabled'):
-                graphics.save_backend(identifier, 'fex-mullion')
-            self.assertNotIn('fex-mullion', [plan['id'] for plan in graphics.available_backends()])
+            self.assertEqual(command[command.index('--graphics') + 1], 'fex-mullion')
+            self.assertIn('fex-mullion', [plan['id'] for plan in graphics.available_backends()])
+            graphics.save_backend(identifier, 'fex-vkd3d')
+            self.assertEqual(graphics.read_fex_backend(identifier), 'fex-vkd3d')
 
     def test_mullion_uses_its_matched_metal_stack_without_gptk_or_vulkan_forcing(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(metalsharp, 'installed_root', return_value=Path(folder)):

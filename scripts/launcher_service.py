@@ -21,6 +21,7 @@ from launcher_content import active_content, export_world, import_content, insta
 from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
 import launcher_metalsharp as metalsharp
+import launcher_fex_metalfx as fex_metalfx
 import launcher_hang
 import launcher_installation
 import launcher_news
@@ -419,6 +420,8 @@ def main():
     display_setting.add_argument('--hidpi', choices=('on', 'off'), required=True)
     metal3_setting = commands.add_parser('metal3-setting')
     metal3_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
+    fex_metalfx_setting = commands.add_parser('fex-metalfx-setting')
+    fex_metalfx_setting.add_argument('--scale', choices=fex_metalfx.SCALES, required=True)
     cache_setting = commands.add_parser('treatment-cache-setting')
     cache_setting.add_argument('--edition', choices=PRODUCTS, required=True)
     cache_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -482,6 +485,7 @@ def main():
                           'launchLogsPath': str(diagnostics.logs_directory(DATA)) if diagnostics.logs_directory(DATA).is_dir() else None,
                           'highDPI': display.enabled(args.profile),
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
+                          'fexMetalFXScale': fex_metalfx.scale(args.profile),
                           'treatmentCacheWorkaround': treatment_cache.preferences(args.profile),
                           'treatmentCacheBackupsPath': (str(treatment_cache.backup_root(args.profile))
                                                        if treatment_cache.backup_root(args.profile).is_dir() else None),
@@ -598,6 +602,9 @@ def main():
             elif args.command == 'metal3-setting':
                 graphics_backend.save_metal3_fallback(args.profile, args.enabled == 'on')
                 print('Metal 3 fallback ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
+            elif args.command == 'fex-metalfx-setting':
+                fex_metalfx.save(args.profile, args.scale)
+                print('MetalFX scale saved for this profile: ' + args.scale + '. Applies on the next FEX launch.', flush=True)
             elif args.command == 'treatment-cache-setting':
                 treatment_cache.save(args.profile, args.edition, args.enabled == 'on')
                 print('Treatment cache workaround ' + ('enabled' if args.enabled == 'on' else 'disabled')
@@ -698,6 +705,7 @@ def main():
                     online = False
                     if args.command == 'play':
                         video.configure_launch(args.profile, env)
+                        fex_metalfx.configure_launch(args.profile, env)
                         treatment_cache.configure_launch(args.profile, env)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)

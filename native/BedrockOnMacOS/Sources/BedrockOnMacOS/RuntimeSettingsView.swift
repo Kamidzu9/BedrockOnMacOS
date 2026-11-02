@@ -5,7 +5,7 @@ struct RuntimeSettingsView: View {
     private var fex: Bool { model.engine == LauncherModel.fexEngineID }
     private var fexInstalled: Bool { model.graphicsBackends.contains { $0.id == "fex-vkd3d" && $0.available } }
     private var graphicsName: String {
-        if fex { return "VKD3D-Proton" }
+        if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion · Experimental" : "VKD3D-Proton" }
         return model.graphicsBackend == "dxmt" ? "DXMT · Experimental" : model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"
     }
     private var graphicsNote: String {
@@ -16,6 +16,8 @@ struct RuntimeSettingsView: View {
             return "DXMT is an experimental DirectX 11 fallback for macOS 15.4 or later. DirectX 12 and Vibrant Visuals are unavailable."
         case "fex-vkd3d":
             return "VKD3D-Proton is the default graphics pipeline for FEX and offers the best performance."
+        case "fex-mullion":
+            return "Mullion is an experimental DXMT-based renderer with DirectX 12 support. Memory usage can be high; VKD3D-Proton remains the recommended FEX pipeline."
         default:
             return "GPTK 4 is the default graphics pipeline for Rosetta and offers the best performance. Requires macOS 26.4 or later."
         }
@@ -39,6 +41,7 @@ struct RuntimeSettingsView: View {
             if fex {
                 HStack(spacing: 8) {
                     rendererButton("VKD3D-Proton", identifier: "fex-vkd3d")
+                    rendererButton("Mullion", identifier: "fex-mullion")
                 }
             } else {
                 HStack(spacing: 8) {
@@ -51,6 +54,24 @@ struct RuntimeSettingsView: View {
             if !fex && !model.gptk3Installed { GPTKCompatibilityView() }
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
+                if fex {
+                    HStack {
+                        Text("MetalFX spatial upscaling").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        Picker("MetalFX scale", selection: Binding(get: { model.fexMetalFXScale }, set: model.setFEXMetalFXScale)) {
+                            Text("Off").tag("off")
+                            Text("1.5× · Quality").tag("1.5")
+                            Text("1.75× · Balanced").tag("1.75")
+                            Text("2× · Performance").tag("2")
+                        }
+                        .labelsHidden().frame(width: 190)
+                        .disabled(!model.canOperate)
+                    }
+                    LauncherNote(model.graphicsBackend == "fex-mullion"
+                        ? "Automatically renders at output resolution ÷ the selected factor, then upscales with MetalFX. No in-game resolution changes needed. Applies on the next launch."
+                        : "VKD3D support is pending a runtime update. Your scale is saved for later; upscaling is currently available with Mullion.")
+                    LauncherDivider()
+                }
                 if !fex {
                     LauncherToggle(title: "Use Metal 3 fallback", detail: "Recommended on macOS Golden Gate to avoid purple or transparent UI with GPTK 4. Applies on the next launch.",
                         isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback))

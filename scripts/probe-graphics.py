@@ -112,7 +112,7 @@ def main():
         driver_files = [manifest, driver]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    engine = engine_root('gamehub-fex' if args.fex else ENGINE_ID)
+    engine = engine_root('metalsharp-fex' if args.fex else ENGINE_ID)
     wine, server = engine / 'bin/wine', engine / 'bin/wineserver'
     if args.wine:
         wine = args.wine.resolve()
@@ -174,7 +174,7 @@ def main():
                 env['WINEDLLPATH'] = str(args.builtin_dllpath.resolve())
                 plan['native'] = {}
                 plan['overrides'] = ['dxgi=b', 'd3d12,d3d12core,libvkd3d-1,libvkd3d-utils-1,libvkd3d-shader-1=b']
-            if (not plan['environment'].get('WINE_SONAME_LIBVULKAN') and
+            if (not backend.startswith('fex-') and not plan['environment'].get('WINE_SONAME_LIBVULKAN') and
                     plan['environment'].get('CX_ACTIVE_GRAPHICS_BACKEND') not in ('d3dmetal', 'dxmt')):
                 version = {'1.4.2': 'MoltenVK-1.4.2-USE_METAL_PRIVATE_API',
                            '1.4.1': 'MoltenVK-v1.4.1', '1.2.1': 'MoltenVK-v1.2.1'}[args.moltenvk]
@@ -226,7 +226,7 @@ def main():
                 env['BOM_PROBE_DXR_SHARED'] = '1'
             if args.raytracing_cpu_heap:
                 env['BOM_PROBE_DXR_CPU_HEAP'] = '1'
-            if args.fex:
+            if args.fex and not backend.startswith('fex-'):
                 fex = graphics.RUNTIME_ROOT / 'downloads/FEX-0826/wine'
                 if not fex.is_dir():
                     raise SystemExit('Missing installed FEX component: ' + str(fex))

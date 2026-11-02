@@ -9,6 +9,14 @@
 #define CHECK(call) do { HRESULT result = (call); if (FAILED(result)) { printf("{\"error\":\"%s\",\"hr\":%lu}\n", #call, (unsigned long)result); return 5; } } while (0)
 static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 { return DefWindowProcA(hwnd, msg, w, l); }
+static DWORD image_size(const char *name)
+{
+    BYTE *base = (BYTE *)GetModuleHandleA(name);
+    if (!base) return 0;
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    return nt->OptionalHeader.SizeOfImage;
+}
 int main(int argc, char **argv)
 {
     if (argc != 2 || !freopen(argv[1], "w", stdout)) return 2;
@@ -43,6 +51,20 @@ int main(int argc, char **argv)
     IDXGISwapChain1 *chain1; IDXGISwapChain3 *chain;
     CHECK(IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)queue, hwnd, &desc, NULL, NULL, &chain1));
     CHECK(IDXGISwapChain1_QueryInterface(chain1, &IID_IDXGISwapChain3, (void **)&chain));
+    if (getenv("BOM_PACING_PROBE_RESIZE")) {
+        if (!SetWindowPos(hwnd, NULL, 100, 100, GetSystemMetrics(SM_CXSCREEN) / 2,
+                          GetSystemMetrics(SM_CYSCREEN) / 2, SWP_NOZORDER)) return 7;
+        CHECK(IDXGISwapChain3_ResizeBuffers(chain, 0, 0, 0, DXGI_FORMAT_UNKNOWN, 0));
+    }
+    BOOL cursor_round_trip = TRUE;
+    if (getenv("BOM_PACING_PROBE_GEOMETRY")) {
+        POINT saved, actual, target = {GetSystemMetrics(SM_CXSCREEN) / 3, GetSystemMetrics(SM_CYSCREEN) / 3};
+        if (!GetCursorPos(&saved) || !SetCursorPos(target.x, target.y)) return 8;
+        Sleep(100);
+        cursor_round_trip = GetCursorPos(&actual) && abs(actual.x - target.x) <= 2 && abs(actual.y - target.y) <= 2;
+        SetCursorPos(saved.x, saved.y);
+        if (!cursor_round_trip) return 8;
+    }
     ID3D12CommandAllocator *allocator; ID3D12GraphicsCommandList *list; ID3D12Fence *fence;
     CHECK(ID3D12Device_CreateCommandAllocator(device, D3D12_COMMAND_LIST_TYPE_DIRECT, &IID_ID3D12CommandAllocator, (void **)&allocator));
     CHECK(ID3D12Device_CreateCommandList(device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, NULL, &IID_ID3D12GraphicsCommandList, (void **)&list));
@@ -91,7 +113,16 @@ int main(int argc, char **argv)
         else if (measuring && ++frames && (double)(now.QuadPart-measured.QuadPart)/frequency.QuadPart >= 3) break;
     }
     double seconds = (double)(now.QuadPart-measured.QuadPart)/frequency.QuadPart;
-    printf("{\"frames\":%u,\"seconds\":%.6f,\"fps\":%.3f,\"syncInterval\":0}\n", frames, seconds, frames/seconds);
+    D3D12_RESOURCE_DESC rendered;
+    buffers[0]->lpVtbl->GetDesc(buffers[0], &rendered);
+    HDC desktop = GetDC(NULL);
+    int caps_width = GetDeviceCaps(desktop, HORZRES), caps_height = GetDeviceCaps(desktop, VERTRES);
+    ReleaseDC(NULL, desktop);
+    printf("{\"frames\":%u,\"seconds\":%.6f,\"fps\":%.3f,\"syncInterval\":0,\"d3d12ImageSize\":%lu,\"dxgiImageSize\":%lu,"
+           "\"bufferWidth\":%llu,\"bufferHeight\":%u,\"screenWidth\":%d,\"screenHeight\":%d,\"capsWidth\":%d,\"capsHeight\":%d,\"cursorRoundTrip\":%s}\n",
+        frames, seconds, frames/seconds, (unsigned long)image_size("d3d12.dll"), (unsigned long)image_size("dxgi.dll"),
+        (unsigned long long)rendered.Width, rendered.Height, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN),
+        caps_width, caps_height, cursor_round_trip ? "true" : "false");
     CloseHandle(event); ID3D12Fence_Release(fence); ID3D12GraphicsCommandList_Release(list);
     ID3D12CommandAllocator_Release(allocator); ID3D12DescriptorHeap_Release(heap);
     for (int i = 0; i < 2; i++) ID3D12Resource_Release(buffers[i]);

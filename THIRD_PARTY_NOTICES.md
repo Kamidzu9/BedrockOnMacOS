@@ -129,3 +129,17 @@ the licensed player-owned MSI container, and macOS libarchive to decompress its
 embedded cabinets. olefile’s installed distribution retains its license notice
 in the bundled Python environment. GameInput payloads are extracted on the
 player’s Mac; no Microsoft GameInput binaries are added to the distributed app.
+
+The private 0.6.6 build 62 FEX graphics update uses VKD3D-Proton macOS 4.9
+(commit 2f7120cee1fc0bd02dc427d74e9dd19fc0e21469) and its matched universal
+MoltenVK/Metal Shader Converter package. Mullion is rebuilt from aaf2tbz/mullion
+metalsharp-2.1 commit d0745fb0bc817802e0c6dbad989dc6b9a3a58365, under
+LGPL-2.1-or-later. Exact archive digests and output hashes are in sources.lock.json.
+These packages' license files and Apple's unmodified shader-converter notices
+are preserved in runtime/metalsharp-4.0-blockintosh4/share/licenses/blockintosh-graphics-update/.
+The MetalSharp Wine 4.0 core, FEX and Blockintosh host/window patches are retained.
+Build 64 adds the local automatic-input patch under patches/metalsharp and
+the native-output/presenter patch under patches/mullion; their digests and
+rebuilt module hashes are recorded in sources.lock.json.
+DXVK-MacOS is not added as a selectable or updated renderer in this build; the
+VKD3D package includes its own matched DXGI/DXVK components.

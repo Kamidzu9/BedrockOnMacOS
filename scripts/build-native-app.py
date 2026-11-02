@@ -150,6 +150,11 @@ if not args.development and not args.diagnostic:
     info['BlockintoshCanonicalAppName'] = 'Blockintosh.app'
 # Updates stay dormant until a feed URL is explicitly supplied at build time.
 configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt', os.environ.get('BOM_SPARKLE_FEED_URL'))
+if args.test_base_app:
+    info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.graphics-test',
+                CFBundleDisplayName='Blockintosh Graphics Test', BlockintoshLocalTestCandidate=True)
+    info.pop('BlockintoshCanonicalAppName', None)
+    configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt', None)
 info.update(plistlib.loads(icon_info.read_bytes()))
 info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
 extensions = ('mcworld', 'mcpack', 'mcaddon', 'mctemplate', 'mcskin', 'bomprofile')
@@ -193,11 +198,22 @@ elif args.test_base_app:
     for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
         shutil.copy2(ROOT / name, backend / name)
     shutil.copytree(ROOT / 'news', backend / 'news', dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'docs', backend / 'docs', dirs_exist_ok=True)
     shutil.copytree(ROOT / 'licenses', backend / 'licenses', dirs_exist_ok=True)
     shutil.copytree(ROOT / 'patches', backend / 'patches', dirs_exist_ok=True)
     shutil.copy2(ROOT / 'artifacts/libBlockintoshMetal.dylib', backend / 'artifacts/libBlockintoshMetal.dylib')
-    metalsharp = ROOT / 'artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh2'
-    fex_destination = backend / 'runtime/metalsharp-4.0-blockintosh2'
+    import launcher_metalsharp
+    metalsharp = launcher_metalsharp.installed_root()
+    fex_destination = backend / 'runtime' / launcher_metalsharp.RUNTIME_NAME
+    launcher_metalsharp.require_integration(metalsharp)
+    # A private base may carry the previous full FEX payload. Retire it from
+    # staging so each candidate contains only one matching runtime.
+    for old in (backend / 'runtime').glob('metalsharp-*'):
+        if old.name != fex_destination.name:
+            if old.is_symlink():
+                old.unlink()
+            else:
+                shutil.rmtree(old)
     # A recent base app already contains this directory. cp -R would nest a
     # second complete runtime inside it instead of replacing the old copy.
     if fex_destination.is_symlink():
@@ -205,11 +221,11 @@ elif args.test_base_app:
     elif fex_destination.exists():
         shutil.rmtree(fex_destination)
     subprocess.run(['/bin/cp', '-cR', str(metalsharp), str(fex_destination)], check=True)
-    for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', backend / 'runtime/metalsharp-4.0-blockintosh2')):
+    for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', fex_destination)):
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
                         '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)
     manifest = json.loads((backend / 'bundle.json').read_text())
-    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh2')
+    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh4')
     (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
     inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(backend.rglob('*')) if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}

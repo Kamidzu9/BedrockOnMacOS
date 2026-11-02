@@ -5,12 +5,17 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
+import struct
+import re
+import tempfile
 import sys
 
 import launcher_game_host as host
 import launcher_graphics as graphics
 import launcher_metalsharp as metalsharp
 import launcher_video as video
+import launcher_fex_metalfx as metalfx
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +27,7 @@ def main():
     parser.add_argument('--prefix', type=Path, required=True, help='Disposable prepared prefix')
     parser.add_argument('--backend', choices=('fex-vkd3d', 'fex-mullion'), action='append')
     parser.add_argument('--count', type=int, default=3)
+    parser.add_argument('--metalfx-scale', choices=metalfx.SCALES)
     parser.add_argument('--mode', choices=('direct', 'child', 'both'), default='both')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/fex-host-relaunch')
     args = parser.parse_args()
@@ -33,7 +39,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     child, swapchain = output / 'child.exe', output / 'swapchain.exe'
     subprocess.run(['x86_64-w64-mingw32-gcc', ROOT / 'tests/game_host_child_probe.c', '-Wall', '-Wextra', '-Werror', '-o', child], check=True)
-    subprocess.run(['x86_64-w64-mingw32-gcc', ROOT / 'tests/d3d12_frame_pacing_probe.c', '-ldxgi', '-luuid', '-o', swapchain], check=True)
+    subprocess.run(['x86_64-w64-mingw32-gcc', ROOT / 'tests/d3d12_frame_pacing_probe.c', '-ldxgi', '-lgdi32', '-luuid', '-o', swapchain], check=True)
     expected_bundle = 'dev.bedrockonmacos.minecraft.fex'
     results = []
     env = dict(os.environ, WINEPREFIX=str(prefix), WINEMSYNC='1', FEX_TSOENABLED='1',
@@ -41,6 +47,22 @@ def main():
     try:
         for backend in args.backend or ('fex-vkd3d', 'fex-mullion'):
             plan = graphics.apply_environment(backend, env)
+            stage = Path(tempfile.mkdtemp(prefix=backend + '-', dir=output))
+            graphics.stage_native(plan, stage)
+            if args.metalfx_scale is not None:
+                env[metalfx.ENVIRONMENT] = args.metalfx_scale
+                env['MULLION_LOG_LEVEL'] = 'info'
+                metalfx.prepare(backend, stage, env)
+            staged_child, staged_swapchain = stage / child.name, stage / swapchain.name
+            shutil.copy2(child, staged_child)
+            shutil.copy2(swapchain, staged_swapchain)
+            expected_sizes = {}
+            for name in ('d3d12.dll', 'dxgi.dll'):
+                source = (Path(plan['native'][name]) if backend == 'fex-vkd3d' else
+                          wine.parent.parent / 'lib/mullion/aarch64-windows' / name)
+                data = source.read_bytes()
+                pe = struct.unpack_from('<I', data, 60)[0]
+                expected_sizes[name[:-4] + 'ImageSize'] = struct.unpack_from('<I', data, pe + 24 + 56)[0]
             env['WINEDLLOVERRIDES'] = 'winemenubuilder.exe=d;mscoree,mshtml=d;' + ';'.join(plan['overrides'])
             graphics.prepare_session(wine, prefix, env, backend)
             for mode in (('direct', 'child') if args.mode == 'both' else (args.mode,)):
@@ -52,8 +74,8 @@ def main():
                     env.update(BOM_METAL_MAX_FPS='30', BOM_METAL_VSYNC='0', BOM_CPU_RUNTIME=metalsharp.ENGINE,
                                BOM_GAME_HOST_EXEC=str(executable))
                     report_arg = 'Z:' + str(report).replace('/', '\\')
-                    command = ([executable, child, 'Z:' + str(swapchain).replace('/', '\\'), report_arg]
-                               if mode == 'child' else [executable, swapchain, report_arg])
+                    command = ([executable, staged_child, 'Z:' + str(staged_swapchain).replace('/', '\\'), report_arg]
+                               if mode == 'child' else [executable, staged_swapchain, report_arg])
                     with log.open('w') as stream:
                         result = subprocess.run(command, env=video.wine_environment(env), stdout=stream,
                                                 stderr=subprocess.STDOUT, timeout=90)
@@ -64,6 +86,23 @@ def main():
                     record['passed'] = (result.returncode == 0 and bool(identity) and
                                         all('bundle=' + expected_bundle + ' ' in line for line in identity) and
                                         record['rendering'] is not None and 28.5 <= record['rendering']['fps'] <= 30.6)
+                    record['rendererVerified'] = (record['rendering'] is not None and all(
+                        record['rendering'].get(key) == value for key, value in expected_sizes.items()))
+                    record['passed'] = record['passed'] and record['rendererVerified']
+                    if backend == 'fex-mullion' and args.metalfx_scale not in (None, 'off'):
+                        factor = float(args.metalfx_scale)
+                        sizes = [list(map(int, match)) for match in re.findall(
+                            r'MetalFX: spatial upscaling (\d+)x(\d+) to (\d+)x(\d+)', text)]
+                        record['scalerSizes'] = sizes
+                        record['inputScaleVerified'] = bool(sizes) and all(
+                            abs(width * factor - output_width) <= factor and
+                            abs(height * factor - output_height) <= factor
+                            for width, height, output_width, output_height in sizes)
+                        rendered = record['rendering'] or {}
+                        record['inputGeometryVerified'] = (rendered.get('capsWidth') == rendered.get('screenWidth') and
+                                                           rendered.get('capsHeight') == rendered.get('screenHeight') and
+                                                           rendered.get('cursorRoundTrip') is True)
+                        record['passed'] = record['passed'] and record['inputScaleVerified'] and record['inputGeometryVerified']
                     results.append(record)
                     print(json.dumps(record), flush=True)
                     (output / 'summary.json').write_text(json.dumps(results, indent=2) + '\n')

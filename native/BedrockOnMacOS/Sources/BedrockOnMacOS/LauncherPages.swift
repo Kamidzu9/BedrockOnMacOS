@@ -154,9 +154,9 @@ private struct VideoSettingsView: View {
     private let limits = [0, 30, 60, 90, 120, 144, 165, 240]
     var body: some View {
         LauncherPanel(title: "DISPLAY & PERFORMANCE") {
-            LauncherToggle(title: "HiDPI resolution", detail: "Render at Retina resolution. Higher resolution may reduce performance.",
+            LauncherToggle(title: "HiDPI resolution", detail: model.automaticMetalFXInput ? "MetalFX manages the rendering resolution automatically and preserves native output." : "Render at Retina resolution. Higher resolution may reduce performance.",
                            isOn: Binding(get: { model.highDPI }, set: model.setHighDPI))
-                .disabled(!model.supportedRuntime)
+                .disabled(!model.supportedRuntime || model.automaticMetalFXInput)
             LauncherDivider()
             LauncherToggle(title: "VSync", detail: "Match presentation to your display’s refresh rate.", isOn: $proposedVSync).disabled(!model.videoAvailable)
             HStack(alignment: .center, spacing: 20) {

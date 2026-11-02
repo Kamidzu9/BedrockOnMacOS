@@ -1,0 +1,49 @@
+diff --git a/src/mullion/mullion_presenter.cpp b/src/mullion/mullion_presenter.cpp
+index 33f2b07..abae0fa 100644
+--- a/src/mullion/mullion_presenter.cpp
++++ b/src/mullion/mullion_presenter.cpp
+@@ -3,6 +3,9 @@
+ #include "Metal.hpp"
+ #include "mullion_format.hpp"
+ #include "mullion_presenter.hpp"
++#include "mullion_window.hpp"
++#include "util_env.hpp"
++#include <cmath>
+ #include "mullion_diag.hpp"
+ #include "util_likely.hpp"
+ 
+@@ -26,6 +29,18 @@ Presenter::Presenter(WMT::Device device, WMT::MetalLayer layer, InternalCommandL
+ 
+ bool
+ Presenter::upscaleOutputSize(uint32_t input_width, uint32_t input_height, uint32_t &width, uint32_t &height) {
++  // Window placement is synchronous in Wine's coordinate space; the Cocoa
++  // view follows asynchronously. Do not use stale layer bounds during resize.
++  auto selected = env::getEnvVar("BOM_FEX_METALFX_SCALE");
++  double factor = selected == "1.5" ? 1.5 : selected == "1.75" ? 1.75 : selected == "2" ? 2.0 : 1.0;
++  if (factor > 1.0 && env::getEnvVar("GRAPHICS_BACKEND") == "dxmt") {
++    auto placement = windowPlacement(window_);
++    if (placement.width && placement.height) {
++      width = std::max(1u, uint32_t(std::lround(placement.width * factor)));
++      height = std::max(1u, uint32_t(std::lround(placement.height * factor)));
++      return true;
++    }
++  }
+   WMTLayerProps props{};
+   if (!layer_)
+     return false;
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index 00e629d..85c0780 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -2382,6 +2382,11 @@ _CreateMetalViewFromHWND(void *obj) {
+     // a layer made outside a committed transaction never shows, and this thread has no run loop to commit one
+     [CATransaction begin];
+     host->layer = [[CAMetalLayer alloc] init];
++    const char *input_scale = getenv("BOM_FEX_METALFX_SCALE");
++    const char *backend = getenv("GRAPHICS_BACKEND");
++    if (backend && !strcmp(backend, "dxmt") && input_scale &&
++        (!strcmp(input_scale, "1.5") || !strcmp(input_scale, "1.75") || !strcmp(input_scale, "2")))
++      host->layer.contentsScale = NSScreen.screens.firstObject.backingScaleFactor;
+     host->layer.device = (id<MTLDevice>)params->device;
+     [CATransaction commit];
+     [CATransaction flush];

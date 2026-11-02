@@ -2,11 +2,12 @@
 
 Settings → Runtime has Rosetta / FEX buttons and a separate renderer row.
 Rosetta offers GPTK 4, optional GPTK 3 and experimental DirectX 11 DXMT.
-FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton. Mullion is temporarily
-disabled as a player option because of rendering corruption. Switching to FEX
-immediately selects VKD3D; saved Mullion choices and old shortcuts also resolve
-to VKD3D. Rosetta keeps its saved renderer choice. Each CPU runtime keeps its
-own prefix; switching does not copy worlds between prefixes.
+FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton macOS 4.9 or
+experimental Mullion, rebuilt from the MetalSharp branch at `d0745fb`.
+FEX defaults to VKD3D. Each profile remembers its FEX renderer across launcher
+restarts and switches to Rosetta and back. Mullion can be selected and used by shortcuts.
+Rosetta keeps its saved renderer choice. Each CPU runtime keeps its own prefix;
+switching does not copy worlds between prefixes.
 
 Both launch through a native Minecraft app host, with separate Release and
 Preview identities, game category metadata and Game Mode opt-in. Rosetta's
@@ -31,11 +32,43 @@ the port selects explicit zero raw motion for cooked button coordinates.
 The debug-only synchronization instrumentation is not in this ordinary build.
 GPTK-specific MetalFX remains a Rosetta/GPTK experiment.
 
-FEX VKD3D uses the matched Vulkan/MoltenVK stack. Mullion's matched ARM64 graphics
-modules remain available only to explicit developer experiments.
+Advanced compatibility also offers FEX MetalFX spatial scales: Off (default),
+1.5× Quality, 1.75× Balanced and 2× Performance. The runtime automatically
+sets input resolution to native output resolution divided by this factor:
+1920×1080 output uses 1280×720 input at 1.5× or 960×540 input at 2×.
+No Minecraft resolution setting changes are needed. These are spatial scales,
+not DLSS temporal presets. Mullion receives a generated `mullion.conf` in the
+private RAM stage with `d3d11`/`d3d12.metalSpatialUpscale` and
+`metalSpatialUpscaleFactor`. The paired Wine driver presents reduced window,
+monitor and input coordinates to the game so its render targets use that
+resolution, while Mullion keeps the output at native backing resolution.
+MetalFX manages resolution while active; the separate HiDPI preference is
+retained for use when MetalFX is off. Changing the factor restarts only the
+selected prefix before launch so cached geometry cannot retain the old factor.
+Changes apply on the next launch. VKD3D 4.9 has no verified spatial config interface in this integration:
+its preference is saved and a commented `vkd3d.conf` stub is generated, with
+the pending support stated in Settings. No NVAPI/NGX bridge is enabled.
+
+The `blockintosh4` runtime preserves the existing FEX and Wine core. It adds
+`patches/metalsharp/0003-automatic-metalfx-input-scale.patch`
+to the Wine driver and `patches/mullion/0001-automatic-metalfx-output-scale.patch`
+to Mullion's presenter and native bridge. The latter establishes native layer
+scale before the presenter snapshots it; the presenter uses synchronous window
+geometry when reallocating after a resize. Rebuild with
+`scripts/build-metalfx-input-runtime.py` from the pinned `blockintosh3` base;
+the script verifies both patched source trees and records signed driver/bridge
+hashes. The launcher rejects a mismatched runtime.
+
+FEX VKD3D uses its matched Vulkan/MoltenVK stack. Mullion uses matched ARM64X PE
+and ARM64 Unix modules from the same clean source build. See
+[the graphics update recipe](metalsharp-graphics-update.md).
 `WINEDEBUG=-all` remains required by this release's
 VKD3D device-creation guidance, so detailed Wine logging stays disabled for FEX.
 The launcher's ordinary log still captures setup, graphics selection and exits.
+VKD3D's updated native DLLs are staged beside the game with native-only load
+overrides. Wine's builtin search rejects these PE files and would otherwise
+continue into Mullion. `force_raw_va_cbv` enables Bedrock's root-CBV indirect
+draw signatures. Diagnostics record this switch and the selected MetalFX scale.
 
 Development recipe:
 
