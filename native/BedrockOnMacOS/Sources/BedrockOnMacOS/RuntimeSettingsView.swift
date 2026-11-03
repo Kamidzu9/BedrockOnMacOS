@@ -67,9 +67,7 @@ struct RuntimeSettingsView: View {
                         .labelsHidden().frame(width: 190)
                         .disabled(!model.canOperate)
                     }
-                    LauncherNote(model.graphicsBackend == "fex-mullion"
-                        ? "Automatically renders at output resolution ÷ the selected factor, then upscales with MetalFX. No in-game resolution changes needed. Applies on the next launch."
-                        : "VKD3D support is pending a runtime update. Your scale is saved for later; upscaling is currently available with Mullion.")
+                    LauncherNote("Automatically renders at output resolution ÷ the selected factor, then upscales with MetalFX. No in-game resolution changes needed. Applies on the next launch.")
                     LauncherDivider()
                 }
                 if !fex {

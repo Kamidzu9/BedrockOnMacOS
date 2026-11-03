@@ -8,7 +8,8 @@ from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
 VERSION = '4.0'
-RUNTIME_NAME = 'metalsharp-4.0-blockintosh4'
+RUNTIME_NAME = 'metalsharp-4.0-blockintosh6'
+DEVELOPMENT_RUNTIME_NAME = 'metalsharp-wine-4.0-arm64-blockintosh6'
 ARCHIVE = 'metalsharp-wine-4.0-arm64.tar.xz'
 SHA256 = '88ab68b5062ccf45e6aecbeca9bc4c95809c5e39c8df392c660d7ae026786f65'
 URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v4.0/' + ARCHIVE
@@ -19,7 +20,7 @@ def installed_root():
     if PACKAGED:
         # Like Rosetta, use the read-only runtime paired with this app's hosts.
         return RUNTIME_ROOT / RUNTIME_NAME
-    return base / 'metalsharp-wine-4.0-arm64-blockintosh4'
+    return base / DEVELOPMENT_RUNTIME_NAME
 
 
 def require_supported():
@@ -48,7 +49,7 @@ def require_integration(root):
                 hashlib.sha256(driver.read_bytes()).hexdigest() != record['driverSHA256'] or
                 hashlib.sha256((root / 'lib/wine/aarch64-unix/ntdll.so').read_bytes()).hexdigest() != record['coreSHA256']):
             raise ValueError('driver mismatch')
-        if any(record.get(key) != expected.get(key) for key in ('inputScalePatchSHA256', 'outputScalePatchSHA256')):
+        if any(record.get(key) != expected.get(key) for key in ('inputScalePatchSHA256', 'outputScalePatchSHA256', 'vkd3dInputScalePatchSHA256')):
             raise ValueError('input-scale integration mismatch')
         graphics = expected['graphicsSHA256']
         if record.get('graphicsSHA256') != graphics or any(

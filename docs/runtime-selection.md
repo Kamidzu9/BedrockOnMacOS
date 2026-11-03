@@ -2,7 +2,7 @@
 
 Settings → Runtime has Rosetta / FEX buttons and a separate renderer row.
 Rosetta offers GPTK 4, optional GPTK 3 and experimental DirectX 11 DXMT.
-FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton macOS 4.9 or
+FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton macOS 5.0 or
 experimental Mullion, rebuilt from the MetalSharp branch at `d0745fb`.
 FEX defaults to VKD3D. Each profile remembers its FEX renderer across launcher
 restarts and switches to Rosetta and back. Mullion can be selected and used by shortcuts.
@@ -45,9 +45,26 @@ resolution, while Mullion keeps the output at native backing resolution.
 MetalFX manages resolution while active; the separate HiDPI preference is
 retained for use when MetalFX is off. Changing the factor restarts only the
 selected prefix before launch so cached geometry cannot retain the old factor.
-Changes apply on the next launch. VKD3D 4.9 has no verified spatial config interface in this integration:
-its preference is saved and a commented `vkd3d.conf` stub is generated, with
-the pending support stated in Settings. No NVAPI/NGX bridge is enabled.
+Changes apply on the next launch. Both Mullion and VKD3D 5.0 support these
+spatial scale choices. VKD3D receives a generated `vkd3d.conf` through
+`VKD3D_CONFIG_FILE` and an explicit `VKD3D_METALFX_SPATIAL=1` or `0` override.
+The Wine driver supplies the selected input divisor; MoltenVK restores the
+native on-screen output size. No NVAPI/NGX bridge is needed for spatial scaling.
+
+Build 65 packages the VKD3D 5.0 ARM64X DLLs with their matched DXGI/DXVK and
+MoltenVK components in `blockintosh5`. The existing patched Wine/Mullion stack
+is preserved. `scripts/update-vkd3d-runtime.py` verifies the pinned release
+archives and internal SHA256SUMS before assembling a separate runtime. Upstream
+config templates and the lane's NGX/NVAPI payload are retained for future
+integration; temporal scaling and frame generation are not activated here.
+
+Build 66's `blockintosh6` runtime extends the automatic input driver to the
+VKD3D lane with `patches/metalsharp/0004-vkd3d-metalfx-input-scale.patch`.
+`scripts/build-vkd3d-metalfx-runtime.py` verifies the build 65 base and approved
+source patches, rebuilds only the Wine driver, and preserves the VKD3D/MoltenVK
+and Mullion payloads. The native probe in `artifacts/vkd3d-metalfx-20261103/`
+confirms actual MetalFX scaling from 960×540 to 1920×1080 and matching screen,
+GDI and cursor coordinates. Full regression and gameplay testing remain skipped.
 
 The `blockintosh4` runtime preserves the existing FEX and Wine core. It adds
 `patches/metalsharp/0003-automatic-metalfx-input-scale.patch`

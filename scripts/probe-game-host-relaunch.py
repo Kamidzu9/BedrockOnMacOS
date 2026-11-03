@@ -81,15 +81,16 @@ def main():
                                                 stderr=subprocess.STDOUT, timeout=90)
                     text = log.read_text(errors='replace')
                     identity = [line for line in text.splitlines() if line.startswith('BOM_GAME_WINDOW_IDENTITY ')]
+                    report_text = report.read_text().strip() if report.is_file() else ''
                     record = {'backend': backend, 'mode': mode, 'attempt': attempt, 'returncode': result.returncode,
-                              'identity': identity, 'rendering': json.loads(report.read_text()) if report.is_file() else None}
+                              'identity': identity, 'rendering': json.loads(report_text) if report_text else None}
                     record['passed'] = (result.returncode == 0 and bool(identity) and
                                         all('bundle=' + expected_bundle + ' ' in line for line in identity) and
                                         record['rendering'] is not None and 28.5 <= record['rendering']['fps'] <= 30.6)
                     record['rendererVerified'] = (record['rendering'] is not None and all(
                         record['rendering'].get(key) == value for key, value in expected_sizes.items()))
                     record['passed'] = record['passed'] and record['rendererVerified']
-                    if backend == 'fex-mullion' and args.metalfx_scale not in (None, 'off'):
+                    if backend in ('fex-mullion', 'fex-vkd3d') and args.metalfx_scale not in (None, 'off'):
                         factor = float(args.metalfx_scale)
                         sizes = [list(map(int, match)) for match in re.findall(
                             r'MetalFX: spatial upscaling (\d+)x(\d+) to (\d+)x(\d+)', text)]

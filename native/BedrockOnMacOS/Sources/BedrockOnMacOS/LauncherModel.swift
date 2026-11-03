@@ -259,7 +259,7 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var highDPI = false
     @Published private(set) var metal3Fallback = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
     @Published private(set) var fexMetalFXScale = "off"
-    var automaticMetalFXInput: Bool { engine == Self.fexEngineID && graphicsBackend == "fex-mullion" && fexMetalFXScale != "off" }
+    var automaticMetalFXInput: Bool { engine == Self.fexEngineID && ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) && fexMetalFXScale != "off" }
     @Published private(set) var graphicsBackend = "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     @Published var storeLaunchPrompt: StoreLaunchPrompt?

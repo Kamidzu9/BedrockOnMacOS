@@ -283,11 +283,11 @@
     "minimumMacOS": "15.4"
   },
   "metalsharp_blockintosh": {
-    "integration": "blockintosh4",
+    "integration": "blockintosh6",
     "metalsharpVersion": "4.0",
     "wineCommit": "6824dba8ccca8ea3066a76252c769316de7c226b",
     "patchSHA256": "446b78761733b45b29a10bfbbe42a55d272e776dcd68bea2f7ba02ea8e4382c6",
-    "driverSHA256": "f7d43f47d84f8727b82b9e1000ef296593d59694ee463db83c33266b0b9db297",
+    "driverSHA256": "be5acb2c8042a83d6fbec1249b35f15c6326e4eec180fcb4f13340ce05f76d6f",
     "originalDriverSHA256": "a848c66402980b20f44bc1a9f8abf3a265c05b3f637017ab638574ed72b319b2",
     "release": "https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v4.0",
     "sourceCommit": "3ae20287b2126aac66f4f31b4283ddc8268b3f27",
@@ -300,12 +300,12 @@
     "originalCoreSHA256": "f156c84bef565ee6b3dc96dc23bd3c2f78406a8a4c3e796aa6111d1617f559d3",
     "loaderPatch": "patches/metalsharp/0002-preserve-game-host-on-process-relaunch.patch",
     "graphicsSHA256": {
-      "lib/vkd3d-proton/x86_64-windows/d3d12.dll": "3c4d95cf4444d239cec84cdea4981dd3af66ef62552315fe4bf28bc67798a5e0",
-      "lib/vkd3d-proton/x86_64-windows/d3d12core.dll": "ebb843969b8b573b2ab956be2bb45020c33753f27b26b014f95783b977bd8c02",
-      "lib/vkd3d-proton/x86_64-windows/dxgi.dll": "724b0b707df086b3b537cbc17fce206d32c0938d940527b4f4c0e92d3b821bfa",
-      "lib/vkd3d-proton/x86_64-windows/d3d11.dll": "91b255946ff3e80449cb2c813f1b18a9f4ff1dfb31304ecf19a79f7e94e43ee8",
-      "lib/vkd3d-proton/x86_64-windows/d3d10core.dll": "446477546e91ad6d75345010062f21540aab4c93e8133f236f44bf739104b532",
-      "lib/libMoltenVK.dylib": "842629a2e95340b5b942e44853bf0fd00a4ca1078d9d69c745f7834b13915ecb",
+      "lib/vkd3d-proton/x86_64-windows/d3d12.dll": "1a8efe759e10ae2f205f313a07221af33b0e1aff08d80a8a84be8b6875f822fd",
+      "lib/vkd3d-proton/x86_64-windows/d3d12core.dll": "99dfa8fcbfa25356a1599de7993b5d18c58b08d0694d6af8e3aeb307a500011c",
+      "lib/vkd3d-proton/x86_64-windows/dxgi.dll": "afb73d3708e47fd8f1f05cf71b39bae21e70c4b3a8f31de6dfaa8b5eea839bd7",
+      "lib/vkd3d-proton/x86_64-windows/d3d11.dll": "027f2e4e3acb12067a009d6087fc183a179b78d6bef23e048c27ef55d5a14dd6",
+      "lib/vkd3d-proton/x86_64-windows/d3d10core.dll": "b024dbf4adfa31e44ed7890be4346e82736d526aa3cdc5404d315820905a8bda",
+      "lib/libMoltenVK.dylib": "7c3afeb2bbee108d0920ec1dd292d943adc08399663b143b42f8e4f096401009",
       "lib/libmetalirconverter.dylib": "a41296b0da21704678511a6e7fdf8aeae1cb732391eaa001e7433cfebee79f8a",
       "share/vulkan/icd.d/MoltenVK_icd.json": "14b8a5ba3de9ba3fdc4dc58facaacb6cf5c133d70671da5ef1a2c8b62a6fce58",
       "lib/mullion/aarch64-windows/d3d10core.dll": "0310fcb24440ec3761467c52c4ed368aab35f65982157d331465a77c1f674442",
@@ -318,7 +318,7 @@
       "lib/mullion/aarch64-unix/winemetal.so": "f860d4636cb1832e8fef09b6de6e84dc4b5277b0639d868f4a9521d00384230f",
       "lib/wine/aarch64-unix/winemetal.so": "f860d4636cb1832e8fef09b6de6e84dc4b5277b0639d868f4a9521d00384230f",
       "lib/mullion/VERSION": "bc32de0f51d46252a9e199492edaf9f3286eec78f7986af0c3f84e7b7b2acfd5",
-      "lib/vkd3d-proton/VERSION": "53d6cfd11727d0b4bb87f210dafccb921dd3037c7293edb5f15bf8586bb7191a",
+      "lib/vkd3d-proton/VERSION": "c3f91ca16a009a63f9aef53635971a79b789e7a697732244cbb62e9e3dc5dcb0",
       "share/licenses/blockintosh-graphics-update/vkd3d-proton-v4.9-arm64/LICENSE": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
       "share/licenses/blockintosh-graphics-update/vkd3d-proton-v4.9-arm64/LICENSE.dxvk": "a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64",
       "share/licenses/blockintosh-graphics-update/vkd3d-proton-v4.9-arm64/LICENSE.nvapi": "bab44777f0f4d0333479ea0be6e24c084464a8cb64b98f1253fcc3df70f6eccf",
@@ -326,11 +326,26 @@
       "share/licenses/blockintosh-graphics-update/moltenvk-v4.9-universal/LICENSE.metal-shaderconverter.rtf": "20108dfe30663a2c6c717d9c5ca92486d9a4682c85c8ab344b20470feac8d0c3",
       "share/licenses/blockintosh-graphics-update/moltenvk-v4.9-universal/ACKNOWLEDGEMENTS.metal-shaderconverter.rtf": "01ed5de80de6e1ca7c074ef602d867ef0bdbf0be3abc97adb7199c1ad380c3ba",
       "share/licenses/blockintosh-graphics-update/moltenvk-v4.9-universal/LICENSE.MoltenVK": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "share/licenses/blockintosh-graphics-update/mullion/LICENSE": "e237fa56668030e928551ddd60f05df5fe957f75eab874bbd017e085ed722e7c"
+      "share/licenses/blockintosh-graphics-update/mullion/LICENSE": "e237fa56668030e928551ddd60f05df5fe957f75eab874bbd017e085ed722e7c",
+      "lib/vkd3d-proton/x86_64-windows/nvngx.dll": "196c82b5dd3d381175026f4468fd157e8bf2bdaa8fcd2143958cace639d6a3ec",
+      "lib/vkd3d-proton/x86_64-windows/nvapi64.dll": "6c4f672dc6a377075f02a6e5a848fced393d91775164f78c0e1019f7f5627a9b",
+      "share/licenses/blockintosh-graphics-update/vkd3d-proton-v5.0-arm64/LICENSE": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+      "share/licenses/blockintosh-graphics-update/vkd3d-proton-v5.0-arm64/LICENSE.dxvk": "a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64",
+      "share/licenses/blockintosh-graphics-update/vkd3d-proton-v5.0-arm64/LICENSE.nvapi": "bab44777f0f4d0333479ea0be6e24c084464a8cb64b98f1253fcc3df70f6eccf",
+      "share/licenses/blockintosh-graphics-update/vkd3d-proton-v5.0-arm64/LICENSE.vkd3d-proton": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+      "share/licenses/blockintosh-graphics-update/moltenvk-v5.0-universal/LICENSE.metal-shaderconverter.rtf": "20108dfe30663a2c6c717d9c5ca92486d9a4682c85c8ab344b20470feac8d0c3",
+      "share/licenses/blockintosh-graphics-update/moltenvk-v5.0-universal/ACKNOWLEDGEMENTS.metal-shaderconverter.rtf": "01ed5de80de6e1ca7c074ef602d867ef0bdbf0be3abc97adb7199c1ad380c3ba",
+      "share/licenses/blockintosh-graphics-update/moltenvk-v5.0-universal/LICENSE.MoltenVK": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "share/blockintosh/vkd3d-5.0/vkd3d.conf": "5c8a70c4dc71d3faed658df8df97f83526339bef41a95ee72c485f1b7d547395",
+      "share/blockintosh/vkd3d-5.0/dxvk.conf": "606935a6880bffa98920c88a3c5406f01a0109babb9e618c2156cf9a61c3750d"
     },
     "graphicsUpdate": "20261102-vkd3d49-mullion-d0745fb",
     "inputScalePatchSHA256": "c1bfc46b174884e487a25126b8bf4b5c962b79ff6158b9008c4a9385a6156ceb",
-    "outputScalePatchSHA256": "bc29a010efae17ff7a6db3ec268ca0558196d92e85f1dfd35647d9801b6ec49d"
+    "outputScalePatchSHA256": "bc29a010efae17ff7a6db3ec268ca0558196d92e85f1dfd35647d9801b6ec49d",
+    "vkd3dUpdate": "20261103-vkd3d50",
+    "vkd3dVersion": "5.0",
+    "vkd3dCommit": "54537b668dad054b0bcebe7525435c84a205f014",
+    "vkd3dInputScalePatchSHA256": "6934cc84b72a2105683d5d25ad28cb97f749aa9dc8310dfe6ad756b74a5ca2fa"
   },
   "gptk2_experiment": {
     "url": "https://github.com/frankea/Whisky/releases/download/v2.5.0/Libraries.tar.gz",
@@ -395,5 +410,33 @@
     "recipe": "scripts/build-metalfx-input-runtime.py",
     "mullionPatch": "patches/mullion/0001-automatic-metalfx-output-scale.patch",
     "mullionPatchSHA256": "bc29a010efae17ff7a6db3ec268ca0558196d92e85f1dfd35647d9801b6ec49d"
+  },
+  "metalsharp_vkd3d_update": {
+    "id": "20261103-vkd3d50",
+    "version": "5.0",
+    "commit": "54537b668dad054b0bcebe7525435c84a205f014",
+    "release": "https://github.com/metalsharp/VKD3D-Proton-MacOS/releases/tag/v5.0",
+    "recipe": "scripts/update-vkd3d-runtime.py",
+    "baseRuntimeMarkerSHA256": "ff29d94e44bdeb838913bf2396efdcdfbb20818640b5504eb97225c8cadf7eb3",
+    "downloads": [
+      {
+        "name": "moltenvk-v5.0-universal.tar.zst",
+        "bytes": 16511186,
+        "sha256": "6781a0d63fe4602b7eed9b8bec532ab9ba00c05549c339d32a127801062c9e03",
+        "url": "https://github.com/metalsharp/VKD3D-Proton-MacOS/releases/download/v5.0/moltenvk-v5.0-universal.tar.zst"
+      },
+      {
+        "name": "vkd3d-proton-v5.0-arm64.tar.zst",
+        "bytes": 5091259,
+        "sha256": "95a39a5c1e04353a11af43d069e45ff9f100b66ec1df10be356bae0751f25885",
+        "url": "https://github.com/metalsharp/VKD3D-Proton-MacOS/releases/download/v5.0/vkd3d-proton-v5.0-arm64.tar.zst"
+      }
+    ]
+  },
+  "metalsharp_vkd3d_metalfx": {
+    "patch": "patches/metalsharp/0004-vkd3d-metalfx-input-scale.patch",
+    "patchSHA256": "6934cc84b72a2105683d5d25ad28cb97f749aa9dc8310dfe6ad756b74a5ca2fa",
+    "baseRuntimeMarkerSHA256": "cf357bb4ec09b2a3f845a2d79d2ccbcaf336e8db1c7adec02e4f567733421cb7",
+    "recipe": "scripts/build-vkd3d-metalfx-runtime.py"
   }
 }

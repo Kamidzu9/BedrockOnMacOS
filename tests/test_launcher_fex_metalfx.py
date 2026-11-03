@@ -58,14 +58,18 @@ class FEXMetalFXTests(unittest.TestCase):
                 self.assertNotIn('MULLION_CONFIG', env)
                 self.assertNotIn('MULLION_METALFX_SPATIAL_SWAPCHAIN', env)
 
-    def test_vkd3d_stub_has_no_active_options_and_rosetta_is_untouched(self):
-        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
-            env = {metalfx.ENVIRONMENT: '2', 'MULLION_CONFIG_FILE': 'old'}
-            metalfx.prepare('fex-vkd3d', folder, env)
-            config = (Path(folder) / '.blockintosh-graphics/vkd3d.conf').read_text()
-            self.assertIn('Requested scale: 2', config)
-            self.assertTrue(all(line.startswith('#') for line in config.splitlines()))
-            self.assertNotIn('MULLION_CONFIG_FILE', env)
+    def test_vkd3d_scale_controls_config_and_environment_and_rosetta_is_untouched(self):
+        for value in metalfx.SCALES:
+            with self.subTest(scale=value), tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+                env = {metalfx.ENVIRONMENT: value, 'MULLION_CONFIG_FILE': 'old', 'VKD3D_METALFX_SPATIAL': 'inherited'}
+                metalfx.prepare('fex-vkd3d', folder, env)
+                path = Path(folder) / '.blockintosh-graphics/vkd3d.conf'
+                config = path.read_text()
+                self.assertIn('d3d12.metalSpatialUpscale = ' + ('False' if value == 'off' else 'True'), config)
+                self.assertNotIn('metalSpatialUpscaleFactor', config)
+                self.assertEqual(env['VKD3D_CONFIG_FILE'], str(path.resolve()))
+                self.assertEqual(env['VKD3D_METALFX_SPATIAL'], '0' if value == 'off' else '1')
+                self.assertNotIn('MULLION_CONFIG_FILE', env)
         with tempfile.TemporaryDirectory() as folder:
             env = {'KEEP': 'yes'}
             metalfx.prepare('d3dmetal', folder, env)

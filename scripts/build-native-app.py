@@ -225,7 +225,7 @@ elif args.test_base_app:
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
                         '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)
     manifest = json.loads((backend / 'bundle.json').read_text())
-    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh4')
+    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh6')
     (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
     inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(backend.rglob('*')) if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}

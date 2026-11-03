@@ -1,0 +1,16 @@
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -373,10 +373,10 @@
+         retina_enabled = IS_OPTION_TRUE(buffer[0]);
+ 
+     /* Prefix helpers and the game must agree on display geometry. Only the
+-       launcher-selected Mullion lane enables this; VKD3D remains a stub. */
++       launcher-selected Mullion and VKD3D lanes enable this. */
+     const char *factor = getenv("BOM_FEX_METALFX_SCALE");
+     const char *backend = getenv("GRAPHICS_BACKEND");
+-    if (backend && !strcmp(backend, "dxmt") && factor)
++    if (backend && (!strcmp(backend, "dxmt") || !strcmp(backend, "vkd3d")) && factor)
+     {
+         if (!strcmp(factor, "1.5")) bom_metalfx_input_factor = 1.5;
+         else if (!strcmp(factor, "1.75")) bom_metalfx_input_factor = 1.75;

@@ -1,8 +1,8 @@
 {
-  "id": "blockintosh-0.6.6-beta-build64",
-  "title": "Blockintosh 0.6.6 Beta · Build 64",
-  "summary": "Build 64 automatically manages MetalFX input resolution while preserving native output, and retains the VKD3D selection fixes.",
-  "publishedAt": "2026-11-02T10:00:00Z",
+  "id": "blockintosh-0.6.6-beta-build66",
+  "title": "Blockintosh 0.6.6 Beta · Build 66",
+  "summary": "Build 66 enables VKD3D 5.0 MetalFX spatial upscaling with automatic input resolution, alongside Mullion.",
+  "publishedAt": "2026-11-03T09:03:16Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
@@ -12,7 +12,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Updated VKD3D-Proton to macOS 4.9 with its matched MoltenVK. Rebuilt Mullion from the MetalSharp branch at d0745fb and restored its experimental settings option."
+      "text": "Updated VKD3D-Proton macOS to 5.0 with its matched MoltenVK package. Mullion and the patched Wine/FEX host are preserved."
     },
     {
       "kind": "bullet",
@@ -20,7 +20,7 @@
     },
     {
       "kind": "bullet",
-      "text": "MetalFX automatically renders at native output resolution divided by your selected factor: 1.5× Quality, 1.75× Balanced, or 2× Performance. No in-game resolution changes are needed. Available with Mullion; VKD3D retains a pending support stub. Applies on the next launch."
+      "text": "MetalFX automatically renders at native output resolution divided by your selected factor: 1.5× Quality, 1.75× Balanced, or 2× Performance. Available with both VKD3D and Mullion. No in-game resolution changes are needed. Applies on the next launch."
     },
     {
       "kind": "bullet",

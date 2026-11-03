@@ -136,10 +136,20 @@ MoltenVK/Metal Shader Converter package. Mullion is rebuilt from aaf2tbz/mullion
 metalsharp-2.1 commit d0745fb0bc817802e0c6dbad989dc6b9a3a58365, under
 LGPL-2.1-or-later. Exact archive digests and output hashes are in sources.lock.json.
 These packages' license files and Apple's unmodified shader-converter notices
-are preserved in runtime/metalsharp-4.0-blockintosh4/share/licenses/blockintosh-graphics-update/.
+are preserved in runtime/metalsharp-4.0-blockintosh6/share/licenses/blockintosh-graphics-update/.
 The MetalSharp Wine 4.0 core, FEX and Blockintosh host/window patches are retained.
 Build 64 adds the local automatic-input patch under patches/metalsharp and
 the native-output/presenter patch under patches/mullion; their digests and
 rebuilt module hashes are recorded in sources.lock.json.
 DXVK-MacOS is not added as a selectable or updated renderer in this build; the
 VKD3D package includes its own matched DXGI/DXVK components.
+
+Build 65 updates that lane to VKD3D-Proton macOS 5.0, release commit
+54537b668dad054b0bcebe7525435c84a205f014, with the release's matched MoltenVK
+package. Its licenses and Apple's unmodified converter notices are included
+alongside the earlier notices. The NGX/NVAPI payload and upstream configuration
+templates are retained but not activated by the launcher. Wine, FEX and the
+patched Mullion modules remain the build 64 versions.
+Build 66 adds patches/metalsharp/0004-vkd3d-metalfx-input-scale.patch to enable
+automatic input scaling for VKD3D's spatial MetalFX path. Its digest and the
+rebuilt driver hash are recorded in sources.lock.json.
