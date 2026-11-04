@@ -1,0 +1,86 @@
+--- a/crates/xodus-cli/src/package.rs
++++ b/crates/xodus-cli/src/package.rs
+@@ -12,7 +12,7 @@
+ ) -> Result<String, Box<dyn std::error::Error>> {
+     let displaycatalog = find_products_by_id(
+         client,
+-        product,
++        product.clone(),
+         market.clone().unwrap_or("neutral".to_owned()),
+         vec!["en".to_string(), "neutral".to_string()],
+     )
+@@ -20,17 +20,17 @@
+ 
+     let product_details = displaycatalog.product;
+ 
++    let preferred = std::env::var("BOM_XODUS_PACKAGE_PRODUCT").ok();
+     let mut found_package = None;
+     let mut subprods: Vec<String> = vec![];
+-    'o: for availability in &product_details.display_sku_availabilities {
++    for availability in &product_details.display_sku_availabilities {
+         for package in &availability.sku.properties.packages {
+             if package
+                 .platform_dependencies
+                 .iter()
+                 .any(|dep| dep.platform_name == "Windows.Desktop")
+             {
+-                found_package = Some(package);
+-                break 'o;
++                if found_package.is_none() { found_package = Some(package); }
+             }
+         }
+         for availability in &availability.availabilities {
+@@ -49,8 +49,18 @@
+     subprods.sort();
+     subprods.dedup();
+ 
++    // The native launcher cannot answer a terminal product-selection prompt.
++    // Only follow the requested edition when it is actually part of this bundle.
++    if let Some(child) = preferred_bundle_product(&subprods, preferred.as_deref()).filter(|child| child != &product) {
++        return Box::pin(get_content_id(client, child, market)).await;
++    }
+     let Some(package) = found_package else {
+         if !subprods.is_empty() {
++            if std::env::var("BOM_XODUS_PROGRESS").as_deref() == Ok("1") {
++                return Err(Box::new(std::io::Error::other(
++                    "This bundle does not identify the selected Minecraft edition. Choose its Minecraft for Windows or Preview product ID."
++                )));
++            }
+             let Ok(item) = Select::new("Select files to download", subprods)
+                 .with_page_size(30)
+                 .prompt()
+@@ -121,3 +131,34 @@
+     };
+     Ok(package)
+ }
++
++// Pure selection so bundle order, duplicates and unrelated Java/launcher
++// products cannot change which game the native launcher downloads.
++fn preferred_bundle_product(products: &[String], preferred: Option<&str>) -> Option<String> {
++    preferred.filter(|target| products.iter().any(|p| p.as_str() == *target)).map(str::to_owned)
++}
++
++#[cfg(test)]
++mod launcher_bundle_tests {
++    use super::preferred_bundle_product;
++
++    #[test]
++    fn picks_bedrock_only_when_listed_in_the_bundle() {
++        let products = vec!["JAVA".into(), "9NBLGGH2JHXJ".into(), "LAUNCHER".into()];
++        assert_eq!(preferred_bundle_product(&products, Some("9NBLGGH2JHXJ")), Some("9NBLGGH2JHXJ".into()));
++        assert_eq!(preferred_bundle_product(&products, Some("9P5X4QVLC2XR")), None);
++        assert_eq!(preferred_bundle_product(&products, None), None);
++        assert_eq!(preferred_bundle_product(&[], Some("9NBLGGH2JHXJ")), None);
++    }
++
++    #[tokio::test]
++    #[ignore = "requires Microsoft's public catalogue and BOM_XODUS_PACKAGE_PRODUCT=9NBLGGH2JHXJ"]
++    async fn live_bundle_resolves_to_the_bedrock_content() {
++        assert_eq!(std::env::var("BOM_XODUS_PACKAGE_PRODUCT").as_deref(), Ok("9NBLGGH2JHXJ"));
++        let client = reqwest::Client::new();
++        let bundled = super::get_content_id(&client, "9NXP44L49SHJ".into(), Some("US".into())).await.unwrap();
++        let direct = super::get_content_id(&client, "9NBLGGH2JHXJ".into(), Some("US".into())).await.unwrap();
++        assert_eq!(bundled, direct);
++        assert!(uuid::Uuid::try_parse(&direct).is_ok());
++    }
++}

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 from launcher_paths import ENGINE_VERSION, ENGINE_LOCK, DIAGNOSTIC
+from build_runtime import prune_optional_game_shims
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHO = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
@@ -175,8 +176,30 @@ def verify_runtime_inputs(runtime_source, lock=None):
                 raise RuntimeError('Pinned runtime input is missing or changed: ' + str(source))
 
 
+def verify_launcher_features(xodus, native_helper):
+    if b'BOM_XODUS_PACKAGE_PRODUCT' not in Path(xodus).read_bytes():
+        raise RuntimeError('Xodus is missing Minecraft bundle selection. Rebuild with scripts/build-xodus.py before packaging 0.6.6.')
+    if b'bom_command_shortcut_event' not in Path(native_helper).read_bytes():
+        raise RuntimeError('The native helper is missing Command editing shortcuts. Rebuild with scripts/build-metal-frame-pacing.py before packaging 0.6.6.')
+
+
+def python_site_packages(details):
+    # A relocated Homebrew framework can retain its bottle placeholder in
+    # sysconfig while site correctly reports its bundled dependency directory.
+    for candidate in [details['sites'], *details.get('siteCandidates', [])]:
+        if candidate and Path(candidate).is_dir():
+            return Path(candidate)
+    raise RuntimeError('The selected build Python has no accessible site-packages directory. Recreate its environment before packaging.')
+
+
 def package(destination, runtime_source, python_source):
     verify_runtime_inputs(runtime_source)
+    verify_launcher_features(ROOT / 'upstream/xodus/target/release/xodus-cli',
+                             ROOT / 'artifacts/libBlockintoshMetal.dylib')
+    details = json.loads(run([python_source, '-c',
+        'import json,sys,sysconfig,ssl,site; print(json.dumps({"prefix":sys.base_prefix,"version":sysconfig.get_python_version(),"sites":sysconfig.get_path("purelib"),"siteCandidates":site.getsitepackages(),"cert":ssl.get_default_verify_paths().cafile}))'],
+        capture_output=True, text=True).stdout)
+    source_sites = python_site_packages(details)
     destination = destination.resolve()
     if destination.exists():
         raise RuntimeError('Backend destination already exists; build into a new staging app.')
@@ -245,9 +268,6 @@ def package(destination, runtime_source, python_source):
     launcher_metalsharp.require_integration(fex)
     fex_runtime = destination / 'runtime' / launcher_metalsharp.RUNTIME_NAME
 
-    details = json.loads(run([python_source, '-c',
-        'import json,sys,sysconfig,ssl; print(json.dumps({"prefix":sys.base_prefix,"version":sysconfig.get_python_version(),"sites":sysconfig.get_path("purelib"),"cert":ssl.get_default_verify_paths().cafile}))'],
-        capture_output=True, text=True).stdout)
     framework_source = Path(details['prefix']).resolve().parents[1]
     if framework_source.name != 'Python.framework':
         raise RuntimeError('Packaging requires a macOS Python.framework interpreter.')
@@ -256,7 +276,7 @@ def package(destination, runtime_source, python_source):
                     ignore=shutil.ignore_patterns('site-packages', '__pycache__', 'test', 'tests',
                                                  '_test*', '_tkinter*', 'idlelib', 'tkinter'))
     site = framework / 'Versions' / details['version'] / 'lib' / ('python' + details['version']) / 'site-packages'
-    shutil.copytree(details['sites'], site, symlinks=True,
+    shutil.copytree(source_sites, site, symlinks=True,
                     ignore=shutil.ignore_patterns('__pycache__', 'pip', 'pip-*', 'setuptools', 'setuptools-*'))
     # Keep the CA store local; OpenSSL's compiled Homebrew path is machine-specific.
     certificates = Path(details['cert'] or '/etc/ssl/cert.pem')
@@ -278,6 +298,7 @@ def package(destination, runtime_source, python_source):
     # MetalSharp is already relocatable and signed. Preserve the official
     # renderer/core signatures and the pinned patched-driver digest.
     shutil.copytree(fex, fex_runtime, symlinks=True)
+    prune_optional_game_shims(fex_runtime)
     validate_links(destination)
     nested_bundles = [path for path in destination.rglob('*')
                       if path.is_dir() and not path.is_symlink() and path.suffix in ('.app', '.framework')]

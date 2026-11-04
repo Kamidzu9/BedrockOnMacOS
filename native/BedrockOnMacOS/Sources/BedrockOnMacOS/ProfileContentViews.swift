@@ -43,11 +43,15 @@ struct ProfilesPage: View {
                         LauncherNote("A fresh space for worlds, packs, and game settings. Installed builds and saved accounts stay available.")
                     }
                     if !model.removedProfiles.isEmpty {
-                        LauncherPanel(title: "REMOVED PROFILES") {
+                        LauncherPanel(title: "ARCHIVED PROFILES") {
                             ForEach(model.removedProfiles) { profile in
-                                HStack { Text(profile.name); Spacer(); Button("Recover") { model.recoverProfile(profile) }.disabled(!model.canOperate) }
+                                HStack {
+                                    Text(profile.name); Spacer()
+                                    Button("Recover") { model.recoverProfile(profile) }
+                                    Button("Delete", role: .destructive) { model.deleteProfile(profile) }
+                                }.disabled(!model.canOperate)
                             }
-                            LauncherNote("Removed profile data stays on this Mac until recovered.")
+                            LauncherNote("Archived profile data stays on this Mac until recovered or permanently deleted.")
                         }
                     }
                 }
@@ -86,11 +90,12 @@ struct ProfilesPage: View {
                             LauncherNote("Prepare installs GameInput. Repair backs up Minecraft data before checking runtime files.")
                         }.disabled(!model.canOperate || model.selectedBuild == nil)
                         if model.selectedProfileID != "default" {
-                            LauncherDetails(title: "Rename or remove") {
+                            LauncherDetails(title: "Manage profile") {
                                 LauncherField(placeholder: "New profile name", text: $renamedName)
                                 LauncherAction(title: "Rename profile", symbol: "pencil") { model.renameProfile(name: renamedName); renamedName = "" }
                                     .disabled(!model.canOperate || renamedName.trimmingCharacters(in: .whitespaces).isEmpty)
-                                LauncherAction(title: "Remove profile", symbol: "trash", role: .destructive, action: model.removeProfile).disabled(!model.canOperate)
+                                LauncherAction(title: "Delete profile", symbol: "trash", role: .destructive) { model.deleteProfile() }.disabled(!model.canOperate)
+                                LauncherAction(title: "Archive on this Mac", symbol: "archivebox", action: model.removeProfile).disabled(!model.canOperate)
                             }
                         }
                     }

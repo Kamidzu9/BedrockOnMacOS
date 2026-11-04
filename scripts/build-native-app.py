@@ -14,6 +14,7 @@ import time
 from build_icons import compile_icon
 from build_provenance import inputs as build_inputs, require_current
 from build_updater import configure_updater
+from build_runtime import prune_optional_game_shims
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -27,6 +28,7 @@ parser.add_argument('--runtime-source', type=Path, default=ROOT / 'artifacts/run
 parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
 parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
 parser.add_argument('--compiled-icon-cache', type=Path, help='Reuse source-matched, checksum-pinned compiled artwork')
+parser.add_argument('--build-scratch', type=Path, help='Use a separate Swift build cache for this candidate')
 args = parser.parse_args()
 if args.metalfx_nvidia_test and (not args.development or args.metadata_only):
     parser.error('--metalfx-nvidia-test requires --development and a full build')
@@ -93,7 +95,7 @@ SDK = subprocess.run(['/usr/bin/xcrun', '--sdk', args.sdk, '--show-sdk-path'],
                      env=env, check=True, capture_output=True, text=True).stdout.strip()
 env['SDKROOT'] = SDK
 package = ROOT / 'native/BedrockOnMacOS'
-scratch = ROOT / 'artifacts/native-build'
+scratch = (args.build_scratch or ROOT / 'artifacts/native-build').resolve()
 swift_build = ['/usr/bin/xcrun', 'swift', 'build', '--package-path', str(package),
                '--scratch-path', str(scratch), '--sdk', SDK, '--build-system', 'native', '-c', 'release']
 subprocess.run(swift_build, env=env, check=True)
@@ -202,6 +204,11 @@ elif args.test_base_app:
     shutil.copytree(ROOT / 'licenses', backend / 'licenses', dirs_exist_ok=True)
     shutil.copytree(ROOT / 'patches', backend / 'patches', dirs_exist_ok=True)
     shutil.copy2(ROOT / 'artifacts/libBlockintoshMetal.dylib', backend / 'artifacts/libBlockintoshMetal.dylib')
+    # A reused backend must receive the current acquisition code as well.
+    xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
+    if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
+        raise RuntimeError('Rebuild Xodus with Minecraft bundle support before creating a test candidate.')
+    shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
     import launcher_metalsharp
     metalsharp = launcher_metalsharp.installed_root()
     fex_destination = backend / 'runtime' / launcher_metalsharp.RUNTIME_NAME
@@ -221,6 +228,7 @@ elif args.test_base_app:
     elif fex_destination.exists():
         shutil.rmtree(fex_destination)
     subprocess.run(['/bin/cp', '-cR', str(metalsharp), str(fex_destination)], check=True)
+    prune_optional_game_shims(fex_destination)
     for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', fex_destination)):
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
                         '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)

@@ -52,6 +52,20 @@ DEFAULT_PREFIX = default_prefix(ENGINE)
 INDEX = 'https://raw.githubusercontent.com/MinecraftBedrockArchiver/GdkLinks/master/urls.json'
 PRODUCTS = {'release': ('9NBLGGH2JHXJ', '7792d9ce-355a-493c-afbd-768f4a77c3b0'),
             'preview': ('9P5X4QVLC2XR', '98bd2335-9b01-4e4c-bd05-ccc01614078b')}
+BUNDLE_PRODUCT = '9NXP44L49SHJ'
+
+
+def download_options(env, edition, product_id=None, connections=8):
+    if type(connections) is not int or not 1 <= connections <= 16:
+        raise RuntimeError('Choose between 1 and 16 download connections.')
+    product_id = (PRODUCTS[edition][0] if product_id is None else product_id).strip().upper()
+    if not re.fullmatch(r'[A-Z0-9]{12}', product_id):
+        raise RuntimeError('Enter a 12-character Microsoft Store product ID.')
+    if edition == 'preview' and product_id == BUNDLE_PRODUCT:
+        raise RuntimeError('The Java & Bedrock bundle contains Release. Choose the Preview product for Preview.')
+    return {**env, 'BOM_XODUS_PRODUCT': product_id,
+            'BOM_XODUS_PACKAGE_PRODUCT': PRODUCTS[edition][0],
+            'BOM_XODUS_PARALLEL': str(connections)}
 
 
 def game_running():
@@ -111,7 +125,11 @@ def acquire_build(source, destination, env):
             authentication_failed = True
         if line.startswith('not enough free disk space on '):
             space_failed = True
-    code = run_streamed([str(XODUS), 'streaming', source, str(destination)],
+    connections = int(env.get('BOM_XODUS_PARALLEL', '8'))
+    if not 1 <= connections <= 16:
+        raise RuntimeError('Choose between 1 and 16 download connections.')
+    print('Downloading with up to ' + str(connections) + ' concurrent transfers.', flush=True)
+    code = run_streamed([str(XODUS), 'streaming', source, str(destination), '--parallel', str(connections)],
                         env={**env, 'BOM_XODUS_PROGRESS': '1'}, on_line=observe)
     diagnostics.record_exit('minecraft-download', code, env)
     if space_failed:
@@ -132,13 +150,22 @@ def acquire_build(source, destination, env):
 
 def download_build(edition, version, env, *, side_by_side=False):
     install_progress('preparing')
-    source = PRODUCTS[edition][0]
+    source = env.get('BOM_XODUS_PRODUCT', PRODUCTS[edition][0])
+    alternate_product = source != PRODUCTS[edition][0]
+    # This published PC bundle contains Minecraft for Windows. Resolve its
+    # Bedrock component directly, including with older native Xodus builds.
+    # Microsoft's content-license request still verifies the account's rights.
+    if source == BUNDLE_PRODUCT:
+        if edition != 'release':
+            raise RuntimeError('The Java & Bedrock bundle contains Release, not Preview.')
+        source = PRODUCTS['release'][0]
+        print('Selected Minecraft for Windows from the Java & Bedrock bundle.', flush=True)
     if version != 'latest':
         entry = next((e for e in catalogue(edition) if e['version'] == version), None)
         if not entry:
             raise RuntimeError('The selected build is no longer in the catalogue.')
         source = entry['urls'][0]
-    if side_by_side:
+    if side_by_side or alternate_product:
         # Updating a profile must never overwrite a shared build (especially
         # games/<edition>/latest) still selected by another profile or shortcut.
         parent = ARTIFACTS / 'games' / edition
@@ -169,7 +196,8 @@ def download_build(edition, version, env, *, side_by_side=False):
     destination = ARTIFACTS / 'games' / edition / version
     acquire_build(source, destination, env)
     install_progress('verifying')
-    if game_record(destination) is None:
+    record = game_record(destination)
+    if record is None or record['edition'] != edition:
         raise RuntimeError('The download did not produce a complete licensed game. '
                            + launcher_installation.download_problem(destination) + ' Folder: ' + str(destination))
     launcher_installation.verify(destination)
@@ -195,6 +223,8 @@ def install_build(edition, version, prefix, engine, backend, env, *, profile='de
         diagnostics.record({'type': 'install-failure', 'stage': 'download', 'message': str(error)}, env)
         raise
     install_progress('runtime')
+    env = {key: value for key, value in env.items()
+           if key not in ('BOM_XODUS_PRODUCT', 'BOM_XODUS_PACKAGE_PRODUCT', 'BOM_XODUS_PARALLEL')}
     print('Preparing runtime for the selected profile…', flush=True)
     command = game_command(destination, prefix, engine, backend) + ['--setup-only']
     try:
@@ -382,6 +412,8 @@ def main():
     restore.add_argument('--source', type=Path, required=True)
     restore.add_argument('--name')
     commands.add_parser('profile-remove')
+    delete = commands.add_parser('profile-delete')
+    delete.add_argument('--removed', action='store_true', help='Delete a locally archived profile')
     commands.add_parser('reset-launcher')
     recover = commands.add_parser('profile-recover')
     recover.add_argument('--id', required=True)
@@ -391,6 +423,8 @@ def main():
     download.add_argument('--edition', choices=PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
     download.add_argument('--side-by-side', action='store_true', help='Keep existing shared builds when updating a profile')
+    download.add_argument('--product-id', help='Microsoft Store product ID, including a Minecraft bundle')
+    download.add_argument('--connections', type=int, choices=range(1, 17), default=8)
     download.add_argument('--graphics-backend', type=graphics_backend.canonical_backend, choices=graphics_backend.BACKENDS)
     for name in ('play', 'setup', 'repair', 'shortcut'):
         command = commands.add_parser(name)
@@ -459,10 +493,11 @@ def main():
         print(json.dumps({**profile_inventory(), 'removedProfiles': lifecycle.removed_profiles()}))
         return
     engine = canonical_engine(getattr(args, 'engine', None) or args.runtime)
-    # These operations create/select a new identity and do not consume the
-    # current profile. Keep the operation lock and running-game gate below.
+    # Identity operations do not consume a runtime prefix. Archived identities
+    # can be deleted without appearing in active discovery. All keep the
+    # operation lock and running-game gate below.
     prefix = None
-    if args.command not in ('profile-create', 'profile-restore', 'profile-recover'):
+    if args.command not in ('profile-create', 'profile-restore', 'profile-recover', 'profile-delete'):
         record = find_profile(args.profile)
         if args.prefix and args.profile != 'default':
             raise RuntimeError('Managed profiles must use their own prefix.')
@@ -589,6 +624,8 @@ def main():
                 print(json.dumps(lifecycle.restore_profile(args.source, args.name)))
             elif args.command == 'profile-remove':
                 print(json.dumps(lifecycle.remove_profile(args.profile)))
+            elif args.command == 'profile-delete':
+                print(json.dumps(lifecycle.delete_profile(args.profile, removed=args.removed)))
             elif args.command == 'reset-launcher':
                 summary = lifecycle.reset_launcher()
                 print('Launcher settings reset to defaults. Xbox accounts removed: '
@@ -682,6 +719,7 @@ def main():
                         raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
                 elif args.command == 'download':
+                    env = download_options(env, args.edition, args.product_id, args.connections)
                     selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile), args.profile))
                     install_build(args.edition, args.version, prefix, engine, selected_backend, env,
                                   profile=args.profile, side_by_side=args.side_by_side)

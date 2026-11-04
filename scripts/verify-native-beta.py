@@ -13,12 +13,52 @@ import importlib.util
 import plistlib
 import re
 import zipfile
+import launcher_metalsharp
 from launcher_paths import ENGINE, ENGINE_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('packaging', ROOT / 'scripts/package-native-backend.py')
 packaging = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packaging)
+
+
+def dylib_dependencies(binary):
+    # otool -L includes LC_ID_DYLIB as its first entry for each architecture.
+    # That identity is not a dependency the loader needs to find on this Mac.
+    identities = {line.strip() for line in run(['/usr/bin/otool', '-D', binary]).stdout.splitlines()
+                  if line.strip().startswith(('/', '@')) and not line.rstrip().endswith(':')
+                  and ' (compatibility version' not in line}
+    loads = run(['/usr/bin/otool', '-L', binary]).stdout.splitlines()[1:]
+    return [line.strip().split(' (compatibility version', 1)[0]
+            for line in loads if ' (compatibility version' in line
+            and line.strip().split(' (compatibility version', 1)[0] not in identities]
+
+
+def pinned_vendor_sdk_rpath(binary, backend, value):
+    """Apple's pinned shader converter retains an unused internal SDK path.
+
+    Preserve its vendor signature and exact input digest. This exception is
+    restricted to that one binary, an absent Apple SDK directory, and a
+    library whose dependencies are all absolute system libraries/frameworks.
+    """
+    relative = 'lib/libmetalirconverter.dylib'
+    if Path(binary) != Path(backend) / 'runtime' / launcher_metalsharp.RUNTIME_NAME / relative:
+        return False
+    sdk = r'/AppleInternal/Library/BuildRoots/[^/]+/Applications/Xcode\.app/Contents/Developer/Platforms/MacOSX\.platform/Developer/SDKs/MacOSX[0-9.]+\.Internal\.sdk/System/Library/PrivateFrameworks'
+    compiler = r'/Library/Caches/com\.apple\.xbs/Binaries/D3DRendererMetal/install/TempContent/Objects/EmbeddedProjects/GPUCompiler/Applications/Xcode\.app/Contents/Developer/Toolchains/XcodeDefault\.xctoolchain/usr/metal/[0-9]+/local/lib(?:/metalfe)?'
+    if not re.fullmatch(sdk, value) and not re.fullmatch(compiler, value):
+        return False
+    if Path(value).exists():
+        return False
+    lock = json.loads((Path(backend) / 'sources.lock.json').read_text())
+    expected = lock['metalsharp_blockintosh']['graphicsSHA256'][relative]
+    if hashlib.sha256(Path(binary).read_bytes()).hexdigest() != expected:
+        return False
+    loads = run(['/usr/bin/otool', '-L', binary]).stdout.splitlines()[1:]
+    dependencies = [line.strip().split(' (compatibility version', 1)[0]
+                    for line in loads if ' (compatibility version' in line]
+    dependencies = [path for path in dependencies if path != '@rpath/libmetalirconverter.dylib']
+    return bool(dependencies) and all(path.startswith(('/usr/lib/', '/System/Library/')) for path in dependencies)
 
 
 def run(command, env=None, timeout=180):
@@ -62,13 +102,9 @@ def verify(app, game=None):
             if path.is_symlink() and (not path.exists() or not path.resolve().is_relative_to(backend)):
                 raise RuntimeError('External or broken bundle link: ' + str(path))
             if packaging.is_macho(path):
-                loads = run(['/usr/bin/otool', '-L', path]).stdout.splitlines()[1:]
-                for line in loads:
-                    if ' (compatibility version' not in line:
-                        continue
-                    dependency = line.strip().split(' (compatibility version', 1)[0]
+                for dependency in dylib_dependencies(path):
                     if dependency.startswith('/') and not dependency.startswith(('/usr/lib/', '/System/Library/')):
-                        raise RuntimeError('External native dependency: ' + dependency)
+                        raise RuntimeError('External native dependency: ' + str(path) + ': ' + dependency)
                 commands = run(['/usr/bin/otool', '-l', path]).stdout.splitlines()
                 required_minimum = packaging.minimum_os_for(path, backend, minimum, release['minimumGameMacOS'])
                 for required in re.findall(r'^\s*minos (\d+(?:\.\d+)*)', '\n'.join(commands), re.M):
@@ -78,7 +114,8 @@ def verify(app, game=None):
                     if line.strip() == 'cmd LC_RPATH':
                         value = commands[index + 2].strip().removeprefix('path ').split(' (offset', 1)[0]
                         if value.startswith('/') and not value.startswith(('/usr/lib/', '/System/Library/')):
-                            raise RuntimeError('External native library search path: ' + value)
+                            if not pinned_vendor_sdk_rpath(path, backend, value):
+                                raise RuntimeError('External native library search path: ' + str(path) + ': ' + value)
         print('Signature, payload hashes and internal links verified', flush=True)
         probe = '''import json,sys,ssl,ctypes,sqlite3,decimal,lzma,cryptography,cffi,websocket,olefile
 assert sqlite3.connect(":memory:").execute("select 1").fetchone() == (1,)

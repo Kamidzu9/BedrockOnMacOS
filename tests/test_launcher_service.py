@@ -16,6 +16,56 @@ import launcher_service as service
 
 
 class LauncherTests(unittest.TestCase):
+    def test_download_options_validate_products_and_bound_concurrency(self):
+        env = service.download_options({'keep': 'value'}, 'release', ' 9nxp44l49shj ', 16)
+        self.assertEqual(env['BOM_XODUS_PRODUCT'], service.BUNDLE_PRODUCT)
+        self.assertEqual(env['BOM_XODUS_PACKAGE_PRODUCT'], service.PRODUCTS['release'][0])
+        self.assertEqual(env['BOM_XODUS_PARALLEL'], '16')
+        self.assertEqual(env['keep'], 'value')
+        for connections in (0, 17, True):
+            with self.assertRaises(RuntimeError): service.download_options({}, 'release', connections=connections)
+        for product in ('', '--help', 'https://example.com', '9NXP44L49SHJ\nX'):
+            with self.assertRaises(RuntimeError): service.download_options({}, 'release', product)
+        with self.assertRaisesRegex(RuntimeError, 'contains Release'):
+            service.download_options({}, 'preview', service.BUNDLE_PRODUCT)
+
+    def test_download_connections_are_forwarded_to_xodus_without_shell(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(service, 'run_streamed', return_value=0) as run:
+            env = service.download_options({}, 'release', connections=4)
+            service.acquire_build(service.BUNDLE_PRODUCT, Path(folder), env)
+        self.assertEqual(run.call_args.args[0][-2:], ['--parallel', '4'])
+        self.assertEqual(run.call_args.kwargs['env']['BOM_XODUS_PACKAGE_PRODUCT'], service.PRODUCTS['release'][0])
+
+    def test_bundle_resolves_bedrock_component_and_stages_without_overwriting_latest(self):
+        existing = self.path.parent / 'games/release/latest'
+        existing.mkdir(parents=True)
+        fixture = existing / 'Minecraft.Windows.exe'
+        fixture.write_bytes(b'original game')
+        env = service.download_options({}, 'release', service.BUNDLE_PRODUCT)
+        with patch.object(service, 'ARTIFACTS', self.path.parent), \
+                patch.object(service, 'acquire_build') as acquire, \
+                patch.object(service, 'game_record', return_value={'edition': 'release', 'version': 'new'}), \
+                patch.object(service, 'installed_games', return_value=[]):
+            destination = service.download_build('release', 'latest', env)
+        self.assertEqual(acquire.call_args.args[0], service.PRODUCTS['release'][0])
+        self.assertNotEqual(destination, existing)
+        self.assertTrue(destination.is_dir())
+        self.assertEqual(fixture.read_bytes(), b'original game')
+
+    def test_custom_product_wrong_edition_never_replaces_existing_build(self):
+        existing = self.path.parent / 'games/release/latest'
+        existing.mkdir(parents=True)
+        fixture = existing / 'Minecraft.Windows.exe'
+        fixture.write_bytes(b'original game')
+        env = service.download_options({}, 'release', service.PRODUCTS['preview'][0])
+        with patch.object(service, 'ARTIFACTS', self.path.parent), \
+                patch.object(service, 'acquire_build'), \
+                patch.object(service, 'game_record', return_value={'edition': 'preview', 'version': 'new'}):
+            with self.assertRaisesRegex(RuntimeError, 'does not match'):
+                service.download_build('release', 'latest', env)
+        self.assertEqual(fixture.read_bytes(), b'original game')
+        self.assertEqual(list(existing.parent.iterdir()), [existing])
+
     def setUp(self):
         integrity = patch.object(service.launcher_installation, 'verify')
         integrity.start(); self.addCleanup(integrity.stop)
@@ -58,7 +108,7 @@ class LauncherTests(unittest.TestCase):
                     patch.object(service, 'ARTIFACTS', self.path.parent), \
                     patch.object(service, 'catalogue', return_value=[{'version': version, 'urls': ['https://example.test/build.msixvc']}]), \
                     patch.object(service, 'run_streamed', return_value=0) as run, \
-                    patch.object(service, 'game_record', return_value={'version': '1.26.1.0'}) as verify, \
+                    patch.object(service, 'game_record', return_value={'version': '1.26.1.0', 'edition': edition}) as verify, \
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 destination = service.download_build(edition, version, {'BOM_XODUS_PROFILE': 'test-scope'})
             events = [json.loads(line) for line in output.getvalue().splitlines() if line.startswith('{')]
@@ -71,7 +121,7 @@ class LauncherTests(unittest.TestCase):
     def test_incomplete_download_never_reports_success(self):
         with patch.object(service, 'ARTIFACTS', self.path.parent), \
                 patch.object(service, 'run_streamed', return_value=0), \
-                patch.object(service, 'game_record', return_value={'version': '1.26.5203.0'}), \
+                patch.object(service, 'game_record', return_value={'version': '1.26.5203.0', 'edition': 'release'}), \
                 patch.object(service.launcher_installation, 'verify', side_effect=RuntimeError('missing font')), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(RuntimeError, 'missing font'):

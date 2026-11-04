@@ -54,6 +54,67 @@ class LifecycleTests(unittest.TestCase):
     def manifest(self):
         return ('profile.json', json.dumps({'format': 'BedrockOnMacOS-profile', 'version': 1, 'name': 'Imported'}))
 
+    def test_permanent_delete_erases_profile_backups_and_references_preserves_shared_data(self):
+        identifier = self.profile['id']
+        other = profiles.create_profile('Keep me')
+        account = accounts.add()
+        accounts.select(account)
+        accounts.assign(identifier, account)
+        backups = self.data / 'backups' / identifier
+        backups.mkdir(parents=True)
+        (backups / 'world.mcworld').write_bytes(b'backup')
+        build = self.data / 'games/release/build'
+        build.mkdir(parents=True)
+        (build / 'Minecraft.Windows.exe').write_bytes(b'shared game')
+        result = lifecycle.delete_profile(identifier)
+        self.assertEqual(result['id'], identifier)
+        self.stop.assert_called_once()
+        self.assertFalse((self.data / 'profiles' / identifier).exists())
+        self.assertFalse((self.data / 'removed-profiles' / identifier).exists())
+        self.assertFalse(backups.exists())
+        self.assertNotIn(identifier, accounts.state()['profiles'])
+        self.assertNotIn(identifier, accounts.state()['storeProfiles'])
+        self.assertEqual(accounts.state()['selected'], account)
+        self.assertEqual(accounts.find_account(account)['id'], account)
+        self.assertEqual(profiles.find_profile(other['id'])['name'], 'Keep me')
+        self.assertTrue((build / 'Minecraft.Windows.exe').exists())
+
+    def test_permanent_delete_of_archived_profile_cannot_be_recovered(self):
+        identifier = self.profile['id']
+        lifecycle.remove_profile(identifier)
+        lifecycle.delete_profile(identifier, removed=True)
+        self.assertEqual(lifecycle.removed_profiles(), [])
+        with self.assertRaises(RuntimeError): lifecycle.recover_profile(identifier)
+
+    def test_delete_refuses_default_missing_profile_and_linked_backup_before_stopping(self):
+        for identifier in ('default', '../outside'):
+            with self.assertRaises(RuntimeError): lifecycle.delete_profile(identifier)
+        outside = self.exports
+        outside.mkdir()
+        (outside / 'keep').write_bytes(b'untouched')
+        backups = self.data / 'backups'
+        backups.mkdir()
+        (backups / self.profile['id']).symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(RuntimeError, 'symbolic links'):
+            lifecycle.delete_profile(self.profile['id'])
+        self.stop.assert_not_called()
+        self.assertTrue(self.world.exists())
+        self.assertEqual((outside / 'keep').read_bytes(), b'untouched')
+
+    def test_delete_stop_failure_keeps_profile_and_backups(self):
+        self.stop.side_effect = RuntimeError('still running')
+        with self.assertRaisesRegex(RuntimeError, 'still running'):
+            lifecycle.delete_profile(self.profile['id'])
+        self.assertTrue(self.world.exists())
+
+    def test_service_blocks_permanent_delete_while_game_is_running(self):
+        with patch.object(service, 'game_running', return_value=True), \
+                patch.object(sys, 'argv', ['launcher_service', '--profile', self.profile['id'], 'profile-delete']):
+            with self.assertRaisesRegex(RuntimeError, 'Close the current Minecraft'):
+                service.main()
+        self.stop.assert_not_called()
+        self.assertTrue(self.world.exists())
+
     def test_all_runtime_data_roundtrip_excludes_credentials_and_does_not_select_identity(self):
         second = Path(self.profile['prefixes']['gamehub-fex']) / 'drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang/resource_packs/pack'
         second.mkdir(parents=True); (second / 'manifest.json').write_bytes(b'pack fixture')

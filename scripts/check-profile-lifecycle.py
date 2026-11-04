@@ -24,7 +24,7 @@ from launcher_content import content_roots
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game-dir', type=Path, default=ROOT / 'artifacts/Minecraft')
-    parser.add_argument('--runtime', choices=(ENGINE, 'gamehub-fex', 'gamehub-10'), default=ENGINE)
+    parser.add_argument('--runtime', choices=(ENGINE, 'metalsharp-fex', 'gamehub-fex', 'gamehub-10'), default=ENGINE)
     args = parser.parse_args()
     (ROOT / 'artifacts').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='profile-lifecycle-check-', dir=ROOT / 'artifacts') as temporary:
@@ -107,9 +107,28 @@ def main():
             state = json.loads((root / 'data/account-selection.json').read_text())
             if state['profiles'][recovered['id']] != 'offline':
                 raise RuntimeError('Restored profile was not kept Offline.')
+            # Destructive actions below only target this script's own fixture
+            # identities. Keep unrelated fixtures and shared builds beside them.
+            keeper = run('profile-create', '--name', 'Preserved fixture', parse=True)
+            shared = root / 'data/games/shared-build.fixture'
+            shared.parent.mkdir(parents=True, exist_ok=True)
+            shared.write_bytes(b'shared build must survive profile deletion')
+            selected = recovered['id']
+            run('profile-delete', parse=True)
+            if (root / 'data/profiles' / selected).exists() or (root / 'data/backups' / selected).exists():
+                raise RuntimeError('Permanent deletion retained profile data or backups.')
+            if not archive_path.is_file() or not shared.is_file() or not (root / 'data/profiles' / keeper['id']).is_dir():
+                raise RuntimeError('Permanent deletion touched an unrelated fixture or exported archive.')
+            selected = original['id']
+            run('profile-remove', parse=True)
+            run('profile-delete', '--removed', parse=True)
+            if (root / 'data/removed-profiles' / selected).exists():
+                raise RuntimeError('Permanent deletion retained an archived profile.')
             print(json.dumps({'runtime': args.runtime, 'minecraftDataFiles': len(expected),
                 'archiveRestore': 'passed', 'setupAfterRestore': 'passed', 'repairDataPreservation': 'passed',
-                'repairBackupCRC': 'passed', 'corruptRuntimeRepair': 'passed', 'removeRecover': 'passed', 'restoredAccount': 'offline'}), flush=True)
+                'repairBackupCRC': 'passed', 'corruptRuntimeRepair': 'passed', 'removeRecover': 'passed',
+                'permanentDelete': 'passed', 'archivedDelete': 'passed', 'sharedDataPreservation': 'passed',
+                'restoredAccount': 'offline'}), flush=True)
         finally:
             stop(prefix)
             if restored_prefix is not None: stop(restored_prefix)

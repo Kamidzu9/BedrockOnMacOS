@@ -1,6 +1,6 @@
 --- a/crates/xodus/src/models/secrets.rs
 +++ b/crates/xodus/src/models/secrets.rs
-@@ -29,6 +29,17 @@ pub enum Token {
+@@ -29,6 +29,17 @@
      Compact(String),
  }
  
@@ -18,7 +18,7 @@
  impl From<soap::RequestSecurityTokenResponse> for Token {
      fn from(value: soap::RequestSecurityTokenResponse) -> Self {
          match value.token_type.as_str() {
-@@ -58,14 +69,22 @@ impl From<soap::RequestSecurityTokenResponse> for Token {
+@@ -58,14 +69,22 @@
                      .unwrap()
                      .value,
              ),
@@ -46,10 +46,10 @@
              _ => unreachable!(),
          }
      }
-@@ -83,3 +102,30 @@ pub struct User {
+@@ -82,3 +101,30 @@
+     pub puid: String,
      pub username: String,
  }
- 
 +#[cfg(test)]
 +mod tests {
 +    use super::is_compact_jose;

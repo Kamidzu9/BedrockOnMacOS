@@ -31,6 +31,7 @@ struct BuildsPage: View {
                             LauncherMenuOption("Latest from Microsoft Store", selected: model.downloadVersion == "latest") { model.downloadVersion = "latest" }
                             ForEach(model.catalogue) { build in LauncherMenuOption(build.version, selected: model.downloadVersion == build.version) { model.downloadVersion = build.version } }
                         }.disabled(!model.canOperate)
+                        BuildDownloadOptions(edition: model.edition, latest: model.downloadVersion == "latest")
                         if let progress = model.buildDownload {
                             BuildDownloadIndicator(progress: progress)
                             ProgressView(value: progress.fraction).progressViewStyle(.linear).tint(LauncherTheme.mint)

@@ -257,6 +257,9 @@ final class LauncherModel: ObservableObject {
     private var attemptedDirectLaunch = false
     @Published var edition = "release"
     @Published var downloadVersion = "latest"
+    @Published var downloadProduct = "standard"
+    @Published var customDownloadProductID = ""
+    @Published var downloadConnections = 8
     @Published var engine: String { didSet { if !preview { UserDefaults.standard.set(engine, forKey: "engine") } } }
     @Published private(set) var highDPI = false
     @Published private(set) var metal3Fallback = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
@@ -1047,7 +1050,19 @@ final class LauncherModel: ObservableObject {
     }
     func install() {
         guard canOperate else { return }
-        run(["download", "--edition", edition, "--version", downloadVersion, "--graphics-backend", graphicsBackend], label: "Installing licensed Minecraft")
+        run(downloadArguments(edition: edition, version: downloadVersion), label: "Installing licensed Minecraft")
+    }
+    private func downloadArguments(edition: String, version: String) -> [String] {
+        var arguments = ["download", "--edition", edition, "--version", version,
+                         "--connections", String(downloadConnections), "--graphics-backend", graphicsBackend]
+        if version == "latest" {
+            if downloadProduct == "bundle", edition == "release" {
+                arguments += ["--product-id", "9NXP44L49SHJ"]
+            } else if downloadProduct == "custom" {
+                arguments += ["--product-id", customDownloadProductID]
+            }
+        }
+        return arguments
     }
     func openVersionPicker() {
         guard canOperate, selectedProfile != nil, !directLaunch else { return }
@@ -1065,7 +1080,7 @@ final class LauncherModel: ObservableObject {
               targetEdition == (selectedBuild?.edition ?? edition) else { return }
         versionChangeContext = (selectedProfileID, selectedPath, targetEdition)
         versionChangeBuild = nil
-        run(["download", "--edition", targetEdition, "--version", version, "--side-by-side", "--graphics-backend", graphicsBackend],
+        run(downloadArguments(edition: targetEdition, version: version) + ["--side-by-side"],
             label: "Updating Minecraft for \(selectedProfileName)")
     }
     func applyVideo(vsync: Bool, fps: Int) {
@@ -1226,12 +1241,40 @@ final class LauncherModel: ObservableObject {
             await refresh()
         }
     }
+    func deleteProfile(_ archived: RemovedProfile? = nil) {
+        guard canOperate, archived != nil || selectedProfile?.managed == true else { return }
+        let identifier = archived?.id ?? selectedProfileID
+        let name = archived?.name ?? selectedProfile?.name ?? "profile"
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Delete " + name + " permanently?"
+        alert.informativeText = "Deletes this profile’s worlds, packs, settings, runtime data and local backups. This cannot be undone. Archives saved elsewhere, shared game builds and saved accounts are kept."
+        alert.addButton(withTitle: "Delete permanently")
+        alert.addButton(withTitle: "Cancel")
+        if archived == nil { alert.addButton(withTitle: "Keep archive instead") }
+        let response = alert.runModal()
+        if response == .alertThirdButtonReturn { removeProfile(); return }
+        guard response == .alertFirstButtonReturn else { return }
+        busy = true; status = "Deleting profile"
+        Task {
+            do {
+                var arguments = ["--profile", identifier, "profile-delete"]
+                if archived != nil { arguments.append("--removed") }
+                let deleted = try await request(arguments, as: RemovedProfile.self)
+                LauncherPreferences.forgetProfile(identifier)
+                log += "\nDeleted profile permanently: " + deleted.name + "\n"
+                if selectedProfileID == identifier { selectedProfileID = "default" }
+            } catch { self.error = error.localizedDescription }
+            busy = false
+            await refresh()
+        }
+    }
     func removeProfile() {
         guard canOperate, selectedProfile?.managed == true else { return }
         let alert = NSAlert()
-        alert.messageText = "Remove " + (selectedProfile?.name ?? "profile") + "?"
-        alert.informativeText = "Its data is kept in Removed profiles and can be recovered here. Saved accounts, Store sign-in and world backups are preserved."
-        alert.addButton(withTitle: "Remove profile")
+        alert.messageText = "Archive " + (selectedProfile?.name ?? "profile") + " on this Mac?"
+        alert.informativeText = "Its data is kept in Archived profiles and can be recovered here. Saved accounts, Store sign-in and world backups are preserved."
+        alert.addButton(withTitle: "Archive profile")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         busy = true; status = "Removing profile"
@@ -1270,6 +1313,10 @@ final class LauncherModel: ObservableObject {
         metalHUD = true
         verboseLogging = false
         advancedFreezeDiagnostics = false
+        downloadProduct = "standard"
+        customDownloadProductID = ""
+        downloadConnections = 8
+        downloadVersion = "latest"
         selectedPath = ""
         notificationInbox.selectAccount(nil, workspace: sourceFolder)
         discordPresence.reset()

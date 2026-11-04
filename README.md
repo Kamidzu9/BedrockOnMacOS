@@ -214,6 +214,21 @@ the licensed game’s bundled GameInput payload directly into a fresh profile. P
 inherit the selected account’s Store sign-in for licensed launch. Acquisition remains through your Microsoft license.
 Historical builds use BedrockOnLinux's indexed official-CDN validation.
 
+In 0.6.6, **Download options** controls concurrent Xodus transfers (1, 4, 8 or
+16; default 8). Latest downloads can select Minecraft for Windows, the
+Java & Bedrock PC bundle, or another Microsoft Store product ID. The known
+bundle resolves to its Bedrock component and still requires Microsoft's license
+verification. Alternate products install alongside existing builds and must
+match the selected Release/Preview edition. Numbered versions keep using their
+validated catalogue URLs. Xodus streams and decrypts files concurrently;
+aria2 is not required.
+
+In the game window, Command-C/X/V/A/Z/Y map to the corresponding Control
+editing shortcuts. Wine's native clipboard bridge handles macOS text exchange.
+The mapping preserves other macOS shortcuts and leaves native launcher fields
+to AppKit. Live clipboard and game acceptance checks remain on the
+[0.6.6 readiness checklist](docs/release-0.6.6-readiness.md).
+
 Use **Profiles → Minecraft version → Update or change version** to
 update an existing profile or choose another installed/catalogued build. The
 launcher remembers a build for each profile and keeps its worlds, settings,
@@ -304,10 +319,10 @@ same Microsoft account when needed. Xbox and Store tokens remain separate.
 Account selection persists across restarts. Close Minecraft before changing
 accounts. Removing an Xbox account preserves worlds and Store credentials.
 
-### Profile archives, recovery and repair (launcher 0.5.0)
+### Profile deletion, archives, recovery and repair
 
-Profiles now provides **Archive selected profile**, **Restore profile archive**,
-**Remove profile**, **Recover**, and **Repair runtime**. Close Minecraft before
+Profiles provides **Archive profile**, **Restore archive**,
+**Delete profile**, **Archive on this Mac**, **Recover**, and **Repair runtime**. Close Minecraft before
 using these operations. `.bomprofile` archives contain Minecraft worlds, packs
 and settings for every engine, including all saved Minecraft account folders.
 They include Release, Preview, legacy UWP and local-account save locations.
@@ -320,9 +335,15 @@ expansion. Empty directories are preserved.
 Restoring publishes a new profile with a new identifier and **Offline** selected.
 Prepare its runtime, then explicitly choose a saved account or complete Store
 sign-in for licensed play. Finder Open With can restore one `.bomprofile` file.
-Removing a managed profile retains its complete local directory under
+Deleting a managed profile permanently erases its local directory and its
+local backups, then removes its saved profile/account and build references.
+Shared game builds and saved global accounts remain available. The confirmation
+also offers **Keep archive instead**. Archived profiles have **Recover** and
+**Delete** actions.
+
+Archiving on this Mac retains the complete local directory under
 Application Support/BedrockOnMacOS/removed-profiles; **Recover** returns it to
-its original identity and account binding. Default cannot be removed. Removal
+its original identity and account binding. Default cannot be deleted. Local archiving
 preserves shared accounts, Store credentials and separate world backups.
 
 Repair first creates a verified `.bomprofile` backup in the selected profile's

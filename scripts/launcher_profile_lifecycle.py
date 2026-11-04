@@ -1,4 +1,4 @@
-"""Data-only profile archives and reversible local profile removal.
+"""Data-only archives, recoverable removal and permanent profile deletion.
 
 The service holds operation.lock and checks Minecraft is closed. Wine prefixes
 are stopped before reading saves; portable archives exclude registry hives,
@@ -275,6 +275,37 @@ def recover_profile(identifier):
     destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     source.rename(destination)
     return profiles.find_profile(identifier)
+
+
+def delete_profile(identifier, *, removed=False):
+    """Erase one managed profile and its local backups, preserving shared accounts.
+
+    The service holds operation.lock and checks the game is closed. Validate
+    every deletion root before stopping Wine or removing any files.
+    """
+    if removed:
+        record = next((p for p in removed_profiles() if p['id'] == identifier), None)
+        if record is None:
+            raise RuntimeError('The archived profile was not found.')
+        source = local_folder(profiles.DATA / 'removed-profiles' / identifier, profiles.DATA)
+    else:
+        source = managed_folder(identifier)
+        record = profiles.find_profile(identifier)
+        for path in record['prefixes'].values():
+            local_folder(path, profiles.DATA)
+    backups = local_folder(profiles.DATA / 'backups' / identifier, profiles.DATA)
+    # Preserve discovered legacy accounts as global accounts before removing
+    # the profile identity. Account credentials belong to Accounts, not here.
+    value = accounts.state()
+    value['profiles'].pop(identifier, None)
+    value.setdefault('storeProfiles', {}).pop(identifier, None)
+    if not removed:
+        stop_profile(record)
+    accounts.save(value)
+    if backups.exists():
+        remove_local(backups)
+    remove_local(source)
+    return {'id': identifier, 'name': record['name']}
 
 
 def repair_backup(identifier, *, prefix_override=None, engine=None):

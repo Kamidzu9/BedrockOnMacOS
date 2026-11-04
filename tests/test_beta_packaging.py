@@ -22,6 +22,73 @@ spec.loader.exec_module(packaging)
 
 
 class PackagingTests(unittest.TestCase):
+    def test_native_dependency_audit_excludes_library_identity_but_keeps_external_loads(self):
+        spec = importlib.util.spec_from_file_location('verify_beta', ROOT / 'scripts/verify-native-beta.py')
+        verifier = importlib.util.module_from_spec(spec); spec.loader.exec_module(verifier)
+        identity = '/opt/vendor/libself.dylib'
+        def inspect(command):
+            text = 'binary:\n' + (identity + '\n' if '-D' in command else
+                '\t' + identity + ' (compatibility version 1.0.0)\n\t/opt/vendor/libother.dylib (compatibility version 1.0.0)\n')
+            return subprocess.CompletedProcess(command, 0, stdout=text)
+        with patch.object(verifier, 'run', side_effect=inspect):
+            self.assertEqual(verifier.dylib_dependencies(Path('binary')), ['/opt/vendor/libother.dylib'])
+    def test_minecraft_payload_omits_unrelated_optional_native_game_shims(self):
+        from build_runtime import prune_optional_game_shims
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = Path(temporary) / 'runtime'
+            shims = runtime / 'share/metalsharp/assets/shims'
+            shims.mkdir(parents=True); (shims / 'libSDL2.dylib').write_bytes(b'optional macOS 26 shim')
+            core = runtime / 'lib/wine/aarch64-unix/ntdll.so'
+            core.parent.mkdir(parents=True); core.write_bytes(b'preserve pinned core')
+            prune_optional_game_shims(runtime)
+            self.assertFalse(shims.exists())
+            self.assertEqual(core.read_bytes(), b'preserve pinned core')
+            shims.symlink_to(core.parent, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, 'symbolic links'):
+                prune_optional_game_shims(runtime)
+            self.assertTrue(core.is_file())
+    def test_vendor_build_path_exception_requires_exact_pinned_converter_and_system_dependencies(self):
+        spec = importlib.util.spec_from_file_location('verify_beta', ROOT / 'scripts/verify-native-beta.py')
+        verifier = importlib.util.module_from_spec(spec); spec.loader.exec_module(verifier)
+        with tempfile.TemporaryDirectory() as temporary:
+            backend = Path(temporary)
+            binary = backend / 'runtime' / verifier.launcher_metalsharp.RUNTIME_NAME / 'lib/libmetalirconverter.dylib'
+            binary.parent.mkdir(parents=True); binary.write_bytes(b'pinned converter')
+            (backend / 'sources.lock.json').write_text(json.dumps({'metalsharp_blockintosh': {'graphicsSHA256': {
+                'lib/libmetalirconverter.dylib': hashlib.sha256(binary.read_bytes()).hexdigest()}}}))
+            vendor_path = '/AppleInternal/Library/BuildRoots/fixture/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.4.Internal.sdk/System/Library/PrivateFrameworks'
+            system = subprocess.CompletedProcess([], 0, stdout='converter:\n\t@rpath/libmetalirconverter.dylib (compatibility version 0.0.0)\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n')
+            with patch.object(verifier, 'run', return_value=system):
+                self.assertTrue(verifier.pinned_vendor_sdk_rpath(binary, backend, vendor_path))
+                self.assertFalse(verifier.pinned_vendor_sdk_rpath(binary, backend, '/tmp/injected'))
+                binary.write_bytes(b'changed converter')
+                self.assertFalse(verifier.pinned_vendor_sdk_rpath(binary, backend, vendor_path))
+            binary.write_bytes(b'pinned converter')
+            system.stdout += '\t@rpath/other.dylib (compatibility version 1.0.0)\n'
+            with patch.object(verifier, 'run', return_value=system):
+                self.assertFalse(verifier.pinned_vendor_sdk_rpath(binary, backend, vendor_path))
+    def test_relocated_build_python_uses_its_existing_bundled_dependencies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            placeholder = str(folder / '@@HOMEBREW_PREFIX@@/site-packages')
+            self.assertEqual(packaging.python_site_packages({'sites': placeholder, 'siteCandidates': [str(folder)]}), folder)
+            self.assertEqual(packaging.python_site_packages({'sites': str(folder)}), folder)
+            with self.assertRaisesRegex(RuntimeError, 'no accessible site-packages'):
+                packaging.python_site_packages({'sites': placeholder})
+    def test_release_rejects_stale_download_and_shortcut_helpers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            xodus, helper = root / 'xodus', root / 'native.dylib'
+            xodus.write_bytes(b'BOM_XODUS_PROFILE BOM_XODUS_PROGRESS')
+            helper.write_bytes(b'bom_command_shortcut_event')
+            with self.assertRaisesRegex(RuntimeError, 'build-xodus.py'):
+                packaging.verify_launcher_features(xodus, helper)
+            xodus.write_bytes(b'BOM_XODUS_PACKAGE_PRODUCT')
+            helper.write_bytes(b'old Metal helper')
+            with self.assertRaisesRegex(RuntimeError, 'build-metal-frame-pacing.py'):
+                packaging.verify_launcher_features(xodus, helper)
+            helper.write_bytes(b'bom_command_shortcut_event')
+            packaging.verify_launcher_features(xodus, helper)
     def test_python_libraries_use_verified_archive_members_and_keep_notices(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

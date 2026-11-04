@@ -19,6 +19,12 @@ enum LauncherPreferences {
         defaults.set(path, forKey: "selectedBuildPath")
     }
 
+    static func forgetProfile(_ profile: String, defaults: UserDefaults = .standard) {
+        var paths = defaults.dictionary(forKey: "profileBuildPaths") as? [String: String] ?? [:]
+        paths.removeValue(forKey: profile)
+        defaults.set(paths, forKey: "profileBuildPaths")
+    }
+
     // Copy only missing launcher choices. Accounts, secrets, graphics settings
     // and profiles already use shared storage and must not be copied or reset.
     static func diagnosticAdditions(existing: [String: Any], normal: [String: Any]) -> [String: Any] {

@@ -49,6 +49,9 @@ struct ProfileVersionSheet: View {
                         }
                     }
                 }
+                if chosenBuild == nil {
+                    BuildDownloadOptions(edition: edition, latest: choice == "latest")
+                }
                 if loading {
                     HStack(spacing: 8) { ProgressView().controlSize(.mini); LauncherNote("Loading other versions…") }
                 } else if let catalogueError {
