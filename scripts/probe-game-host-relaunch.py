@@ -8,6 +8,7 @@ import subprocess
 import shutil
 import struct
 import re
+import math
 import tempfile
 import sys
 
@@ -28,7 +29,7 @@ def main():
     parser.add_argument('--backend', choices=('fex-vkd3d', 'fex-mullion'), action='append')
     parser.add_argument('--count', type=int, default=3)
     parser.add_argument('--metalfx-scale', choices=metalfx.SCALES)
-    parser.add_argument('--mode', choices=('direct', 'child', 'both'), default='both')
+    parser.add_argument('--mode', choices=('direct', 'child', 'launcher', 'both'), default='both')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/fex-host-relaunch')
     args = parser.parse_args()
     wine, prefix, output = args.wine.resolve(), args.prefix.resolve(), args.output.resolve()
@@ -47,6 +48,7 @@ def main():
     try:
         for backend in args.backend or ('fex-vkd3d', 'fex-mullion'):
             plan = graphics.apply_environment(backend, env)
+            env['WINEDLLOVERRIDES'] = 'winemenubuilder.exe=d;mscoree,mshtml=d;' + ';'.join(plan['overrides'])
             stage = Path(tempfile.mkdtemp(prefix=backend + '-', dir=output))
             graphics.stage_native(plan, stage)
             if args.metalfx_scale is not None:
@@ -63,7 +65,6 @@ def main():
                 data = source.read_bytes()
                 pe = struct.unpack_from('<I', data, 60)[0]
                 expected_sizes[name[:-4] + 'ImageSize'] = struct.unpack_from('<I', data, pe + 24 + 56)[0]
-            env['WINEDLLOVERRIDES'] = 'winemenubuilder.exe=d;mscoree,mshtml=d;' + ';'.join(plan['overrides'])
             graphics.prepare_session(wine, prefix, env, backend)
             for mode in (('direct', 'child') if args.mode == 'both' else (args.mode,)):
                 for attempt in range(1, args.count + 1):
@@ -74,10 +75,18 @@ def main():
                     env.update(BOM_METAL_MAX_FPS='30', BOM_METAL_VSYNC='0', BOM_CPU_RUNTIME=metalsharp.ENGINE,
                                BOM_GAME_HOST_EXEC=str(executable))
                     report_arg = 'Z:' + str(report).replace('/', '\\')
-                    command = ([executable, staged_child, 'Z:' + str(staged_swapchain).replace('/', '\\'), report_arg]
-                               if mode == 'child' else [executable, staged_swapchain, report_arg])
+                    if mode == 'launcher':
+                        env['BOM_GAME_HOST_CHAIN'] = '1'
+                        env['BOM_GAME_HOST_TARGET'] = 'Z:' + str(staged_swapchain).replace('/', '\\')
+                        env['WINELOADERNOEXEC'] = '1'
+                        command = [wine.parent.parent / 'lib/wine/aarch64-unix/wine', 'start.exe', '/exec', env['BOM_GAME_HOST_TARGET'], report_arg]
+                    else:
+                        env.pop('BOM_GAME_HOST_CHAIN', None)
+                        env.pop('BOM_GAME_HOST_TARGET', None)
+                        command = ([executable, staged_child, 'Z:' + str(staged_swapchain).replace('/', '\\'), report_arg]
+                                   if mode == 'child' else [executable, staged_swapchain, report_arg])
                     with log.open('w') as stream:
-                        result = subprocess.run(command, env=video.wine_environment(env), stdout=stream,
+                        result = subprocess.run(command, cwd=stage, env=video.wine_environment(env), stdout=stream,
                                                 stderr=subprocess.STDOUT, timeout=90)
                     text = log.read_text(errors='replace')
                     identity = [line for line in text.splitlines() if line.startswith('BOM_GAME_WINDOW_IDENTITY ')]
@@ -90,14 +99,25 @@ def main():
                     record['rendererVerified'] = (record['rendering'] is not None and all(
                         record['rendering'].get(key) == value for key, value in expected_sizes.items()))
                     record['passed'] = record['passed'] and record['rendererVerified']
+                    record['hostProcessCount'] = len(re.findall(r'^BOM_GAME_HOST_STARTED ', text, re.M))
+                    if mode == 'launcher':
+                        record['passed'] = record['passed'] and record['hostProcessCount'] == 1
+                    if args.metalfx_scale is not None:
+                        rendered = record['rendering'] or {}
+                        record['inputGeometryVerified'] = (rendered.get('capsWidth') == rendered.get('screenWidth') and
+                                                           rendered.get('capsHeight') == rendered.get('screenHeight') and
+                                                           rendered.get('cursorRoundTrip') is True)
+                        record['passed'] = record['passed'] and record['inputGeometryVerified']
                     if backend in ('fex-mullion', 'fex-vkd3d') and args.metalfx_scale not in (None, 'off'):
                         factor = float(args.metalfx_scale)
                         sizes = [list(map(int, match)) for match in re.findall(
                             r'MetalFX: spatial upscaling (\d+)x(\d+) to (\d+)x(\d+)', text)]
                         record['scalerSizes'] = sizes
+                        # Wine rounds to whole pixels while preserving the
+                        # display's exact aspect ratio (notably at 1.75x).
                         record['inputScaleVerified'] = bool(sizes) and all(
-                            abs(width * factor - output_width) <= factor and
-                            abs(height * factor - output_height) <= factor
+                            abs(width - output_width / factor) <= output_width / math.gcd(output_width, output_height) / 2 + 1 and
+                            abs(height - output_height / factor) <= output_height / math.gcd(output_width, output_height) / 2 + 1
                             for width, height, output_width, output_height in sizes)
                         rendered = record['rendering'] or {}
                         record['inputGeometryVerified'] = (rendered.get('capsWidth') == rendered.get('screenWidth') and

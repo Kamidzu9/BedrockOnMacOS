@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test source-derived Wine fullscreen/menu policies without opening a game."""
 import argparse
+import json
 import re
 from pathlib import Path
 import shutil
@@ -75,13 +76,17 @@ if __name__=='__main__':
     parser.add_argument('--wine-source',type=Path,required=True)
     parser.add_argument('--arch',default='x86_64',choices=('x86_64','arm64'))
     parser.add_argument('--metalsharp', action='store_true')
+    parser.add_argument('--patch', type=Path, help='Integration patch to compare against the original driver')
     args=parser.parse_args()
+    patch = args.patch or (ROOT / (json.loads((ROOT / 'sources.lock.json').read_text())['metalsharp_blockintosh']['patch']
+                                  if args.metalsharp else 'patches/mcsoda/0010-winemac-fullscreen-controls-and-menu-bar.patch'))
     with tempfile.TemporaryDirectory(prefix='fullscreen-controls-original-') as temporary:
         original=Path(temporary)
-        for name in (('cocoa_window.m','cocoa_window.h','cocoa_app.m','cocoa_app.h','cocoa_fullscreen.m','mouse.c','window.c') if args.metalsharp else ('cocoa_window.m','cocoa_window.h','cocoa_app.m','cocoa_app.h')):
-            target=original/'dlls/winemac.drv'/name;target.parent.mkdir(parents=True,exist_ok=True)
-            shutil.copy2(args.wine_source/'dlls/winemac.drv'/name,target)
-        patch = ROOT / ('patches/metalsharp/0001-blockintosh-window-and-input-parity.patch' if args.metalsharp else 'patches/mcsoda/0010-winemac-fullscreen-controls-and-menu-bar.patch')
+        names = set(re.findall(r'^--- a/(.+)$', patch.read_text(), re.M))
+        names.update('dlls/winemac.drv/' + name for name in ('cocoa_window.m','cocoa_window.h','cocoa_app.m','cocoa_app.h'))
+        for name in names:
+            target=original/name;target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(args.wine_source/name,target)
         subprocess.run(['git','apply','--reverse',str(patch)],cwd=original,check=True)
         control=probe(original,args.arch,args.metalsharp)
         print('Original control: '+control.stdout.strip())

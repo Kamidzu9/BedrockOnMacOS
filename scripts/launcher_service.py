@@ -22,6 +22,7 @@ from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, d
 import launcher_mods
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
+import launcher_fex_features as fex_features
 import launcher_hang
 import launcher_installation
 import launcher_news
@@ -422,6 +423,9 @@ def main():
     metal3_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     fex_metalfx_setting = commands.add_parser('fex-metalfx-setting')
     fex_metalfx_setting.add_argument('--scale', choices=fex_metalfx.SCALES, required=True)
+    fex_feature = commands.add_parser('fex-feature-setting')
+    fex_feature.add_argument('--feature', choices=tuple(fex_features.SETTINGS), required=True)
+    fex_feature.add_argument('--enabled', choices=('on', 'off'), required=True)
     cache_setting = commands.add_parser('treatment-cache-setting')
     cache_setting.add_argument('--edition', choices=PRODUCTS, required=True)
     cache_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -486,6 +490,8 @@ def main():
                           'highDPI': display.enabled(args.profile),
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
                           'fexMetalFXScale': fex_metalfx.scale(args.profile),
+                          'fexRayTracing': fex_features.enabled(args.profile, 'rtx'),
+                          'fexDLSS': fex_features.enabled(args.profile, 'dlss'),
                           'treatmentCacheWorkaround': treatment_cache.preferences(args.profile),
                           'treatmentCacheBackupsPath': (str(treatment_cache.backup_root(args.profile))
                                                        if treatment_cache.backup_root(args.profile).is_dir() else None),
@@ -605,6 +611,9 @@ def main():
             elif args.command == 'fex-metalfx-setting':
                 fex_metalfx.save(args.profile, args.scale)
                 print('MetalFX scale saved for this profile: ' + args.scale + '. Applies on the next FEX launch.', flush=True)
+            elif args.command == 'fex-feature-setting':
+                fex_features.save(args.profile, args.feature, args.enabled == 'on')
+                print('FEX ' + args.feature.upper() + ' saved for this profile. Applies on the next launch.', flush=True)
             elif args.command == 'treatment-cache-setting':
                 treatment_cache.save(args.profile, args.edition, args.enabled == 'on')
                 print('Treatment cache workaround ' + ('enabled' if args.enabled == 'on' else 'disabled')

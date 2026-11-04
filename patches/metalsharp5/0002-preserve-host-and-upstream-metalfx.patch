@@ -1,0 +1,59 @@
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 9206daf..d0d3788 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -573,6 +573,27 @@ static NTSTATUS loader_exec( char **argv, WORD machine )
+ 
+     putenv( noexec );
+ 
++#if defined(__APPLE__) && defined(__aarch64__)
++    /* Set only by the verified Blockintosh host, after prefix setup. Windows
++     * CreateProcess/relaunch must keep its native app identity, not exec the
++     * generic Wine loader and lose fullscreen/Game Mode/window policy. */
++    if (machine == IMAGE_FILE_MACHINE_AMD64 || machine == IMAGE_FILE_MACHINE_ARM64)
++    {
++        const char *chain = getenv( "BOM_GAME_HOST_CHAIN" );
++        const char *target = getenv( "BOM_GAME_HOST_TARGET" );
++        if (chain && !strcmp( chain, "1" ) &&
++            (!target || (argv[2] && !strcasecmp( target, argv[2] ))))
++        {
++            const char *host = getenv( "BOM_GAME_HOST_EXEC" );
++            if (!host || host[0] != '/' || access( host, X_OK ))
++                fatal_error( "Blockintosh game host is missing; refusing the generic Wine loader\n" );
++            argv[1] = strdup( host );
++            preloader_exec( argv );
++            return STATUS_INVALID_IMAGE_FORMAT;
++        }
++    }
++#endif
++
+     if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
+ 
+     argv[1] = strdup( wineloader );
+@@ -1304,6 +1325,8 @@ static char *resolve_vkd3d_pe_path( const char *module )
+ 
+     if (!vkd3d_graphics_backend_enabled()) return NULL;
+     name = name ? name + 1 : module;
++    /* NGX SDK versions also request the driver's underscore alias. */
++    if (!strcasecmp( name, "_nvngx.dll" )) name = "nvngx.dll";
+     for (i = 0; i < ARRAY_SIZE(names); i++)
+         if (!strcasecmp( name, names[i] )) return vkd3d_pe_path( names[i] );
+     return NULL;
+diff --git a/dlls/ntdll/unix/saved_resolution.c b/dlls/ntdll/unix/saved_resolution.c
+index 393728d..28c9fa8 100644
+--- a/dlls/ntdll/unix/saved_resolution.c
++++ b/dlls/ntdll/unix/saved_resolution.c
+@@ -226,6 +226,13 @@ static BOOL is_launched_game( const char *exe )
+     char env_path[PATH_MAX];
+     struct stat st;
+ 
++    /* The verified Blockintosh host launches a licensed RAM-staged image.
++     * Reuse upstream's display/GPU setup without creating MetalSharp launch
++     * files in the installed game. Never apply it to Wine's own processes. */
++    if (getenv( "BOM_GAME_HOST_CHAIN" ) && !strcmp( getenv( "BOM_GAME_HOST_CHAIN" ), "1" ) &&
++        getenv( "BOM_GAME_HOST_EXEC" ) && !strcasestr( exe, "/windows/system32/" ) &&
++        !strcasestr( exe, "/windows/syswow64/" ))
++        return TRUE;
+     if (!exe_name || exe_name - exe + sizeof("/.metalsharp/launch.env") > sizeof(env_path)) return FALSE;
+     snprintf( env_path, sizeof(env_path), "%.*s/.metalsharp/launch.env", (int)(exe_name - exe), exe );
+     if (stat( env_path, &st ) || !S_ISREG( st.st_mode )) return FALSE;

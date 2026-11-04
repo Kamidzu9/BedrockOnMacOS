@@ -22,7 +22,7 @@ parser.add_argument('--development', action='store_true', help='Skip backend pac
 parser.add_argument('--metalfx-nvidia-test', action='store_true', help='Dedicated development app: enable GPTK 3, MetalFX and NVIDIA identity on every Play')
 parser.add_argument('--metadata-only', action='store_true', help='Refresh release metadata/news and re-sign an existing candidate; does not rebuild code')
 parser.add_argument('--output', type=Path, help='Write the app to a separate candidate path')
-parser.add_argument('--test-base-app', type=Path, help='Build a private test candidate using a previously packaged backend and bundled MetalSharp 4.0')
+parser.add_argument('--test-base-app', type=Path, help='Build a private test candidate using a previously packaged backend and the current integrated MetalSharp runtime')
 parser.add_argument('--runtime-source', type=Path, default=ROOT / 'artifacts/runtime')
 parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/launcher-python/bin/python3')
 parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
@@ -225,7 +225,8 @@ elif args.test_base_app:
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
                         '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)
     manifest = json.loads((backend / 'bundle.json').read_text())
-    manifest.update(release, localTestCandidate=True, metalsharpVersion='4.0', metalsharpIntegration='blockintosh6')
+    manifest.update(release, localTestCandidate=True, metalsharpVersion=launcher_metalsharp.VERSION,
+                    metalsharpIntegration=json.loads((metalsharp / '.blockintosh-runtime.json').read_text())['integration'])
     (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
     inventory = {path.relative_to(backend).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(backend.rglob('*')) if path.is_file() and not path.is_symlink() and path.name != 'payload-sha256.json'}

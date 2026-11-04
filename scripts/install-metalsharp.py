@@ -9,7 +9,7 @@ def install(archive=None):
     if archive is not None:
         raise RuntimeError('A stock MetalSharp archive lacks Blockintosh window/input patches. Use the integrated 0.6.6 build.')
     runtime.require_supported()
-    print('Blockintosh MetalSharp 4.0 is ready:', runtime.installed_root())
+    print('Blockintosh MetalSharp ' + runtime.VERSION + ' is ready:', runtime.installed_root())
 
 
 if __name__ == '__main__':

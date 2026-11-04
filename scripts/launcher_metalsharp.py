@@ -1,4 +1,4 @@
-"""The matched MetalSharp 4.0 FEX runtime."""
+"""The matched MetalSharp 5.0 FEX runtime."""
 import platform
 import hashlib
 import json
@@ -7,12 +7,13 @@ from pathlib import Path
 from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
-VERSION = '4.0'
-RUNTIME_NAME = 'metalsharp-4.0-blockintosh6'
-DEVELOPMENT_RUNTIME_NAME = 'metalsharp-wine-4.0-arm64-blockintosh6'
-ARCHIVE = 'metalsharp-wine-4.0-arm64.tar.xz'
-SHA256 = '88ab68b5062ccf45e6aecbeca9bc4c95809c5e39c8df392c660d7ae026786f65'
-URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v4.0/' + ARCHIVE
+VERSION = '5.0'
+INTEGRATION = 'blockintosh9'
+RUNTIME_NAME = 'metalsharp-5.0-' + INTEGRATION
+DEVELOPMENT_RUNTIME_NAME = 'metalsharp-wine-5.0-arm64-' + INTEGRATION
+ARCHIVE = 'metalsharp-wine-5.0-arm64.tar.xz'
+SHA256 = '1e344ca335b017172acc9566a7eaabb7890b92f397934983eeb244810bf1a393'
+URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v5.0/' + ARCHIVE
 
 
 def installed_root():
@@ -31,7 +32,7 @@ def require_supported():
         if not version or int(version.split('.')[0]) < 15:
             raise RuntimeError('MetalSharp FEX requires macOS 15 or later.')
     root = installed_root()
-    for relative in ('bin/wine', 'bin/wineserver', 'lib/wine/aarch64-unix/ntdll.so',
+    for relative in ('bin/wine', 'bin/wineserver', 'lib/wine/aarch64-unix/wine', 'lib/wine/aarch64-unix/ntdll.so',
                      'lib/wine/aarch64-windows/libarm64ecfex.dll'):
         if not (root / relative).is_file():
             raise RuntimeError('The Blockintosh FEX runtime is incomplete. Reinstall the 0.6.6 test build. Missing: ' + relative)
@@ -43,6 +44,8 @@ def require_integration(root):
     try:
         record = json.loads((root / '.blockintosh-runtime.json').read_text())
         expected = json.loads((ROOT / 'sources.lock.json').read_text())['metalsharp_blockintosh']
+        if any(record.get(key) != expected[key] for key in ('metalsharpVersion', 'archiveSHA256') if key in expected):
+            raise ValueError('release mismatch')
         driver = root / 'lib/wine/aarch64-unix/winemac.so'
         if (record['integration'] != expected['integration'] or
                 any(record[key] != expected[key] for key in ('wineCommit', 'patchSHA256', 'loaderPatchSHA256', 'driverSHA256', 'coreSHA256')) or

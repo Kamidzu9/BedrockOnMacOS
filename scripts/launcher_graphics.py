@@ -86,9 +86,9 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
                                 'VKD3D_CONFIG': 'force_raw_va_cbv',
                                 'VKD3D_DEBUG': 'warn', 'DXVK_LOG_LEVEL': 'warn',
                                 'WINEDEBUG': '-all'},
-                'overrides': ['d3d12,d3d12core,dxgi=n', 'd3d11,d3d10core=d'],
-                # Wine's builtin search rejects these native PE files and
-                # otherwise continues into Mullion's builtins.
+                'overrides': ['d3d12,d3d12core,dxgi=b', 'd3d11,d3d10core=d'],
+                # The matched Wine 5.0 archive stamps these as Wine builtins;
+                # its loader routes them to this lane ahead of Mullion.
                 'native': {name: str(pe / name) for name in ('d3d12.dll', 'd3d12core.dll', 'dxgi.dll')},
                 'missing': missing}
     if backend == 'dxmt':
@@ -207,8 +207,13 @@ def prepare_session(wine, prefix, env, backend):
     current = {'backend': backend, 'metalMode': env.get('D3DM_MTL4', 'default')}
     if backend in ('fex-mullion', 'fex-vkd3d'):
         current['inputScale'] = env.get('BOM_FEX_METALFX_SCALE', 'off')
+        current['rtx'] = env.get('BOM_FEX_RTX', '0')
+        current['dlss'] = env.get('BOM_FEX_DLSS', '0')
+        import launcher_metalsharp as metalsharp
+        current['runtime'] = metalsharp.RUNTIME_NAME
     if (previous.get('backend', DEFAULT) != backend or previous.get('metalMode', 'default') != current['metalMode'] or
-            previous.get('inputScale', 'off') != current.get('inputScale', 'off')):
+            previous.get('inputScale', 'off') != current.get('inputScale', 'off') or
+            any(previous.get(key) != current.get(key) for key in ('runtime', 'rtx', 'dlss'))):
         server = Path(wine).parent / 'wineserver'
         for flag in ('-k', '-w'):
             result = subprocess.run([str(server), flag], env=env, capture_output=True, timeout=25)

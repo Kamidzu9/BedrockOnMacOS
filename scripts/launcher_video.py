@@ -72,6 +72,11 @@ def native_limit(setting, backend):
 
 def rewrite(original, setting, backend):
     limit = native_limit(setting, backend)
+    # A fresh profile can contain an empty options.txt before Minecraft has
+    # written its defaults. The native helper can enforce pacing on this run;
+    # leave initialization to the game instead of aborting the launch.
+    if not original.strip():
+        return original
     newline = '\r\n' if b'\r\n' in original else '\n'
     text = original.decode('utf-8')
     changes = {'gfx_vsync': '1' if setting['vsync'] else '0',
@@ -162,4 +167,4 @@ def prepare(prefix, edition, backend, env):
     print('Frame pacing: VSync ' + ('on' if setting['vsync'] else 'off') + ', ' +
           (str(setting['fps']) + ' FPS limit' if setting['fps'] else 'Unlimited') +
           ('; paced natively, no options file written yet.' if not paths else
-           '; applied to ' + str(len(paths)) + ' options file(s), ' + str(changed) + ' updated.'), flush=True)
+           '; checked ' + str(len(paths)) + ' options file(s), ' + str(changed) + ' updated.'), flush=True)

@@ -27,10 +27,10 @@ struct RuntimeSettingsView: View {
         LauncherPanel(title: "RUNTIME") {
             HStack(spacing: 8) {
                 runtimeButton("Rosetta", detail: "mcSoda", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
-                runtimeButton("FEX", detail: "MetalSharp 4.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                runtimeButton("FEX", detail: "MetalSharp 5.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
             }
             .padding(.bottom, 6)
-            LauncherDetail(title: "Wine", value: fex ? "MetalSharp 4.0 · FEX" : "mcSoda · Rosetta")
+            LauncherDetail(title: "Wine", value: fex ? "MetalSharp 5.0 · Wine 11.20 · FEX" : "mcSoda · Rosetta")
             LauncherDetail(title: "Graphics", value: graphicsName)
             if fex {
                 if !fexInstalled {
@@ -55,6 +55,17 @@ struct RuntimeSettingsView: View {
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
                 if fex {
+                    LauncherToggle(title: "RTX ray tracing · Experimental", detail: model.graphicsBackend == "fex-mullion"
+                        ? "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch."
+                        : "VKD3D 5.0 does not yet implement DispatchRays. Select Mullion to try RTX worlds.",
+                        isOn: Binding(get: { model.graphicsBackend == "fex-mullion" && model.fexRayTracing }, set: model.setFEXRayTracing))
+                        .disabled(!model.canOperate || model.graphicsBackend != "fex-mullion")
+                    LauncherDivider()
+                    LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: "Use the selected renderer’s MetalFX bridge when this game version includes DLSS. Select DLSS in-game. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support. Applies on the next launch.",
+                        isOn: Binding(get: { model.fexDLSS }, set: model.setFEXDLSS))
+                        .disabled(!model.canOperate)
+                    LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
+                    LauncherDivider()
                     HStack {
                         Text("MetalFX spatial upscaling").font(.system(size: 12, weight: .semibold))
                         Spacer()

@@ -13,8 +13,9 @@ import launcher_paths as paths
 class PromotedGraphicsTests(unittest.TestCase):
     def test_current_stack_and_optional_stable_are_exposed_in_both_launchers(self):
         for packaged in (True, False):
-            with patch.object(paths, 'PACKAGED', packaged):
-                self.assertEqual([x['id'] for x in graphics.available_backends()], ['d3dmetal', 'd3dmetal-gptk3', 'dxmt'])
+            with patch.object(paths, 'PACKAGED', packaged), patch.object(graphics, 'PACKAGED', packaged):
+                self.assertEqual([x['id'] for x in graphics.available_backends()],
+                                 ['d3dmetal', 'd3dmetal-gptk3', 'dxmt', 'fex-vkd3d', 'fex-mullion'])
                 plan = graphics.runtime_plan('d3dmetal')
                 self.assertFalse(plan['experimental'])
                 self.assertIn('gptk-4.0-3', plan['components'][0])

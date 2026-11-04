@@ -105,7 +105,7 @@ class MetalSharpTests(unittest.TestCase):
             self.assertEqual(env['GRAPHICS_BACKEND'], 'vkd3d')
             self.assertEqual(env['WINEDEBUG'], '-all')
             self.assertIn('d3d11,d3d10core=d', plan['overrides'])
-            self.assertIn('d3d12,d3d12core,dxgi=n', plan['overrides'])
+            self.assertIn('d3d12,d3d12core,dxgi=b', plan['overrides'])
             self.assertEqual(env['VKD3D_CONFIG'], 'force_raw_va_cbv')
             stage = Path(folder) / 'stage'
             stage.mkdir()

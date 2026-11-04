@@ -97,6 +97,8 @@ struct BackendStatus: Codable {
     let highDPI: Bool?
     var metal3Fallback: Bool? = nil
     var fexMetalFXScale: String? = nil
+    var fexRayTracing: Bool? = nil
+    var fexDLSS: Bool? = nil
     var treatmentCacheWorkaround: [String: Bool]? = nil
     var treatmentCacheBackupsPath: String? = nil
     let runtimeCompatibilityRetry: Bool
@@ -259,6 +261,8 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var highDPI = false
     @Published private(set) var metal3Fallback = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
     @Published private(set) var fexMetalFXScale = "off"
+    @Published private(set) var fexRayTracing = false
+    @Published private(set) var fexDLSS = false
     var automaticMetalFXInput: Bool { engine == Self.fexEngineID && ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) && fexMetalFXScale != "off" }
     @Published private(set) var graphicsBackend = "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
@@ -512,6 +516,8 @@ final class LauncherModel: ObservableObject {
             highDPI = result.highDPI ?? false
             metal3Fallback = result.metal3Fallback ?? (ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27)
             fexMetalFXScale = result.fexMetalFXScale ?? "off"
+            fexRayTracing = result.fexRayTracing ?? false
+            fexDLSS = result.fexDLSS ?? false
             treatmentCacheWorkaround = result.treatmentCacheWorkaround ?? [:]
             treatmentCacheBackupsPath = result.treatmentCacheBackupsPath
             graphicsBackend = result.graphicsBackend
@@ -1107,7 +1113,7 @@ final class LauncherModel: ObservableObject {
     }
     func installMetalSharp() {
         guard canOperate else { return }
-        run(["install-metalsharp"], label: "Installing MetalSharp 4.0 FEX runtime")
+        run(["install-metalsharp"], label: "Installing MetalSharp 5.0 FEX runtime")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }
@@ -1133,6 +1139,14 @@ final class LauncherModel: ObservableObject {
     func setFEXMetalFXScale(_ scale: String) {
         guard canOperate, engine == Self.fexEngineID, ["off", "1.5", "1.75", "2"].contains(scale) else { return }
         run(["fex-metalfx-setting", "--scale", scale], label: "Saving MetalFX scale")
+    }
+    func setFEXRayTracing(_ enabled: Bool) {
+        guard canOperate, engine == Self.fexEngineID, graphicsBackend == "fex-mullion" else { return }
+        run(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off"], label: "Saving FEX ray tracing")
+    }
+    func setFEXDLSS(_ enabled: Bool) {
+        guard canOperate, engine == Self.fexEngineID else { return }
+        run(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off"], label: "Saving DLSS via MetalFX")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {
         guard canOperate, supportedRuntime, selectedProfile != nil else { return }

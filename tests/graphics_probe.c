@@ -20,22 +20,23 @@ static int ngx_dispatch_success = 1;
 static int adapter_identity_success = 1;
 
 static int probe_nvidia_identity(IDXGIAdapter1 *adapter) {
+    const unsigned device_id = getenv("BOM_PROBE_METALSHARP") ? 0x2704 : 0x2684;
     int passed = 1;
     DXGI_ADAPTER_DESC desc = {0};
     DXGI_ADAPTER_DESC1 desc1 = {0};
     HRESULT hr = IDXGIAdapter1_GetDesc(adapter, &desc);
     printf("NVIDIA_DESC GetDesc hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc.VendorId, desc.DeviceId);
-    passed = SUCCEEDED(hr) && desc.VendorId == 0x10de && desc.DeviceId == 0x2684;
+    passed = SUCCEEDED(hr) && desc.VendorId == 0x10de && desc.DeviceId == device_id;
     hr = IDXGIAdapter1_GetDesc1(adapter, &desc1);
     printf("NVIDIA_DESC GetDesc1 hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc1.VendorId, desc1.DeviceId);
-    passed = passed && SUCCEEDED(hr) && desc1.VendorId == 0x10de && desc1.DeviceId == 0x2684;
+    passed = passed && SUCCEEDED(hr) && desc1.VendorId == 0x10de && desc1.DeviceId == device_id;
     IDXGIAdapter2 *adapter2 = NULL;
     hr = IDXGIAdapter1_QueryInterface(adapter, &IID_IDXGIAdapter2, (void **)&adapter2);
     if (SUCCEEDED(hr) && adapter2) {
         DXGI_ADAPTER_DESC2 desc2 = {0};
         hr = IDXGIAdapter2_GetDesc2(adapter2, &desc2);
         printf("NVIDIA_DESC GetDesc2 hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc2.VendorId, desc2.DeviceId);
-        passed = passed && SUCCEEDED(hr) && desc2.VendorId == 0x10de && desc2.DeviceId == 0x2684;
+        passed = passed && SUCCEEDED(hr) && desc2.VendorId == 0x10de && desc2.DeviceId == device_id;
         IDXGIAdapter2_Release(adapter2);
     } else {
         printf("NVIDIA_DESC IDXGIAdapter2 unavailable hr=0x%08lx\n", (unsigned long)hr);
@@ -47,7 +48,7 @@ static int probe_nvidia_identity(IDXGIAdapter1 *adapter) {
         DXGI_ADAPTER_DESC3 desc3 = {0};
         hr = IDXGIAdapter4_GetDesc3(adapter4, &desc3);
         printf("NVIDIA_DESC GetDesc3 hr=0x%08lx vendor=0x%x device=0x%x\n", (unsigned long)hr, desc3.VendorId, desc3.DeviceId);
-        passed = passed && SUCCEEDED(hr) && desc3.VendorId == 0x10de && desc3.DeviceId == 0x2684;
+        passed = passed && SUCCEEDED(hr) && desc3.VendorId == 0x10de && desc3.DeviceId == device_id;
         IDXGIAdapter4_Release(adapter4);
     } else {
         printf("NVIDIA_DESC IDXGIAdapter4 unavailable hr=0x%08lx\n", (unsigned long)hr);
@@ -76,12 +77,13 @@ static void probe_nvapi(HMODULE module) {
     if (unload) printf("NVAPI_UNLOAD status=%d\n", unload());
 }
 
-/* Driver NGX entry points use the four-argument Init ABI, distinct from the
- * static SDK wrapper. This checks dispatch initialization, not just exports. */
+/* GPTK's driver uses four Init arguments; MetalSharp's signed NGX core uses
+ * five, including feature-info. Check real initialization with the right ABI. */
 static void probe_ngx_dispatch(ID3D12Device *device) {
     ngx_dispatch_success = 0;
     HMODULE ngx = GetModuleHandleA("nvngx.dll");
     typedef unsigned int (WINAPI *init_fn)(ULONGLONG, LPCWSTR, ID3D12Device *, unsigned int);
+    typedef unsigned int (WINAPI *metalsharp_init_fn)(ULONGLONG, LPCWSTR, ID3D12Device *, const void *, unsigned int);
     typedef unsigned int (WINAPI *parameters_fn)(void **);
     typedef unsigned int (WINAPI *destroy_fn)(void *);
     typedef unsigned int (WINAPI *shutdown_fn)(void);
@@ -92,7 +94,9 @@ static void probe_ngx_dispatch(ID3D12Device *device) {
     if (!init || !parameters || !destroy || !shutdown) return;
     WCHAR path[MAX_PATH];
     GetTempPathW(MAX_PATH, path);
-    unsigned int result = init(0, path, device, 0x15);
+    unsigned int result = getenv("BOM_PROBE_METALSHARP")
+        ? ((metalsharp_init_fn)init)(0, path, device, NULL, 0x15)
+        : init(0, path, device, 0x15);
     printf("NGX_INIT result=0x%08x\n", result);
     if (result == 1) {
         void *caps = NULL;
@@ -243,6 +247,11 @@ int main(int argc, char **argv) {
             printf("NGX_CORE_FILE status=%s\n", GetFileAttributesA(core_path) == INVALID_FILE_ATTRIBUTES ? "missing" : "present");
         }
         HMODULE ngx = load("nvngx.dll");
+        if (getenv("BOM_PROBE_METALSHARP")) {
+            HMODULE alias = load("_nvngx.dll");
+            printf("NGX_ALIAS status=%s\n", alias == ngx && alias ? "loaded" : "failed");
+            if (!alias || alias != ngx) return 1;
+        }
         HMODULE nvapi = load("nvapi64.dll");
         int bridge = ngx && nvapi && GetProcAddress(ngx, "NVSDK_NGX_D3D12_Init") &&
                      GetProcAddress(ngx, "NVSDK_NGX_D3D12_CreateFeature") &&

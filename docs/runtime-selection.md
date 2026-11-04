@@ -1,121 +1,90 @@
 # Runtime selection
 
-Settings → Runtime has Rosetta / FEX buttons and a separate renderer row.
-Rosetta offers GPTK 4, optional GPTK 3 and experimental DirectX 11 DXMT.
-FEX uses integrated MetalSharp Wine 4.0 with VKD3D-Proton macOS 5.0 or
-experimental Mullion, rebuilt from the MetalSharp branch at `d0745fb`.
-FEX defaults to VKD3D. Each profile remembers its FEX renderer across launcher
-restarts and switches to Rosetta and back. Mullion can be selected and used by shortcuts.
-Rosetta keeps its saved renderer choice. Each CPU runtime keeps its own prefix;
-switching does not copy worlds between prefixes.
+Settings → Runtime offers Rosetta (mcSoda) and FEX (MetalSharp Wine 5.0 / Wine
+11.20). Each profile retains separate Rosetta and FEX renderer preferences and
+prefixes. FEX defaults to VKD3D-Proton 5.0; Mullion is the experimental alternative.
+Switching runtimes does not copy worlds between prefixes.
 
-Both launch through a native Minecraft app host, with separate Release and
-Preview identities, game category metadata and Game Mode opt-in. Rosetta's
-host is x86_64; FEX's host is ARM64 and loads the exact pinned Wine core.
-macOS decides Game Mode activation when the player enters native fullscreen.
-Host metadata alone does not prove that macOS activated Game Mode.
+Build 68 uses the official MetalSharp Wine 5.0 relocatable release, which pins
+Mullion `fd11e7fe4a4ed8e0aaf5c8b4f1e61a5379068521`, VKD3D-Proton-MacOS
+`54537b668dad054b0bcebe7525435c84a205f014` (5.0), Wine
+`fd0fa901a625d87dc4eff65a481045eb6666190e`, and FEX
+`6f23d9e8e2b24a967f27234e6d5efa83e3e9566e`. All graphics libraries, FEX and
+licenses come from that matched release. Its VKD3D/NGX DLLs are Wine builtin
+stamped and selected through its loader's renderer routing, with explicit
+builtin overrides. The older standalone VKD3D package required native-only
+overrides; those are unsuitable for this archive. `force_raw_va_cbv` remains
+enabled for Bedrock's indirect root-CBV draws. FEX keeps `WINEDEBUG=-all` as
+required by upstream's Vulkan device-creation guidance.
 
-The shared launch path prepares licensing, GDK/threading, WinRT/pickers,
-Microsoft GameInput, controllers, user paths, display settings, content
-migration, treatment-cache policy, frame pacing, logging and the Xodus RAM
-handoff. The Metal presentation helper includes both x86_64 and ARM64 slices
-and is injected only into the final Wine/host child. HiDPI, VSync and frame
-limit controls are available for both runtimes.
+Both runtimes launch through native Minecraft app hosts with separate Release
+and Preview identities, game category metadata and Game Mode opt-in. The FEX
+host loads the pinned ARM64 Wine core. macOS controls Game Mode activation;
+bundle metadata does not prove it activated.
 
-MetalSharp's exact Wine source is pinned at
-`6824dba8ccca8ea3066a76252c769316de7c226b`. The Blockintosh driver port adds
-local/Retina fullscreen masks, deferred fullscreen styles and exit controls,
-reversible menu/Dock policy, host icon preservation, and raw movement
-separation for button/wheel events. Wine 11.20 already contains the null
-canonical-hostname guard. Its new raw-input API uses separate raw deltas;
-the port selects explicit zero raw motion for cooked button coordinates.
-The debug-only synchronization instrumentation is not in this ordinary build.
-GPTK-specific MetalFX remains a Rosetta/GPTK experiment.
+The shared launch path still handles licensing, GDK/threading, WinRT/pickers,
+GameInput, controllers, user paths, display preferences, content migration,
+treatment-cache policy, frame pacing, logging and the licensed Xodus RAM stage.
+Rosetta offers GPTK 4, optional GPTK 3 and experimental D3D11 DXMT. Its graphics
+and MetalFX diagnostic paths are unchanged.
 
-Advanced compatibility also offers FEX MetalFX spatial scales: Off (default),
-1.5× Quality, 1.75× Balanced and 2× Performance. The runtime automatically
-sets input resolution to native output resolution divided by this factor:
-1920×1080 output uses 1280×720 input at 1.5× or 960×540 input at 2×.
-No Minecraft resolution setting changes are needed. These are spatial scales,
-not DLSS temporal presets. Mullion receives a generated `mullion.conf` in the
-private RAM stage with `d3d11`/`d3d12.metalSpatialUpscale` and
-`metalSpatialUpscaleFactor`. The paired Wine driver presents reduced window,
-monitor and input coordinates to the game so its render targets use that
-resolution, while Mullion keeps the output at native backing resolution.
-MetalFX manages resolution while active; the separate HiDPI preference is
-retained for use when MetalFX is off. Changing the factor restarts only the
-selected prefix before launch so cached geometry cannot retain the old factor.
-Changes apply on the next launch. Both Mullion and VKD3D 5.0 support these
-spatial scale choices. VKD3D receives a generated `vkd3d.conf` through
-`VKD3D_CONFIG_FILE` and an explicit `VKD3D_METALFX_SPATIAL=1` or `0` override.
-The Wine driver supplies the selected input divisor; MoltenVK restores the
-native on-screen output size. No NVAPI/NGX bridge is needed for spatial scaling.
+## FEX advanced graphics
 
-Build 65 packages the VKD3D 5.0 ARM64X DLLs with their matched DXGI/DXVK and
-MoltenVK components in `blockintosh5`. The existing patched Wine/Mullion stack
-is preserved. `scripts/update-vkd3d-runtime.py` verifies the pinned release
-archives and internal SHA256SUMS before assembling a separate runtime. Upstream
-config templates and the lane's NGX/NVAPI payload are retained for future
-integration; temporal scaling and frame generation are not activated here.
+- **RTX ray tracing (experimental):** exposes Mullion's DXR tier 1.1 and a
+  consistent NVIDIA adapter identity. Enable ray tracing in Minecraft with a
+  compatible world/resource pack. This is capability exposure, not a guarantee
+  that every RTX world renders correctly. Off by default. VKD3D 5.0 lists
+  `DispatchRays` among its gaps, so its RTX control is unavailable.
+- **DLSS via MetalFX (experimental):** stages the selected lane's signed NGX
+  core and matched NVAPI, supplies an NVIDIA identity through both DXGI and
+  Wine's device list, and enables the vendor extension. The game must ship and
+  call DLSS. Super Resolution uses MetalFX temporal scaling; Ray Reconstruction
+  needs macOS 26, and Frame Generation needs macOS 27 and the game's own support
+  libraries. The launcher does not download NVIDIA game DLLs or enable features
+  absent from the game. Off by default.
+- **Spatial MetalFX:** Off (default), 1.5× Quality, 1.75× Balanced or 2×
+  Performance on either FEX renderer. Wine automatically presents the display
+  divided by the factor, and MetalFX restores native output. No Minecraft
+  resolution setting is edited. Aspect-preserving rounding follows upstream.
+  The driver selects the display's actual native backing scale while active,
+  retaining the profile's saved HiDPI choice for Off. DLSS and spatial scaling disable each
+  other when selected to avoid double upscaling.
 
-Build 66's `blockintosh6` runtime extends the automatic input driver to the
-VKD3D lane with `patches/metalsharp/0004-vkd3d-metalfx-input-scale.patch`.
-`scripts/build-vkd3d-metalfx-runtime.py` verifies the build 65 base and approved
-source patches, rebuilds only the Wine driver, and preserves the VKD3D/MoltenVK
-and Mullion payloads. The native probe in `artifacts/vkd3d-metalfx-20261103/`
-confirms actual MetalFX scaling from 960×540 to 1920×1080 and matching screen,
-GDI and cursor coordinates. Full regression and gameplay testing remain skipped.
+Preferences persist per profile and apply on the next launch. Renderer, runtime
+generation, scale and RTX/DLSS changes restart only the selected prefix before
+launch. Config files and bridge links are created in the launch's private RAM
+stage; installed game assets and immutable renderer libraries are preserved.
+Disabling DLSS explicitly blocks NGX/NVAPI loading, including inherited settings.
 
-The `blockintosh4` runtime preserves the existing FEX and Wine core. It adds
-`patches/metalsharp/0003-automatic-metalfx-input-scale.patch`
-to the Wine driver and `patches/mullion/0001-automatic-metalfx-output-scale.patch`
-to Mullion's presenter and native bridge. The latter establishes native layer
-scale before the presenter snapshots it; the presenter uses synchronous window
-geometry when reallocating after a resize. Rebuild with
-`scripts/build-metalfx-input-runtime.py` from the pinned `blockintosh3` base;
-the script verifies both patched source trees and records signed driver/bridge
-hashes. The launcher rejects a mismatched runtime.
+`patches/metalsharp5/` rebases the existing native host/window/input behavior
+and child-process host routing. The core also recognizes verified Blockintosh
+host launches for upstream's MetalFX/display/GPU setup without writing
+`.metalsharp/launch.env` into the game. Upstream now implements automatic scaling
+in ntdll/win32u; the old custom display scaling patches are not layered on it.
+The driver port also corrects native backing-size selection on 1× external
+screens and prevents GDI from multiplying the already virtualized size again, including
+HiDPI rendering when MetalFX is Off.
 
-FEX VKD3D uses its matched Vulkan/MoltenVK stack. Mullion uses matched ARM64X PE
-and ARM64 Unix modules from the same clean source build. See
-[the graphics update recipe](metalsharp-graphics-update.md).
-`WINEDEBUG=-all` remains required by this release's
-VKD3D device-creation guidance, so detailed Wine logging stays disabled for FEX.
-The launcher's ordinary log still captures setup, graphics selection and exits.
-VKD3D's updated native DLLs are staged beside the game with native-only load
-overrides. Wine's builtin search rejects these PE files and would otherwise
-continue into Mullion. `force_raw_va_cbv` enables Bedrock's root-CBV indirect
-draw signatures. Diagnostics record this switch and the selected MetalFX scale.
+## Rebuilding
 
-Development recipe:
+Fetch the `source/wine` commit pinned above into a separate checkout, apply the
+two `patches/metalsharp5/*.patch` files, and download the archive in
+`metalsharp5_update` from `sources.lock.json`. Then:
 
 ```sh
-git clone --depth 1 --branch v4.0 https://github.com/metalsharp/MetalSharp-Wine.git artifacts/metalsharp-4-source
-git -C artifacts/metalsharp-4-source submodule update --init --depth 1 src/wine
-python3 scripts/build-metalsharp-integration.py
-python3 scripts/build-game-host.py --engine-root artifacts/runtime/engines/metalsharp-wine-4.0-arm64-blockintosh2 --architecture arm64
-python3 scripts/build-metal-frame-pacing.py
+python3 scripts/build-metalsharp5-runtime.py --write-lock
+python3 scripts/build-game-host.py --engine-root artifacts/runtime/engines/metalsharp-wine-5.0-arm64-blockintosh9 --architecture arm64
 ```
 
-The first step assumes the official checksum-verified 4.0 relocatable runtime
-has already been extracted into `artifacts/runtime/engines/metalsharp-wine-4.0-arm64`.
-The recipe preserves it, builds the native driver and core, and creates a separate
-`metalsharp-wine-4.0-arm64-blockintosh2` tree. The official FEX, Windows PE modules and
-graphics binaries stay unchanged; the native Wine core also carries the
-scoped child-process host-routing fix. The app bundles that tree and matching hosts;
-it does not prefer a previous stock runtime under Application Support.
-Runtime provenance and driver hashes are recorded in `sources.lock.json`.
+The recipe verifies the release archive checksum, source commit, exact patched
+files and deployment configuration. It rebuilds and signs only the native Wine
+core/driver, retains Apple's converter signature and every bundled license,
+records hashes of the paired graphics/FEX libraries, and creates a separate
+`blockintosh9` runtime. Optional `--wine-tools` reuses compatible Wine 11.20
+native tools for these targets. The app bundles this runtime and matching hosts;
+it rejects a stale or changed runtime.
 
-Validation and remaining gameplay checks: see [FEX host parity](fex-host-parity.md).
+Earlier integration evidence: [FEX host parity](fex-host-parity.md),
+[graphics update](metalsharp-graphics-update.md), and [GPTK 3 RTX](gptk3-raytracing.md).
 
-## Earlier MetalSharp 3.0 observations, before host integration
-
-
-The user reported successful gameplay using MetalSharp Wine 3.0 (Wine 11.20),
-FEX and VKD3D/MoltenVK on an Apple M4 with macOS 27.2 and Minecraft 1.26.5203.0.
-Local launch records confirm the FEX/VKD3D selection and clean Wine/Xodus exits:
-
-| Launch log | Time (America/Chicago) | Wine / Xodus exit |
-| --- | --- | --- |
-| `launch-20261028T072131.244321Z-e3853edd.log` | 02:21–02:23 AM | 0 / 0 |
-| `launch-20261028T073000.023589Z-85306c76.log` | 02:30–02:38 AM | 0 / 0 |
+FEX hosted launches run `start.exe /exec` in the SDK-12 native Wine loader, preserving the Metal helper injection. The loader routes only the staged game executable (`BOM_GAME_HOST_TARGET`) into the verified native host; prefix helpers retain the ordinary Wine loader. The bootstrap waits for Minecraft and propagates its status before Xodus releases the RAM disk. Empty first-launch options files are left for Minecraft to initialize; native frame pacing still applies.

@@ -105,6 +105,21 @@ class VideoTests(unittest.TestCase):
         changed = video.rewrite(original, {'vsync': False, 'fps': 165}, 'd3dmetal')
         self.assertEqual(changed, b'gfx_vsync:0\ngfx_max_framerate:0\nkeep:yes\n')
 
+    def test_empty_first_launch_options_keep_native_pacing_without_blocking_game(self):
+        for backend in ('fex-mullion', 'fex-vkd3d', 'd3dmetal'):
+            with self.subTest(backend=backend):
+                self.release.write_bytes(b'')
+                video.save(self.profile['id'], 'release', {'vsync': False, 'fps': 30})
+                env = {}
+                video.configure_launch(self.profile['id'], env)
+                video.prepare(self.prefix, 'release', backend, env)
+                self.assertEqual(self.release.read_bytes(), b'')
+                self.assertEqual(list(self.release.parent.glob('options.before-launcher-*')), [])
+                self.assertEqual(env['BOM_METAL_MAX_FPS'], '30')
+                self.assertEqual(env['BOM_METAL_VSYNC'], '0')
+                self.assertEqual(env[video.HELPER_ENVIRONMENT], str(video.HELPER))
+                self.assertIn(b'gfx_max_framerate:0', self.account.read_bytes())
+
     def test_bad_file_never_partially_applies_or_saves_preferences(self):
         self.account.write_text('gfx_vsync:1\n')
         with self.assertRaisesRegex(RuntimeError, 'Missing expected'):

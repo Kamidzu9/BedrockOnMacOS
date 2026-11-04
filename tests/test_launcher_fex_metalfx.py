@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import launcher_fex_metalfx as metalfx
+import launcher_fex_features as features
 import launcher_graphics as graphics
 import launcher_profiles as profiles
 import launcher_service as service
@@ -55,7 +56,7 @@ class FEXMetalFXTests(unittest.TestCase):
                     self.assertIn(f'd3d{api}.metalSpatialUpscale = {"False" if value == "off" else "True"}', config)
                     self.assertIn(f'd3d{api}.metalSpatialUpscaleFactor = {"1.0" if value == "off" else value}', config)
                 self.assertEqual(env['MULLION_CONFIG_FILE'], 'Z:' + str(path.resolve()).replace('/', '\\'))
-                self.assertNotIn('MULLION_CONFIG', env)
+                self.assertIn('d3d12.metalSpatialUpscaleFactor=' + ('1.0' if value == 'off' else value), env['MULLION_CONFIG'])
                 self.assertNotIn('MULLION_METALFX_SPATIAL_SWAPCHAIN', env)
 
     def test_vkd3d_scale_controls_config_and_environment_and_rosetta_is_untouched(self):
@@ -66,7 +67,7 @@ class FEXMetalFXTests(unittest.TestCase):
                 path = Path(folder) / '.blockintosh-graphics/vkd3d.conf'
                 config = path.read_text()
                 self.assertIn('d3d12.metalSpatialUpscale = ' + ('False' if value == 'off' else 'True'), config)
-                self.assertNotIn('metalSpatialUpscaleFactor', config)
+                self.assertIn('d3d12.metalSpatialUpscaleFactor = ' + ('1.0' if value == 'off' else value), config)
                 self.assertEqual(env['VKD3D_CONFIG_FILE'], str(path.resolve()))
                 self.assertEqual(env['VKD3D_METALFX_SPATIAL'], '0' if value == 'off' else '1')
                 self.assertNotIn('MULLION_CONFIG_FILE', env)
@@ -75,3 +76,49 @@ class FEXMetalFXTests(unittest.TestCase):
             metalfx.prepare('d3dmetal', folder, env)
             self.assertEqual(list(Path(folder).iterdir()), [])
             self.assertEqual(env, {'KEEP': 'yes'})
+
+    def test_dlss_and_spatial_scaling_are_mutually_exclusive_and_profile_scoped(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
+            identifier = profiles.create_profile('DLSS')['id']
+            other = profiles.create_profile('Other')['id']
+            metalfx.save(identifier, '1.75')
+            features.save(identifier, 'dlss', True)
+            features.save(identifier, 'rtx', True)
+            self.assertEqual(metalfx.scale(identifier), 'off')
+            self.assertTrue(features.enabled(identifier, 'dlss'))
+            metalfx.save(identifier, '1.5')
+            self.assertFalse(features.enabled(identifier, 'dlss'))
+            self.assertTrue(features.enabled(identifier, 'rtx'))
+            self.assertFalse(features.enabled(other, 'rtx'))
+
+    def test_dlss_stages_only_selected_lanes_core_and_rtx_is_mullion_only(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(features.metalsharp, 'installed_root', return_value=Path(folder)):
+            root = Path(folder)
+            (root / 'lib/wine/aarch64-windows').mkdir(parents=True)
+            (root / 'lib/wine/aarch64-windows/nvapi64.dll').write_text('mullion-nvapi')
+            for lane in ('lib/mullion/aarch64-windows', 'lib/vkd3d-proton/x86_64-windows'):
+                (root / lane).mkdir(parents=True)
+                for name in ('nvngx.dll', 'nvapi64.dll'):
+                    (root / lane / name).write_text(lane)
+            for backend in ('fex-mullion', 'fex-vkd3d'):
+                stage = root / backend
+                stage.mkdir()
+                env = {features.ENVIRONMENT['dlss']: '1', features.ENVIRONMENT['rtx']: '1'}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    metalfx.prepare(backend, stage, env)
+                lane = 'mullion/aarch64-windows' if backend == 'fex-mullion' else 'vkd3d-proton/x86_64-windows'
+                self.assertEqual((stage / 'nvngx.dll').resolve(), root / 'lib' / lane / 'nvngx.dll')
+                self.assertEqual((stage / '_nvngx.dll').resolve(), (stage / 'nvngx.dll').resolve())
+                self.assertEqual(env['MULLION_D3D12_RAYTRACING'], '1' if backend == 'fex-mullion' else '0')
+                self.assertIn('gpu.vendorId = 10de', Path(env['WINEMAC_CONFIG_FILE']).read_text())
+                self.assertEqual(env['MULLION_ENABLE_NVEXT'], '1')
+            stage = root / 'off'
+            stage.mkdir()
+            env = {'MULLION_D3D12_RAYTRACING': '1', 'MULLION_ENABLE_NVEXT': '1', 'WINEMAC_CONFIG_FILE': 'old'}
+            with contextlib.redirect_stdout(io.StringIO()):
+                metalfx.prepare('fex-mullion', stage, env)
+            self.assertFalse((stage / 'nvngx.dll').exists())
+            self.assertEqual(env['MULLION_D3D12_RAYTRACING'], '0')
+            self.assertEqual(env['MULLION_ENABLE_NVEXT'], '0')
+            self.assertIn('nvngx,_nvngx,nvapi64=d', env['WINEDLLOVERRIDES'])
+            self.assertNotIn('WINEMAC_CONFIG_FILE', env)

@@ -130,26 +130,22 @@ embedded cabinets. olefile’s installed distribution retains its license notice
 in the bundled Python environment. GameInput payloads are extracted on the
 player’s Mac; no Microsoft GameInput binaries are added to the distributed app.
 
-The private 0.6.6 build 62 FEX graphics update uses VKD3D-Proton macOS 4.9
-(commit 2f7120cee1fc0bd02dc427d74e9dd19fc0e21469) and its matched universal
-MoltenVK/Metal Shader Converter package. Mullion is rebuilt from aaf2tbz/mullion
-metalsharp-2.1 commit d0745fb0bc817802e0c6dbad989dc6b9a3a58365, under
-LGPL-2.1-or-later. Exact archive digests and output hashes are in sources.lock.json.
-These packages' license files and Apple's unmodified shader-converter notices
-are preserved in runtime/metalsharp-4.0-blockintosh6/share/licenses/blockintosh-graphics-update/.
-The MetalSharp Wine 4.0 core, FEX and Blockintosh host/window patches are retained.
-Build 64 adds the local automatic-input patch under patches/metalsharp and
-the native-output/presenter patch under patches/mullion; their digests and
-rebuilt module hashes are recorded in sources.lock.json.
-DXVK-MacOS is not added as a selectable or updated renderer in this build; the
-VKD3D package includes its own matched DXGI/DXVK components.
+The private 0.6.6 build 68 FEX runtime uses the official MetalSharp Wine 5.0
+relocatable archive, source commit 7b2c7fe70c3bcdf7a3daa0f0d0c0a644091c38a1.
+It pins Wine fd0fa901a625d87dc4eff65a481045eb6666190e (LGPL-2.1-or-later),
+FEX 6f23d9e8e2b24a967f27234e6d5efa83e3e9566e (MIT), Mullion
+fd11e7fe4a4ed8e0aaf5c8b4f1e61a5379068521 (LGPL-2.1-or-later), and
+VKD3D-Proton-MacOS 5.0 / 54537b668dad054b0bcebe7525435c84a205f014
+(LGPL-2.1), with matched DXGI/DXVK (zlib), MoltenVK (Apache-2.0), NGX cores
+and NVAPI. The release's other libraries and notices are retained in
+runtime/metalsharp-5.0-blockintosh8/share/licenses and beside the graphics modules.
+MetalSharp's own build glue and documentation are AGPL-3.0; WineMetalGL is LGPL-3.0.
+Apple's Metal Shader Converter is unmodified and keeps its original signature,
+license and acknowledgements in share/licenses/metal-shaderconverter.
 
-Build 65 updates that lane to VKD3D-Proton macOS 5.0, release commit
-54537b668dad054b0bcebe7525435c84a205f014, with the release's matched MoltenVK
-package. Its licenses and Apple's unmodified converter notices are included
-alongside the earlier notices. The NGX/NVAPI payload and upstream configuration
-templates are retained but not activated by the launcher. Wine, FEX and the
-patched Mullion modules remain the build 64 versions.
-Build 66 adds patches/metalsharp/0004-vkd3d-metalfx-input-scale.patch to enable
-automatic input scaling for VKD3D's spatial MetalFX path. Its digest and the
-rebuilt driver hash are recorded in sources.lock.json.
+Blockintosh rebuilds only the native Wine core and window/input driver with
+patches/metalsharp5; upstream now supplies automatic MetalFX display scaling.
+The selected renderer's own NGX and NVAPI implement optional DLSS via MetalFX;
+no NVIDIA game feature DLLs are added. Exact archive, patch and output hashes
+are recorded in sources.lock.json. Build instructions and pinned source URLs
+are in docs/runtime-selection.md and scripts/build-metalsharp5-runtime.py.

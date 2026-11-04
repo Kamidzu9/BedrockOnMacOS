@@ -22,8 +22,8 @@ import launcher_diagnostics as diagnostics
 
 class HandoffTests(unittest.TestCase):
     def test_injects_only_final_wine_or_game_host_and_preserves_picker_environment(self):
-        for game_mode, returncode in itertools.product((False, True), (0, 37, -11)):
-            with self.subTest(game_mode=game_mode, returncode=returncode), tempfile.TemporaryDirectory() as temporary:
+        for game_mode, fex, returncode in itertools.product((False, True), (False, True), (0, 37, -11)):
+            with self.subTest(game_mode=game_mode, fex=fex, returncode=returncode), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
                 ram, game = root / 'verified-ram', root / 'licensed-game'
                 ram.mkdir(); game.mkdir()
@@ -31,6 +31,9 @@ class HandoffTests(unittest.TestCase):
                 gdk = root / 'gdk.dll'; gdk.touch()
                 helper = root / 'libBlockintoshMetal.dylib'; helper.touch()
                 wine, game_host = root / 'runtime/bin/wine', root / 'GameHost'
+                native_wine = root / 'runtime/lib/wine/aarch64-unix/wine'
+                native_wine.parent.mkdir(parents=True)
+                native_wine.touch()
                 ntname = '\\??\\Z:' + str(image).replace('/', '\\')
                 launched = []
 
@@ -59,6 +62,7 @@ class HandoffTests(unittest.TestCase):
                            video.HELPER_ENVIRONMENT: str(helper), 'BOM_METAL_MAX_FPS': '120',
                            'BOM_LAUNCH_EVENTS': str(events), 'BOM_LAUNCH_ATTEMPT': 'fixture',
                            'D3DM_MTL4': '0', 'WINEDEBUG': '-all,+seh,+bomruntime', 'PRIVATE_TOKEN': 'secret'}
+                    if fex: env['BOM_CPU_RUNTIME'] = 'metalsharp-fex'
                     if game_mode: env['BOM_GAME_HOST_EXEC'] = str(game_host)
                     with patch.dict(os.environ, env, clear=True), \
                             patch.object(video, 'HELPER', helper), \
@@ -71,7 +75,17 @@ class HandoffTests(unittest.TestCase):
                         self.assertEqual(exit_code.exception.code, diagnostics.exit_status(returncode))
                 self.assertEqual(len(launched), 1)
                 command, options = launched[0]
-                self.assertEqual(command[0], str(game_host if game_mode else wine))
+                self.assertEqual(command[0], str(native_wine if game_mode and fex else
+                                                 game_host if game_mode else wine))
+                if game_mode and fex:
+                    self.assertEqual(command[1:3], ['start.exe', '/exec'])
+                    self.assertTrue(command[3].startswith('Z:\\'))
+                    self.assertEqual(options['env']['BOM_GAME_HOST_CHAIN'], '1')
+                    self.assertEqual(options['env']['BOM_GAME_HOST_EXEC'], str(game_host))
+                    self.assertEqual(options['env']['BOM_GAME_HOST_TARGET'], command[3])
+                    self.assertEqual(options['env']['WINELOADERNOEXEC'], '1')
+                else:
+                    self.assertNotIn('start.exe', command)
                 self.assertEqual(options['env']['DYLD_INSERT_LIBRARIES'], str(helper))
                 self.assertEqual(options['env']['BOM_FILE_PICKER_DIR'], 'Z:\\fixture-picker')
                 self.assertEqual(options['env']['BOM_METAL_MAX_FPS'], '120')

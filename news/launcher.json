@@ -1,30 +1,42 @@
 {
-  "id": "blockintosh-0.6.6-beta-build66",
-  "title": "Blockintosh 0.6.6 Beta · Build 66",
-  "summary": "Build 66 enables VKD3D 5.0 MetalFX spatial upscaling with automatic input resolution, alongside Mullion.",
-  "publishedAt": "2026-11-03T09:03:16Z",
+  "id": "blockintosh-0.6.6-beta-build70",
+  "title": "Blockintosh 0.6.6 Beta · Build 70",
+  "summary": "Blockintosh 0.6.6-beta Build 70 fixes first launch with an empty options file and opens one native FEX game host.",
+  "publishedAt": "2026-11-04T00:19:31Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "What’s new in this private test build"
+      "text": "What’s new in FEX graphics and compatibility"
     },
     {
       "kind": "bullet",
-      "text": "Updated VKD3D-Proton macOS to 5.0 with its matched MoltenVK package. Mullion and the patched Wine/FEX host are preserved."
+      "text": "Fixed a launch blocker in fresh profiles with an empty Minecraft options file. Frame pacing applies natively while Minecraft writes its initial settings."
     },
     {
       "kind": "bullet",
-      "text": "FEX defaults to VKD3D-Proton. Your renderer selection now persists across launcher restarts and switching between FEX and Rosetta. Updated VKD3D DLLs load explicitly instead of silently falling back to Mullion."
+      "text": "FEX startup keeps Wine’s bootstrap and system helpers outside the native game host. Only Minecraft opens a FEX game host, while MetalFX, frame pacing and Game Mode identity remain available."
     },
     {
       "kind": "bullet",
-      "text": "MetalFX automatically renders at native output resolution divided by your selected factor: 1.5× Quality, 1.75× Balanced, or 2× Performance. Available with both VKD3D and Mullion. No in-game resolution changes are needed. Applies on the next launch."
+      "text": "MetalSharp Wine 5.0 updates Wine, FEX, Mullion and VKD3D with their matched graphics libraries. The native Minecraft host, fullscreen and input integration are retained."
     },
     {
       "kind": "bullet",
-      "text": "Both FEX renderers retain the patched native Minecraft host, fullscreen/input fixes, frame pacing, and the external-storage installation fixes."
+      "text": "Advanced compatibility adds experimental RTX ray tracing for Mullion. Enable ray tracing in-game with a compatible world/resource pack. VKD3D 5.0 still lacks DispatchRays."
+    },
+    {
+      "kind": "bullet",
+      "text": "DLSS via MetalFX uses each renderer’s matching NGX core and NVAPI when the game supplies DLSS. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support."
+    },
+    {
+      "kind": "bullet",
+      "text": "Automatic MetalFX spatial scaling remains available at 1.5× Quality, 1.75× Balanced and 2× Performance. Input resolution is managed automatically. DLSS and spatial upscaling switch each other off to avoid double scaling."
+    },
+    {
+      "kind": "bullet",
+      "text": "Renderer, RTX, DLSS and scale preferences persist per profile and apply on the next launch."
     }
   ]
 }

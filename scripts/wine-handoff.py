@@ -113,19 +113,38 @@ if env.get("BOM_INSPECT_RVAS"):
         subprocess.run(["x86_64-w64-mingw32-objdump", "-d", f"--start-address={base + start}",
                         f"--stop-address={base + stop}", str(image_path)], check=True)
 runner = env.get("BOM_WINE_DEBUGGER", str(wine))
+bootstrap = []
 if env.get('BOM_GAME_HOST_EXEC'):
     import launcher_game_host
     host = launcher_game_host.executable(wine, game=game)
     if str(host) != env['BOM_GAME_HOST_EXEC'] or env.get('BOM_WINE_DEBUGGER') or env.get('BOM_STARTUP_TRACE'):
         raise SystemExit('Invalid Game Mode host launch configuration.')
-    runner = str(host)
+    if env.get('BOM_CPU_RUNTIME') == 'metalsharp-fex':
+        # Wine can route the initial EXE through start.exe /exec. Hosting that
+        # bootstrap gives it a second Dock app alongside the real game. Run
+        # start.exe in ordinary Wine and let the scoped loader patch route its
+        # CreateProcess child into the one verified native game host. /exec
+        # waits for the child and propagates its exit status to the RAM owner.
+        # The shell wrapper strips DYLD_INSERT_LIBRARIES on macOS. Use its
+        # native loader so the game retains the verified Metal helper.
+        runner = str(wine.parent.parent / 'lib/wine/aarch64-unix/wine')
+        if not Path(runner).is_file():
+            raise SystemExit('Missing native MetalSharp Wine launcher.')
+        bootstrap = ['start.exe', '/exec']
+        env['BOM_GAME_HOST_CHAIN'] = '1'
+        env['WINELOADERNOEXEC'] = '1'
+    else:
+        runner = str(host)
     print('Native Minecraft game host: Game Mode support declared; use macOS fullscreen.', flush=True)
-command = [runner]
+command = [runner, *bootstrap]
 if env.get("BOM_WINE_DEBUGGER") and env.get("BOM_WINE_DEBUG_COMMANDS"):
     command += ["--file", env["BOM_WINE_DEBUG_COMMANDS"]]
 if env.get("BOM_STARTUP_TRACE"):
     command = [str(wine), env["BOM_STARTUP_TRACE"]]
-command.append(str(entries[sys.argv[1].casefold()]))
+image_path = str(entries[sys.argv[1].casefold()])
+command.append('Z:' + image_path.replace('/', '\\') if bootstrap else image_path)
+if bootstrap:
+    env['BOM_GAME_HOST_TARGET'] = command[-1]
 editor_uri = env.get('BOM_EDITOR_URI')
 if editor_uri:
     if editor_uri not in ('minecraft://creator/?Editor=true', 'minecraft-preview://creator/?Editor=true'):
