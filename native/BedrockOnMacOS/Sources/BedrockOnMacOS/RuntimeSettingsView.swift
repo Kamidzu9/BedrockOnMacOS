@@ -55,11 +55,9 @@ struct RuntimeSettingsView: View {
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
                 if fex {
-                    LauncherToggle(title: "RTX ray tracing · Experimental", detail: model.graphicsBackend == "fex-mullion"
-                        ? "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch."
-                        : "VKD3D 5.0 does not yet implement DispatchRays. Select Mullion to try RTX worlds.",
-                        isOn: Binding(get: { model.graphicsBackend == "fex-mullion" && model.fexRayTracing }, set: model.setFEXRayTracing))
-                        .disabled(!model.canOperate || model.graphicsBackend != "fex-mullion")
+                    LauncherToggle(title: "RTX ray tracing · Experimental", detail: "Expose the selected renderer’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch.",
+                        isOn: Binding(get: { model.fexRayTracing }, set: model.setFEXRayTracing))
+                        .disabled(!model.canOperate)
                     LauncherDivider()
                     LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: "Use the selected renderer’s MetalFX bridge when this game version includes DLSS. Select DLSS in-game. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support. Applies on the next launch.",
                         isOn: Binding(get: { model.fexDLSS }, set: model.setFEXDLSS))

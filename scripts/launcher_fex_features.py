@@ -33,10 +33,15 @@ def prepare(backend, directory, folder, env):
     """Keep overrides and NGX files in this launch's private stage."""
     if backend not in ('fex-mullion', 'fex-vkd3d'):
         return
-    rtx = backend == 'fex-mullion' and env.get(ENVIRONMENT['rtx'], '0') == '1'
+    rtx = env.get(ENVIRONMENT['rtx'], '0') == '1'
     dlss = env.get(ENVIRONMENT['dlss'], '0') == '1'
-    for name in ('MULLION_D3D12_RAYTRACING', 'MULLION_ENABLE_NVEXT', 'WINEMAC_CONFIG_FILE', 'DXVK_CONFIG'):
+    for name in ('MULLION_D3D12_RAYTRACING', 'MULLION_ENABLE_NVEXT', 'WINEMAC_CONFIG_FILE', 'DXVK_CONFIG',
+                 'MVK_ENABLE_EXPERIMENTAL_RAY_TRACING', 'MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'):
         env.pop(name, None)
+    if backend == 'fex-vkd3d':
+        # The matched MoltenVK exposes DXR only through its experimental opt-in.
+        # Set Off explicitly so an inherited setting cannot override the profile.
+        env['MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'] = '1' if rtx else '0'
     env['MULLION_D3D12_RAYTRACING'] = '1' if rtx else '0'
     env['MULLION_ENABLE_NVEXT'] = '1' if dlss else '0'
     # The off override also blocks upstream's automatic DLSS discovery, so an
@@ -63,5 +68,6 @@ def prepare(backend, directory, folder, env):
         config = Path(folder) / 'winemac.conf'
         config.write_text('gpu.vendorId = 10de\ngpu.deviceId = 2704\ngpu.description = "NVIDIA GeForce RTX 4080"\ngpu.driverVersion = 617.14\n')
         env['WINEMAC_CONFIG_FILE'] = str(config.resolve())
-    print('FEX ray tracing: ' + ('on (Mullion)' if rtx else 'off') + '; DLSS via MetalFX: ' +
+    renderer = 'VKD3D' if backend == 'fex-vkd3d' else 'Mullion'
+    print('FEX ray tracing: ' + ('on (' + renderer + ')' if rtx else 'off') + '; DLSS via MetalFX: ' +
           ('enabled where the game supplies DLSS' if dlss else 'off') + '.', flush=True)
