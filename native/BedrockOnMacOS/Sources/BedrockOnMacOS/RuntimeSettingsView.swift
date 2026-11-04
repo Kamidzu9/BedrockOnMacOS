@@ -3,6 +3,9 @@ import SwiftUI
 struct RuntimeSettingsView: View {
     @EnvironmentObject private var model: LauncherModel
     private var fex: Bool { model.engine == LauncherModel.fexEngineID }
+    private var vkd3d: Bool { model.graphicsBackend == "fex-vkd3d" }
+    private let vkd3dRTXReason = "RTX is disabled on VKD3D because its Bedrock ray-tracing path is unfinished and can freeze world loading. Select Mullion to try experimental RTX."
+    private let vkd3dDLSSReason = "DLSS is disabled on VKD3D while its Bedrock RTX/DLSS path remains unsupported. Spatial MetalFX is still available. Select Mullion to try experimental DLSS."
     private var fexInstalled: Bool { model.graphicsBackends.contains { $0.id == "fex-vkd3d" && $0.available } }
     private var graphicsName: String {
         if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion · Experimental" : "VKD3D-Proton" }
@@ -55,13 +58,15 @@ struct RuntimeSettingsView: View {
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
                 if fex {
-                    LauncherToggle(title: "RTX ray tracing · Experimental", detail: "Expose the selected renderer’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch.",
-                        isOn: Binding(get: { model.fexRayTracing }, set: model.setFEXRayTracing))
-                        .disabled(!model.canOperate)
+                    LauncherToggle(title: "RTX ray tracing · Experimental", detail: vkd3d ? vkd3dRTXReason : "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch.",
+                        isOn: Binding(get: { !vkd3d && model.fexRayTracing }, set: model.setFEXRayTracing))
+                        .disabled(!model.canOperate || vkd3d)
+                        .help(vkd3d ? vkd3dRTXReason : "Enable experimental RTX for Mullion on the next launch.")
                     LauncherDivider()
-                    LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: "Use the selected renderer’s MetalFX bridge when this game version includes DLSS. Select DLSS in-game. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support. Applies on the next launch.",
-                        isOn: Binding(get: { model.fexDLSS }, set: model.setFEXDLSS))
-                        .disabled(!model.canOperate)
+                    LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: vkd3d ? vkd3dDLSSReason : "Use Mullion’s MetalFX bridge when this game version includes DLSS. Select DLSS in-game. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support. Applies on the next launch.",
+                        isOn: Binding(get: { !vkd3d && model.fexDLSS }, set: model.setFEXDLSS))
+                        .disabled(!model.canOperate || vkd3d)
+                        .help(vkd3d ? vkd3dDLSSReason : "Enable experimental DLSS via MetalFX for Mullion on the next launch.")
                     LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
                     LauncherDivider()
                     HStack {

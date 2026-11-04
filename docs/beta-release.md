@@ -1,4 +1,14 @@
-# Blockintosh 0.6.5-beta preparation
+# Blockintosh beta release preparation
+
+## 0.6.6 beta build 72
+
+Public release preparation includes the final VKD3D RTX/DLSS restrictions,
+Mac editing shortcuts, profile deletion/archive recovery, concurrent downloads,
+and Store product IDs. See [build 72 release notes](build72-release-notes.md)
+and [the readiness record](release-0.6.6-readiness.md). The normal app identity,
+production Sparkle feed and existing update key are retained. The ZIP contains
+`Blockintosh.app`; publication is separate. Final tests were skipped at the
+owner's request. Previous-version evidence below is historical.
 
 ## Build 57 path and log fixes
 

@@ -1156,11 +1156,11 @@ final class LauncherModel: ObservableObject {
         run(["fex-metalfx-setting", "--scale", scale], label: "Saving MetalFX scale")
     }
     func setFEXRayTracing(_ enabled: Bool) {
-        guard canOperate, engine == Self.fexEngineID else { return }
+        guard canOperate, engine == Self.fexEngineID, graphicsBackend == "fex-mullion" else { return }
         run(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off"], label: "Saving FEX ray tracing")
     }
     func setFEXDLSS(_ enabled: Bool) {
-        guard canOperate, engine == Self.fexEngineID else { return }
+        guard canOperate, engine == Self.fexEngineID, graphicsBackend == "fex-mullion" else { return }
         run(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off"], label: "Saving DLSS via MetalFX")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {

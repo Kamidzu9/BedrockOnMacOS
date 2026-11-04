@@ -12,12 +12,15 @@ def enabled(identifier, feature):
     value = graphics.read_settings(identifier).get(SETTINGS[feature], False)
     if type(value) is not bool:
         raise ValueError('Invalid FEX graphics preference: ' + feature)
-    return value
+    # Preserve Mullion preferences, but report the effective VKD3D state.
+    return value and graphics.read_fex_backend(identifier) != 'fex-vkd3d'
 
 
 def save(identifier, feature, value):
     if feature not in SETTINGS or type(value) is not bool:
         raise ValueError('Invalid FEX graphics preference.')
+    if value and graphics.read_fex_backend(identifier) == 'fex-vkd3d':
+        raise ValueError('RTX and DLSS are disabled on VKD3D because its Bedrock ray-tracing path is unfinished. Select Mullion to try these experimental features.')
     changes = {SETTINGS[feature]: value}
     if feature == 'dlss' and value:
         changes['fexMetalFXScale'] = 'off'
@@ -33,15 +36,17 @@ def prepare(backend, directory, folder, env):
     """Keep overrides and NGX files in this launch's private stage."""
     if backend not in ('fex-mullion', 'fex-vkd3d'):
         return
+    if backend == 'fex-vkd3d':
+        # Enforce this at the final handoff too: old preferences and explicit
+        # environment overrides must not enter Bedrock's unfinished RTX path.
+        env.update({name: '0' for name in ENVIRONMENT.values()})
     rtx = env.get(ENVIRONMENT['rtx'], '0') == '1'
     dlss = env.get(ENVIRONMENT['dlss'], '0') == '1'
     for name in ('MULLION_D3D12_RAYTRACING', 'MULLION_ENABLE_NVEXT', 'WINEMAC_CONFIG_FILE', 'DXVK_CONFIG',
                  'MVK_ENABLE_EXPERIMENTAL_RAY_TRACING', 'MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'):
         env.pop(name, None)
     if backend == 'fex-vkd3d':
-        # The matched MoltenVK exposes DXR only through its experimental opt-in.
-        # Set Off explicitly so an inherited setting cannot override the profile.
-        env['MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'] = '1' if rtx else '0'
+        env['MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'] = '0'
     env['MULLION_D3D12_RAYTRACING'] = '1' if rtx else '0'
     env['MULLION_ENABLE_NVEXT'] = '1' if dlss else '0'
     # The off override also blocks upstream's automatic DLSS discovery, so an

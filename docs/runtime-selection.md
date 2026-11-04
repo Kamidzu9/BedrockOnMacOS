@@ -30,18 +30,15 @@ and MetalFX diagnostic paths are unchanged.
 
 ## FEX advanced graphics
 
-- **RTX ray tracing (experimental):** exposes Mullion's DXR tier 1.1 and a
-  consistent NVIDIA adapter identity. Enable ray tracing in Minecraft with a
-  compatible world/resource pack. This is capability exposure, not a guarantee
-  that every RTX world renders correctly. Off by default. VKD3D 5.0 lists
-  `DispatchRays` among its gaps, so its RTX control is unavailable.
-- **DLSS via MetalFX (experimental):** stages the selected lane's signed NGX
-  core and matched NVAPI, supplies an NVIDIA identity through both DXGI and
-  Wine's device list, and enables the vendor extension. The game must ship and
-  call DLSS. Super Resolution uses MetalFX temporal scaling; Ray Reconstruction
-  needs macOS 26, and Frame Generation needs macOS 27 and the game's own support
-  libraries. The launcher does not download NVIDIA game DLLs or enable features
-  absent from the game. Off by default.
+- **RTX ray tracing (experimental, Mullion only):** exposes Mullion's DXR
+  support and an NVIDIA adapter identity for compatible worlds/resource packs.
+  VKD3D forcibly disables RTX because its unfinished Bedrock path can freeze
+  world loading. The disabled control and tooltip explain this restriction.
+- **DLSS via MetalFX (experimental, Mullion only):** stages Mullion's signed
+  NGX core and NVAPI when the game supplies DLSS. Ray Reconstruction needs
+  macOS 26; Frame Generation needs macOS 27 and game support. VKD3D forcibly
+  disables DLSS while its Bedrock RTX/DLSS path remains unsupported. Saved
+  Mullion preferences are retained but cannot enable either feature on VKD3D.
 - **Spatial MetalFX:** Off (default), 1.5× Quality, 1.75× Balanced or 2×
   Performance on either FEX renderer. Wine automatically presents the display
   divided by the factor, and MetalFX restores native output. No Minecraft

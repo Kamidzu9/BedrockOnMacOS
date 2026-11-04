@@ -1,42 +1,62 @@
 {
-  "id": "blockintosh-0.6.6-beta-build70",
-  "title": "Blockintosh 0.6.6 Beta · Build 70",
-  "summary": "Blockintosh 0.6.6-beta Build 70 fixes first launch with an empty options file and opens one native FEX game host.",
-  "publishedAt": "2026-11-04T00:19:31Z",
+  "id": "blockintosh-0.6.6-beta-build72",
+  "title": "Blockintosh 0.6.6 Beta · Build 72",
+  "summary": "FEX graphics, Mac editing shortcuts, permanent profile deletion, and more flexible Minecraft downloads.",
+  "publishedAt": "2026-11-04T20:22:33.078158Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "What’s new in FEX graphics and compatibility"
+      "text": "What’s new in 0.6.6"
     },
     {
       "kind": "bullet",
-      "text": "Fixed a launch blocker in fresh profiles with an empty Minecraft options file. Frame pacing applies natively while Minecraft writes its initial settings."
+      "text": "Command-C/X/V/A/Z/Y now work as editing shortcuts in the Minecraft window, alongside Control shortcuts and Wine’s Mac clipboard bridge."
     },
     {
       "kind": "bullet",
-      "text": "FEX startup keeps Wine’s bootstrap and system helpers outside the native game host. Only Minecraft opens a FEX game host, while MetalFX, frame pacing and Game Mode identity remain available."
+      "text": "Delete managed profiles permanently, or choose Keep archive instead to retain a recoverable copy. Archived profiles can be recovered or permanently deleted."
     },
     {
       "kind": "bullet",
-      "text": "MetalSharp Wine 5.0 updates Wine, FEX, Mullion and VKD3D with their matched graphics libraries. The native Minecraft host, fullscreen and input integration are retained."
+      "text": "Choose 1, 4, 8 or 16 concurrent download transfers. The default is 8. This uses Xodus’s existing downloader; no separate aria2 installation is needed."
     },
     {
       "kind": "bullet",
-      "text": "Advanced compatibility adds experimental RTX ray tracing for Mullion. Enable ray tracing in-game with a compatible world/resource pack. VKD3D 5.0 still lacks DispatchRays."
+      "text": "Select Minecraft for Windows, the Java & Bedrock for PC bundle, or another Store product ID when downloading the latest game. Bundle selection targets the Minecraft child package; Microsoft still checks the selected account’s license."
     },
     {
       "kind": "bullet",
-      "text": "DLSS via MetalFX uses each renderer’s matching NGX core and NVAPI when the game supplies DLSS. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support."
+      "text": "MetalSharp Wine 5.0 brings its matched Wine, FEX, VKD3D-Proton and Mullion libraries. Native Minecraft hosts retain fullscreen, input, frame pacing and Game Mode metadata."
     },
     {
       "kind": "bullet",
-      "text": "Automatic MetalFX spatial scaling remains available at 1.5× Quality, 1.75× Balanced and 2× Performance. Input resolution is managed automatically. DLSS and spatial upscaling switch each other off to avoid double scaling."
+      "text": "VKD3D forcibly disables RTX and DLSS because its Bedrock ray-tracing path is unfinished and can freeze world loading. The disabled controls explain why. Old saved settings cannot re-enable them."
     },
     {
       "kind": "bullet",
-      "text": "Renderer, RTX, DLSS and scale preferences persist per profile and apply on the next launch."
+      "text": "VKD3D uses the bundled Vulkan driver and disables two background shader-compilation modes associated with an upstream deadlock."
+    },
+    {
+      "kind": "bullet",
+      "text": "Spatial MetalFX remains available on VKD3D and Mullion at 1.5×, 1.75× and 2×. Mullion retains experimental RTX and DLSS when the game supplies the required features."
+    },
+    {
+      "kind": "bullet",
+      "text": "Fresh profiles can launch with an empty Minecraft options file. FEX startup opens one Minecraft game host while keeping bootstrap and system helpers separate."
+    },
+    {
+      "kind": "heading",
+      "text": "Compatibility notes"
+    },
+    {
+      "kind": "paragraph",
+      "text": "The launcher requires macOS 15 or later on Apple silicon. FEX gameplay requires macOS 15 or later; Rosetta gameplay requires macOS 26.4 with bundled GPTK 4, or macOS 15.4 with optional GPTK 3. DLSS availability depends on the game; experimental graphics features are not supported in every world or resource pack."
+    },
+    {
+      "kind": "paragraph",
+      "text": "Bundle-owned account licensing still needs community confirmation. Final build 72 regression and gameplay tests were not run; earlier development checks do not establish full Release/Preview or supported-Mac coverage. Keep profile archives before changing game versions."
     }
   ]
 }

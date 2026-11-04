@@ -84,6 +84,12 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
                                 'WINE_SONAME_LIBVULKAN': str(engine / 'lib/libvulkan.1.dylib'),
                                 'VK_DRIVER_FILES': str(engine / 'share/vulkan/icd.d/MoltenVK_icd.json'),
                                 'VK_ICD_FILENAMES': str(engine / 'share/vulkan/icd.d/MoltenVK_icd.json'),
+                                'MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING': '0',
+                                # Match upstream's post-5.0 deadlock workaround:
+                                # GCD compile workers can starve Metal completion
+                                # handlers when the game creates PSOs concurrently.
+                                'MVK_CONFIG_DEFERRED_PIPELINES': '0',
+                                'MVK_CONFIG_PARALLEL_STAGE_COMPILE': '0',
                                 'VKD3D_CONFIG': 'force_raw_va_cbv',
                                 'VKD3D_DEBUG': 'warn', 'DXVK_LOG_LEVEL': 'warn',
                                 'WINEDEBUG': '-all'},
@@ -190,6 +196,7 @@ def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False
     for key in ('GRAPHICS_BACKEND', 'ACTIVE_GRAPHICS_BACKEND', 'VKD3D_DEBUG', 'VKD3D_CONFIG', 'DXVK_LOG_LEVEL', 'CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VKD3D_CONFIG_FILE', 'VKD3D_METALFX_SPATIAL', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
                 'MVK_ENABLE_EXPERIMENTAL_RAY_TRACING', 'MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING',
+                'MVK_CONFIG_DEFERRED_PIPELINES', 'MVK_CONFIG_PARALLEL_STAGE_COMPILE',
                 'BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK', 'BOM_EXPERIMENTAL_VKD3D_RUNTIME',
                 'BOM_METAL_COMPATIBILITY_LIBRARY', 'BOM_EXPERIMENTAL_GPTK2_RUNTIME', 'BOM_METALFX_TRACE', 'BOM_METALFX_PRIVATE_OUTPUT',
                 'D3DM_MTL4', 'D3DM_ENABLE_METALFX', 'D3DM_SUPPORT_DXR', 'D3DM_VENDOR_ID', 'D3DM_DEVICE_ID',

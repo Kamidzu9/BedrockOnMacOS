@@ -1,28 +1,27 @@
-# Experimental VKD3D ray tracing
+# VKD3D RTX and DLSS release policy
 
-Choose the MetalSharp FEX runtime and VKD3D-Proton renderer, then enable
-**RTX ray tracing · Experimental** under Advanced compatibility. Restart the
-game and enable ray tracing in Minecraft with a compatible resource pack.
+Public 0.6.6 beta build 72 forcibly disables RTX and DLSS on VKD3D-Proton.
+The owner confirmed that RTX triggers Bedrock world-loading freezes. This
+supersedes the earlier guard-removal experiment; general upstream DXR feature
+exposure does not establish Bedrock compatibility.
 
-For this renderer, the profile toggle sets
-`MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=1` in the game process. Turning it
-off sets the value to `0`. The bundled MoltenVK recognizes the spelling with
-`CONFIG`; `MVK_ENABLE_EXPERIMENTAL_RAY_TRACING` is not its configuration key.
-The launcher clears inherited values before applying the profile preference.
+Both controls display Off, remain disabled, and include visible explanations
+and hover tooltips. Spatial MetalFX remains available. Mullion retains its
+experimental RTX and DLSS controls.
 
-Both `VK_DRIVER_FILES` and the older `VK_ICD_FILENAMES` point at
-`share/vulkan/icd.d/MoltenVK_icd.json` inside the selected bundled FEX runtime.
-The manifest uses a relative path to that runtime's `lib/libMoltenVK.dylib`.
-This follows the app when moved and does not depend on a separate
-`~/.metalsharp` installation. Launch diagnostics record these paths and the
-experimental ray tracing setting.
+The service reports both features as off on VKD3D and rejects enable requests.
+At the final Wine handoff, VKD3D sets `BOM_FEX_RTX=0`, `BOM_FEX_DLSS=0` and
+`MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING=0`, disables NGX/NVAPI DLL loading,
+and skips NVIDIA identity spoofing and NGX staging. Old saved preferences and
+inherited feature variables cannot enable this path. Mullion preferences are
+preserved for switching back.
 
-The matched VKD3D and MoltenVK payloads remain pinned in `sources.lock.json`.
-Upstream raw packages and installation instructions are available from
-[VKD3D-Proton-MacOS](https://github.com/metalsharp/VKD3D-Proton-MacOS).
-Its [capability documentation](https://github.com/metalsharp/VKD3D-Proton-MacOS/blob/main/docs/features.md)
-describes the experimental flag needed to expose DXR and feature level 12_2.
+Both `VK_DRIVER_FILES` and `VK_ICD_FILENAMES` point to the selected bundled
+runtime's `share/vulkan/icd.d/MoltenVK_icd.json`. No separate `~/.metalsharp`
+installation is required. The matched binaries remain pinned in
+`sources.lock.json`.
 
-This enables user testing; it does not establish that Minecraft ray-traced
-worlds render correctly. Tests and live game validation were skipped for this
-change at the user's request.
+The [world-loading investigation](vkd3d-world-loading.md) records the earlier
+all-features-off report and upstream compilation-deadlock workaround, which
+remains applied. Tests were skipped for the final restriction change at the
+owner's request.
