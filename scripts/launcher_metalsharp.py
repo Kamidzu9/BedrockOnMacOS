@@ -1,4 +1,4 @@
-"""The matched MetalSharp 5.0 FEX runtime."""
+"""Blockintosh Wine 1.0: the FEX runtime (MetalSharp Wine 5.0 with Blockintosh's patches), from its own release."""
 import platform
 import hashlib
 import json
@@ -7,10 +7,10 @@ from pathlib import Path
 from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
-VERSION = '5.0'
-INTEGRATION = 'blockintosh9'
-RUNTIME_NAME = 'metalsharp-5.0-' + INTEGRATION
-DEVELOPMENT_RUNTIME_NAME = 'metalsharp-wine-5.0-arm64-' + INTEGRATION
+VERSION = '1.0'
+INTEGRATION = 'blockintosh-wine-' + VERSION
+RUNTIME_NAME = 'blockintosh-wine-' + VERSION
+DEVELOPMENT_RUNTIME_NAME = 'blockintosh-wine-' + VERSION + '-arm64'
 ARCHIVE = 'metalsharp-wine-5.0-arm64.tar.xz'
 SHA256 = '1e344ca335b017172acc9566a7eaabb7890b92f397934983eeb244810bf1a393'
 URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v5.0/' + ARCHIVE
@@ -27,15 +27,15 @@ def installed_root():
 def require_supported():
     if platform.system() == 'Darwin':
         if platform.machine().lower() not in ('arm64', 'aarch64'):
-            raise RuntimeError('MetalSharp FEX requires native Apple silicon execution.')
+            raise RuntimeError('Blockintosh Wine requires native Apple silicon execution.')
         version = platform.mac_ver()[0]
         if not version or int(version.split('.')[0]) < 15:
-            raise RuntimeError('MetalSharp FEX requires macOS 15 or later.')
+            raise RuntimeError('Blockintosh Wine requires macOS 15 or later.')
     root = installed_root()
     for relative in ('bin/wine', 'bin/wineserver', 'lib/wine/aarch64-unix/wine', 'lib/wine/aarch64-unix/ntdll.so',
                      'lib/wine/aarch64-windows/libarm64ecfex.dll'):
         if not (root / relative).is_file():
-            raise RuntimeError('The Blockintosh FEX runtime is incomplete. Reinstall the 0.6.6 test build. Missing: ' + relative)
+            raise RuntimeError('Blockintosh Wine ' + VERSION + ' is incomplete. Install it again (scripts/install-metalsharp.py). Missing: ' + relative)
     require_integration(root)
 
 
@@ -60,7 +60,7 @@ def require_integration(root):
                 for relative, digest in graphics.items()):
             raise ValueError('graphics update mismatch')
     except (OSError, KeyError, ValueError, TypeError):
-        raise RuntimeError('The Blockintosh FEX window/input integration is missing or changed. Reinstall the 0.6.6 test build.') from None
+        raise RuntimeError('Blockintosh Wine ' + VERSION + ' is missing or changed. Install it again (scripts/install-metalsharp.py).') from None
 
 
 def graphics_for(engine, backend):
@@ -69,5 +69,5 @@ def graphics_for(engine, backend):
     if engine == ENGINE:
         return backend if backend in ('fex-vkd3d', 'fex-mullion') else 'fex-vkd3d'
     if backend in ('fex-vkd3d', 'fex-mullion'):
-        raise RuntimeError('The selected ARM64 graphics stack requires the MetalSharp FEX runtime.')
+        raise RuntimeError('The selected ARM64 graphics stack requires Blockintosh Wine (FEX).')
     return backend

@@ -91,7 +91,7 @@ class FEXMetalFXTests(unittest.TestCase):
             self.assertTrue(features.enabled(identifier, 'rtx'))
             self.assertFalse(features.enabled(other, 'rtx'))
 
-    def test_dlss_stages_only_selected_lanes_core_and_rtx_is_mullion_only(self):
+    def test_dlss_stages_only_selected_lanes_core_and_rtx_follows_the_profile(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(features.metalsharp, 'installed_root', return_value=Path(folder)):
             root = Path(folder)
             (root / 'lib/wine/aarch64-windows').mkdir(parents=True)
@@ -107,9 +107,13 @@ class FEXMetalFXTests(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     metalfx.prepare(backend, stage, env)
                 lane = 'mullion/aarch64-windows' if backend == 'fex-mullion' else 'vkd3d-proton/x86_64-windows'
-                self.assertEqual((stage / 'nvngx.dll').resolve(), root / 'lib' / lane / 'nvngx.dll')
+                self.assertEqual((stage / 'nvngx.dll').resolve(), (root / 'lib' / lane / 'nvngx.dll').resolve())
                 self.assertEqual((stage / '_nvngx.dll').resolve(), (stage / 'nvngx.dll').resolve())
-                self.assertEqual(env['MULLION_D3D12_RAYTRACING'], '1' if backend == 'fex-mullion' else '0')
+                self.assertEqual(env['MULLION_D3D12_RAYTRACING'], '1')
+                if backend == 'fex-vkd3d':
+                    # VKD3D follows the RTX toggle (MoltenVK's ray tracing) and renders DLSS at Performance scale.
+                    self.assertEqual(env['MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'], '1')
+                    self.assertEqual(env['METALSHARP_DLSS_SCALE'], 'performance')
                 self.assertIn('gpu.vendorId = 10de', Path(env['WINEMAC_CONFIG_FILE']).read_text())
                 self.assertEqual(env['MULLION_ENABLE_NVEXT'], '1')
             stage = root / 'off'

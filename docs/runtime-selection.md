@@ -62,7 +62,34 @@ The driver port also corrects native backing-size selection on 1× external
 screens and prevents GDI from multiplying the already virtualized size again, including
 HiDPI rendering when MetalFX is Off.
 
-## Rebuilding
+## Blockintosh Wine 1.0
+
+The FEX runtime is now Blockintosh Wine, released on its own
+([aaf2tbz/blockintosh-wine v1.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v1.0), private):
+the signed `Blockintosh Wine.app` and the two arm64 FEX game hosts signed for it, pinned in
+`sources.lock.json` (`blockintosh_wine_release`, with its SHA-256; `metalsharp_blockintosh` is its record).
+Install it into a checkout with
+
+```sh
+python3 scripts/install-metalsharp.py                          # downloads it with gh
+python3 scripts/install-metalsharp.py --archive <release zip>  # or a downloaded zip
+```
+
+(the launcher's Install button runs the same). It puts the runtime in
+`artifacts/runtime/engines/blockintosh-wine-1.0-arm64`: the app, with `bin`, `lib`, `share`, `libexec` and
+`.blockintosh-runtime.json` linked relative to it. The hosts go in `artifacts/`; they find the runtime by a relative
+path and check its `ntdll.so`. A host must be signed like the runtime (Developer ID with the provisioning profile for
+FEX's cross-architecture entitlement, `BOM_FEX_HOST_SIGN_IDENTITY`, `BOM_FEX_HOST_PROFILE`, `BOM_FEX_HOST_BUNDLE_ID`
+in `scripts/build-game-host.py`), because the runtime's loader starts it with 4K pages; the release's hosts are.
+Packaging (`build-native-app.py`, `package-native-backend.py`) copies the app in whole with relative links
+(`build_runtime.stage_fex_runtime`) and leaves its signatures alone.
+
+On VKD3D, the profile's RTX toggle turns on MoltenVK's ray tracing and DLSS renders at Performance scale
+(`METALSHARP_DLSS_SCALE`, overridden by `BOM_FEX_DLSS_SCALE`). A new prefix needs no setup for DLSS: Wine's first boot
+puts the signed NGX core in `system32`, and DXVK's DXGI registers it and trusts its certificate on the first launch
+shown an NVIDIA GPU.
+
+## Rebuilding (MetalSharp 5.0 integration, before Blockintosh Wine)
 
 Fetch the `source/wine` commit pinned above into a separate checkout, apply the
 two `patches/metalsharp5/*.patch` files, and download the archive in

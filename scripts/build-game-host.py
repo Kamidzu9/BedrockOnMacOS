@@ -16,7 +16,41 @@ BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 RESOURCES = ROOT / 'native/MinecraftGameHost/Resources'
 
 
+# A FEX host for a MetalSharp Wine signed with the cross-architecture entitlement (Blockintosh Wine): that
+# Wine's loader execs the host with 4K pages, which the kernel allows only for an entitled binary. Set
+# BOM_FEX_HOST_SIGN_IDENTITY, BOM_FEX_HOST_PROFILE (the Wine's provisioning profile) and
+# BOM_FEX_HOST_BUNDLE_ID (its App ID's bundle ID) to sign arm64 hosts like the Wine's loaders.
+FEX_SIGNING = {key: os.environ.get('BOM_FEX_HOST_' + key) for key in ('SIGN_IDENTITY', 'PROFILE', 'BUNDLE_ID')}
+
+
+def sign_fex_host(bundle):
+    import tempfile
+    profile = Path(FEX_SIGNING['PROFILE'])
+    decoded = plistlib.loads(subprocess.run(['security', 'cms', '-D', '-i', str(profile)],
+                                            check=True, capture_output=True).stdout)
+    appid = decoded['Entitlements']['com.apple.application-identifier']
+    if not appid.endswith('.' + FEX_SIGNING['BUNDLE_ID']):
+        raise SystemExit(f'Profile App ID {appid} does not match {FEX_SIGNING["BUNDLE_ID"]}.')
+    team = appid.split('.', 1)[0]
+    shutil.copy2(profile, bundle / 'Contents/embedded.provisionprofile')
+    entitlements = {key: True for key in (
+        'com.apple.security.cs.allow-jit', 'com.apple.security.cs.allow-unsigned-executable-memory',
+        'com.apple.security.cs.disable-executable-page-protection', 'com.apple.security.cs.disable-library-validation',
+        'com.apple.security.cs.allow-dyld-environment-variables', 'com.apple.developer.cross-architecture-support')}
+    entitlements.update({'com.apple.application-identifier': appid, 'com.apple.developer.team-identifier': team})
+    with tempfile.NamedTemporaryFile(suffix='.entitlements', delete=False) as handle:
+        handle.write(plistlib.dumps(entitlements))
+    try:
+        subprocess.run(['codesign', '--force', '--sign', FEX_SIGNING['SIGN_IDENTITY'], '--timestamp', '-o', 'runtime',
+                        '--entitlements', handle.name, str(bundle)], check=True)
+    finally:
+        os.unlink(handle.name)
+
+
 def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, relative=False, architecture='x86_64'):
+    fex_signed = architecture == 'arm64' and all(FEX_SIGNING.values())
+    if fex_signed:
+        identifier = FEX_SIGNING['BUNDLE_ID']
     contents = bundle / 'Contents'
     binary = contents / 'MacOS/MinecraftGameHost'
     binary.parent.mkdir(parents=True, exist_ok=True)
@@ -59,7 +93,10 @@ def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, 
                     '-DBOM_NTDLL_PATH="' + runtime_path + '"',
                     '-DBOM_NTDLL_SHA256="' + digest + '"',
                     str(ROOT / 'native/MinecraftGameHost/main.c'), '-o', str(binary)], check=True)
-    subprocess.run(['codesign', '--force', '--sign', '-', str(bundle)], check=True)
+    if fex_signed:
+        sign_fex_host(bundle)
+    else:
+        subprocess.run(['codesign', '--force', '--sign', '-', str(bundle)], check=True)
     subprocess.run(['codesign', '--verify', '--strict', str(bundle)], check=True)
     subprocess.run([str(binary), '--verify'], check=True)
     print(bundle)

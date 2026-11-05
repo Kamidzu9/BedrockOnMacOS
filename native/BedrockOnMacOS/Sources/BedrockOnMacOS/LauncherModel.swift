@@ -1128,7 +1128,7 @@ final class LauncherModel: ObservableObject {
     }
     func installMetalSharp() {
         guard canOperate else { return }
-        run(["install-metalsharp"], label: "Installing MetalSharp 5.0 FEX runtime")
+        run(["install-metalsharp"], label: "Installing Blockintosh Wine 1.0")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }
@@ -1156,11 +1156,11 @@ final class LauncherModel: ObservableObject {
         run(["fex-metalfx-setting", "--scale", scale], label: "Saving MetalFX scale")
     }
     func setFEXRayTracing(_ enabled: Bool) {
-        guard canOperate, engine == Self.fexEngineID, graphicsBackend == "fex-mullion" else { return }
+        guard canOperate, engine == Self.fexEngineID, ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) else { return }
         run(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off"], label: "Saving FEX ray tracing")
     }
     func setFEXDLSS(_ enabled: Bool) {
-        guard canOperate, engine == Self.fexEngineID, graphicsBackend == "fex-mullion" else { return }
+        guard canOperate, engine == Self.fexEngineID, ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) else { return }
         run(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off"], label: "Saving DLSS via MetalFX")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {
