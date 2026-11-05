@@ -1,4 +1,4 @@
-"""Per-profile DXR and lane-matched NGX setup for MetalSharp Wine."""
+"""Per-profile DXR and lane-matched NGX setup for Blockintosh Wine."""
 from pathlib import Path
 
 import launcher_graphics as graphics
@@ -12,15 +12,12 @@ def enabled(identifier, feature):
     value = graphics.read_settings(identifier).get(SETTINGS[feature], False)
     if type(value) is not bool:
         raise ValueError('Invalid FEX graphics preference: ' + feature)
-    # Preserve Mullion preferences, but report the effective VKD3D state.
-    return value and graphics.read_fex_backend(identifier) != 'fex-vkd3d'
+    return value
 
 
 def save(identifier, feature, value):
     if feature not in SETTINGS or type(value) is not bool:
         raise ValueError('Invalid FEX graphics preference.')
-    if value and graphics.read_fex_backend(identifier) == 'fex-vkd3d':
-        raise ValueError('RTX and DLSS are disabled on VKD3D because its Bedrock ray-tracing path is unfinished. Select Mullion to try these experimental features.')
     changes = {SETTINGS[feature]: value}
     if feature == 'dlss' and value:
         changes['fexMetalFXScale'] = 'off'
@@ -36,17 +33,19 @@ def prepare(backend, directory, folder, env):
     """Keep overrides and NGX files in this launch's private stage."""
     if backend not in ('fex-mullion', 'fex-vkd3d'):
         return
-    if backend == 'fex-vkd3d':
-        # Enforce this at the final handoff too: old preferences and explicit
-        # environment overrides must not enter Bedrock's unfinished RTX path.
-        env.update({name: '0' for name in ENVIRONMENT.values()})
     rtx = env.get(ENVIRONMENT['rtx'], '0') == '1'
     dlss = env.get(ENVIRONMENT['dlss'], '0') == '1'
     for name in ('MULLION_D3D12_RAYTRACING', 'MULLION_ENABLE_NVEXT', 'WINEMAC_CONFIG_FILE', 'DXVK_CONFIG',
                  'MVK_ENABLE_EXPERIMENTAL_RAY_TRACING', 'MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'):
         env.pop(name, None)
     if backend == 'fex-vkd3d':
-        env['MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'] = '0'
+        # Experimental: VKD3D follows the profile's RTX toggle (MoltenVK's experimental ray tracing).
+        env['MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'] = '1' if rtx else '0'
+        if dlss:
+            # DLSS's render scale for every mode the game asks for (the lane's NGX core): Minecraft's ray tracing resets
+            # its own upscaling option to Quality (2/3). Performance (1/2) traces about 44% fewer rays.
+            # BOM_FEX_DLSS_SCALE overrides it: a mode name (ultra_performance ... dlaa) or a scale from 0.25 to 1.
+            env['METALSHARP_DLSS_SCALE'] = env.get('BOM_FEX_DLSS_SCALE') or 'performance'
     env['MULLION_D3D12_RAYTRACING'] = '1' if rtx else '0'
     env['MULLION_ENABLE_NVEXT'] = '1' if dlss else '0'
     # The off override also blocks upstream's automatic DLSS discovery, so an
@@ -57,7 +56,13 @@ def prepare(backend, directory, folder, env):
         root = metalsharp.installed_root()
         lane = root / ('lib/vkd3d-proton/x86_64-windows' if backend == 'fex-vkd3d' else 'lib/mullion/aarch64-windows')
         nvapi = lane / 'nvapi64.dll' if backend == 'fex-vkd3d' else root / 'lib/wine/aarch64-windows/nvapi64.dll'
-        sources = {'nvngx.dll': lane / 'nvngx.dll', '_nvngx.dll': lane / 'nvngx.dll', 'nvapi64.dll': nvapi}
+        core = lane / 'nvngx.dll'
+        # The game's NGX loader checks the core's Authenticode signature, which the VKD3D lane's builtin stamp,
+        # added after signing, breaks: link the signed copy without it (Wine loads the stamped builtin, the same code).
+        signed = root / 'lib/vkd3d-proton/ngx-signed/nvngx.dll'
+        if backend == 'fex-vkd3d' and signed.is_file():
+            core = signed
+        sources = {'nvngx.dll': core, '_nvngx.dll': core, 'nvapi64.dll': nvapi}
         existing = {path.name.casefold() for path in Path(directory).iterdir()}
         for name, source in sources.items():
             if not source.is_file():

@@ -14,7 +14,7 @@ import time
 from build_icons import compile_icon
 from build_provenance import inputs as build_inputs, require_current
 from build_updater import configure_updater
-from build_runtime import prune_optional_game_shims
+from build_runtime import prune_optional_game_shims, stage_fex_runtime
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -29,7 +29,11 @@ parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/laun
 parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
 parser.add_argument('--compiled-icon-cache', type=Path, help='Reuse source-matched, checksum-pinned compiled artwork')
 parser.add_argument('--build-scratch', type=Path, help='Use a separate Swift build cache for this candidate')
+parser.add_argument('--fex-only', action='store_true',
+                    help='Development app with only the FEX (MetalSharp Wine) runtime: no Rosetta engine or GPTK')
 args = parser.parse_args()
+if args.fex_only and (not args.development or args.metadata_only):
+    parser.error('--fex-only requires --development and a full build')
 if args.metalfx_nvidia_test and (not args.development or args.metadata_only):
     parser.error('--metalfx-nvidia-test requires --development and a full build')
 if args.diagnostic:
@@ -182,13 +186,21 @@ if args.development:
                     BlockintoshMetalFXNvidiaTest=True)
     (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
     (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
-    # Development uses the same pinned runtime as the beta.
-    for relative in ('engines/' + ENGINE_VERSION, 'downloads/gptk-4.0-3'):
-        target = ROOT / 'artifacts/runtime' / relative
-        if not target.exists():
-            shutil.copytree(args.runtime_source / relative, target, symlinks=True,
-                            ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
-    subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
+    if args.fex_only:
+        # Only the FEX lanes (VKD3D-Proton, Mullion): the MetalSharp runtime, checked like Play does, and its
+        # arm64 game hosts. The Rosetta engine and GPTK are not installed or needed.
+        import launcher_metalsharp
+        launcher_metalsharp.require_supported()
+        subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--architecture', 'arm64',
+                        '--engine-root', str(launcher_metalsharp.installed_root())], env=env, check=True)
+    else:
+        # Development uses the same pinned runtime as the beta.
+        for relative in ('engines/' + ENGINE_VERSION, 'downloads/gptk-4.0-3'):
+            target = ROOT / 'artifacts/runtime' / relative
+            if not target.exists():
+                shutil.copytree(args.runtime_source / relative, target, symlinks=True,
+                                ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
+        subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
 elif args.test_base_app:
     if args.development or args.metadata_only or output == args.test_base_app.resolve():
         raise RuntimeError('A test candidate requires a separate output and a full packaged build.')
@@ -227,8 +239,8 @@ elif args.test_base_app:
         fex_destination.unlink()
     elif fex_destination.exists():
         shutil.rmtree(fex_destination)
-    subprocess.run(['/bin/cp', '-cR', str(metalsharp), str(fex_destination)], check=True)
-    prune_optional_game_shims(fex_destination)
+    # Self-contained: the integrated runtime is links into Blockintosh Wine.app on this machine.
+    stage_fex_runtime(metalsharp, fex_destination)
     for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', fex_destination)):
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
                         '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)

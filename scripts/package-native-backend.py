@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tarfile
 from launcher_paths import ENGINE_VERSION, ENGINE_LOCK, DIAGNOSTIC
-from build_runtime import prune_optional_game_shims
+from build_runtime import prune_optional_game_shims, stage_fex_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHO = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
@@ -297,13 +297,14 @@ def package(destination, runtime_source, python_source):
         (destination / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
     python_libraries = package_python_libraries(destination)
     relocate_libraries(destination, mappings, release['minimumMacOS'], release['minimumGameMacOS'], python_libraries)
-    # MetalSharp is already relocatable and signed. Preserve the official
-    # renderer/core signatures and the pinned patched-driver digest.
-    shutil.copytree(fex, fex_runtime, symlinks=True)
-    prune_optional_game_shims(fex_runtime)
+    # Blockintosh Wine is relocatable and signed (Developer ID, with the provisioning profile FEX's entitlement
+    # needs). Copy it whole, keep its signatures and the pinned patched-core digest, and leave its bundles out of
+    # the ad-hoc re-signing below, which would drop that profile.
+    stage_fex_runtime(fex, fex_runtime)
     validate_links(destination)
     nested_bundles = [path for path in destination.rglob('*')
-                      if path.is_dir() and not path.is_symlink() and path.suffix in ('.app', '.framework')]
+                      if path.is_dir() and not path.is_symlink() and path.suffix in ('.app', '.framework')
+                      and not path.is_relative_to(fex_runtime)]
     for nested in sorted(nested_bundles, key=lambda path: len(path.parts), reverse=True):
         run(['/usr/bin/codesign', '--force', '--sign', '-', nested], capture_output=True)
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.

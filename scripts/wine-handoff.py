@@ -129,7 +129,7 @@ if env.get('BOM_GAME_HOST_EXEC'):
         # native loader so the game retains the verified Metal helper.
         runner = str(wine.parent.parent / 'lib/wine/aarch64-unix/wine')
         if not Path(runner).is_file():
-            raise SystemExit('Missing native MetalSharp Wine launcher.')
+            raise SystemExit('Missing the native Blockintosh Wine launcher.')
         bootstrap = ['start.exe', '/exec']
         env['BOM_GAME_HOST_CHAIN'] = '1'
         env['WINELOADERNOEXEC'] = '1'
