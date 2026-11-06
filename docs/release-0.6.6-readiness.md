@@ -1,59 +1,74 @@
-# 0.6.6 beta build 72 release preparation
+# 0.6.6 beta build 72 release readiness
 
-Prepared November 4, 2026 (America/New_York). `release.json` owns version 0.6.6,
-beta channel, build 72. This record supersedes the earlier build 70 checklist.
-The public release package is prepared locally; publishing the release and
-updater feed remains separate.
+Prepared November 5, 2026 (America/New_York). `release.json` owns version
+0.6.6, beta channel, build 72. The last public Sparkle release was build 57.
+The final local acceptance checks described below have passed.
 
 ## Included
 
-- Command editing shortcuts and Wine clipboard integration.
-- Permanent managed-profile deletion, archive alternative and recovery.
-- Xodus download concurrency (1–16, default 8) and Store product IDs/bundle-child
-  selection. No aria2 integration or measured download-speed claim.
-- Matched MetalSharp 5.0 FEX runtime, native hosts, optional spatial MetalFX.
-- VKD3D RTX/DLSS disabled in UI, service and final handoff, including stale
-  preferences and inherited feature variables. Visible help and tooltips explain
-  the Bedrock limitation. Mullion retains its experimental feature preferences.
-- Bundled Vulkan driver pin and upstream compilation-deadlock settings retained.
+- Merged PR #2 (`a3e121b`), including Blockintosh Wine 1.0 for FEX and
+  experimental RTX/DLSS on VKD3D and Mullion. The source remains private.
+- Mac editing shortcuts, profile deletion/archive recovery, simultaneous
+  downloads and Microsoft Store product choices.
+- A snapshot of the actual desktop-background window, including third-party
+  wallpaper renderers. Normal app windows, desktop icons and cursor are excluded.
+  Snapshots remain in memory; Screen Recording permission is explained before
+  requesting it, and Settings offers a plain background and access control.
+- Wallpaper refreshes on display, Space and appearance changes, with periodic
+  still snapshots for dynamic wallpapers. Capture failures use a neutral surface.
+- Packaging accepts the runtime installer's signed-app layout, preserves both
+  entitled FEX game hosts and retains their internal relative runtime links.
+  Relocation verification recognizes the pinned Apple shader converter through that layout without weakening its digest checks.
 
-## Development evidence already collected
+## Checks performed for this release
 
-These checks predate the final build 72 restrictions; they were not rerun.
+- 491 Python regression tests passed, including runtime app staging,
+  preservation/rejection of entitled FEX hosts and the pinned-converter audit.
+  The suite uses canonical temporary paths and runs outside the sandbox for
+  its local Discord IPC socket fixture.
+- Native wallpaper checks passed: dedicated wallpaper-layer selection,
+  third-party providers, display filtering, contrast, permission denial, capture
+  failure, appearance refresh, polling throttle and stale snapshot cancellation.
+- A live wallpaper-only snapshot succeeded at 1920×1080 on this Mac with
+  WallpaperMachine. No captured wallpaper image is bundled with the release.
+- Production native compilation, backend assembly, payload requirements and
+  strict deep signature verification passed. The app retains its production
+  identity, existing Sparkle public key and production feed URL.
+- Relocated package checks passed: signatures, payload hashes, internal links,
+  native dependency audit, Python/TLS, Discord worker startup/shutdown, Rosetta
+  renderer loading, game hosts and saved-pacing/bootstrap helpers.
+- Disposable real-Wine FEX profile checks passed: archive/restore, setup after
+  restore, corrupt runtime repair, world-data preservation, backup CRC,
+  remove/recover, permanent deletion and preservation of unrelated shared data.
 
-- Python suite: 488 checks passed using the app's Python 3.13.16 outside the
-  sandbox. A later dependency-audit test was added without a subsequent full run.
-- Native Command shortcut probe: 136 checks passed. Real Win32 clipboard API
-  fixtures passed Mac→Wine and Wine→Mac Unicode/multiline transfer on both
-  x64 Wine and FEX. Full Minecraft Release/Preview shortcut matrices remain open.
-- Xodus rebuilt from the pinned source and patches. Rust unit coverage passed;
-  the live catalogue check resolved the known bundle to Minecraft for Windows.
-- A directly owned account completed a fresh licensed download; offline inventory
-  verified 12,898 files. Retries at 1/4/16 transfers passed. A credential-free
-  fixture failed explicitly without publishing a game. Bundle ownership was not
-  available on this Mac; the owner assigned that acceptance check to the community.
-- Disposable profile lifecycle checks passed on both runtimes, including delete,
-  archive/recovery, setup/repair and preservation of shared fixtures. Native UI
-  archive/recovery and delete confirmation were inspected in an isolated app.
-- The owner confirmed RTX as a VKD3D world-loading trigger and requested the
-  final RTX/DLSS restrictions. This is user acceptance evidence, not a claim
-  that every renderer, world or optional feature has passed gameplay testing.
+## Real-game and updater acceptance
 
-Development evidence resides in ignored `artifacts/release-066/`. Do not
-publish raw acquisition/account logs or player data.
+Microsoft Store sign-in was refreshed and licensed staging succeeded. The
+real-game smoke test then found that packaging rebuilt the entitled FEX game
+hosts with ad-hoc signatures. Packaging now preserves the signed release hosts
+and their relative runtime layout. The rebuilt package has loaded a new Survival
+world using FEX/VKD3D. Movement, inventory, typing, Command-A and Command-V were
+verified in that disposable profile. Save/quit returned to the menu; native quit
+returned exit status 0 and Xodus released its RAM disk. The isolated Sparkle
+installation check passed from an isolated build 55 copy to build 72: the
+JSON changelog rendered, the signed archive downloaded and verified, the app
+replaced itself and relaunched, the home screen loaded without backend errors,
+and an external-to-the-app test-data sentinel retained its hash. Both test
+copies retained the production executables’ native instruction bytes; only
+test identity, feed and isolated data settings differed. The first test used
+player storage on the external SSD and hit a macOS access denial after
+relaunch; the repeat used internal temporary storage and passed.
+The final production archive must be signed with the existing Sparkle key and
+independently checked against the public key in installed build 55 before the
+public feed changes. Public release history through build 57 is retained.
 
-## Final preparation scope
+No Developer ID signing/notarization or clean-Mac Gatekeeper acceptance is claimed.
+Builds continue to use the existing ad-hoc launcher signature and preserved signed
+runtime app. Full hardware/OS, renderer, Release/Preview, Realms, Marketplace and
+bundle-owned licensing coverage remains broader beta acceptance work.
 
-Compile the native launcher and helper, assemble the normal production-identity
-app with pinned inputs and the production Sparkle feed/key, verify signatures
-and build-time payload requirements, then create the release ZIP, SHA-256,
-Ed25519 signature, release notes and a prepared appcast retaining public history.
-The release record alongside the ZIP records the actual preparation results.
-
-The owner requested skipping tests. No final regression suite, relocation
-execution, Minecraft launch, update installation, clean-Mac/Gatekeeper check or
-new licensing test is part of build 72 preparation. Builds use existing local
-ad-hoc signing; Developer ID signing/notarization remains unavailable in this
-workflow. Community beta coverage remains necessary for bundle ownership,
-Release/Preview clipboard behavior, downloads under failure conditions and the
-advertised macOS/renderer combinations.
+Ignored evidence is in `artifacts/release-066/`. Never publish raw account,
+acquisition or player-data logs. Public notes are in `news/launcher.json` and
+`docs/build72-release-notes.md`; final archive/signature details belong in the
+release record beside the ZIP. That record tracks final publication status and
+asset details separately from this preparation document.

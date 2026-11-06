@@ -42,7 +42,9 @@ def pinned_vendor_sdk_rpath(binary, backend, value):
     library whose dependencies are all absolute system libraries/frameworks.
     """
     relative = 'lib/libmetalirconverter.dylib'
-    if Path(binary) != Path(backend) / 'runtime' / launcher_metalsharp.RUNTIME_NAME / relative:
+    # The signed app layout exposes lib through an internal relative link.
+    # The payload walk visits the real Contents/lib path instead of that link.
+    if Path(binary).resolve() != (Path(backend) / 'runtime' / launcher_metalsharp.RUNTIME_NAME / relative).resolve():
         return False
     sdk = r'/AppleInternal/Library/BuildRoots/[^/]+/Applications/Xcode\.app/Contents/Developer/Platforms/MacOSX\.platform/Developer/SDKs/MacOSX[0-9.]+\.Internal\.sdk/System/Library/PrivateFrameworks'
     compiler = r'/Library/Caches/com\.apple\.xbs/Binaries/D3DRendererMetal/install/TempContent/Objects/EmbeddedProjects/GPUCompiler/Applications/Xcode\.app/Contents/Developer/Toolchains/XcodeDefault\.xctoolchain/usr/metal/[0-9]+/local/lib(?:/metalfe)?'
@@ -123,6 +125,8 @@ assert decimal.Decimal("0.1") + decimal.Decimal("0.2") == decimal.Decimal("0.3")
 sys.path.insert(0, sys.argv[1])
 import launcher_paths as paths, launcher_graphics as graphics, launcher_service as service, launcher_discord as discord
 import launcher_game_host as game_host
+import launcher_metalsharp as metalsharp
+from build_runtime import verify_signed_fex_hosts
 import launcher_requirements as requirements
 from threading_runtime import verify_delegate
 assert paths.PACKAGED
@@ -148,6 +152,9 @@ finally:
 # Use the same Python preflight as Play, in addition to the native --verify probe.
 for bundle in (game_host.BUNDLE, game_host.PREVIEW_BUNDLE):
     game_host.executable(paths.engine_root(paths.ENGINE) / 'bin/wine', bundle)
+verify_signed_fex_hosts(paths.ROOT / 'artifacts', metalsharp.DEVELOPMENT_RUNTIME_NAME)
+for bundle in (game_host.FEX_BUNDLE, game_host.FEX_PREVIEW_BUNDLE):
+    game_host.executable(paths.engine_root('metalsharp-fex') / 'bin/wine', bundle)
 print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'data':str(paths.DATA),'tlsRoots':ssl.create_default_context().cert_store_stats()}))
 '''
         print(run([python, '-B', '-c', probe, backend / 'scripts'], env=env).stdout, end='', flush=True)

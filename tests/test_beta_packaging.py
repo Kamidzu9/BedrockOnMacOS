@@ -60,6 +60,12 @@ class PackagingTests(unittest.TestCase):
             system = subprocess.CompletedProcess([], 0, stdout='converter:\n\t@rpath/libmetalirconverter.dylib (compatibility version 0.0.0)\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n')
             with patch.object(verifier, 'run', return_value=system):
                 self.assertTrue(verifier.pinned_vendor_sdk_rpath(binary, backend, vendor_path))
+                library = binary.parent
+                contents = library.parent / 'Blockintosh Wine.app/Contents'
+                contents.mkdir(parents=True)
+                library.rename(contents / 'lib')
+                library.symlink_to('Blockintosh Wine.app/Contents/lib', target_is_directory=True)
+                self.assertTrue(verifier.pinned_vendor_sdk_rpath(contents / 'lib/libmetalirconverter.dylib', backend, vendor_path))
                 self.assertFalse(verifier.pinned_vendor_sdk_rpath(binary, backend, '/tmp/injected'))
                 binary.write_bytes(b'changed converter')
                 self.assertFalse(verifier.pinned_vendor_sdk_rpath(binary, backend, vendor_path))

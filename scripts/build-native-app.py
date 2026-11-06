@@ -191,8 +191,8 @@ if args.development:
         # arm64 game hosts. The Rosetta engine and GPTK are not installed or needed.
         import launcher_metalsharp
         launcher_metalsharp.require_supported()
-        subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--architecture', 'arm64',
-                        '--engine-root', str(launcher_metalsharp.installed_root())], env=env, check=True)
+        from build_runtime import verify_signed_fex_hosts
+        verify_signed_fex_hosts(ROOT / 'artifacts', launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME)
     else:
         # Development uses the same pinned runtime as the beta.
         for relative in ('engines/' + ENGINE_VERSION, 'downloads/gptk-4.0-3'):
@@ -242,6 +242,11 @@ elif args.test_base_app:
     # Self-contained: the integrated runtime is links into Blockintosh Wine.app on this machine.
     stage_fex_runtime(metalsharp, fex_destination)
     for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', fex_destination)):
+        if architecture == 'arm64':
+            from build_runtime import stage_signed_fex_hosts
+            stage_signed_fex_hosts(ROOT / 'artifacts', backend / 'artifacts', runtime,
+                                   launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME)
+            continue
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--engine-root', str(runtime),
                         '--architecture', architecture, '--output-root', str(backend / 'artifacts'), '--relative-runtime'], env=env, check=True)
     manifest = json.loads((backend / 'bundle.json').read_text())

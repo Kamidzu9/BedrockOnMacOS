@@ -1,6 +1,85 @@
 import AppKit
-import ImageIO
+import ScreenCaptureKit
 import SwiftUI
+
+enum WallpaperSnapshot {
+    // Match the dedicated desktop-background layer, including third-party
+    // wallpaper renderers. Finder icons and regular app windows use other layers.
+    static func isWallpaper(bundleID: String?, layer: Int, frame: CGRect, displayFrame: CGRect) -> Bool {
+        guard let bundleID, !bundleID.isEmpty, bundleID != "com.apple.finder",
+              layer == Int(CGWindowLevelForKey(.desktopWindow)),
+              displayFrame.width > 0, displayFrame.height > 0 else { return false }
+        let overlap = frame.intersection(displayFrame)
+        return !overlap.isNull && overlap.width >= displayFrame.width - 2 && overlap.height >= displayFrame.height - 2
+    }
+
+    static func capture(displayID: CGDirectDisplayID) async -> NSImage? {
+        guard CGPreflightScreenCaptureAccess() else { return nil }
+        do {
+            // The on-screen-only query can omit desktop windows even when
+            // SCWindow.isOnScreen is true. Query all, then select the active
+            // Space's wallpaper explicitly; never select an off-Space window.
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            guard !Task.isCancelled,
+                  let display = content.displays.first(where: { $0.displayID == displayID }),
+                  let wallpaper = content.windows.first(where: {
+                      $0.isOnScreen && isWallpaper(bundleID: $0.owningApplication?.bundleIdentifier, layer: $0.windowLayer,
+                                  frame: $0.frame, displayFrame: display.frame)
+                  }) else { return nil }
+            let filter = SCContentFilter(desktopIndependentWindow: wallpaper)
+            let config = SCStreamConfiguration()
+            // A wallpaper renderer may span multiple displays in one window.
+            // Crop that window to the launcher's display before downsampling.
+            let visible = wallpaper.frame.intersection(display.frame)
+            config.sourceRect = CGRect(x: visible.minX - wallpaper.frame.minX,
+                                       y: visible.minY - wallpaper.frame.minY,
+                                       width: visible.width, height: visible.height)
+            let scale = min(1, 2048 / max(visible.width, visible.height))
+            config.width = max(1, Int(visible.width * scale))
+            config.height = max(1, Int(visible.height * scale))
+            config.showsCursor = false
+            config.ignoreShadowsSingleWindow = true
+            config.includeChildWindows = false
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            guard !Task.isCancelled else { return nil }
+            return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        } catch {
+            if ProcessInfo.processInfo.environment["BOM_WALLPAPER_DIAGNOSTICS"] == "1" {
+                NSLog("Wallpaper snapshot failed: %@", String(describing: error))
+            }
+            // Permission can be revoked, or the wallpaper can disappear during
+            // a Space/display change. Use the neutral surface and retry later.
+            return nil
+        }
+    }
+}
+
+@MainActor enum WallpaperAccess {
+    static let enabledKey = "launcherWallpaperSnapshotEnabled"
+    private static let offeredKey = "launcherWallpaperSnapshotOffered"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+
+    static func offerIfNeeded() {
+        guard enabled, !CGPreflightScreenCaptureAccess(), !UserDefaults.standard.bool(forKey: offeredKey) else { return }
+        UserDefaults.standard.set(true, forKey: offeredKey)
+        let alert = NSAlert()
+        alert.messageText = "Use your desktop wallpaper?"
+        alert.informativeText = "Blockintosh uses a still snapshot of your wallpaper for its blurred background. macOS requires Screen Recording access for this. Only the wallpaper is captured, with no app windows, desktop icons or cursor. Snapshots stay in memory on your Mac. You can change this in Settings."
+        alert.addButton(withTitle: "Use wallpaper")
+        alert.addButton(withTitle: "Use plain background")
+        if alert.runModal() == .alertFirstButtonReturn { requestAccess() }
+        else { UserDefaults.standard.set(false, forKey: enabledKey) }
+    }
+
+    static func requestAccess() {
+        guard !CGPreflightScreenCaptureAccess() else { return }
+        if !CGRequestScreenCaptureAccess(),
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
+
 
 struct LauncherWallpaperBackdrop: View {
     @State private var image: NSImage?
@@ -23,7 +102,7 @@ struct LauncherWallpaperSurface: View {
                 if let image {
                     Image(nsImage: image).resizable().scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                        .blur(radius: geometry.size.width * 0.028).opacity(0.78)
+                        .blur(radius: min(18, geometry.size.width * 0.012)).opacity(0.78)
                     wash.opacity(colorScheme == .dark ? WallpaperContrast.dimming(for: image) : WallpaperContrast.lightening(for: image))
                 }
                 LinearGradient(stops: [.init(color: wash.opacity(0.12), location: 0),
@@ -98,17 +177,21 @@ final class WallpaperTrackingView: NSView {
     private var timer: Timer?
     private var loadTask: Task<Void, Never>?
     private var fingerprint: String?
+    private var lastSnapshot = Date.distantPast
+    var captureAllowed: () -> Bool = { WallpaperAccess.enabled && CGPreflightScreenCaptureAccess() }
+    var snapshot: (CGDirectDisplayID) async -> NSImage? = { await WallpaperSnapshot.capture(displayID: $0) }
+    var offerAccess: () -> Void = { WallpaperAccess.offerIfNeeded() }
 
     init() {
         super.init(frame: .zero)
         for name in [NSWindow.didChangeScreenNotification, NSWindow.didChangeOcclusionStateNotification,
                      NSApplication.didChangeScreenParametersNotification, NSApplication.didBecomeActiveNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.refresh()
+                self?.refresh(force: true)
             })
         }
-        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
-        appearanceObserver = DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in self?.refresh() }
+        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh(force: true) }
+        appearanceObserver = DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in self?.refresh(force: true) }
     }
     required init?(coder: NSCoder) { fatalError("Use init()") }
     deinit {
@@ -124,50 +207,34 @@ final class WallpaperTrackingView: NSView {
         timer?.invalidate(); timer = nil
         guard window != nil else { loadTask?.cancel(); return }
         refresh()
-        // macOS has no public wallpaper-change notification. Recheck the URL
-        // and file metadata while visible; decode only when they change.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, self.window?.isVisible == true else { return }
+            self.offerAccess()
+            self.refresh(force: true)
+        }
+        // Metadata catches photo changes; occasional snapshots also catch the
+        // current frame of dynamic/video wallpapers without recording a stream.
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
     }
-    func refresh() {
-        guard let window, window.isVisible, let screen = window.screen ?? NSScreen.main else { return }
+    func refresh(force: Bool = false) {
+        guard let window, window.isVisible, !window.isMiniaturized,
+              let screen = window.screen ?? NSScreen.main,
+              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
         let url = imageURL(screen)
         let dark = systemIsDark()
+        let allowed = captureAllowed()
         let metadata = url.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) }
-        let key = "\(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] ?? "main"):\(url?.path ?? ""):\(metadata?.contentModificationDate?.timeIntervalSince1970 ?? 0):\(metadata?.fileSize ?? 0):\(dark)"
-        guard key != fingerprint else { return }
+        let key = "\(displayID):\(url?.path ?? ""):\(metadata?.contentModificationDate?.timeIntervalSince1970 ?? 0):\(metadata?.fileSize ?? 0):\(dark):\(allowed)"
+        guard force || key != fingerprint || (allowed && Date().timeIntervalSince(lastSnapshot) >= 30) else { return }
         fingerprint = key
+        lastSnapshot = Date()
         loadTask?.cancel()
+        let snapshot = self.snapshot
         loadTask = Task { @MainActor [weak self] in
-            let decoded = await Task.detached(priority: .utility) { url.flatMap { Self.loadImage($0, dark: dark) } }.value
+            let decoded = allowed ? await snapshot(displayID) : nil
             guard !Task.isCancelled, let self, self.fingerprint == key else { return }
             self.onImage?(decoded)
         }
-    }
-    nonisolated static func appearanceIndex(in source: CGImageSource, dark: Bool) -> Int {
-        let primary = CGImageSourceGetPrimaryImageIndex(source)
-        // Apple wallpapers embed a base64 plist in XMP. Appearance-only HEICs
-        // use apr {l,d}; solar/time wallpapers can include an ap {l,d} fallback.
-        for index in Set([primary, 0]).sorted() {
-            guard let metadata = CGImageSourceCopyMetadataAtIndex(source, index, nil) else { continue }
-            for tag in ["apr", "appearance", "solar", "h24"] {
-                guard let encoded = CGImageMetadataCopyStringValueWithPath(metadata, nil, "apple_desktop:\(tag)" as CFString) as String?,
-                      encoded.utf8.count <= 1_048_576, let data = Data(base64Encoded: encoded),
-                      let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else { continue }
-                let appearances = plist["ap"] as? [String: Any] ?? plist
-                if let value = appearances[dark ? "d" : "l"] as? Int,
-                   value >= 0, value < CGImageSourceGetCount(source) { return value }
-            }
-        }
-        return primary
-    }
-    nonisolated static func loadImage(_ url: URL, dark: Bool = false) -> NSImage? {
-        guard url.isFileURL, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, appearanceIndex(in: source, dark: dark), [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 2048,
-                kCGImageSourceShouldCacheImmediately: true
-              ] as CFDictionary) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 }

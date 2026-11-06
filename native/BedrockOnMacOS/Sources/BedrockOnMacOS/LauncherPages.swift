@@ -132,6 +132,7 @@ struct SettingsPage: View {
                 }
             } aside: {
                 VStack(spacing: 20) {
+                    WallpaperSettingsView()
                     DiscordSettingsView(presence: model.discordPresence)
                     LauncherPanel(title: "QUICK LAUNCH") {
                         Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
@@ -239,6 +240,19 @@ struct ActivityPage: View {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+struct WallpaperSettingsView: View {
+    @AppStorage(WallpaperAccess.enabledKey) private var enabled = true
+    var body: some View {
+        LauncherPanel(title: "LAUNCHER BACKGROUND") {
+            LauncherToggle(title: "Desktop wallpaper", detail: "Use a still snapshot of your current wallpaper with the launcher’s blur. Requires Screen Recording access.", isOn: $enabled)
+            if enabled {
+                LauncherAction(title: "Allow wallpaper snapshots", symbol: "photo") { WallpaperAccess.requestAccess() }
+                LauncherNote("Only the wallpaper is captured. Snapshots stay in memory and are refreshed while the launcher is visible.")
             }
         }
     }

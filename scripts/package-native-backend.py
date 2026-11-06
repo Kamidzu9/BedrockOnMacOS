@@ -210,7 +210,7 @@ def package(destination, runtime_source, python_source):
     for path in ROOT.joinpath('scripts').glob('*.py'):
         if path.name.startswith('launcher_') or path.name in (
                 'launch-experiment.py', 'wine-handoff.py', 'install-metalsharp.py', 'prefix_setup.py',
-                'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py'):
+                'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py', 'build_runtime.py'):
             shutil.copy2(path, scripts / path.name)
     for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
         shutil.copy2(ROOT / name, destination / name)
@@ -310,8 +310,9 @@ def package(destination, runtime_source, python_source):
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', engine,
          '--output-root', destination / 'artifacts', '--relative-runtime'])
-    run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', fex_runtime,
-         '--architecture', 'arm64', '--output-root', destination / 'artifacts', '--relative-runtime'])
+    from build_runtime import stage_signed_fex_hosts
+    stage_signed_fex_hosts(ROOT / 'artifacts', destination / 'artifacts', fex_runtime,
+                           launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME)
     (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': ENGINE_VERSION, 'graphics': 'gptk-4.0-3',
         'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
         'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')
