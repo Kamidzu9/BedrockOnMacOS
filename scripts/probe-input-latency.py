@@ -86,7 +86,7 @@ def main():
                     syncs = [False, True] if repeat % 2 == 0 else [True, False]
                     for vsync, count in itertools.product(syncs, counts):
                         name = f'{backend}-r{repeat+1}-vsync{int(vsync)}-buffers{count}'
-                        trial = dict(env, BOM_INPUT_LATENCY_TRACE='1', BOM_METAL_PRESENT_TRACE='1',
+                        trial = dict(env, BOM_INPUT_LATENCY_TRACE='1', BOM_METAL_PRESENT_TRACE='2',
                                      BOM_METAL_DRAWABLE_COUNT=str(count))
                         trial[video.ENVIRONMENT] = json.dumps({'release': {'vsync': vsync, 'fps': 0}})
                         video.prepare(prefix, 'release', backend, trial)

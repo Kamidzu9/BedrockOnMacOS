@@ -62,8 +62,16 @@ FEX/VKD3D mouse event age averaged 0.19–0.20 ms, while the six Rosetta runs
 (GPTK 4, GPTK 3 and DXMT) averaged 5.89–6.62 ms. These are event-count-weighted
 means at AppKit delivery, not total response latency. The FEX VSync-on run used
 a 120 FPS cap, and its VSync-off run recorded no keyboard presses; these were
-not fully controlled comparisons. FEX produced no frame timing lines, so the
-current helper's layer recognition does not establish coverage of that lane.
+not fully controlled comparisons. FEX produced no frame timing lines at the time.
+
+Cause, found later: on FEX the layer and view are KVO-subclassed after the first
+frames (`NSKVONotifying_WineMetalLayer` / `NSKVONotifying_WineMetalView`), and
+`is_wine_layer` compared `object_getClass` names exactly. From then on the helper
+stopped applying VSync, the FPS cap, opacity and the two-drawable bound on FEX,
+not only tracing. It now compares `-class`, which KVO keeps as the original
+class; `tests/metal_pacing_pool_probe.m` covers the KVO case. After the fix, a
+FEX/VKD3D-Proton menu session logged `BOM_INPUT_FRAMES` at ~120 FPS with
+`drawableCount=2` and aggregated `BOM_INPUT_PRESENT` around 24 ms (VSync on).
 
 Rosetta used three drawables. Its average drawable waits were 0.86–1.15 ms with
 VSync off and 5.52–7.42 ms with VSync on. The helper itself averaged under
@@ -120,7 +128,10 @@ drawable acquisition to the drawable's `presentedTime`, using the system's
 presentation timestamp rather than callback arrival time. Invalid/zero
 timestamps are excluded, so the sample count can be below submitted frames.
 These timestamps establish native presentation age, not physical input-to-photon.
-Per-frame logging is deliberately opt-in and used equally in both trial arms.
+`BOM_METAL_PRESENT_TRACE=1` writes one summary line per second (frames, mean,
+maximum); this is what the launcher's **Input latency tracing** toggle uses.
+`BOM_METAL_PRESENT_TRACE=2` writes one line per presented frame and is what
+`scripts/probe-input-latency.py` uses for percentiles, equally in both arms.
 
 The raw JSON retains individual frame intervals and synthetic response samples.
 The report summarizes mean, p50, p95, p99 and maximum values per trial, then

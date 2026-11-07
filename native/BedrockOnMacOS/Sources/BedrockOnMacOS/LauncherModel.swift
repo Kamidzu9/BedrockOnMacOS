@@ -284,6 +284,8 @@ final class LauncherModel: ObservableObject {
     // log; this only decides how much detail goes into it.
     static let verboseDebugChannels = "-all,err+all,warn+seh,+loaddll"
     @Published var verboseLogging: Bool { didSet { if !preview { UserDefaults.standard.set(verboseLogging, forKey: "verboseLogging") } } }
+    @Published var latencyTrace: Bool { didSet { if !preview { UserDefaults.standard.set(latencyTrace, forKey: "latencyTrace") } } }
+    @Published var tripleBuffering: Bool { didSet { if !preview { UserDefaults.standard.set(tripleBuffering, forKey: "tripleBuffering") } } }
     @Published var advancedFreezeDiagnostics: Bool { didSet { if !preview { UserDefaults.standard.set(advancedFreezeDiagnostics, forKey: "advancedFreezeDiagnostics") } } }
     @Published var diagnosticTestID = "Luki-A"
     @Published var diagnosticRenderDistance = "8"
@@ -363,6 +365,8 @@ final class LauncherModel: ObservableObject {
         engine = direct == nil && ![Self.engineID, Self.fexEngineID].contains(requestedEngine) ? Self.engineID : requestedEngine
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
+        latencyTrace = UserDefaults.standard.bool(forKey: "latencyTrace")
+        tripleBuffering = UserDefaults.standard.bool(forKey: "tripleBuffering")
         advancedFreezeDiagnostics = UserDefaults.standard.bool(forKey: "advancedFreezeDiagnostics")
         if engine == Self.fexEngineID { graphicsBackend = "fex-vkd3d" }
         let legacyBuild = UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
@@ -1036,6 +1040,8 @@ final class LauncherModel: ObservableObject {
                 if metalHUD || metalFX.enabled { args.append("--metal-hud") }
                 if runtime == Self.engineID && LauncherRelease.isDiagnostic && advancedFreezeDiagnostics { args.append("--advanced-freeze-diagnostics") }
                 if verboseLogging { args.append("--debug-channels=" + Self.verboseDebugChannels) }
+                if latencyTrace { args.append("--latency-trace") }
+                if tripleBuffering { args.append("--triple-buffering") }
                 run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")
             } catch {
                 busy = false
@@ -1312,6 +1318,8 @@ final class LauncherModel: ObservableObject {
         engine = Self.engineID
         metalHUD = true
         verboseLogging = false
+        latencyTrace = false
+        tripleBuffering = false
         advancedFreezeDiagnostics = false
         downloadProduct = "standard"
         customDownloadProductID = ""

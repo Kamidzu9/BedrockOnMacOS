@@ -97,6 +97,10 @@ struct RuntimeSettingsView: View {
                 LauncherDivider()
                 LauncherToggle(title: "Detailed launch logging", detail: "Record module loading in the launch log to diagnose missing or rejected components. Leave off for normal play.", isOn: $model.verboseLogging)
                     .disabled(fex)
+                LauncherDivider()
+                LauncherToggle(title: "Input latency tracing", detail: "Record input age and frame timing in the launch log. No keys, text or click positions are saved. Applies on the next launch.", isOn: $model.latencyTrace)
+                LauncherDivider()
+                LauncherToggle(title: "Use three frame buffers", detail: "Restore the previous buffering. Can raise uncapped FPS but adds a queued frame of delay. Applies on the next launch.", isOn: $model.tripleBuffering)
                 LauncherNote("Every launch writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
             }
         }

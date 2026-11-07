@@ -434,6 +434,8 @@ def main():
         command.add_argument('--metal-hud', action='store_true')
         if name == 'play':
             command.add_argument('--advanced-freeze-diagnostics', action='store_true')
+            command.add_argument('--latency-trace', action='store_true', help='Record aggregate input age and frame presentation timing in the launch log')
+            command.add_argument('--triple-buffering', action='store_true', help='Restore three native drawables instead of two')
             command.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge for this launch')
             command.add_argument('--metalfx-nvidia', action='store_true', help='Experimental NVIDIA identity; requires --metalfx')
             command.add_argument('--editor', action='store_true', help='Launch Minecraft in Editor mode')
@@ -751,6 +753,10 @@ def main():
                         command.append('--setup-only')
                     online = False
                     if args.command == 'play':
+                        if args.latency_trace:
+                            env.update(BOM_INPUT_LATENCY_TRACE='1', BOM_METAL_PRESENT_TRACE='1')
+                        if args.triple_buffering:
+                            env['BOM_METAL_DRAWABLE_COUNT'] = '3'
                         video.configure_launch(args.profile, env)
                         fex_metalfx.configure_launch(args.profile, env)
                         treatment_cache.configure_launch(args.profile, env)

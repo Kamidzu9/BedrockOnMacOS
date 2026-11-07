@@ -50,6 +50,17 @@ int main(int argc, const char **argv) {
         layer.maximumDrawableCount=3;
         [layer nextDrawable];
         if (!expectedAccumulation && layer.maximumDrawableCount!=expectedCount) return 1;
+        /* KVO isa-swizzles to NSKVONotifying_WineMetalLayer (seen on FEX);
+         * the layer must still be recognized. */
+        NSObject *observer=[[NSObject alloc] init];
+        [layer addObserver:observer forKeyPath:@"bounds" options:0 context:NULL];
+        if (!strncmp(object_getClassName(layer),"NSKVONotifying_",15)) {
+            layer.maximumDrawableCount=3;
+            [layer nextDrawable];
+            if (!expectedAccumulation && layer.maximumDrawableCount!=expectedCount) return 1;
+        } else return 2;
+        [layer removeObserver:observer forKeyPath:@"bounds"];
+        [observer release];
         printf("%d frames: live temporaries=%d peak=%d\n",frames,live,peak);
         if (expectedAccumulation ? live!=10002 : live!=0) return 1;
         [layer release];

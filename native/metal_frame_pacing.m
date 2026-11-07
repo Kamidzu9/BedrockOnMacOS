@@ -69,6 +69,28 @@ static void trace_frame_latency(CAMetalLayer *layer, double entry, double acquir
     }
 }
 
+/* One summary line per second instead of one line per presented frame. */
+static void trace_present(double age)
+{
+    static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+    static double start, total, maximum;
+    static unsigned count;
+    double now = CACurrentMediaTime();
+    os_unfair_lock_lock(&lock);
+    if (!start) start = now;
+    total += age;
+    maximum = fmax(maximum, age);
+    count++;
+    if (now - start >= 1) {
+        fprintf(stderr, "BOM_INPUT_PRESENT spanSeconds=%.3f frames=%u acquireToPresentMeanMs=%.3f acquireToPresentMaxMs=%.3f\n",
+                now - start, count, 1000 * total / count, 1000 * maximum);
+        start = now;
+        total = maximum = 0;
+        count = 0;
+    }
+    os_unfair_lock_unlock(&lock);
+}
+
 static BOOL performance_trace_enabled(void)
 {
     const char *value = getenv("BOM_METAL_PERFORMANCE_TRACE");
@@ -308,7 +330,7 @@ static char wine_view_key;
 {
     [self bom_setLayer:layer];
     if (layer && [layer isKindOfClass:[CAMetalLayer class]] &&
-        !strcmp(class_getName(object_getClass(self)), "MullionMetalView")) {
+        !strcmp(class_getName([self class]), "MullionMetalView")) {
         BOMMetalLayerOwner *owner = [BOMMetalLayerOwner new];
         owner.view = self;
         objc_setAssociatedObject(layer, &wine_view_key, owner, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -319,10 +341,12 @@ static char wine_view_key;
 static BOOL is_wine_layer(CAMetalLayer *layer)
 {
     if (objc_getAssociatedObject(layer, &wine_view_key)) return YES;
-    if (!strcmp(class_getName(object_getClass(layer)), "WineMetalLayer")) return YES;
+    /* -class, not object_getClass: KVO swaps in NSKVONotifying_* subclasses
+     * after the first frames (seen on FEX), but -class keeps the original. */
+    if (!strcmp(class_getName([layer class]), "WineMetalLayer")) return YES;
     // The renderers also use plain layers backed by their own Metal views.
     id delegate = layer.delegate;
-    const char *name = delegate ? class_getName(object_getClass(delegate)) : "";
+    const char *name = delegate ? class_getName([delegate class]) : "";
     if (getenv("BOM_METAL_LAYER_TRACE")) {
         static char reportedKey;
         if (!objc_getAssociatedObject(layer, &reportedKey)) {
@@ -493,14 +517,17 @@ static void observe_window(CAMetalLayer *layer)
         double latencyAcquire = latencyTrace ? CACurrentMediaTime() : 0;
         id<CAMetalDrawable> drawable = [self bom_nextDrawable];
         const char *presentTrace = getenv("BOM_METAL_PRESENT_TRACE");
-        if (drawable && latencyTrace && presentTrace && !strcmp(presentTrace, "1")) {
+        /* 1: one summary per second. 2: raw per-frame lines for probe-input-latency.py. */
+        BOOL rawPresent = presentTrace && !strcmp(presentTrace, "2");
+        if (drawable && latencyTrace && presentTrace && (rawPresent || !strcmp(presentTrace, "1"))) {
             double acquired = CACurrentMediaTime();
             [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
                 /* presentedTime is the system's presentation timestamp, not
                  * callback dispatch time. Zero means no valid measurement. */
                 double shown = presented.presentedTime;
-                if (shown >= acquired && shown > 0)
-                    fprintf(stderr, "BOM_INPUT_PRESENT acquireToPresentMs=%.6f\n", 1000 * (shown - acquired));
+                if (shown < acquired || shown <= 0) return;
+                if (rawPresent) fprintf(stderr, "BOM_INPUT_PRESENT acquireToPresentMs=%.6f\n", 1000 * (shown - acquired));
+                else trace_present(shown - acquired);
             }];
         }
         if (latencyTrace) trace_frame_latency(self, latencyEntry, latencyAcquire, CACurrentMediaTime());
