@@ -19,6 +19,56 @@ extern void bom_hang_window(NSWindow *window);
 extern void bom_hang_tick(void);
 extern void bom_hang_drawable(id<MTLDrawable> drawable);
 
+@interface BOMLatencySample : NSObject {
+@public
+    double start, previous, intervalTotal, intervalMax, limiterTotal, drawableTotal, drawableMax;
+    unsigned frames, intervals;
+}
+@end
+@implementation BOMLatencySample
+@end
+
+static BOOL latency_trace_enabled(void)
+{
+    const char *value = getenv("BOM_INPUT_LATENCY_TRACE");
+    return value && !strcmp(value, "1");
+}
+
+static void trace_frame_latency(CAMetalLayer *layer, double entry, double acquire, double finished)
+{
+    static char sampleKey;
+    @synchronized(layer) {
+        BOMLatencySample *sample = objc_getAssociatedObject(layer, &sampleKey);
+        if (!sample) {
+            sample = [BOMLatencySample new];
+            sample->start = entry;
+            objc_setAssociatedObject(layer, &sampleKey, sample, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (sample->previous) {
+            double interval = finished - sample->previous;
+            sample->intervalTotal += interval;
+            sample->intervalMax = fmax(sample->intervalMax, interval);
+            sample->intervals++;
+        }
+        sample->previous = finished;
+        sample->frames++;
+        sample->limiterTotal += acquire - entry;
+        sample->drawableTotal += finished - acquire;
+        sample->drawableMax = fmax(sample->drawableMax, finished - acquire);
+        if (finished - sample->start < 1) return;
+        fprintf(stderr, "BOM_INPUT_FRAMES layer=%p spanSeconds=%.3f frames=%u intervalMeanMs=%.3f intervalMaxMs=%.3f helperMeanMs=%.3f drawableMeanMs=%.3f drawableMaxMs=%.3f vsync=%d drawableCount=%lu\n",
+            (__bridge void *)layer, finished - sample->start, sample->frames,
+            sample->intervals ? 1000 * sample->intervalTotal / sample->intervals : 0,
+            1000 * sample->intervalMax, 1000 * sample->limiterTotal / sample->frames,
+            1000 * sample->drawableTotal / sample->frames, 1000 * sample->drawableMax,
+            layer.displaySyncEnabled, (unsigned long)layer.maximumDrawableCount);
+        sample->start = finished;
+        sample->frames = sample->intervals = 0;
+        sample->intervalTotal = sample->intervalMax = sample->limiterTotal = 0;
+        sample->drawableTotal = sample->drawableMax = 0;
+    }
+}
+
 static BOOL performance_trace_enabled(void)
 {
     const char *value = getenv("BOM_METAL_PERFORMANCE_TRACE");
@@ -374,7 +424,20 @@ static void observe_window(CAMetalLayer *layer)
     // Wine rendering threads need not drain Cocoa's temporary objects each
     // frame. Keep our per-frame NSNumber/NSString objects within a local pool.
     @autoreleasepool {
+        BOOL latencyTrace = latency_trace_enabled() && is_wine_layer(self);
+        double latencyEntry = latencyTrace ? CACurrentMediaTime() : 0;
         if (is_wine_layer(self)) {
+            /* Bound the native presentation pool rather than allowing a third
+             * drawable to hold another stale input frame. Apply before the
+             * first acquisition and after renderer reconfiguration. Keep a
+             * diagnostic rollback for throughput-sensitive workloads. This
+             * does not bound queues inside DXGI, the game, or the GPU. */
+            const char *drawableOverride = getenv("BOM_METAL_DRAWABLE_COUNT");
+            NSUInteger drawableCount = drawableOverride && !strcmp(drawableOverride, "3") ? 3 : 2;
+            if (self.maximumDrawableCount != drawableCount) {
+                self.maximumDrawableCount = drawableCount;
+                fprintf(stderr, "BOM_METAL_BUFFERING drawableCount=%lu\n", (unsigned long)drawableCount);
+            }
             if (getenv("BOM_METAL_OPAQUE")) {
                 // WineMetalView declares itself opaque but its plain CAMetalLayer
                 // keeps Core Animation's non-opaque default. Fullscreen scanout
@@ -427,7 +490,20 @@ static void observe_window(CAMetalLayer *layer)
                 report_memory("frame-gap", started - previous);
         }
         if (trace) { remember_device(self.device); start_freeze_watchdog(); }
+        double latencyAcquire = latencyTrace ? CACurrentMediaTime() : 0;
         id<CAMetalDrawable> drawable = [self bom_nextDrawable];
+        const char *presentTrace = getenv("BOM_METAL_PRESENT_TRACE");
+        if (drawable && latencyTrace && presentTrace && !strcmp(presentTrace, "1")) {
+            double acquired = CACurrentMediaTime();
+            [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
+                /* presentedTime is the system's presentation timestamp, not
+                 * callback dispatch time. Zero means no valid measurement. */
+                double shown = presented.presentedTime;
+                if (shown >= acquired && shown > 0)
+                    fprintf(stderr, "BOM_INPUT_PRESENT acquireToPresentMs=%.6f\n", 1000 * (shown - acquired));
+            }];
+        }
+        if (latencyTrace) trace_frame_latency(self, latencyEntry, latencyAcquire, CACurrentMediaTime());
         if (trace) bom_hang_drawable(drawable);
         if (trace) {
             double finished = CACurrentMediaTime();

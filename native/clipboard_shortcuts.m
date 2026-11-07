@@ -5,9 +5,45 @@
 #import <objc/runtime.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 static BOOL shortcut_keys[128];
 static void (*wine_send_event)(id, SEL, NSEvent *);
+
+/* Counts and timing only: never record keys, buttons or pointer coordinates.
+ * NSEvent timestamps and systemUptime share the boot-relative clock. This
+ * measures delivery to AppKit, not Wine/GameInput delivery or input-to-photon. */
+static void trace_input_age(NSEvent *event)
+{
+    const char *enabled = getenv("BOM_INPUT_LATENCY_TRACE");
+    if (!enabled || strcmp(enabled, "1")) return;
+    BOOL keyboard = event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp;
+    BOOL mouse = event.type == NSEventTypeMouseMoved || event.type == NSEventTypeLeftMouseDragged ||
+        event.type == NSEventTypeRightMouseDragged || event.type == NSEventTypeOtherMouseDragged ||
+        event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseUp ||
+        event.type == NSEventTypeRightMouseDown || event.type == NSEventTypeRightMouseUp ||
+        event.type == NSEventTypeOtherMouseDown || event.type == NSEventTypeOtherMouseUp ||
+        event.type == NSEventTypeScrollWheel;
+    if (!keyboard && !mouse) return;
+    static unsigned counts[2];
+    static double totals[2], maxima[2], last;
+    double now = NSProcessInfo.processInfo.systemUptime;
+    double age = now - event.timestamp;
+    if (age < 0 || event.timestamp <= 0) return;
+    unsigned kind = keyboard ? 0 : 1;
+    counts[kind]++;
+    totals[kind] += age;
+    if (age > maxima[kind]) maxima[kind] = age;
+    if (!last) last = now;
+    if (now - last < 1) return;
+    fprintf(stderr, "BOM_INPUT_DELIVERY spanSeconds=%.3f keyboardCount=%u keyboardMeanMs=%.3f keyboardMaxMs=%.3f mouseCount=%u mouseMeanMs=%.3f mouseMaxMs=%.3f\n",
+        now - last, counts[0], counts[0] ? 1000 * totals[0] / counts[0] : 0,
+        1000 * maxima[0], counts[1], counts[1] ? 1000 * totals[1] / counts[1] : 0, 1000 * maxima[1]);
+    memset(counts, 0, sizeof(counts));
+    memset(totals, 0, sizeof(totals));
+    memset(maxima, 0, sizeof(maxima));
+    last = now;
+}
 
 /* Keep key-up paired even when Command is released before the letter. */
 NSEvent *bom_command_shortcut_event(NSEvent *event, BOOL pressed[128])
@@ -40,6 +76,7 @@ static void send_event(id app, SEL selector, NSEvent *event)
     Class wineWindow = NSClassFromString(@"WineWindow");
     NSEvent *mapped = event;
     if (wineWindow && [event.window isKindOfClass:wineWindow]) {
+        trace_input_age(event);
         if (event.type == NSEventTypeFlagsChanged && !(event.modifierFlags & NSEventModifierFlagCommand)) {
             /* AppKit can omit letter key-ups while Command is held. Close
              * those pairs on Command release before restoring physical flags. */

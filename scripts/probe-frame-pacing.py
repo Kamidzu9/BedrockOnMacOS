@@ -28,7 +28,7 @@ output.mkdir(parents=True, exist_ok=True)
 binary = output / 'frame-pacing-probe.exe'
 source = root / 'tests' / ('d3d12_frame_pacing_probe.c' if args.api == 'd3d12' else 'frame_pacing_probe.c')
 subprocess.run(['x86_64-w64-mingw32-gcc', source, '-o', binary,
-                '-Wall', '-Wextra', '-ld3d11', '-ldxgi', '-luuid'], check=True)
+                '-Wall', '-Wextra', '-ld3d11', '-ldxgi', '-luuid', '-lgdi32'], check=True)
 wine = args.wine.resolve() if args.wine else engine_root(ENGINE_ID) / 'bin/wine'
 reports = []
 with tempfile.TemporaryDirectory(prefix='prefix-', dir=output) as temporary:

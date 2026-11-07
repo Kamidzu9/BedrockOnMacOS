@@ -36,10 +36,22 @@ int main(int argc, const char **argv) {
         if (!original) return 2;
         method_setImplementation(original,(IMP)acquire);
         WineMetalLayer *layer=[[WineMetalLayer alloc] init];
+        CAMetalLayer *unrelated=[[CAMetalLayer alloc] init];
+        NSUInteger originalCount=unrelated.maximumDrawableCount;
+        [unrelated nextDrawable];
+        if (unrelated.maximumDrawableCount!=originalCount) return 1;
+        [unrelated release];
         int frames=delayAcquisition ? 2 : 10000;
         for (int i=0;i<frames;i++) [layer nextDrawable];
+        NSUInteger expectedCount=getenv("BOM_METAL_DRAWABLE_COUNT") &&
+            !strcmp(getenv("BOM_METAL_DRAWABLE_COUNT"),"3") ? 3 : 2;
+        if (!expectedAccumulation && layer.maximumDrawableCount!=expectedCount) return 1;
+        /* A renderer may restore triple buffering during a resize. */
+        layer.maximumDrawableCount=3;
+        [layer nextDrawable];
+        if (!expectedAccumulation && layer.maximumDrawableCount!=expectedCount) return 1;
         printf("%d frames: live temporaries=%d peak=%d\n",frames,live,peak);
-        if (expectedAccumulation ? live!=10000 : live!=0) return 1;
+        if (expectedAccumulation ? live!=10002 : live!=0) return 1;
         [layer release];
     }
     return live ? 1 : 0;

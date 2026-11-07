@@ -1,3 +1,91 @@
+# Beta release handoff for Claude
+
+## Requested next step
+
+Prepare the next Blockintosh beta release and patch notes from this local commit.
+The user approved shipping this as a beta latency improvement. This handoff does
+not mean a release has already been built, tagged, pushed or published. Choose
+version/build numbers using the repository release process; do not reuse an old
+0.6.5 test bundle. Base before this work: `4efca26`, 0.6.6 beta build 72.
+
+## Changes to release
+
+- `native/metal_frame_pacing.m`: recognized Wine CAMetalLayer pools now default
+  to two drawables, reapplied after renderer resets, with VSync on or off.
+  `BOM_METAL_DRAWABLE_COUNT=3` restores the old pool size for comparison/rollback.
+  This bounds native buffering, not Minecraft, DXGI or GPU queues.
+- Opt-in `BOM_INPUT_LATENCY_TRACE=1`: aggregate input event age/counts at Wine's
+  AppKit boundary and per-layer frame acquisition/helper/drawable timing.
+  No key identities, typed text, button identities or coordinates are recorded.
+- Additional `BOM_METAL_PRESENT_TRACE=1` with input tracing records native drawable
+  acquisition-to-presentation age; disabled by default.
+- Added repeatable diagnostic runner/analyzer and D3D11 input probe, plus native
+  pool regression coverage. Fixed the D3D12 probe's missing `-lgdi32` link flag.
+- Details, commands and limitations: `docs/input-latency-investigation.md`.
+
+## Evidence and limits
+
+Universal helper compilation with warnings treated as errors passed. Native pool
+checks passed on ARM64 and x86_64/Rosetta; shortcut probe passed 136 checks;
+launcher video tests passed 14 tests. D3D12 smoke checks presented successfully
+with VSync on/off and a 60 FPS cap. See investigation document for details.
+
+The automated 36-trial matrix used a small D3D11 clear workload, three repetitions
+for GPTK 4/Metal 4, GPTK 3 and DXMT, both VSync modes and two/three drawables.
+All 18 pairs favored two drawables for native acquisition-to-presentation age.
+Median paired reduction with VSync on was about 8.4 ms; off was 1.0–2.3 ms.
+These are synthetic presentation results, NOT physical input-to-screen gains.
+VSync-on throughput stayed around 120 FPS. Uncapped throughput fell in some
+renderers (notably GPTK 4/DXMT); frame-time and synthetic response percentiles
+were mixed. No blanket stutter fix is established.
+
+Actual Minecraft 1.26.6005.0 keyboard checks ran on Rosetta/GPTK 4/Metal 4 in a
+new local Creative/Peaceful world, multiplayer off. Movement, jump and inventory
+responded in both VSync modes. Keyboard AppKit mean/max ages: off 4.809/13.904 ms,
+on 4.273/11.103 ms (43 events each). No matching Minecraft baseline was captured;
+these numbers cannot establish improvement or rank VSync modes. Automated raw
+mouse-look/item activation could not be reliably verified. FEX input traces
+exist from earlier manual testing, but its Metal layer was not recognized by
+this frame tracer; do not claim this buffering benefit is proven for FEX.
+The user subjectively reported a slight improvement; manual comparisons varied.
+
+## Suggested player-facing patch notes
+
+- Adjusted native frame buffering to reduce queued-frame latency on supported
+  Wine graphics paths, with VSync enabled or disabled.
+- Added opt-in input and frame timing diagnostics for investigating responsiveness.
+- Results may vary by runtime, renderer and workload; uncapped FPS may be lower
+  in some configurations. Further feedback on input delay and stuttering is welcome.
+
+Avoid “input lag fixed,” “stutter eliminated,” or advertising the synthetic 8.4 ms
+result as a Minecraft input-latency reduction. This is an experimental beta change.
+
+## Release preparation
+
+Follow the existing repository packaging/signing/release procedure. Rebuild from
+this commit so all helper changes are bundled. Verify version/build metadata and
+helper provenance rather than distributing an earlier local test artifact.
+Local `artifacts/Blockintosh-0.6.6-Latency-Candidate.app` was used for gameplay;
+it predates the additional per-present trace and is not a final release package.
+The installed `/Applications/Blockintosh.app` was not modified. Do not package
+raw logs, accounts, profiles, worlds, disposable prefixes or diagnostic artifacts.
+Tracing should remain disabled by default in release use.
+
+Local evidence (ignored by Git) is in `artifacts/input-latency-automated/`,
+`artifacts/input-latency-real-events/`, `artifacts/input-latency-diagnostic/`, and
+`artifacts/minecraft-input-tests/`. These paths may not exist on another machine;
+the investigation document retains the relevant results in Git. Original launcher
+settings were restored to Rosetta/DXMT/VSync off/Unlimited; the new test world
+was saved normally. No existing world was used in the automated gameplay checks.
+
+No release version bump, push, tag, release upload or publication was performed
+as part of this commit. Repository commits must omit AI attribution and
+Co-authored-by trailers.
+
+---
+
+# Historical handoff (superseded where noted above)
+
 # Handoff — 2026-10-20
 
 Covers two repositories: this one (`Bedrockonmacos`) and `koels-net/mcsoda`,
