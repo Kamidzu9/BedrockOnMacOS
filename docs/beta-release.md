@@ -1,5 +1,16 @@
 # Blockintosh beta release preparation
 
+## 0.6.6 beta build 73
+
+Build 73 bounds Wine's native Metal presentation pool to two drawables, adds
+launcher toggles for input latency tracing and three frame buffers, and fixes
+FEX frame pacing: KVO-subclassed FEX layers were no longer recognized, so VSync,
+the FPS cap and buffering stopped applying after the first frames. Rosetta and
+FEX were exercised in game from the packaged app. The engine
+`mcsoda-2e65fdd4d801-hostname1` was restored from the installed build 72 runtime;
+its tree hash matches the pin. Signed with `sign_update --account
+blockintosh-releases`. See `input-latency-investigation.md`.
+
 ## 0.6.6 beta build 72
 
 Build 72 includes Blockintosh Wine 1.0 from merged PR #2, experimental RTX/DLSS
