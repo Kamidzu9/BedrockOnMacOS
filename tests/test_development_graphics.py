@@ -18,8 +18,15 @@ class PromotedGraphicsTests(unittest.TestCase):
                                  ['d3dmetal', 'd3dmetal-gptk3', 'dxmt', 'fex-vkd3d', 'fex-mullion'])
                 plan = graphics.runtime_plan('d3dmetal')
                 self.assertFalse(plan['experimental'])
-                self.assertIn('gptk-4.0-3', plan['components'][0])
+                self.assertEqual(plan['components'][0], str(graphics.bundled_gptk() / 'wine'))
                 self.assertIn('WINE_GPTK_LIBD3DSHARED_PATH', plan['environment'])
+
+    def test_play_passing_the_launcher_runtime_root_uses_the_bundled_d3dmetal(self):
+        # launch-experiment.py passes RUNTIME_ROOT explicitly; packaged builds ship no downloads/gptk-4.0-3.
+        for root in (graphics.RUNTIME_ROOT, Path(str(graphics.RUNTIME_ROOT) + '/')):
+            plan = graphics.runtime_plan('d3dmetal', root)
+            self.assertEqual(plan['components'], graphics.runtime_plan('d3dmetal')['components'])
+            self.assertNotIn('downloads/gptk-4.0-3', plan['environment']['WINE_GPTK_LIBD3DSHARED_PATH'])
 
     def test_retired_preferences_fall_back_without_mutating_data(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
