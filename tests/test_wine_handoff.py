@@ -57,7 +57,7 @@ class HandoffTests(unittest.TestCase):
                 with image.open('rb') as source:
                     events = root / 'launch.events.jsonl'; events.touch()
                     env = {'XODUS_RAMDISK_DIR': str(ram), 'BOM_GAME_DIR': str(game),
-                           'BOM_WINE_EXEC': str(wine), 'BOM_GDK_DLL': str(gdk),
+                           'BOM_WINE_EXEC': str(wine), 'BOM_GDK_DLL': str(gdk), 'WINEPREFIX': str(root / 'prefix'),
                            'WINE_DLL_FILE_MAP': str(source.fileno()) + ':' + ntname,
                            video.HELPER_ENVIRONMENT: str(helper), 'BOM_METAL_MAX_FPS': '120',
                            'BOM_LAUNCH_EVENTS': str(events), 'BOM_LAUNCH_ATTEMPT': 'fixture',

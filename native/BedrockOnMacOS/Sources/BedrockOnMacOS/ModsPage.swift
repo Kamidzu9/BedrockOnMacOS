@@ -113,6 +113,7 @@ struct ModScreenshot: Decodable, Identifiable {
 struct ModsPage: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var installedTab = false
+    @State private var enhancementsTab = false
     @State private var query = ""
     @State private var kind = "addons"
     @State private var sort = 2
@@ -126,7 +127,7 @@ struct ModsPage: View {
     @State private var catalogHasNext = false
     @State private var catalogTotal = 0
     private let kinds = [("addons", "Add-ons"), ("maps", "Maps"), ("texturepacks", "Textures"), ("scripts", "Scripts"), ("skins", "Skins")]
-    private var searchKey: String { "\(query)|\(kind)|\(sort)|\(page)|\(retry)|\(installedTab)" }
+    private var searchKey: String { "\(query)|\(kind)|\(sort)|\(page)|\(retry)|\(installedTab)|\(enhancementsTab)" }
     private var destination: String { (model.selectedProfile?.name ?? "Default") + " · " + (model.selectedBuild?.edition == "preview" ? "Preview" : "Release") }
     private var packs: [InstalledPack] {
         model.installedPacks.filter { pack in
@@ -155,7 +156,7 @@ struct ModsPage: View {
         .launcherAnimation(value: selected?.id)
         .launcherAnimation(value: selectedPack?.id)
         .task(id: searchKey) {
-            guard !installedTab else { return }
+            guard !installedTab, !enhancementsTab else { return }
             loading = true; message = nil; result = nil
             do {
                 try await Task.sleep(for: .milliseconds(350))
@@ -178,17 +179,21 @@ struct ModsPage: View {
 
     private var library: some View {
         LauncherPageShell(title: "Add-ons", subtitle: "Make it your world. · " + destination, artwork: .modsCardBackground,
-                          scrollResetID: "\(query)|\(kind)|\(sort)|\(page)|\(installedTab)") {
+                          scrollResetID: "\(query)|\(kind)|\(sort)|\(page)|\(installedTab)|\(enhancementsTab)") {
             Button(action: model.importContent) { Label("IMPORT FILE", systemImage: "square.and.arrow.down") }
                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
         } content: {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: 8) {
-                    ModTab(title: "Discover", selected: !installedTab) { installedTab = false }
-                    ModTab(title: "Installed", selected: installedTab) { installedTab = true }
+                    ModTab(title: "Discover", selected: !installedTab && !enhancementsTab) { installedTab = false; enhancementsTab = false }
+                    ModTab(title: "Installed", selected: installedTab && !enhancementsTab) { installedTab = true; enhancementsTab = false }
+                    ModTab(title: "Enhancements", selected: enhancementsTab) { enhancementsTab = true }
                     Spacer()
-                    Text("POWERED BY CURSEFORGE").font(.system(size: 8, weight: .heavy)).tracking(1.1).foregroundStyle(LauncherTheme.muted)
+                    Text(enhancementsTab ? "OPTIONAL TOOLS" : "POWERED BY CURSEFORGE").font(.system(size: 8, weight: .heavy)).tracking(1.1).foregroundStyle(LauncherTheme.muted)
                 }
+                if enhancementsTab {
+                    EnhancementsView()
+                } else {
                 DashboardFrame {
                     VStack(alignment: .leading, spacing: 18) {
                         HStack(spacing: 14) {
@@ -217,6 +222,7 @@ struct ModsPage: View {
                     }.padding(8)
                 }
                 LauncherNote("Install into a profile, then activate packs in Minecraft’s world settings. Worlds and templates appear in Minecraft’s world library.")
+                }
             }
         }
     }

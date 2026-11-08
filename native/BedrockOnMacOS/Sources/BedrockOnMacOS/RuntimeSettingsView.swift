@@ -14,26 +14,26 @@ struct RuntimeSettingsView: View {
     private var graphicsNote: String {
         switch model.graphicsBackend {
         case "d3dmetal-gptk3":
-            return "GPTK 3 offers performance close to GPTK 4 and supports experimental RTX features. Requires macOS 15.4 or later."
+            return "GPTK 3 offers performance close to GPTK 4 and supports experimental RTX features. Requires macOS 15.0 or later."
         case "dxmt":
-            return "DXMT is an experimental DirectX 11 fallback for macOS 15.4 or later. DirectX 12 and Vibrant Visuals are unavailable."
+            return "DXMT is an experimental DirectX 11 fallback for macOS 15.0 or later. DirectX 12 and Vibrant Visuals are unavailable."
         case "fex-vkd3d":
             return "VKD3D-Proton is the default graphics pipeline for FEX and offers the best performance."
         case "fex-mullion":
             return "Mullion is an experimental DXMT-based renderer with DirectX 12 support. Memory usage can be high; VKD3D-Proton remains the recommended FEX pipeline."
         default:
-            return "GPTK 4 is the default graphics pipeline for Rosetta and offers the best performance. Requires macOS 26.4 or later."
+            return "GPTK 4 is the default graphics pipeline for Rosetta and offers the best performance. Requires macOS 27.0 or later."
         }
     }
 
     var body: some View {
         LauncherPanel(title: "RUNTIME") {
             HStack(spacing: 8) {
-                runtimeButton("Rosetta", detail: "mcSoda", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
-                runtimeButton("FEX", detail: "Blockintosh Wine 1.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                runtimeButton("Rosetta", detail: "Blockintosh Wine 2.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
+                runtimeButton("FEX", detail: "Blockintosh Wine 2.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
             }
             .padding(.bottom, 6)
-            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 1.0 · Wine 11.20 · FEX" : "mcSoda · Rosetta")
+            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 2.0 · Wine 11.20 · FEX" : "Blockintosh Wine 2.0 · Wine 11.17 · Rosetta")
             LauncherDetail(title: "Graphics", value: graphicsName)
             if fex {
                 if !fexInstalled {

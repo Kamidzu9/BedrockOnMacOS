@@ -201,7 +201,9 @@ def download_and_install(agree_to_license=False, emit=None):
 
 
 def installed_root():
-    return DATA / 'runtimes/gptk-3.0'
+    from launcher_graphics import bundled_gptk
+    bundled = bundled_gptk(stable=True)
+    return bundled if bundled.is_dir() else DATA / 'runtimes/gptk-3.0'
 
 
 def missing_components(root):

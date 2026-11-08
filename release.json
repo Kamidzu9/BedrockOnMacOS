@@ -1,12 +1,12 @@
 {
-  "version": "0.6.6",
+  "version": "0.6.7",
   "channel": "beta",
-  "build": "73",
+  "build": "78",
   "minimumMacOS": "15.0",
-  "minimumGameMacOS": "26.4",
+  "minimumGameMacOS": "27.0",
   "minimumGameMacOSByBackend": {
-    "d3dmetal-gptk3": "15.4",
-    "dxmt": "15.4",
+    "d3dmetal-gptk3": "15.0",
+    "dxmt": "15.0",
     "fex-vkd3d": "15.0",
     "fex-mullion": "15.0"
   }

@@ -9,7 +9,7 @@ from build_runtime import install_runtime_app, stage_fex_runtime, stage_signed_f
 class RuntimeAppPackagingTests(unittest.TestCase):
     def test_installed_bundle_and_relative_links_stage_as_a_self_contained_runtime(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder); app=root/'input/Blockintosh Wine.app'; contents=app/'Contents'
+            root=Path(folder).resolve(); app=root/'input/Blockintosh Wine.app'; contents=app/'Contents'
             for name in ('bin','lib','share','libexec','Resources'):
                 (contents/name).mkdir(parents=True,exist_ok=True)
             (contents/'bin/wine').write_text('fixture')

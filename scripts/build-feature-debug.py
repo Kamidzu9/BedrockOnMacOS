@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Assemble a local feature-debug app from freshly compiled products and pinned Wine archives.
+
+This stages the release bundles byte for byte; it does not install runtimes in
+an existing checkout or app. The ordinary installer and runtime launch checks
+retain their signature validation. Developer-ID trust results are recorded for
+review because restricted build sessions may not have access to macOS trust services.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+
+from build_icons import compile_icon
+from build_provenance import inputs
+from build_runtime import install_runtime_app
+import launcher_metalsharp
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with Path(path).open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def run(command, **kwargs):
+    return subprocess.run(list(map(str, command)), check=True, **kwargs)
+
+
+def assemble(base, products, archive_directory, output, icon_cache):
+    output = output.resolve()
+    if output.exists():
+        raise RuntimeError('Choose a new output; existing apps are never replaced.')
+    release = json.loads((ROOT / 'release.json').read_text())
+    lock = json.loads((ROOT / 'sources.lock.json').read_text())
+    with tempfile.TemporaryDirectory(prefix='.feature-debug-', dir=output.parent) as directory:
+        work = Path(directory)
+        app = work / output.name
+        contents = app / 'Contents'
+        backend = contents / 'Resources/backend'
+        contents.mkdir(parents=True)
+        # Reuse only the packaged Python/dependency infrastructure. No player
+        # data, downloaded games, credentials or prefixes belong in this tree.
+        def ignore(folder, names):
+            skipped = {'.DS_Store', '__pycache__', 'payload-sha256.json'}
+            if Path(folder) == base / 'Contents/Resources/backend':
+                skipped.add('runtime')
+            if Path(folder) == base / 'Contents/Resources/backend/artifacts':
+                skipped.update(('runtime', 'MinecraftGameHost.app', 'MinecraftPreviewGameHost.app',
+                                'MinecraftFEXGameHost.app', 'MinecraftPreviewFEXGameHost.app'))
+            return skipped.intersection(names)
+        shutil.copytree(base / 'Contents/Resources/backend', backend, symlinks=True, ignore=ignore)
+        for name in ('MacOS', 'Frameworks'):
+            (contents / name).mkdir()
+        framework = ROOT / 'native/BedrockOnMacOS/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework'
+        shutil.copytree(framework, contents / 'Frameworks/Sparkle.framework', symlinks=True)
+        for name in ('BedrockOnMacOS', 'BedrockCredentials'):
+            shutil.copy2(products / name, contents / 'MacOS' / name)
+            run(['/usr/bin/codesign', '--force', '--sign', '-', contents / 'MacOS' / name])
+        picker = backend / 'artifacts/BlockintoshFilePicker.app'
+        shutil.copy2(products / 'BlockintoshFilePicker', picker / 'Contents/MacOS/BlockintoshFilePicker')
+        run(['/usr/bin/codesign', '--force', '--sign', '-', picker])
+        shutil.copy2(products / 'libBlockintoshMetal.dylib', backend / 'artifacts/libBlockintoshMetal.dylib')
+        for file in (ROOT / 'scripts').glob('*.py'):
+            if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py'):
+                shutil.copy2(file, backend / 'scripts' / file.name)
+        for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
+            shutil.copy2(ROOT / name, backend / name)
+        for name in ('docs', 'licenses', 'news', 'patches'):
+            shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True)
+        xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
+        if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
+            raise RuntimeError('Rebuild Xodus with Minecraft bundle selection first.')
+        shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
+        report = {'version': release['version'], 'build': release['build'], 'configuration': 'debug (-g -Onone -D DEBUG)', 'runtimes': {}}
+        for arch, suffix in (('arm64', ''), ('x86_64', '_x86_64')):
+            pin = lock['blockintosh_wine_release' + suffix]
+            archive = archive_directory / pin['asset']
+            if digest(archive) != pin['sha256']:
+                raise RuntimeError('Runtime archive SHA-256 mismatch: ' + pin['asset'])
+            unpacked = work / arch
+            run(['/usr/bin/ditto', '-x', '-k', archive, unpacked])
+            source = unpacked / pin['folder']
+            app_name = 'Blockintosh Wine' + (' x86_64' if arch == 'x86_64' else '') + '.app'
+            destination = backend / ('runtime/blockintosh-wine-2.0' if arch == 'arm64' else 'runtime/wine')
+            install_runtime_app(source / app_name, destination)
+            (destination / '.blockintosh-install.json').write_text(json.dumps({
+                'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json')}))
+            launcher_metalsharp.require_integration(destination, arch)
+            names = ('MinecraftFEXGameHost.app', 'MinecraftPreviewFEXGameHost.app') if arch == 'arm64' else ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app')
+            alias = backend / 'artifacts/runtime/engines' / ('blockintosh-wine-2.0-' + arch)
+            alias.parent.mkdir(parents=True, exist_ok=True)
+            alias.symlink_to(os.path.relpath(destination, alias.parent), target_is_directory=True)
+            signatures = []
+            for signed in (source / app_name, *(source / name for name in names)):
+                result = subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(signed)], capture_output=True, text=True)
+                signatures.append({'bundle': signed.name, 'exitCode': result.returncode, 'detail': (result.stderr or '').strip()})
+            for name in names:
+                shutil.copytree(source / name, backend / 'artifacts' / name, symlinks=True)
+                configuration = plistlib.loads((backend / 'artifacts' / name / 'Contents/Resources/WineRuntime.plist').read_bytes())
+                host = backend / 'artifacts' / name / 'Contents/MacOS/MinecraftGameHost'
+                library = (host.parent / configuration['ntdll']).resolve()
+                if digest(library) != configuration['sha256']:
+                    raise RuntimeError('Host and runtime core do not match: ' + name)
+                executable = (host.parent / configuration['wine']).resolve()
+                if executable != (destination / 'bin/wine').resolve():
+                    raise RuntimeError('Host points at another runtime: ' + name)
+            report['runtimes'][arch] = {'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json'), 'payloadVerified': True, 'hostsMatched': True, 'signatureChecks': signatures}
+            print('Staged pinned Wine 2.0 and matched hosts:', arch, flush=True)
+        resources = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources'
+        for asset in resources.iterdir():
+            if asset.is_file():
+                shutil.copy2(asset, contents / 'Resources' / asset.name)
+        compile_icon(resources / 'blockintosh.icon', contents / 'Resources', 'blockintosh', work / 'icon.plist',
+                     env={**os.environ, 'BOM_COMPILED_ICON_CACHE': str(icon_cache.resolve())})
+        shutil.copy2(contents / 'Resources/blockintosh.icns', contents / 'Resources/BedrockOnMacOS.icns')
+        shutil.copy2(ROOT / 'news/launcher.json', contents / 'Resources/launcher-news.json')
+        info = plistlib.loads((base / 'Contents/Info.plist').read_bytes())
+        for key in list(info):
+            if key.startswith('SU') or key in ('BlockintoshCanonicalAppName', 'BlockintoshDiagnosticBuild'):
+                del info[key]
+        info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.feature-debug', CFBundleName='Blockintosh Debug',
+                    CFBundleDisplayName='Blockintosh Debug', CFBundleShortVersionString=release['version'],
+                    CFBundleVersion=release['build'], BlockintoshReleaseChannel='development',
+                    BlockintoshFeatureDebugBuild=True, BlockintoshLocalTestCandidate=True,
+                    LSMinimumSystemVersion=release['minimumMacOS'])
+        info.update(plistlib.loads((work / 'icon.plist').read_bytes()))
+        info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
+        (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
+        manifest = json.loads((backend / 'bundle.json').read_text())
+        manifest.update(release, channel='development', diagnosticBuild=False, featureDebugBuild=True,
+                        localTestCandidate=True, engine='blockintosh-wine-2.0-x86_64', metalsharpVersion='2.0',
+                        graphics='bundled-gptk3-and-gptk4-beta3')
+        (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        (contents / 'Resources/build-input-sha256.json').write_text(json.dumps(inputs(ROOT), indent=2) + '\n')
+        for path in backend.rglob('*'):
+            if path.is_symlink() and (not path.exists() or not path.resolve().is_relative_to(backend)):
+                raise RuntimeError('Broken or external backend link: ' + str(path))
+        inventory = {p.relative_to(backend).as_posix(): digest(p) for p in sorted(backend.rglob('*'))
+                     if p.is_file() and not p.is_symlink() and p.name != 'payload-sha256.json'}
+        (backend / 'payload-sha256.json').write_text(json.dumps(inventory, indent=2) + '\n')
+        run(['/usr/bin/codesign', '--force', '--sign', '-', app])
+        run(['/usr/bin/codesign', '--verify', '--strict', app])
+        deep = subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], capture_output=True, text=True)
+        report['deepSignatureCheck'] = {'exitCode': deep.returncode, 'detail': deep.stderr.strip()}
+        report['launcherSHA256'] = digest(contents / 'MacOS/BedrockOnMacOS')
+        report['published'] = False
+        app.rename(output)
+    report_path = output.with_suffix('.validation.json')
+    report_path.write_text(json.dumps(report, indent=2) + '\n')
+    print(output, flush=True)
+    print(report_path, flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--base-app', type=Path, default=Path('/Applications/Blockintosh.app'))
+    parser.add_argument('--products', type=Path, default=ROOT / 'artifacts/debug74-products')
+    parser.add_argument('--archive-directory', type=Path, default=Path.home() / 'Downloads')
+    parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/Blockintosh-0.6.7-Debug.app')
+    parser.add_argument('--icon-cache', type=Path, default=ROOT / 'artifacts/release-066/compiled-icon-cache')
+    args = parser.parse_args()
+    assemble(args.base_app.resolve(), args.products.resolve(), args.archive_directory.resolve(), args.output, args.icon_cache)

@@ -425,7 +425,8 @@ class LauncherTests(unittest.TestCase):
         (folder / 'appxmanifest.xml').write_text('<Package><Identity Version="1.26.5203.0" Name="Microsoft.MinecraftUWP" /></Package>')
         self.assertIsNone(service.game_record(folder))
         (folder / '.xodus-streaming.msixvc').write_bytes(b'cache')
-        self.assertEqual(service.game_record(folder)['version'], '1.26.5203.0')
+        self.assertEqual(service.game_record(folder)['version'], '1.26.52.3')
+        self.assertEqual(service.game_record(folder)['packageVersion'], '1.26.5203.0')
 
     def test_running_game_blocks_pack_removal(self):
         import sys
@@ -455,6 +456,7 @@ class LauncherTests(unittest.TestCase):
                     patch.object(service, 'launch_check', return_value={'ready': True}) as check, \
                     patch.object(service, 'game_record', return_value={'edition': 'release'}), \
                     patch.object(service.graphics_backend, 'require_supported', return_value=backend), \
+                    patch.object(service.metalsharp, 'require_supported') as runtime_ready, \
                     patch.object(service.xbox, 'prepare_launch', return_value=({}, False)) as prepare, \
                     patch.object(service.runtime_compat, 'enabled', return_value=False), \
                     patch.object(service.runtime_compat, 'launch') as launch, \
@@ -463,6 +465,7 @@ class LauncherTests(unittest.TestCase):
                                  (['--metalfx'] if metalfx else []) +
                                  (['--metalfx-nvidia'] if nvidia else [])):
                 service.main()
+                self.assertEqual(runtime_ready.call_count, 2 if engine == service.metalsharp.ENGINE else 0)
                 check.assert_called_once()
                 prepare.assert_called_once()
                 command = launch.call_args.args[0]

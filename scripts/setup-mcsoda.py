@@ -12,7 +12,9 @@ import tarfile
 import tempfile
 import urllib.request
 
-from launcher_paths import ROOT, ENGINE_LOCK, ENGINE_VERSION
+from launcher_paths import ROOT, ENGINE_LOCK
+# This historical recipe must never overwrite the current Blockintosh Wine runner.
+ENGINE_VERSION = json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads'][ENGINE_LOCK]['engine']
 
 MACHO = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
          b'\xfe\xed\xfa\xce', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca'}

@@ -96,6 +96,8 @@ def install_runtime_app(app, destination):
     destination.mkdir(parents=True)
     subprocess.run(['/bin/cp', '-cR', str(app), str(destination / app.name)], check=True)
     for name, inside in RUNTIME_APP_LINKS.items():
+        if name == 'libexec' and not (app / inside).exists():
+            continue  # The x86_64 release does not need FEX's loader helpers.
         (destination / name).symlink_to(Path(app.name) / inside)
         if not (destination / name).exists():
             raise RuntimeError('The runtime app has no ' + inside + ': ' + str(app))
@@ -122,7 +124,11 @@ def stage_fex_runtime(source, destination):
         raise RuntimeError('The FEX runtime links must all lead into one app bundle: ' + str(source))
     app = apps.pop()
     others = [entry.name for entry in source.iterdir()
-              if not entry.is_symlink() and entry.name not in RUNTIME_APP_LINKS and entry.resolve() != app]
+              if not entry.is_symlink() and entry.name not in (*RUNTIME_APP_LINKS, '.blockintosh-install.json') and entry.resolve() != app]
     if others:
         raise RuntimeError('The FEX runtime folder has files outside its app: ' + ', '.join(others))
-    return install_runtime_app(app, destination)
+    result = install_runtime_app(app, destination)
+    receipt = source / '.blockintosh-install.json'
+    if receipt.is_file():
+        shutil.copy2(receipt, destination / receipt.name)
+    return result

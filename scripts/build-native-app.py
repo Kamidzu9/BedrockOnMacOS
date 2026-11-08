@@ -195,7 +195,7 @@ if args.development:
         verify_signed_fex_hosts(ROOT / 'artifacts', launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME)
     else:
         # Development uses the same pinned runtime as the beta.
-        for relative in ('engines/' + ENGINE_VERSION, 'downloads/gptk-4.0-3'):
+        for relative in ('engines/' + ENGINE_VERSION,):
             target = ROOT / 'artifacts/runtime' / relative
             if not target.exists():
                 shutil.copytree(args.runtime_source / relative, target, symlinks=True,
@@ -227,12 +227,16 @@ elif args.test_base_app:
     launcher_metalsharp.require_integration(metalsharp)
     # A private base may carry the previous full FEX payload. Retire it from
     # staging so each candidate contains only one matching runtime.
-    for old in (backend / 'runtime').glob('metalsharp-*'):
+    for old in [*(backend / 'runtime').glob('metalsharp-*'), *(backend / 'runtime').glob('blockintosh-wine-*')]:
         if old.name != fex_destination.name:
             if old.is_symlink():
                 old.unlink()
             else:
                 shutil.rmtree(old)
+    aliases = backend / 'artifacts/runtime/engines'
+    for old in aliases.glob('blockintosh-wine-*'):
+        if old.is_symlink() and old.name != launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME:
+            old.unlink()
     # A recent base app already contains this directory. cp -R would nest a
     # second complete runtime inside it instead of replacing the old copy.
     if fex_destination.is_symlink():
@@ -241,6 +245,11 @@ elif args.test_base_app:
         shutil.rmtree(fex_destination)
     # Self-contained: the integrated runtime is links into Blockintosh Wine.app on this machine.
     stage_fex_runtime(metalsharp, fex_destination)
+    from launcher_paths import engine_root, ENGINE
+    rosetta = engine_root(ENGINE)
+    launcher_metalsharp.require_integration(rosetta, 'x86_64')
+    shutil.rmtree(backend / 'runtime/wine')
+    stage_fex_runtime(rosetta, backend / 'runtime/wine')
     for architecture, runtime in (('x86_64', backend / 'runtime/wine'), ('arm64', fex_destination)):
         if architecture == 'arm64':
             from build_runtime import stage_signed_fex_hosts

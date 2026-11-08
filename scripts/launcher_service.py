@@ -20,6 +20,8 @@ from launcher_profiles import DATA, SUPPORTED_ENGINES, create_profile, find_prof
 from launcher_content import active_content, export_world, import_content, installed_packs, latest_options, remove_pack, safe_name, world_activity, worlds
 from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, default_prefix
 import launcher_mods
+from launcher_versions import game_version
+import launcher_enhancements as enhancements
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
@@ -86,7 +88,8 @@ def game_record(path):
             return None
         if not (path / '.xodus-streaming.msixvc').is_file():
             return None
-        return {'path': str(path), 'version': identity.attrib['Version'],
+        package_version = identity.attrib['Version']
+        return {'path': str(path), 'version': game_version(package_version), 'packageVersion': package_version,
                 'edition': 'preview' if 'beta' in identity.attrib.get('Name', '').lower() else 'release'}
     except (OSError, StopIteration, ET.ParseError, KeyError):
         return None
@@ -181,7 +184,7 @@ def download_build(edition, version, env, *, side_by_side=False):
                 raise RuntimeError('The download did not produce a complete build of the selected edition. ' + detail)
             launcher_installation.verify(staged)
             for existing in installed_games():
-                if existing['edition'] == edition and existing['version'] == record['version']:
+                if existing['edition'] == edition and existing.get('packageVersion', existing['version']) == record.get('packageVersion', record['version']):
                     try:
                         launcher_installation.verify(Path(existing['path']))
                     except RuntimeError:
@@ -355,6 +358,17 @@ def main():
         if command == 'login':
             parsed.add_argument('--expected-store-scope')
     commands.add_parser('content-status')
+    for name in ('enhancements-status', 'enhancement-install', 'enhancement-remove', 'enhancement-tune', 'enhancement-folder'):
+        enhancement = commands.add_parser(name)
+        enhancement.add_argument('--game-dir', type=Path, required=True)
+        if name in ('enhancement-install', 'enhancement-remove'):
+            enhancement.add_argument('--id', choices=enhancements.IDS, required=True)
+        if name == 'enhancement-install':
+            enhancement.add_argument('--source', type=Path)
+        if name == 'enhancement-tune':
+            enhancement.add_argument('--pack', required=True)
+            for option in ('fog', 'emissivity', 'roughness'):
+                enhancement.add_argument('--' + option, type=float, default=1.0)
     runtime_check = commands.add_parser('runtime-check')
     runtime_check.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
     commands.add_parser('onboarding-status')
@@ -504,7 +518,24 @@ def main():
         if args.prefix and args.profile != 'default':
             raise RuntimeError('Managed profiles must use their own prefix.')
         prefix = (args.prefix or Path(record['prefixes'][engine])).expanduser().resolve()
-    if args.command == 'runtime-check':
+    if args.command.startswith('enhancement'):
+        game = args.game_dir.resolve()
+        selected_game = next((g for g in installed_games() if Path(g['path']).resolve() == game), None)
+        if selected_game is None:
+            raise RuntimeError('Select an installed Minecraft build first.')
+        if args.command == 'enhancement-install' and args.id == 'levilamina' and selected_game['edition'] != 'release':
+            raise RuntimeError('LeviLamina currently supports Release builds only.')
+    if args.command == 'enhancements-status':
+        snapshot = enhancements.status(prefix, game, selected_game['version'])
+        if selected_game['edition'] != 'release':
+            snapshot['items'][0].update(canInstall=False, detail='LeviLamina requires a supported Release build.')
+        print(json.dumps(snapshot))
+    elif args.command == 'enhancement-folder':
+        folder = enhancements.root_for(prefix, game, 'levilamina') / 'payload/mods'
+        if not (folder / 'LeviLamina/manifest.json').is_file():
+            raise RuntimeError('Install LeviLamina for this build first.')
+        print(json.dumps({'path': str(folder)}))
+    elif args.command == 'runtime-check':
         require_runtime(engine, args.graphics_backend or graphics_backend.read_backend(args.profile))
         print(json.dumps({'ready': True}))
     elif args.command == 'onboarding-status':
@@ -688,6 +719,12 @@ def main():
                         print('Imported:', destination, flush=True)
             elif args.command == 'mods-install':
                 launcher_mods.install(prefix, args.project, args.file, args.page, args.edition)
+            elif args.command == 'enhancement-install':
+                enhancements.install(prefix, game, selected_game['version'], args.id, args.source)
+            elif args.command == 'enhancement-remove':
+                enhancements.remove(prefix, game, args.id)
+            elif args.command == 'enhancement-tune':
+                enhancements.tune(prefix, game, args.pack, args.fog, args.emissivity, args.roughness)
             elif args.command == 'remove-pack':
                 print('Pack removed. Recovery files:', remove_pack(prefix, args.pack, args.edition), flush=True)
             elif args.command in ('export-world', 'backup-world'):

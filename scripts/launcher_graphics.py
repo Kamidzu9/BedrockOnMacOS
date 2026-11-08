@@ -15,6 +15,21 @@ SELECTABLE_BACKENDS = BACKENDS
 DEFAULT = 'd3dmetal'
 
 
+def bundled_gptk(stable=False):
+    from launcher_paths import engine_root, ENGINE, DIAGNOSTIC
+    if DIAGNOSTIC and not stable:
+        return RUNTIME_ROOT / 'downloads/gptk-4.0-3'
+    name = 'd3dmetal-gptk3' if stable else 'd3dmetal-gptk4-beta3'
+    return engine_root(ENGINE) / 'share/metalsharp/runtime' / name
+
+
+def default_backend():
+    if platform.system() != 'Darwin':
+        return DEFAULT
+    major = platform.mac_ver()[0].split('.')[0]
+    return 'd3dmetal' if major.isdigit() and int(major) >= 27 else 'd3dmetal-gptk3'
+
+
 def experimental_d3d12_plan(directory):
     """Explicit diagnostic bundle; never added to player backend selection."""
     directory = Path(directory).resolve()
@@ -105,6 +120,9 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
         # modules ahead of GPTK, without installing DLLs into the prefix.
         engine = Path(root or RUNTIME_ROOT) / ('wine' if PACKAGED else 'engines/' + ENGINE_VERSION)
         wine = engine / 'lib/wine'
+        lane = engine / 'lib/dxmt'
+        if lane.is_dir():
+            wine = lane
         required = [wine / 'x86_64-windows' / name for name in
                     ('d3d11.dll', 'dxgi.dll', 'd3d10core.dll', 'winemetal.dll')]
         required.append(wine / 'x86_64-unix/winemetal.so')
@@ -113,6 +131,7 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
                 'description': 'DXMT · DirectX 11 · AMD AGS off · Experimental',
                 'components': [str(wine)],
                 'environment': {'CX_ACTIVE_GRAPHICS_BACKEND': 'dxmt',
+                                'DXMT_RUNTIME_DIR': str(lane if lane.is_dir() else wine),
                                 'WINEDLLPATH_PREPEND': str(wine)},
                 'overrides': ['d3d11,dxgi,d3d10core,winemetal=b',
                               'd3d12,d3d12core=d', 'amd_ags_x64=d'],
@@ -126,7 +145,7 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
     # A game can change graphics modes without restarting, so do not decide
     # this from options.txt. A saved per-profile choice can override the default.
     metal3_compatibility = not stable and not metal4 and (default_metal3_fallback() if metal3_fallback is None else metal3_fallback)
-    gptk = gptk3.installed_root() if stable else Path(root or RUNTIME_ROOT) / 'downloads/gptk-4.0-3'
+    gptk = gptk3.installed_root() if stable else (Path(root) / 'downloads/gptk-4.0-3' if root else bundled_gptk())
     required = [gptk / 'wine/x86_64-windows' / name
                 for name in ('d3d11.dll', 'd3d12.dll', 'd3d12core.dll', 'dxgi.dll')]
     required += [gptk / 'external/libd3dshared.dylib',
@@ -138,6 +157,7 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
         # let Wine's unrelated VKD3D core join that renderer.
         overrides = ['d3d11,d3d12,dxgi=b', 'd3d12core=d']
     environment = {'CX_ACTIVE_GRAPHICS_BACKEND': 'd3dmetal',
+                   'D3DMETAL_RUNTIME_DIR': str(gptk),
                    'WINEDLLPATH_PREPEND': str(gptk / 'wine'),
                    'WINE_GPTK_LIBD3DSHARED_PATH': str(gptk / 'external/libd3dshared.dylib')}
     if not stable and not dxr:
@@ -193,7 +213,7 @@ def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False
     if plan['missing']:
         raise RuntimeError('Missing ' + backend.upper() + ' component: ' + plan['missing'][0])
     # Clear inherited overrides before selecting the pinned renderer.
-    for key in ('GRAPHICS_BACKEND', 'ACTIVE_GRAPHICS_BACKEND', 'VKD3D_DEBUG', 'VKD3D_CONFIG', 'DXVK_LOG_LEVEL', 'CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH',
+    for key in ('GRAPHICS_BACKEND', 'ACTIVE_GRAPHICS_BACKEND', 'VKD3D_DEBUG', 'VKD3D_CONFIG', 'DXVK_LOG_LEVEL', 'CX_ACTIVE_GRAPHICS_BACKEND', 'CX_APPLEGPTK_LIBD3DSHARED_PATH', 'WINEDLLPATH_PREPEND', 'WINE_GPTK_LIBD3DSHARED_PATH', 'WINE_SONAME_LIBVULKAN', 'WINEDLLPATH', 'D3DMETAL_RUNTIME_DIR', 'DXMT_RUNTIME_DIR',
                 'DXVK_CONFIG_FILE', 'DXMT_CONFIG_FILE', 'VKD3D_CONFIG_FILE', 'VKD3D_METALFX_SPATIAL', 'VK_ICD_FILENAMES', 'VK_DRIVER_FILES',
                 'MVK_ENABLE_EXPERIMENTAL_RAY_TRACING', 'MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING',
                 'MVK_CONFIG_DEFERRED_PIPELINES', 'MVK_CONFIG_PARALLEL_STAGE_COMPILE',
@@ -253,7 +273,7 @@ def read_settings(identifier):
 
 
 def read_backend(identifier):
-    backend = canonical_backend(read_settings(identifier).get('graphicsBackend', DEFAULT))
+    backend = canonical_backend(read_settings(identifier).get('graphicsBackend', default_backend()))
     # Early FEX builds shared this key with Rosetta. Read those profiles
     # without letting the legacy choice override fexGraphicsBackend.
     if backend in ('fex-vkd3d', 'fex-mullion'):

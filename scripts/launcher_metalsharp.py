@@ -1,4 +1,4 @@
-"""Blockintosh Wine 1.0: the FEX runtime (MetalSharp Wine 5.0 with Blockintosh's patches), from its own release."""
+"""Pinned Blockintosh Wine 2.0 runtimes and their matching game hosts."""
 import platform
 import hashlib
 import json
@@ -7,21 +7,21 @@ from pathlib import Path
 from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
-VERSION = '1.0'
+VERSION = '2.0'
 INTEGRATION = 'blockintosh-wine-' + VERSION
 RUNTIME_NAME = 'blockintosh-wine-' + VERSION
 DEVELOPMENT_RUNTIME_NAME = 'blockintosh-wine-' + VERSION + '-arm64'
-ARCHIVE = 'metalsharp-wine-5.0-arm64.tar.xz'
-SHA256 = '1e344ca335b017172acc9566a7eaabb7890b92f397934983eeb244810bf1a393'
-URL = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v5.0/' + ARCHIVE
+ARCHIVE = 'Blockintosh-Wine-2.0-arm64.zip'
+SHA256 = '5aec03e2f7047ebfc750bc938aa2d555a71ebf7fc8dfb8203a5ffbcea781f5b2'
+URL = 'https://github.com/aaf2tbz/blockintosh-wine/releases/download/v2.0/' + ARCHIVE
 
 
-def installed_root():
+def installed_root(architecture='arm64'):
     base = DATA / 'runtimes' if PACKAGED else RUNTIME_ROOT / 'engines'
     if PACKAGED:
         # Like Rosetta, use the read-only runtime paired with this app's hosts.
-        return RUNTIME_ROOT / RUNTIME_NAME
-    return base / DEVELOPMENT_RUNTIME_NAME
+        return RUNTIME_ROOT / (RUNTIME_NAME if architecture == 'arm64' else 'wine')
+    return base / (RUNTIME_NAME + '-' + architecture)
 
 
 def require_supported():
@@ -39,26 +39,27 @@ def require_supported():
     require_integration(root)
 
 
-def require_integration(root):
+def require_integration(root, architecture='arm64'):
     root = Path(root)
     try:
         record = json.loads((root / '.blockintosh-runtime.json').read_text())
-        expected = json.loads((ROOT / 'sources.lock.json').read_text())['metalsharp_blockintosh']
-        if any(record.get(key) != expected[key] for key in ('metalsharpVersion', 'archiveSHA256') if key in expected):
+        lock = json.loads((ROOT / 'sources.lock.json').read_text())
+        key = 'metalsharp_blockintosh' + ('_x86_64' if architecture == 'x86_64' else '')
+        expected = lock[key]
+        receipt = json.loads((root / '.blockintosh-install.json').read_text())
+        pin = lock['blockintosh_wine_release' + ('_x86_64' if architecture == 'x86_64' else '')]
+        if (receipt['archiveSHA256'] != pin['sha256'] or
+                receipt['recordSHA256'] != hashlib.sha256((root / '.blockintosh-runtime.json').read_bytes()).hexdigest() or
+                receipt['recordSHA256'] != expected['recordSHA256'] or
+                any(record.get(k) != expected[k] for k in ('integration', 'metalsharpVersion', 'wineCommit', 'architecture'))):
             raise ValueError('release mismatch')
-        driver = root / 'lib/wine/aarch64-unix/winemac.so'
-        if (record['integration'] != expected['integration'] or
-                any(record[key] != expected[key] for key in ('wineCommit', 'patchSHA256', 'loaderPatchSHA256', 'driverSHA256', 'coreSHA256')) or
-                hashlib.sha256(driver.read_bytes()).hexdigest() != record['driverSHA256'] or
-                hashlib.sha256((root / 'lib/wine/aarch64-unix/ntdll.so').read_bytes()).hexdigest() != record['coreSHA256']):
-            raise ValueError('driver mismatch')
-        if any(record.get(key) != expected.get(key) for key in ('inputScalePatchSHA256', 'outputScalePatchSHA256', 'vkd3dInputScalePatchSHA256')):
-            raise ValueError('input-scale integration mismatch')
-        graphics = expected['graphicsSHA256']
-        if record.get('graphicsSHA256') != graphics or any(
-                hashlib.sha256((root / relative).read_bytes()).hexdigest() != digest
-                for relative, digest in graphics.items()):
-            raise ValueError('graphics update mismatch')
+        unix = 'lib/wine/' + ('aarch64' if architecture == 'arm64' else 'x86_64') + '-unix/'
+        hashes = {**record['graphicsSHA256'], unix + 'ntdll.so': record['coreSHA256'],
+                  unix + 'winemac.so': record['driverSHA256']}
+        for relative, digest in hashes.items():
+            path = root / relative
+            if Path(relative).is_absolute() or '..' in Path(relative).parts or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise ValueError('runtime mismatch')
     except (OSError, KeyError, ValueError, TypeError):
         raise RuntimeError('Blockintosh Wine ' + VERSION + ' is missing or changed. Install it again (scripts/install-metalsharp.py).') from None
 

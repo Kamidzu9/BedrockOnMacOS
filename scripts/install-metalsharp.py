@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Install Blockintosh Wine (the FEX runtime) and its matching arm64 game hosts, or verify an installed one.
+"""Install the pinned Blockintosh Wine 2.0 release and matching hosts for both runtimes.
 
-The runtime comes from its own release (sources.lock.json: blockintosh_wine_release), a zip of the signed
-Blockintosh Wine.app and the two FEX game hosts signed for it. Given with --archive, or downloaded with the GitHub
-CLI (gh, signed in with access to the release's repository). The zip's SHA-256 must match the pinned one.
-
-The runtime goes in artifacts/runtime/engines/<name> (the app, with bin, lib, share, libexec and its record linked
-relative to it) and the hosts in artifacts/, where they find the runtime by a relative path and check its ntdll.so.
+Use --arch arm64 or --arch x86_64 for one lane, or --archive <release.zip> offline.
+Packaged launchers carry immutable runtimes and are updated as a complete app.
 """
 import argparse
 import hashlib
@@ -21,97 +17,126 @@ import launcher_metalsharp as runtime
 from build_runtime import install_runtime_app
 from launcher_paths import PACKAGED, ROOT
 
-APP = 'Blockintosh Wine.app'
-HOSTS = ('MinecraftFEXGameHost.app', 'MinecraftPreviewFEXGameHost.app')
 
-
-def release():
-    return json.loads((ROOT / 'sources.lock.json').read_text())['blockintosh_wine_release']
+def release(architecture='arm64'):
+    return json.loads((ROOT / 'sources.lock.json').read_text())['blockintosh_wine_release' +
+                       ('_x86_64' if architecture == 'x86_64' else '')]
 
 
 def sha256(path):
     digest = hashlib.sha256()
     with open(path, 'rb') as handle:
-        for block in iter(lambda: handle.read(1 << 20), b''):
-            digest.update(block)
+        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+            digest.update(chunk)
     return digest.hexdigest()
 
 
-def hosts_ready():
-    for name in HOSTS:
+def hosts(architecture):
+    suffix = 'FEX' if architecture == 'arm64' else ''
+    return ('Minecraft' + suffix + 'GameHost.app', 'MinecraftPreview' + suffix + 'GameHost.app')
+
+
+def hosts_ready(architecture='arm64'):
+    for name in hosts(architecture):
         binary = ROOT / 'artifacts' / name / 'Contents/MacOS/MinecraftGameHost'
         if not binary.is_file() or subprocess.run([str(binary), '--verify'], capture_output=True).returncode:
             return False
     return True
 
 
-def ready():
+def ready(architecture='arm64'):
     try:
-        runtime.require_supported()
+        runtime.require_integration(runtime.installed_root(architecture), architecture)
     except RuntimeError:
         return False
-    return PACKAGED or hosts_ready()
+    return PACKAGED or hosts_ready(architecture)
 
 
 def download(pin, folder):
     if not shutil.which('gh'):
-        raise RuntimeError('Downloading Blockintosh Wine needs the GitHub CLI (gh), signed in with access to '
-                           + pin['repository'] + '. Or download ' + pin['asset'] + ' from ' + pin['url']
-                           + ' and run: python3 scripts/install-metalsharp.py --archive <zip>')
-    print('Downloading', pin['asset'], 'from', pin['repository'], pin['tag'], flush=True)
-    subprocess.run(['gh', 'release', 'download', pin['tag'], '--repo', pin['repository'], '--pattern', pin['asset'],
-                    '--dir', str(folder), '--clobber'], check=True)
+        raise RuntimeError('Download ' + pin['asset'] + ' from ' + pin['url'] +
+                           ' and run: python3 scripts/install-metalsharp.py --archive <zip>. '
+                           'Automatic development downloads require the GitHub CLI (gh).')
+    print('Downloading', pin['asset'], flush=True)
+    subprocess.run(['gh', 'release', 'download', pin['tag'], '--repo', pin['repository'],
+                    '--pattern', pin['asset'], '--dir', str(folder)], check=True)
     return Path(folder) / pin['asset']
 
 
-def install(archive=None):
-    pin = release()
+def install(archive=None, architecture='arm64'):
+    pin = release(architecture)
     if PACKAGED:
         if archive is not None:
-            raise RuntimeError('A packaged Blockintosh carries its own Blockintosh Wine.')
-        runtime.require_supported()
-        print('Blockintosh Wine ' + runtime.VERSION + ' is ready:', runtime.installed_root())
+            raise RuntimeError('Update the complete Blockintosh app to update its bundled Wine runtime.')
+        runtime.require_integration(runtime.installed_root(architecture), architecture)
         return
-    if archive is None and ready():
-        print('Blockintosh Wine ' + runtime.VERSION + ' is ready:', runtime.installed_root())
+    if archive is None and ready(architecture):
+        print('Blockintosh Wine 2.0 is ready:', architecture)
         return
-    engines = runtime.installed_root().parent
-    engines.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.blockintosh-wine-', dir=engines) as work:
+    destination = runtime.installed_root(architecture)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.blockintosh-wine-', dir=destination.parent) as work:
         work = Path(work)
-        archive = Path(archive) if archive is not None else download(pin, work)
+        archive = Path(archive).resolve() if archive else download(pin, work)
         if sha256(archive) != pin['sha256']:
-            raise RuntimeError(archive.name + ' is not the Blockintosh Wine ' + runtime.VERSION + ' release (its SHA-256 '
-                               'differs from sources.lock.json). Download ' + pin['asset'] + ' again.')
+            raise RuntimeError('The archive differs from the pinned ' + pin['asset'] + '. Download it again.')
         unpacked = work / 'unpacked'
-        # ditto keeps the bundles' links, signatures and extended attributes as they were zipped.
         subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(unpacked)], check=True)
-        source = unpacked / pin['folder']
-        if not (source / APP).is_dir() or not all((source / name).is_dir() for name in HOSTS):
-            raise RuntimeError(archive.name + ' does not hold ' + ', '.join((APP,) + HOSTS) + '.')
+        app_name = 'Blockintosh Wine' + (' x86_64' if architecture == 'x86_64' else '') + '.app'
+        apps = list(unpacked.rglob(app_name))
+        if len(apps) != 1:
+            raise RuntimeError('The release must contain exactly one ' + app_name)
+        app = apps[0]
+        source = app.parent
+        for bundle in (app, *(source / name for name in hosts(architecture))):
+            result = subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(bundle)],
+                                    capture_output=True, text=True)
+            if result.returncode:
+                raise RuntimeError('The archive checksum matched, but macOS could not validate ' + bundle.name +
+                                   '. The existing runtime and hosts were kept. codesign: ' + (result.stderr or '').strip())
         staged = work / 'runtime'
-        install_runtime_app(source / APP, staged)
-        destination = runtime.installed_root()
-        if destination.exists() or destination.is_symlink():
-            old = work / 'previous'
-            destination.rename(old)
-        staged.rename(destination)
-        for name in HOSTS:
-            target = ROOT / 'artifacts' / name
-            if target.exists():
-                shutil.rmtree(target)
-            subprocess.run(['/bin/cp', '-cR', str(source / name), str(target)], check=True)
-    runtime.require_supported()
-    if not hosts_ready():
-        raise RuntimeError('The installed game hosts do not match Blockintosh Wine ' + runtime.VERSION + '.')
-    print('Blockintosh Wine ' + runtime.VERSION + ' is ready:', runtime.installed_root())
+        install_runtime_app(app, staged)
+        (staged / '.blockintosh-install.json').write_text(json.dumps({
+            'archiveSHA256': pin['sha256'], 'recordSHA256': sha256(staged / '.blockintosh-runtime.json')}))
+        runtime.require_integration(staged, architecture)
+        replacements = [(staged, destination)]
+        for name in hosts(architecture):
+            host_stage = work / name
+            subprocess.run(['/bin/cp', '-cR', str(source / name), str(host_stage)], check=True)
+            replacements.append((host_stage, ROOT / 'artifacts' / name))
+        installed, previous = [], []
+        try:
+            for index, (new, target) in enumerate(replacements):
+                if target.exists() or target.is_symlink():
+                    old = work / ('previous-' + str(index))
+                    target.rename(old)
+                    previous.append((old, target))
+                new.rename(target)
+                installed.append(target)
+            if not hosts_ready(architecture):
+                raise RuntimeError('The installed hosts do not match Blockintosh Wine 2.0 (' + architecture + ').')
+        except BaseException:
+            for target in reversed(installed):
+                if target.is_symlink():
+                    target.unlink()
+                else:
+                    shutil.rmtree(target)
+            for old, target in reversed(previous):
+                old.rename(target)
+            raise
+    print('Blockintosh Wine 2.0 is ready:', architecture, destination)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--archive', type=Path, help='The release zip, instead of downloading it')
+    parser.add_argument('--archive', type=Path)
+    parser.add_argument('--arch', choices=('arm64', 'x86_64', 'all'), default='all')
     args = parser.parse_args()
     try:
-        install(args.archive)
-    except (RuntimeError, subprocess.CalledProcessError) as error:
+        architectures = ('arm64', 'x86_64') if args.arch == 'all' else (args.arch,)
+        if args.archive and args.arch == 'all':
+            architectures = ('x86_64' if 'x86_64' in args.archive.name else 'arm64',)
+        for architecture in architectures:
+            install(args.archive, architecture)
+    except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

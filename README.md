@@ -1,5 +1,9 @@
 # BedrockOnMacOS
 
+Current integration: [Blockintosh Wine 2.0 for Rosetta and FEX](docs/runtime-selection.md),
+with [optional LeviLamina, BetterRTX and native RTX tuning](docs/optional-enhancements.md)
+in Add-ons → Enhancements. The notes below include historical runtime snapshots.
+
 **Current development runtime policy:** mcSoda/Rosetta supports D3DMetal
 with DirectX 12 and an optional Rosetta-only DXMT/DirectX 11 fallback.
 FEX with VKD3D-Proton/MoltenVK is experimental. Mullion is excluded

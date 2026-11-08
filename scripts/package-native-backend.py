@@ -153,6 +153,10 @@ def runtime_tree_sha256(folder):
 
 def verify_runtime_inputs(runtime_source, lock=None):
     """Reject changed or mixed runtime inputs before relocation/signing."""
+    if lock is None and not DIAGNOSTIC:
+        import launcher_metalsharp
+        launcher_metalsharp.require_integration(Path(runtime_source) / 'engines' / ENGINE_VERSION, 'x86_64')
+        return
     lock = lock or json.loads((ROOT / 'sources.lock.json').read_text())['runtime_downloads']
     if DIAGNOSTIC:
         for name, digest in lock[ENGINE_LOCK].get('local_patches', {}).items():
@@ -217,6 +221,7 @@ def package(destination, runtime_source, python_source):
     shutil.copytree(ROOT / 'licenses', destination / 'licenses')
     shutil.copytree(ROOT / 'news', destination / 'news')
     (destination / 'docs').mkdir()
+    shutil.copy2(ROOT / 'docs/optional-enhancements.md', destination / 'docs/optional-enhancements.md')
     shutil.copy2(ROOT / 'docs/beta-release.md', destination / 'docs/beta-release.md')
     for name in ('build72-release-notes.md', 'runtime-selection.md', 'vkd3d-raytracing.md', 'vkd3d-world-loading.md', 'release-0.6.6-readiness.md'):
         shutil.copy2(ROOT / 'docs' / name, destination / 'docs' / name)
@@ -260,11 +265,13 @@ def package(destination, runtime_source, python_source):
     # Keep Wine's built-in Windows module paths below MAX_PATH even when macOS
     # launches the app from a deep App Translocation directory.
     engine = destination / 'runtime/wine'
-    shutil.copytree(source_engine, engine, symlinks=True,
-                    ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
+    if DIAGNOSTIC:
+        shutil.copytree(source_engine, engine, symlinks=True,
+                        ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
     source_graphics = runtime_source / 'downloads/gptk-4.0-3'
     graphics = destination / 'runtime/downloads/gptk-4.0-3'
-    shutil.copytree(source_graphics, graphics, symlinks=True)
+    if DIAGNOSTIC:
+        shutil.copytree(source_graphics, graphics, symlinks=True)
     import launcher_metalsharp
     fex = runtime_source / 'engines' / launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME
     launcher_metalsharp.require_integration(fex)
@@ -301,10 +308,12 @@ def package(destination, runtime_source, python_source):
     # needs). Copy it whole, keep its signatures and the pinned patched-core digest, and leave its bundles out of
     # the ad-hoc re-signing below, which would drop that profile.
     stage_fex_runtime(fex, fex_runtime)
+    if not DIAGNOSTIC:
+        stage_fex_runtime(source_engine, engine)
     validate_links(destination)
     nested_bundles = [path for path in destination.rglob('*')
                       if path.is_dir() and not path.is_symlink() and path.suffix in ('.app', '.framework')
-                      and not path.is_relative_to(fex_runtime)]
+                      and not path.is_relative_to(fex_runtime) and not path.is_relative_to(engine)]
     for nested in sorted(nested_bundles, key=lambda path: len(path.parts), reverse=True):
         run(['/usr/bin/codesign', '--force', '--sign', '-', nested], capture_output=True)
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.

@@ -28,21 +28,23 @@ class MetalSharpTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
             hashes = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
-            record = dict(integration='blockintosh4', wineCommit='pinned', patchSHA256='patch',
+            record = dict(integration='blockintosh-wine-2.0', blockintoshWine='2.0', metalsharpVersion='6.0', architecture='arm64', wineCommit='pinned', patchSHA256='patch',
                           inputScalePatchSHA256='input-scale', outputScalePatchSHA256='output-scale',
                           loaderPatchSHA256='loader', driverSHA256=hashes['lib/wine/aarch64-unix/winemac.so'],
                           coreSHA256=hashes['lib/wine/aarch64-unix/ntdll.so'],
                           graphicsSHA256={'lib/mullion/aarch64-windows/d3d12core.dll': hashes['lib/mullion/aarch64-windows/d3d12core.dll']})
             (root / '.blockintosh-runtime.json').write_text(json.dumps(record))
-            (root / 'sources.lock.json').write_text(json.dumps({'metalsharp_blockintosh': record}))
+            (root / 'sources.lock.json').write_text(json.dumps({'metalsharp_blockintosh': {**record, 'recordSHA256': hashlib.sha256((root / '.blockintosh-runtime.json').read_bytes()).hexdigest()}, 'blockintosh_wine_release': {'sha256': 'archive'}}))
+            receipt = {'archiveSHA256': 'archive', 'recordSHA256': hashlib.sha256((root / '.blockintosh-runtime.json').read_bytes()).hexdigest()}
+            (root / '.blockintosh-install.json').write_text(json.dumps(receipt))
             with patch.object(metalsharp, 'ROOT', root):
                 metalsharp.require_integration(root)
                 (root / '.blockintosh-runtime.json').write_text(json.dumps({**record, 'inputScalePatchSHA256': 'stale'}))
-                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine 1.0 is missing or changed'):
+                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine 2.0 is missing or changed'):
                     metalsharp.require_integration(root)
                 (root / '.blockintosh-runtime.json').write_text(json.dumps(record))
                 (root / 'lib/mullion/aarch64-windows/d3d12core.dll').write_bytes(b'stale-renderer')
-                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine 1.0 is missing or changed'):
+                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine 2.0 is missing or changed'):
                     metalsharp.require_integration(root)
 
     def test_switch_uses_independent_prefix_and_retains_rosetta_renderer(self):

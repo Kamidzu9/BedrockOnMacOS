@@ -149,3 +149,24 @@ The selected renderer's own NGX and NVAPI implement optional DLSS via MetalFX;
 no NVIDIA game feature DLLs are added. Exact archive, patch and output hashes
 are recorded in sources.lock.json. Build instructions and pinned source URLs
 are in docs/runtime-selection.md and scripts/build-metalsharp5-runtime.py.
+
+## Blockintosh Wine 2.0 and optional enhancements
+
+Both current runtime lanes use aaf2tbz/blockintosh-wine v2.0, based on
+MetalSharp Wine 6.0, with VKD3D-Proton-MacOS 5.3 and Mullion. Signed bundles
+retain their share/licenses trees, including Apple’s unmodified GPTK licenses
+and acknowledgements. Source and archive pins are in sources.lock.json.
+https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v2.0
+
+LeviLamina and its dependencies are downloaded only on request from their
+official LiteLDev repositories; upstream license files in placed payloads are
+kept. LeviLamina is LGPL-3.0/GPL-3.0 software; see its upstream license/EULA.
+https://github.com/LiteLDev/LeviLamina
+
+BetterRTX presets are user-selected third-party shader files, subject to their
+authors’ terms. https://bedrock.graphics/
+
+The native pack tuner implements Minecraft fog/MER formats independently. It
+does not redistribute or embed the Windows Vanilla RTX App or its source code.
+The upstream project is linked in the launcher for attribution and reference.
+https://github.com/Vanilla-RTX/Vanilla-RTX-App

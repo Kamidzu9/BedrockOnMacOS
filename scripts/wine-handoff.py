@@ -3,7 +3,6 @@
 import os
 from pathlib import Path, PureWindowsPath
 import plistlib
-import shutil
 import subprocess
 import struct
 import sys
@@ -11,6 +10,7 @@ import launcher_graphics
 import launcher_metalfx
 import launcher_fex_metalfx
 import launcher_video
+import launcher_ramdisk
 import launcher_diagnostics as diagnostics
 
 def plist(command):
@@ -41,10 +41,7 @@ for entry in os.environ.get("WINE_DLL_FILE_MAP", "").split("|"):
         raise SystemExit("Invalid mapped image path.")
     destination = stage.joinpath(*relative.parts)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(os.dup(int(fd)), "rb") as source, os.fdopen(descriptor, "wb") as target:
-        source.seek(0)
-        shutil.copyfileobj(source, target, length=4 * 1024 * 1024)
+    launcher_ramdisk.transfer_image(int(fd), destination, ram)
     # Same 16 MiB PE stack reserve fix used by BedrockOnLinux (MIT),
     # applied only to the licensed plaintext image on the RAM disk.
     with destination.open("r+b") as image:
@@ -72,6 +69,8 @@ def link_assets(source_dir, destination_dir):
             continue
         destination.symlink_to(source, target_is_directory=source.is_dir())
 link_assets(game, stage)
+import launcher_enhancements
+launcher_enhancements.prepare_launch(Path(os.environ['WINEPREFIX']), game, stage, wine, dict(os.environ))
 launcher_metalfx.stage_bridge(os.environ, stage)
 backend = os.environ.get('BOM_GRAPHICS_BACKEND', 'builtin')
 if os.environ.get('BOM_EXPERIMENTAL_VKD3D_RUNTIME'):

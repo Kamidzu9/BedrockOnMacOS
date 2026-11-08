@@ -26,9 +26,11 @@ def main():
     parser.add_argument('--archive', type=Path, default=ROOT / 'artifacts/metalsharp-5-update/downloads/metalsharp-wine-5.0-arm64.tar.xz')
     parser.add_argument('--build', type=Path, default=ROOT / 'artifacts/metalsharp-5-driver-build')
     parser.add_argument('--wine-tools', type=Path, help='Reuse compatible Wine 11.20 native build tools; no parser generation is needed')
-    parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/runtime/engines' / metalsharp.DEVELOPMENT_RUNTIME_NAME)
+    parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/runtime/engines' / 'blockintosh-wine-1.0-arm64')
     parser.add_argument('--write-lock', action='store_true', help='Record the assembled runtime in sources.lock.json')
     args = parser.parse_args()
+    if args.write_lock and metalsharp.VERSION != '1.0':
+        raise RuntimeError('This historical Wine 1.0 recipe cannot replace Wine 2.0 pins. Use install-metalsharp.py.')
     source, archive, build, output = [getattr(args, key).resolve() for key in ('source', 'archive', 'build', 'output')]
     lock_path = ROOT / 'sources.lock.json'
     lock = json.loads(lock_path.read_text())
@@ -108,7 +110,7 @@ def main():
         record = {key: pin[key] for key in ('metalsharpVersion', 'wineCommit', 'sourceCommit', 'release',
                     'archive', 'archiveSHA256', 'patch', 'patchSHA256', 'loaderPatch', 'loaderPatchSHA256',
                     'mullionCommit', 'vkd3dCommit', 'vkd3dVersion', 'fexCommit')}
-        record.update(integration=metalsharp.INTEGRATION, recipe='scripts/build-metalsharp5-runtime.py',
+        record.update(integration='blockintosh-wine-1.0', recipe='scripts/build-metalsharp5-runtime.py',
             driverSHA256=sha(stage / DRIVER), coreSHA256=sha(stage / CORE),
             originalDriverSHA256=originals[DRIVER], originalCoreSHA256=originals[CORE], graphicsSHA256=graphics)
         (stage / '.blockintosh-runtime.json').write_text(json.dumps(record, indent=2) + '\n')
