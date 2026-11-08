@@ -145,7 +145,10 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
     # A game can change graphics modes without restarting, so do not decide
     # this from options.txt. A saved per-profile choice can override the default.
     metal3_compatibility = not stable and not metal4 and (default_metal3_fallback() if metal3_fallback is None else metal3_fallback)
-    gptk = gptk3.installed_root() if stable else (Path(root) / 'downloads/gptk-4.0-3' if root else bundled_gptk())
+    # Play passes the launcher's own RUNTIME_ROOT; that is the bundled D3DMetal too. Only a caller naming
+    # another runtime folder (a probe, a test) gets that folder's separately installed GPTK 4.
+    own_root = root is None or Path(root).resolve() == Path(RUNTIME_ROOT).resolve()
+    gptk = gptk3.installed_root() if stable else (bundled_gptk() if own_root else Path(root) / 'downloads/gptk-4.0-3')
     required = [gptk / 'wine/x86_64-windows' / name
                 for name in ('d3d11.dll', 'd3d12.dll', 'd3d12core.dll', 'dxgi.dll')]
     required += [gptk / 'external/libd3dshared.dylib',
