@@ -1,0 +1,12 @@
+--- a/src/d3d12/d3d12_command_queue.cpp
++++ b/src/d3d12/d3d12_command_queue.cpp
+@@ -1462,6 +1462,9 @@
+     });
+   };
+ 
++#ifdef __arm64ec__
++  __declspec(hybrid_patchable)
++#endif
+   void STDMETHODCALLTYPE
+   ExecuteCommandLists(UINT Count, ID3D12CommandList *const *ppCommandLists) {
+     for (UINT i = 0; i < Count; i++)

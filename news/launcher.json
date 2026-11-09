@@ -1,7 +1,7 @@
 {
-  "id": "blockintosh-0.6.7-beta-build78",
-  "title": "Blockintosh 0.6.7 Beta · Build 78",
-  "summary": "0.6.7-beta build 78: fixed LeviLamina RAM staging and isolated its manifest changes from shared game files.",
+  "id": "blockintosh-0.6.7-beta-build79",
+  "title": "Blockintosh 0.6.7 Beta · Build 79",
+  "summary": "0.6.7-beta build 79: merged GPTK 4 runtime-path fix for Rosetta launches; Arke compatibility testing.",
   "publishedAt": "2026-11-07T23:30:00Z",
   "source": "Blockintosh",
   "sourceUrl": null,

@@ -89,6 +89,8 @@ if len(sys.argv) != 2 or sys.argv[1].casefold() not in entries:
     raise SystemExit("No mapped main executable selected.")
 env = dict(os.environ)
 env.pop("WINE_DLL_FILE_MAP", None)
+import launcher_arke_bridge
+launcher_arke_bridge.prepare(stage, backend, env)
 launcher_fex_metalfx.prepare(backend, stage, env)
 bridge = None
 if env.get('BOM_METAL_COMPATIBILITY_LIBRARY'):
