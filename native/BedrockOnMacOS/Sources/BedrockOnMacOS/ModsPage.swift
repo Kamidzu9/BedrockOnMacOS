@@ -716,7 +716,7 @@ private struct ModPaging: View {
             }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                 .launcherAnimation(value: page)
             Spacer()
-            Button(action: next) { Label("Next", systemImage: "chevron.right") }.disabled(!hasNext || loading)
+            Button("Next", action: next).disabled(!hasNext || loading)
         }.padding(.top, 8)
     }
 }

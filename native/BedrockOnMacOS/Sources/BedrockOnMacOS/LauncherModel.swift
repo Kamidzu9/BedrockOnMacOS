@@ -304,7 +304,6 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
     /// Play on GPTK with Arke on asks first (Arke renders incorrectly there): the pending launch is The Editor's when true
-    @Published var arkeGPTKPrompt: Bool? = nil
     // Storage/CLI ID of the runtime, matching launcher_paths.ENGINE. The former
     // name is still read so saved preferences and shortcuts keep working.
     static let engineID = "mcsoda-x64"
@@ -329,6 +328,16 @@ final class LauncherModel: ObservableObject {
         didSet {
             if running && !oldValue { discordGameStartedAt = discordGameStartedAt ?? Date().timeIntervalSince1970 }
             if !running && oldValue { discordGameStartedAt = nil }
+            if running != oldValue { LauncherQuitHotKey.shared.setActive(running) { [weak self] in self?.quitGame() } }
+        }
+    }
+
+    /// Cmd+Opt+Q while Minecraft runs: stop this profile's Wine session at once, the game and any zombie with it
+    func quitGame() {
+        appendLog("Quitting Minecraft (Cmd+Opt+Q)…\n")
+        Task {
+            do { _ = try await backendOutput(["stop-game"]) } catch { self.error = "Could not quit Minecraft: \(error.localizedDescription)" }
+            await refresh()
         }
     }
     @Published private(set) var gameSession: GameSessionStatus?
@@ -1056,31 +1065,7 @@ final class LauncherModel: ObservableObject {
     func play() { launchMinecraft(editor: false) }
     func openEditor() { launchMinecraft(editor: true) }
 
-    /// Yes on the Arke prompt: Rosetta's Mullion, with MetalFX spatial upscaling at 1.75x and no sharpening, then Play
-    func playArkeOnMullion(editor: Bool) {
-        guard canOperate, graphicsBackends.contains(where: { $0.id == "dxmt" && $0.available }) else {
-            error = "Mullion isn’t available in this runtime."
-            return
-        }
-        busy = true; status = "Switching to Mullion for Arke…"
-        Task {
-            do {
-                _ = try await backendOutput(["graphics-backend", "--backend", "dxmt"])
-                _ = try await backendOutput(["fex-metalfx-setting", "--lane", "mullion", "--scale", "1.75", "--sharpness", "0"])
-                graphicsBackend = "dxmt"; mullionMetalFXScale = "1.75"; mullionMetalFXSharpness = "0"; mullionDLSS = false
-                appendLog("Arke: switched to Mullion with MetalFX 1.75x, no sharpening.\n")
-                busy = false
-                launchMinecraft(editor: editor, arkeConfirmed: true)
-            } catch {
-                busy = false
-                self.error = error.localizedDescription
-            }
-        }
-    }
-    /// Proceed Anyways on the Arke prompt
-    func playArkeOnGPTK(editor: Bool) { launchMinecraft(editor: editor, arkeConfirmed: true) }
-
-    private func launchMinecraft(editor: Bool, arkeConfirmed: Bool = false) {
+    private func launchMinecraft(editor: Bool) {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let metalFX = MetalFXLaunchOptions.current
@@ -1089,18 +1074,6 @@ final class LauncherModel: ObservableObject {
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
             do {
-                // Arke needs Mullion or VKD3D-Proton: on GPTK, ask before anything is prepared
-                if !arkeConfirmed, runtime == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(backend) {
-                    struct ArkeDetected: Decodable { let detected: Bool }
-                    let arke = try? await request(["arke-detected", "--game-dir", game], as: ArkeDetected.self)
-                    if arke?.detected == true {
-                        busy = false
-                        guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
-                        status = "Arke on GPTK: choose how to play"
-                        arkeGPTKPrompt = editor
-                        return
-                    }
-                }
                 if metalFX.enabled {
                     let help = try await backendOutput(["play", "--help"])
                     let missing = metalFX.unsupportedArguments(in: String(decoding: help, as: UTF8.self))
@@ -1139,6 +1112,13 @@ final class LauncherModel: ObservableObject {
                     case "fexDLSS": fexDLSS = true
                     case "fexMetalFXScale": fexMetalFXScale = "off"
                     case "metal3Fallback": metal3Fallback = true
+                    case "mullionRayTracing": mullionRayTracing = true
+                    case "mullionDLSS": mullionDLSS = true
+                    case "mullionMetalFXScale": mullionMetalFXScale = "off"
+                    case "gptk4RayTracing": gptk4RayTracing = true
+                    case "gptk3RayTracing": gptk3RayTracing = true
+                    case "gptkDLSS": gptkDLSS = true
+                    case "gptkMetalFXScale": gptkMetalFXScale = "off"
                     default: break
                     }
                 }

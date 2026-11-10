@@ -157,6 +157,10 @@ if editor_uri:
     if editor_uri not in ('minecraft://creator/?Editor=true', 'minecraft-preview://creator/?Editor=true'):
         raise SystemExit('Invalid Editor activation URI.')
     command.append(editor_uri)
+import launcher_quit
+# a Cmd+Opt+Q quit kills the game mid-write: keep its options.txt as launched, and forget an earlier request
+launcher_quit.consume(os.environ['WINEPREFIX'])
+options_snapshot = launcher_quit.snapshot_options(Path(os.environ['WINEPREFIX']))
 from launcher_file_picker import native_file_picker
 with native_file_picker(env) as picker_env:
     wine_env = launcher_video.wine_environment(picker_env)
@@ -200,6 +204,10 @@ with native_file_picker(env) as picker_env:
         result = subprocess.run(command, cwd=stage, env=wine_env)
     if not (stage / 'mods/arke/arke.dll').is_file():
         diagnostics.record_exit('wine', result.returncode, wine_env)
+if launcher_quit.consume(os.environ['WINEPREFIX']):
+    print('Minecraft quit with the quit shortcut; its Wine session was stopped.', flush=True)
+    launcher_quit.repair_options(options_snapshot, emit=lambda message: print(message, flush=True))
+    result = subprocess.CompletedProcess(result.args, 0)
 try:
     launcher_enhancements.end_mod_session(Path(os.environ['WINEPREFIX']), game, mod_session)
 except (OSError, ValueError, RuntimeError) as error:
