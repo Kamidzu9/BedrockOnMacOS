@@ -150,7 +150,7 @@ def main():
     try:
         for backend in args.backend or graphics.BACKENDS:
             plan = graphics.apply_environment(backend, env, d3d11_only=args.d3d11_only, metal4=args.gptk4_metal4,
-                                              dxr=args.gptk4_dxr, gptk2_runtime=args.experimental_gptk2_runtime)
+                                              dxr=True if args.gptk4_dxr else None, gptk2_runtime=args.experimental_gptk2_runtime)
             if args.allow_no_transform_feedback:
                 env['BOM_VKD3D_ALLOW_NO_TRANSFORM_FEEDBACK'] = '1'
             if args.wine_dxgi:

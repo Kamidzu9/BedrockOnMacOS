@@ -44,6 +44,55 @@ class FEXMetalFXTests(unittest.TestCase):
                     metalfx.save(identifier, invalid)
             self.assertEqual(metalfx.scale(identifier), '1.75')
 
+    def test_rosetta_mullion_keeps_its_own_preferences_and_reaches_its_launch(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)), \
+                patch.object(service, 'DATA', Path(folder)), patch.object(service, 'game_running', return_value=False):
+            identifier = profiles.create_profile('Rosetta Mullion')['id']
+            for command in (['fex-metalfx-setting', '--scale', '2', '--lane', 'mullion'],
+                            ['fex-feature-setting', '--feature', 'rtx', '--enabled', 'on', '--lane', 'mullion'],
+                            ['gptk-dlss-setting', '--enabled', 'on']):
+                with patch.object(sys, 'argv', ['launcher_service', '--profile', identifier, '--runtime', 'mcsoda-x64'] + command), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    service.main()
+            # FEX's preferences are untouched
+            self.assertEqual(metalfx.scale(identifier), 'off')
+            self.assertFalse(features.enabled(identifier, 'rtx'))
+            self.assertEqual(metalfx.scale(identifier, 'mullion'), '2')
+            self.assertTrue(features.enabled(identifier, 'rtx', 'mullion'))
+            import launcher_metalfx as gptk
+            self.assertTrue(gptk.enabled(identifier))
+            env = {}
+            metalfx.configure_launch(identifier, env, 'dxmt')
+            self.assertEqual(env[metalfx.ENVIRONMENT], '2')
+            self.assertEqual(env[features.ENVIRONMENT['rtx']], '1')
+            env = {}
+            metalfx.configure_launch(identifier, env, 'fex-mullion')
+            self.assertEqual(env[metalfx.ENVIRONMENT], 'off')
+            self.assertEqual(env[features.ENVIRONMENT['rtx']], '0')
+            # turning DLSS on turns the lane's spatial scaler off, as on FEX
+            features.save(identifier, 'dlss', True, 'mullion')
+            self.assertEqual(metalfx.scale(identifier, 'mullion'), 'off')
+
+    def test_rosetta_mullion_stages_its_lanes_ngx_and_config(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            lane = Path(folder) / 'lane'
+            (lane / 'x86_64-windows').mkdir(parents=True)
+            for name in ('nvngx.dll', 'nvapi64.dll'):
+                (lane / 'x86_64-windows' / name).write_bytes(b'MZ')
+            stage = Path(folder) / 'stage'
+            stage.mkdir()
+            env = {metalfx.ENVIRONMENT: '1.5', features.ENVIRONMENT['rtx']: '1', features.ENVIRONMENT['dlss']: '1',
+                   'DXMT_RUNTIME_DIR': str(lane)}
+            metalfx.prepare('dxmt', stage, env)
+            self.assertTrue((stage / '.blockintosh-graphics/mullion.conf').is_file())
+            self.assertEqual(env['MULLION_D3D12_RAYTRACING'], '1')
+            self.assertEqual(env['MULLION_ENABLE_NVEXT'], '1')
+            self.assertIn('nvngx,_nvngx,nvapi64=b', env['WINEDLLOVERRIDES'])
+            self.assertIn('dxgi.customVendorId=10de', env['MULLION_CONFIG'])
+            for name in ('nvngx.dll', '_nvngx.dll'):
+                self.assertEqual((stage / name).resolve(), (lane / 'x86_64-windows/nvngx.dll').resolve())
+            self.assertEqual((stage / 'nvapi64.dll').resolve(), (lane / 'x86_64-windows/nvapi64.dll').resolve())
+
     def test_mullion_generates_both_api_configs_and_off_clears_inherited_enabling(self):
         for value in metalfx.SCALES:
             with self.subTest(scale=value), tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
@@ -55,6 +104,8 @@ class FEXMetalFXTests(unittest.TestCase):
                 for api in (11, 12):
                     self.assertIn(f'd3d{api}.metalSpatialUpscale = {"False" if value == "off" else "True"}', config)
                     self.assertIn(f'd3d{api}.metalSpatialUpscaleFactor = {"1.0" if value == "off" else value}', config)
+                self.assertIn('mullion.shaderMetalVersion = 320', config)
+                self.assertIn('mullion.shaderMetalVersion=320', env['MULLION_CONFIG'])
                 self.assertEqual(env['MULLION_CONFIG_FILE'], 'Z:' + str(path.resolve()).replace('/', '\\'))
                 self.assertIn('d3d12.metalSpatialUpscaleFactor=' + ('1.0' if value == 'off' else value), env['MULLION_CONFIG'])
                 self.assertNotIn('MULLION_METALFX_SPATIAL_SWAPCHAIN', env)
@@ -90,6 +141,60 @@ class FEXMetalFXTests(unittest.TestCase):
             self.assertFalse(features.enabled(identifier, 'dlss'))
             self.assertTrue(features.enabled(identifier, 'rtx'))
             self.assertFalse(features.enabled(other, 'rtx'))
+
+    def test_renderer_scaling_gets_the_helpers_sharpening_by_its_amount(self):
+        cases = (('off', 'auto', None), ('1.5', 'auto', None), ('1.75', 'auto', '0.1'), ('2', 'auto', '0.15'),
+                 ('2', '25', '0.25'), ('2', '0', None))
+        for backend in ('fex-mullion', 'fex-vkd3d', 'dxmt'):
+            for scale, amount, expected in cases:
+                with self.subTest(backend=backend, scale=scale, amount=amount), tempfile.TemporaryDirectory() as folder, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    env = {metalfx.ENVIRONMENT: scale, metalfx.SHARPNESS_ENVIRONMENT: amount,
+                           'BOM_METALFX_SHARPNESS': '1', 'BOM_METALFX_SHARPEN_ONLY': '1'}
+                    metalfx.prepare(backend, folder, env)
+                    self.assertEqual(env.get('BOM_METALFX_SHARPNESS'), expected)
+                    self.assertEqual(env.get('BOM_METALFX_SHARPEN_ONLY'), '1' if expected else None)
+
+    def test_dlss_quality_sets_every_lanes_scale_and_the_override_wins(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(features.metalsharp, 'installed_root', return_value=Path(folder)), \
+                patch.object(graphics, 'read_settings', return_value={'mullionDLSSQuality': 'quality'}):
+            env = {}
+            features.configure_launch('default', env, 'mullion')
+            self.assertEqual(env[features.QUALITY_ENVIRONMENT], 'quality')
+            env = {}
+            features.configure_launch('default', env, 'fex')
+            self.assertEqual(env[features.QUALITY_ENVIRONMENT], 'performance')  # the default
+            root = Path(folder)
+            (root / 'lib/wine/aarch64-windows').mkdir(parents=True)
+            (root / 'lib/wine/aarch64-windows/nvapi64.dll').write_text('nvapi')
+            (root / 'lib/mullion/aarch64-windows').mkdir(parents=True)
+            (root / 'lib/mullion/aarch64-windows/nvngx.dll').write_text('ngx')
+            for given, expected in ((('balanced', None), 'balanced'), (('quality', '0.5'), '0.5')):
+                stage = root / ('stage-' + expected)
+                stage.mkdir()
+                env = {features.ENVIRONMENT['dlss']: '1', features.QUALITY_ENVIRONMENT: given[0]}
+                if given[1]:
+                    env['BOM_FEX_DLSS_SCALE'] = given[1]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    metalfx.prepare('fex-mullion', stage, env)
+                self.assertEqual(env['METALSHARP_DLSS_SCALE'], expected)
+            with self.assertRaises(ValueError):
+                features.save_quality('default', 'ultra', 'fex')
+
+    def test_mullion_lanes_stage_the_signed_core_ngx_checks(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(features.metalsharp, 'installed_root', return_value=Path(folder)):
+            root = Path(folder)
+            for lane, name in (('lib/mullion/aarch64-windows', 'lane'), ('lib/wine/aarch64-windows', 'signed'),
+                               ('lib/dxmt/x86_64-windows', 'lane'), ('lib/wine/x86_64-windows', 'signed')):
+                (root / lane).mkdir(parents=True, exist_ok=True)
+                (root / lane / 'nvngx.dll').write_text(name)
+            core, _ = features.ngx_sources('fex-mullion', {})
+            self.assertEqual(core, root / 'lib/wine/aarch64-windows/nvngx.dll')
+            core, _ = features.ngx_sources('dxmt', {'DXMT_RUNTIME_DIR': str(root / 'lib/dxmt')})
+            self.assertEqual(core, root / 'lib/wine/x86_64-windows/nvngx.dll')
+            (root / 'lib/wine/x86_64-windows/nvngx.dll').unlink()
+            core, _ = features.ngx_sources('dxmt', {'DXMT_RUNTIME_DIR': str(root / 'lib/dxmt')})
+            self.assertEqual(core, root / 'lib/dxmt/x86_64-windows/nvngx.dll')
 
     def test_dlss_stages_only_selected_lanes_core_and_rtx_follows_the_profile(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(features.metalsharp, 'installed_root', return_value=Path(folder)):

@@ -1,4 +1,4 @@
-"""Validate both 2.0 architecture records and failed-install rollback."""
+"""Validate both 3.0 architecture records and failed-install rollback."""
 from pathlib import Path
 import hashlib
 import importlib.util
@@ -26,7 +26,7 @@ class WineUpdateTests(unittest.TestCase):
                  'lib/graphics.dll': b'graphics'}
         for name, data in files.items():
             target = root / name; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
-        record = dict(blockintoshWine='2.0', integration='blockintosh-wine-2.0', metalsharpVersion='6.0',
+        record = dict(blockintoshWine='3.0', integration='blockintosh-wine-3.0', metalsharpVersion='6.0',
                       wineCommit='pin', architecture=architecture, coreSHA256=hashlib.sha256(b'core').hexdigest(),
                       driverSHA256=hashlib.sha256(b'driver').hexdigest(), graphicsSHA256={'lib/graphics.dll': hashlib.sha256(b'graphics').hexdigest()})
         data = json.dumps(record).encode(); (root / '.blockintosh-runtime.json').write_bytes(data)

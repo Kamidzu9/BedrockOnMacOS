@@ -99,6 +99,18 @@ struct BackendStatus: Codable {
     var fexMetalFXScale: String? = nil
     var fexRayTracing: Bool? = nil
     var fexDLSS: Bool? = nil
+    var fexDLSSQuality: String? = nil
+    var fexMetalFXSharpness: String? = nil
+    var mullionDLSSQuality: String? = nil
+    var mullionMetalFXSharpness: String? = nil
+    var mullionMetalFXScale: String? = nil
+    var mullionRayTracing: Bool? = nil
+    var mullionDLSS: Bool? = nil
+    var gptkDLSS: Bool? = nil
+    var gptkMetalFXScale: String? = nil
+    var gptkMetalFXSharpness: String? = nil
+    var gptk4RayTracing: Bool? = nil
+    var gptk3RayTracing: Bool? = nil
     var treatmentCacheWorkaround: [String: Bool]? = nil
     var treatmentCacheBackupsPath: String? = nil
     let runtimeCompatibilityRetry: Bool
@@ -266,10 +278,33 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var fexMetalFXScale = "off"
     @Published private(set) var fexRayTracing = false
     @Published private(set) var fexDLSS = false
-    var automaticMetalFXInput: Bool { engine == Self.fexEngineID && ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) && fexMetalFXScale != "off" }
+    // DLSS's render scale (performance, balanced, quality) and MetalFX sharpening, for FEX's lane and Rosetta's Mullion
+    @Published private(set) var fexDLSSQuality = "performance"
+    @Published private(set) var fexMetalFXSharpness = "auto"
+    @Published private(set) var mullionDLSSQuality = "performance"
+    @Published private(set) var mullionMetalFXSharpness = "auto"
+    // Rosetta's Mullion (backend "dxmt") keeps its own MetalFX, DLSS and ray tracing preferences, apart from FEX's
+    @Published private(set) var mullionMetalFXScale = "off"
+    @Published private(set) var mullionRayTracing = false
+    @Published private(set) var mullionDLSS = false
+    // GPTK 4 and 3: Apple's DLSS-to-MetalFX bridge with an NVIDIA identity
+    @Published private(set) var gptkDLSS = false
+    // each GPTK's own DirectX Raytracing preference (GPTK 3 on, GPTK 4 off unless chosen)
+    // both GPTKs: MetalFX spatial upscaling by Blockintosh's Metal helper
+    @Published private(set) var gptkMetalFXScale = "off"
+    @Published private(set) var gptkMetalFXSharpness = "auto"
+    @Published private(set) var gptk4RayTracing = false
+    @Published private(set) var gptk3RayTracing = true
+    var automaticMetalFXInput: Bool {
+        (engine == Self.fexEngineID && ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) && fexMetalFXScale != "off") ||
+        (engine == Self.engineID && graphicsBackend == "dxmt" && mullionMetalFXScale != "off") ||
+        (engine == Self.engineID && ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) && gptkMetalFXScale != "off")
+    }
     @Published private(set) var graphicsBackend = "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
+    /// Play on GPTK with Arke on asks first (Arke renders incorrectly there): the pending launch is The Editor's when true
+    @Published var arkeGPTKPrompt: Bool? = nil
     // Storage/CLI ID of the runtime, matching launcher_paths.ENGINE. The former
     // name is still read so saved preferences and shortcuts keep working.
     static let engineID = "mcsoda-x64"
@@ -529,6 +564,18 @@ final class LauncherModel: ObservableObject {
             fexMetalFXScale = result.fexMetalFXScale ?? "off"
             fexRayTracing = result.fexRayTracing ?? false
             fexDLSS = result.fexDLSS ?? false
+            fexDLSSQuality = result.fexDLSSQuality ?? "performance"
+            fexMetalFXSharpness = result.fexMetalFXSharpness ?? "auto"
+            mullionDLSSQuality = result.mullionDLSSQuality ?? "performance"
+            mullionMetalFXSharpness = result.mullionMetalFXSharpness ?? "auto"
+            mullionMetalFXScale = result.mullionMetalFXScale ?? "off"
+            mullionRayTracing = result.mullionRayTracing ?? false
+            mullionDLSS = result.mullionDLSS ?? false
+            gptkDLSS = result.gptkDLSS ?? false
+            gptkMetalFXScale = result.gptkMetalFXScale ?? "off"
+            gptkMetalFXSharpness = result.gptkMetalFXSharpness ?? "auto"
+            gptk4RayTracing = result.gptk4RayTracing ?? false
+            gptk3RayTracing = result.gptk3RayTracing ?? true
             treatmentCacheWorkaround = result.treatmentCacheWorkaround ?? [:]
             treatmentCacheBackupsPath = result.treatmentCacheBackupsPath
             graphicsBackend = result.graphicsBackend
@@ -1009,7 +1056,31 @@ final class LauncherModel: ObservableObject {
     func play() { launchMinecraft(editor: false) }
     func openEditor() { launchMinecraft(editor: true) }
 
-    private func launchMinecraft(editor: Bool) {
+    /// Yes on the Arke prompt: Rosetta's Mullion, with MetalFX spatial upscaling at 1.75x and no sharpening, then Play
+    func playArkeOnMullion(editor: Bool) {
+        guard canOperate, graphicsBackends.contains(where: { $0.id == "dxmt" && $0.available }) else {
+            error = "Mullion isn’t available in this runtime."
+            return
+        }
+        busy = true; status = "Switching to Mullion for Arke…"
+        Task {
+            do {
+                _ = try await backendOutput(["graphics-backend", "--backend", "dxmt"])
+                _ = try await backendOutput(["fex-metalfx-setting", "--lane", "mullion", "--scale", "1.75", "--sharpness", "0"])
+                graphicsBackend = "dxmt"; mullionMetalFXScale = "1.75"; mullionMetalFXSharpness = "0"; mullionDLSS = false
+                appendLog("Arke: switched to Mullion with MetalFX 1.75x, no sharpening.\n")
+                busy = false
+                launchMinecraft(editor: editor, arkeConfirmed: true)
+            } catch {
+                busy = false
+                self.error = error.localizedDescription
+            }
+        }
+    }
+    /// Proceed Anyways on the Arke prompt
+    func playArkeOnGPTK(editor: Bool) { launchMinecraft(editor: editor, arkeConfirmed: true) }
+
+    private func launchMinecraft(editor: Bool, arkeConfirmed: Bool = false) {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let metalFX = MetalFXLaunchOptions.current
@@ -1018,6 +1089,18 @@ final class LauncherModel: ObservableObject {
         busy = true; status = "Checking Microsoft Store sign-in…"
         Task {
             do {
+                // Arke needs Mullion or VKD3D-Proton: on GPTK, ask before anything is prepared
+                if !arkeConfirmed, runtime == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(backend) {
+                    struct ArkeDetected: Decodable { let detected: Bool }
+                    let arke = try? await request(["arke-detected", "--game-dir", game], as: ArkeDetected.self)
+                    if arke?.detected == true {
+                        busy = false
+                        guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
+                        status = "Arke on GPTK: choose how to play"
+                        arkeGPTKPrompt = editor
+                        return
+                    }
+                }
                 if metalFX.enabled {
                     let help = try await backendOutput(["play", "--help"])
                     let missing = metalFX.unsupportedArguments(in: String(decoding: help, as: UTF8.self))
@@ -1111,9 +1194,12 @@ final class LauncherModel: ObservableObject {
         guard canOperate, selectedProfileID == prompt.profileID else { return }
         run(["login", "--expected-store-scope", prompt.scope], label: "Opening Microsoft Store sign-in")
     }
+    /// Builds' install: always beside the builds already there (--side-by-side), so choosing a version, or the latest,
+    /// never replaces one a profile uses
     func install() {
         guard canOperate else { return }
-        run(downloadArguments(edition: edition, version: downloadVersion), label: "Installing licensed Minecraft")
+        run(downloadArguments(edition: edition, version: downloadVersion) + ["--side-by-side"],
+            label: downloadVersion == "latest" ? "Installing the latest Minecraft" : "Installing Minecraft " + downloadVersion)
     }
     private func downloadArguments(edition: String, version: String) -> [String] {
         var arguments = ["download", "--edition", edition, "--version", version,
@@ -1191,7 +1277,7 @@ final class LauncherModel: ObservableObject {
     }
     func installMetalSharp() {
         guard canOperate else { return }
-        run(["install-metalsharp"], label: "Installing Blockintosh Wine 2.0")
+        run(["install-metalsharp"], label: "Installing Blockintosh Wine 3.0")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }
@@ -1214,6 +1300,15 @@ final class LauncherModel: ObservableObject {
         guard canOperate, supportedRuntime else { return }
         run(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
     }
+    /// lane: "fex" (FEX's Mullion and VKD3D) or "mullion" (Rosetta's Mullion)
+    func setDLSSQuality(_ quality: String, lane: String) {
+        guard canOperate, ["performance", "balanced", "quality"].contains(quality) else { return }
+        run(["fex-dlss-quality", "--quality", quality, "--lane", lane], label: "Saving DLSS quality")
+    }
+    func setMetalFXSharpness(_ sharpness: String, lane: String) {
+        guard canOperate, ["auto", "0", "10", "15", "25"].contains(sharpness) else { return }
+        run(["fex-metalfx-setting", "--sharpness", sharpness, "--lane", lane], label: "Saving MetalFX sharpening")
+    }
     func setFEXMetalFXScale(_ scale: String) {
         guard canOperate, engine == Self.fexEngineID, ["off", "1.5", "1.75", "2"].contains(scale) else { return }
         run(["fex-metalfx-setting", "--scale", scale], label: "Saving MetalFX scale")
@@ -1225,6 +1320,37 @@ final class LauncherModel: ObservableObject {
     func setFEXDLSS(_ enabled: Bool) {
         guard canOperate, engine == Self.fexEngineID, ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) else { return }
         run(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off"], label: "Saving DLSS via MetalFX")
+    }
+    func setMullionMetalFXScale(_ scale: String) {
+        guard canOperate, engine == Self.engineID, graphicsBackend == "dxmt", ["off", "1.5", "1.75", "2"].contains(scale) else { return }
+        run(["fex-metalfx-setting", "--scale", scale, "--lane", "mullion"], label: "Saving Mullion MetalFX scale")
+    }
+    func setMullionRayTracing(_ enabled: Bool) {
+        guard canOperate, engine == Self.engineID, graphicsBackend == "dxmt" else { return }
+        run(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion ray tracing")
+    }
+    func setMullionDLSS(_ enabled: Bool) {
+        guard canOperate, engine == Self.engineID, graphicsBackend == "dxmt" else { return }
+        run(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion DLSS via MetalFX")
+    }
+    func setGPTKMetalFXScale(_ scale: String) {
+        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
+              ["off", "1.5", "1.75", "2"].contains(scale) else { return }
+        run(["gptk-metalfx-setting", "--scale", scale], label: "Saving GPTK MetalFX scale")
+    }
+    func setGPTKMetalFXSharpness(_ sharpness: String) {
+        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
+              ["auto", "0", "10", "15", "25"].contains(sharpness) else { return }
+        run(["gptk-metalfx-setting", "--sharpness", sharpness], label: "Saving GPTK MetalFX sharpening")
+    }
+    func setGPTKRayTracing(_ enabled: Bool) {
+        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
+        run(["gptk-rtx-setting", "--backend", graphicsBackend, "--enabled", enabled ? "on" : "off"],
+            label: "Saving " + (graphicsBackend == "d3dmetal" ? "GPTK 4" : "GPTK 3") + " ray tracing")
+    }
+    func setGPTKDLSS(_ enabled: Bool) {
+        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
+        run(["gptk-dlss-setting", "--enabled", enabled ? "on" : "off"], label: "Saving GPTK DLSS via MetalFX")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {
         guard canOperate, supportedRuntime, selectedProfile != nil else { return }

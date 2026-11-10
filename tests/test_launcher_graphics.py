@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -100,10 +101,15 @@ class GraphicsTests(unittest.TestCase):
             if backend == 'dxmt':
                 self.assertNotIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
                 self.assertEqual(env['CX_ACTIVE_GRAPHICS_BACKEND'], 'dxmt')
-                self.assertIn('d3d12,d3d12core=d', configured['overrides'])
+                # Rosetta's Mullion serves DirectX 12 and 11 from its matched lane
+                self.assertIn('d3d12,d3d12core,d3d11,dxgi,d3d10core,winemetal=b', configured['overrides'])
+                self.assertNotIn('d3d12,d3d12core=d', configured['overrides'])
                 self.assertIn('amd_ags_x64=d', configured['overrides'])
-                self.assertIn('d3d11,dxgi,d3d10core,winemetal=b', configured['overrides'])
                 self.assertEqual(configured['native'], {})
+                # and DirectX 11 alone where a launch asks for it
+                d3d11 = graphics.runtime_plan('dxmt', self.data, d3d11_only=True)
+                self.assertIn('d3d12,d3d12core=d', d3d11['overrides'])
+                self.assertIn('d3d11,dxgi,d3d10core,winemetal=b', d3d11['overrides'])
                 continue
             self.assertIn('WINE_GPTK_LIBD3DSHARED_PATH', env)
             pair = Path(env['WINEDLLPATH']).parent
@@ -280,6 +286,112 @@ class GraphicsTests(unittest.TestCase):
         env = {'D3DM_SUPPORT_DXR': '1'}
         graphics.apply_environment('d3dmetal', env, self.data, dxr=True)
         self.assertNotIn('D3DM_SUPPORT_DXR', env)
+
+    def test_each_gptk_follows_its_ray_tracing_preference(self):
+        # dxr is the profile's preference: on offers DXR, off refuses it, on either GPTK
+        for backend in ('d3dmetal', 'd3dmetal-gptk3'):
+            with self.subTest(backend=backend):
+                self.assertIsNone(graphics.runtime_plan(backend, dxr=True)['environment'].get('D3DM_SUPPORT_DXR'))
+                self.assertEqual(graphics.runtime_plan(backend, dxr=False)['environment'].get('D3DM_SUPPORT_DXR'), '0')
+        import launcher_metalfx as gptk
+        with mock.patch.object(graphics, 'read_settings', return_value={}):
+            self.assertFalse(gptk.ray_tracing('default', 'd3dmetal'))
+            self.assertTrue(gptk.ray_tracing('default', 'd3dmetal-gptk3'))
+        with mock.patch.object(graphics, 'read_settings', return_value={'gptk4RayTracing': True, 'gptk3RayTracing': False}):
+            self.assertTrue(gptk.ray_tracing('default', 'd3dmetal'))
+            self.assertFalse(gptk.ray_tracing('default', 'd3dmetal-gptk3'))
+        with self.assertRaises(ValueError):
+            gptk.ray_tracing('default', 'dxmt')
+
+    def test_gptk_metalfx_scale_reaches_wine_and_the_metal_helper_only_on_gptk(self):
+        import launcher_metalfx as gptk
+        with mock.patch.object(graphics, 'read_settings', return_value={'gptkMetalFXScale': '1.75'}):
+            for backend in ('d3dmetal', 'd3dmetal-gptk3'):
+                env = {}
+                gptk.configure_launch('default', env, backend)
+                self.assertEqual(env['BOM_METALFX_SPATIAL_FACTOR'], '1.75')
+                self.assertIn('d3d12.metalSpatialUpscaleFactor=1.75', env['D3DMETAL_METALFX_CONFIG'])
+                self.assertEqual(env['BOM_METALFX_SHARPNESS'], '0.1')  # automatic: 10% at 1.75x
+            # another renderer neither gets the factor nor inherits one
+            env = {'BOM_METALFX_SPATIAL_FACTOR': '2', 'D3DMETAL_METALFX_CONFIG': 'x'}
+            gptk.configure_launch('default', env, 'dxmt')
+            self.assertEqual(env, {})
+        with mock.patch.object(graphics, 'read_settings', return_value={}):
+            env = {'BOM_METALFX_SPATIAL_FACTOR': '2'}
+            gptk.configure_launch('default', env, 'd3dmetal')
+            self.assertEqual(env, {'BOM_GPTK_METALFX_SCALE': 'off'})
+
+    def test_gptk_automatic_sharpening_follows_the_scale_and_a_chosen_amount_wins(self):
+        import launcher_metalfx as gptk
+        for scale, expected in (('1.5', '0'), ('1.75', '0.1'), ('2', '0.15')):
+            with mock.patch.object(graphics, 'read_settings', return_value={'gptkMetalFXScale': scale}):
+                env = {}
+                gptk.configure_launch('default', env, 'd3dmetal')
+                self.assertEqual(env['BOM_METALFX_SHARPNESS'], expected)
+        with mock.patch.object(graphics, 'read_settings', return_value={'gptkMetalFXScale': '2', 'gptkMetalFXSharpness': '15'}):
+            env = {}
+            gptk.configure_launch('default', env, 'd3dmetal-gptk3')
+            self.assertEqual(env['BOM_METALFX_SHARPNESS'], '0.15')
+        with mock.patch.object(graphics, 'read_settings', return_value={'gptkMetalFXScale': '2', 'gptkMetalFXSharpness': '65'}):
+            self.assertEqual(gptk.sharpness('default'), 'auto')
+
+    def test_gptk_spatial_factor_and_dlss_turn_each_other_off(self):
+        import launcher_metalfx as gptk
+        with mock.patch.object(graphics, 'save_settings') as save:
+            gptk.save_scale('default', '2')
+            save.assert_called_with('default', {'gptkMetalFXScale': '2', 'gptkDLSS': False})
+            gptk.save('default', True)
+            save.assert_called_with('default', {'gptkDLSS': True, 'gptkMetalFXScale': 'off'})
+            with self.assertRaises(ValueError):
+                gptk.save_scale('default', '3')
+
+    def test_gptk_metalfx_turns_the_games_own_upscaling_off(self):
+        import launcher_content as content
+        import launcher_metalfx as gptk
+        options = Path(self.data) / 'options.txt'
+        options.write_bytes(b'gfx_vsync:1\r\ngfx_upscaling:1\r\nupscaling_mode:1\r\n')
+        with mock.patch.object(content, 'options_files', return_value=[options]):
+            self.assertEqual(gptk.prepare_options('prefix', 'release', 'dxmt', {'BOM_METALFX_SPATIAL_FACTOR': '2'}), 0)
+            self.assertEqual(gptk.prepare_options('prefix', 'release', 'd3dmetal', {}), 0)
+            self.assertEqual(gptk.prepare_options('prefix', 'release', 'd3dmetal', {'BOM_METALFX_SPATIAL_FACTOR': '2'}), 1)
+            self.assertEqual(options.read_bytes(), b'gfx_vsync:1\r\ngfx_upscaling:0\r\nupscaling_mode:1\r\n')
+            self.assertEqual(len(list(Path(self.data).glob('options.before-launcher-*.txt'))), 1)
+            self.assertEqual(gptk.prepare_options('prefix', 'release', 'd3dmetal-gptk3', {'BOM_METALFX_SPATIAL_FACTOR': '2'}), 0)
+            # another launch turns it back on, once, where the launcher turned it off
+            self.assertEqual(gptk.prepare_options('prefix', 'release', 'dxmt', {}), 1)
+            self.assertIn(b'gfx_upscaling:1', options.read_bytes())
+            self.assertFalse((Path(self.data) / gptk.UPSCALING_MARKER).exists())
+            # the player's own choice is left alone
+            options.write_bytes(b'gfx_upscaling:0\n')
+            self.assertEqual(gptk.prepare_options('prefix', 'release', 'dxmt', {}), 0)
+            self.assertEqual(options.read_bytes(), b'gfx_upscaling:0\n')
+
+    def test_every_mullion_launch_carries_the_shader_metal_version(self):
+        self.assertEqual(graphics.with_mullion_shader_version(None), 'mullion.shaderMetalVersion=320')
+        self.assertEqual(graphics.with_mullion_shader_version('dxgi.customVendorId=10de'),
+                         'dxgi.customVendorId=10de;mullion.shaderMetalVersion=320')
+        self.assertEqual(graphics.with_mullion_shader_version('mullion.shaderMetalVersion=310'), 'mullion.shaderMetalVersion=310')
+        for backend in ('dxmt', 'fex-mullion'):
+            plan = {'id': backend, 'missing': [], 'environment': {}, 'components': []}
+            with mock.patch.object(graphics, 'runtime_plan', return_value=plan):
+                env = {}
+                graphics.apply_environment(backend, env, self.data)
+                self.assertIn('mullion.shaderMetalVersion=320', env['MULLION_CONFIG'])
+                self.assertEqual(env['MULLION_D3D12_METAL4'], '0')  # the Metal 3 renderer
+                self.assertNotIn('METALSHARP_METAL_VERSION', env)
+        plan = {'id': 'fex-vkd3d', 'missing': [], 'environment': {}, 'components': []}
+        with mock.patch.object(graphics, 'runtime_plan', return_value=plan):
+            env = {'MULLION_D3D12_METAL4': '0'}
+            graphics.apply_environment('fex-vkd3d', env, self.data)
+            self.assertEqual(env['METALSHARP_METAL_VERSION'], '3')  # MoltenVK on Metal 3, MSL 3.2
+            self.assertNotIn('MULLION_D3D12_METAL4', env)
+        plan = {'id': 'd3dmetal', 'missing': [], 'environment': {}, 'components': []}
+        with mock.patch.object(graphics, 'runtime_plan', return_value=plan):
+            env = {'MULLION_D3D12_METAL4': '0', 'METALSHARP_METAL_VERSION': '3'}
+            graphics.apply_environment('d3dmetal', env, self.data)
+            self.assertNotIn('MULLION_CONFIG', env)
+            self.assertNotIn('MULLION_D3D12_METAL4', env)
+            self.assertNotIn('METALSHARP_METAL_VERSION', env)
 
 
 if __name__ == '__main__':

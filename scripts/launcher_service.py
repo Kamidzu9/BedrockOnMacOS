@@ -25,6 +25,7 @@ import launcher_enhancements as enhancements
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
+import launcher_metalfx as gptk_metalfx
 import launcher_arke_settings as arke_settings
 import launcher_hang
 import launcher_installation
@@ -359,13 +360,21 @@ def main():
         if command == 'login':
             parsed.add_argument('--expected-store-scope')
     commands.add_parser('content-status')
-    for name in ('enhancements-status', 'enhancement-install', 'enhancement-remove', 'enhancement-tune', 'enhancement-folder'):
+    for name in ('enhancements-status', 'enhancement-install', 'enhancement-remove', 'enhancement-tune', 'enhancement-folder',
+                 'enhancement-enable', 'enhancement-mod-install', 'enhancement-mod-remove', 'enhancement-mod-candidates'):
         enhancement = commands.add_parser(name)
         enhancement.add_argument('--game-dir', type=Path, required=True)
-        if name in ('enhancement-install', 'enhancement-remove'):
+        if name in ('enhancement-install', 'enhancement-remove', 'enhancement-enable'):
             enhancement.add_argument('--id', choices=enhancements.IDS, required=True)
+        if name == 'enhancement-enable':
+            enhancement.add_argument('--enabled', choices=('on', 'off'), required=True)
+        if name == 'enhancement-mod-install':
+            enhancement.add_argument('--source', type=Path, required=True, help='A LeviLamina mod: its .zip or folder')
+        if name == 'enhancement-mod-remove':
+            enhancement.add_argument('--folder', required=True)
         if name == 'enhancement-install':
             enhancement.add_argument('--source', type=Path)
+            enhancement.add_argument('--replace', action='store_true', help='BetterRTX: another preset in place of the installed one')
         if name == 'enhancement-tune':
             enhancement.add_argument('--pack', required=True)
             for option in ('fog', 'emissivity', 'roughness'):
@@ -375,6 +384,9 @@ def main():
     arke_prepare = commands.add_parser('arke-prepare')
     arke_prepare.add_argument('--game-dir', type=Path, required=True)
     arke_prepare.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS, required=True)
+    # whether this build launches Arke (LeviLamina on, Arke installed), asked before Play on GPTK
+    arke_detected = commands.add_parser('arke-detected')
+    arke_detected.add_argument('--game-dir', type=Path, required=True)
     arke_ack = commands.add_parser('arke-settings-ack')
     arke_ack.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS, required=True)
     arke_ack.add_argument('--notice', required=True)
@@ -478,11 +490,26 @@ def main():
     display_setting.add_argument('--hidpi', choices=('on', 'off'), required=True)
     metal3_setting = commands.add_parser('metal3-setting')
     metal3_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
+    # --lane: fex (VKD3D-Proton and Mullion on FEX) or mullion (Rosetta's Mullion), which keep separate preferences
     fex_metalfx_setting = commands.add_parser('fex-metalfx-setting')
-    fex_metalfx_setting.add_argument('--scale', choices=fex_metalfx.SCALES, required=True)
+    fex_metalfx_setting.add_argument('--scale', choices=fex_metalfx.SCALES)
+    fex_metalfx_setting.add_argument('--sharpness', choices=gptk_metalfx.SHARPNESS)
+    fex_metalfx_setting.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
+    fex_dlss_quality = commands.add_parser('fex-dlss-quality')
+    fex_dlss_quality.add_argument('--quality', choices=fex_features.QUALITIES, required=True)
+    fex_dlss_quality.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
     fex_feature = commands.add_parser('fex-feature-setting')
     fex_feature.add_argument('--feature', choices=tuple(fex_features.SETTINGS), required=True)
     fex_feature.add_argument('--enabled', choices=('on', 'off'), required=True)
+    fex_feature.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
+    gptk_dlss_setting = commands.add_parser('gptk-dlss-setting')
+    gptk_dlss_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
+    gptk_scale_setting = commands.add_parser('gptk-metalfx-setting')
+    gptk_scale_setting.add_argument('--scale', choices=gptk_metalfx.SCALES)
+    gptk_scale_setting.add_argument('--sharpness', choices=gptk_metalfx.SHARPNESS)
+    gptk_rtx_setting = commands.add_parser('gptk-rtx-setting')
+    gptk_rtx_setting.add_argument('--backend', choices=tuple(gptk_metalfx.RAY_TRACING), required=True)
+    gptk_rtx_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     cache_setting = commands.add_parser('treatment-cache-setting')
     cache_setting.add_argument('--edition', choices=PRODUCTS, required=True)
     cache_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -538,6 +565,9 @@ def main():
         if selected_game['edition'] != 'release':
             snapshot['items'][0].update(canInstall=False, detail='LeviLamina requires a supported Release build.')
         print(json.dumps(snapshot))
+    elif args.command == 'enhancement-mod-candidates':
+        # recent mod zips in Downloads, where a browser saves them from levimc.org/mods
+        print(json.dumps(enhancements.mod_candidates(Path.home() / 'Downloads')))
     elif args.command == 'enhancement-folder':
         folder = enhancements.root_for(prefix, game, 'levilamina') / 'payload/mods'
         if not (folder / 'LeviLamina/manifest.json').is_file():
@@ -568,6 +598,18 @@ def main():
                           'fexMetalFXScale': fex_metalfx.scale(args.profile),
                           'fexRayTracing': fex_features.enabled(args.profile, 'rtx'),
                           'fexDLSS': fex_features.enabled(args.profile, 'dlss'),
+                          'fexDLSSQuality': fex_features.quality(args.profile),
+                          'fexMetalFXSharpness': fex_metalfx.sharpness(args.profile),
+                          'mullionMetalFXScale': fex_metalfx.scale(args.profile, 'mullion'),
+                          'mullionRayTracing': fex_features.enabled(args.profile, 'rtx', 'mullion'),
+                          'mullionDLSS': fex_features.enabled(args.profile, 'dlss', 'mullion'),
+                          'mullionDLSSQuality': fex_features.quality(args.profile, 'mullion'),
+                          'mullionMetalFXSharpness': fex_metalfx.sharpness(args.profile, 'mullion'),
+                          'gptkDLSS': gptk_metalfx.enabled(args.profile),
+                          'gptkMetalFXScale': gptk_metalfx.scale(args.profile),
+                          'gptkMetalFXSharpness': gptk_metalfx.sharpness(args.profile),
+                          'gptk4RayTracing': gptk_metalfx.ray_tracing(args.profile, 'd3dmetal'),
+                          'gptk3RayTracing': gptk_metalfx.ray_tracing(args.profile, 'd3dmetal-gptk3'),
                           'treatmentCacheWorkaround': treatment_cache.preferences(args.profile),
                           'treatmentCacheBackupsPath': (str(treatment_cache.backup_root(args.profile))
                                                        if treatment_cache.backup_root(args.profile).is_dir() else None),
@@ -630,6 +672,9 @@ def main():
                     raise RuntimeError('Select an installed Minecraft build first.')
                 backend = effective_backend(engine, args.graphics_backend, args.profile)
                 print(json.dumps(arke_settings.prepare(args.profile, prefix, game, backend)))
+            elif args.command == 'arke-detected':
+                game = args.game_dir.resolve()
+                print(json.dumps({'detected': game_record(game) is not None and arke_settings.detected(prefix, game)}))
             elif args.command == 'arke-settings-ack':
                 print(json.dumps(arke_settings.acknowledge(args.profile, args.graphics_backend, args.notice)))
             elif args.command == 'onboarding-login':
@@ -695,11 +740,42 @@ def main():
                 graphics_backend.save_metal3_fallback(args.profile, args.enabled == 'on')
                 print('Metal 3 fallback ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
             elif args.command == 'fex-metalfx-setting':
-                fex_metalfx.save(args.profile, args.scale)
-                print('MetalFX scale saved for this profile: ' + args.scale + '. Applies on the next FEX launch.', flush=True)
+                lane_name = 'FEX' if args.lane == 'fex' else 'Rosetta Mullion'
+                if args.scale is None and args.sharpness is None:
+                    raise ValueError('Choose a MetalFX scale or sharpening.')
+                if args.scale is not None:
+                    fex_metalfx.save(args.profile, args.scale, args.lane)
+                    print('MetalFX scale saved for this profile: ' + args.scale + '. Applies on the next ' +
+                          lane_name + ' launch.', flush=True)
+                if args.sharpness is not None:
+                    fex_metalfx.save_sharpness(args.profile, args.sharpness, args.lane)
+                    print('MetalFX sharpening saved for this profile: ' +
+                          ('automatic' if args.sharpness == 'auto' else args.sharpness + '%') +
+                          '. Applies on the next ' + lane_name + ' launch.', flush=True)
+            elif args.command == 'fex-dlss-quality':
+                fex_features.save_quality(args.profile, args.quality, args.lane)
+                print('DLSS quality saved for this profile: ' + args.quality + '. Applies on the next ' +
+                      ('FEX' if args.lane == 'fex' else 'Rosetta Mullion') + ' launch.', flush=True)
             elif args.command == 'fex-feature-setting':
-                fex_features.save(args.profile, args.feature, args.enabled == 'on')
-                print('FEX ' + args.feature.upper() + ' saved for this profile. Applies on the next launch.', flush=True)
+                fex_features.save(args.profile, args.feature, args.enabled == 'on', args.lane)
+                print(('FEX ' if args.lane == 'fex' else 'Mullion ') + args.feature.upper() +
+                      ' saved for this profile. Applies on the next launch.', flush=True)
+            elif args.command == 'gptk-metalfx-setting':
+                if args.scale is None and args.sharpness is None:
+                    raise ValueError('Choose a GPTK MetalFX scale or sharpening.')
+                if args.scale is not None:
+                    gptk_metalfx.save_scale(args.profile, args.scale)
+                    print('GPTK MetalFX scale saved for this profile: ' + args.scale + '. Applies on the next launch.', flush=True)
+                if args.sharpness is not None:
+                    gptk_metalfx.save_sharpness(args.profile, args.sharpness)
+                    print('GPTK MetalFX sharpening saved for this profile: ' + ('automatic' if args.sharpness == 'auto' else args.sharpness + '%') + '. Applies on the next launch.', flush=True)
+            elif args.command == 'gptk-rtx-setting':
+                gptk_metalfx.save_ray_tracing(args.profile, args.backend, args.enabled == 'on')
+                print(('GPTK 4' if args.backend == 'd3dmetal' else 'GPTK 3') + ' ray tracing ' +
+                      ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
+            elif args.command == 'gptk-dlss-setting':
+                gptk_metalfx.save(args.profile, args.enabled == 'on')
+                print('GPTK DLSS via MetalFX ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
             elif args.command == 'treatment-cache-setting':
                 treatment_cache.save(args.profile, args.edition, args.enabled == 'on')
                 print('Treatment cache workaround ' + ('enabled' if args.enabled == 'on' else 'disabled')
@@ -736,9 +812,15 @@ def main():
             elif args.command == 'mods-install':
                 launcher_mods.install(prefix, args.project, args.file, args.page, args.edition)
             elif args.command == 'enhancement-install':
-                enhancements.install(prefix, game, selected_game['version'], args.id, args.source)
+                enhancements.install(prefix, game, selected_game['version'], args.id, args.source, replace=args.replace)
             elif args.command == 'enhancement-remove':
                 enhancements.remove(prefix, game, args.id)
+            elif args.command == 'enhancement-mod-install':
+                enhancements.install_mod(prefix, game, args.source)
+            elif args.command == 'enhancement-mod-remove':
+                enhancements.remove_mod(prefix, game, args.folder)
+            elif args.command == 'enhancement-enable':
+                enhancements.set_enabled(prefix, game, args.id, args.enabled == 'on')
             elif args.command == 'enhancement-tune':
                 enhancements.tune(prefix, game, args.pack, args.fog, args.emissivity, args.roughness)
             elif args.command == 'remove-pack':
@@ -797,6 +879,12 @@ def main():
                         command.append('--metalfx')
                     if getattr(args, 'metalfx_nvidia', False):
                         command.append('--metalfx-nvidia')
+                    elif (args.command == 'play' and not getattr(args, 'metalfx', False) and
+                          selected_backend in gptk_metalfx.BACKENDS and gptk_metalfx.enabled(args.profile)):
+                        # The profile's DLSS via MetalFX for GPTK: Apple's bridge with an NVIDIA identity
+                        command.append('--gptk-dlss')
+                    if args.command == 'play' and selected_backend in gptk_metalfx.RAY_TRACING:
+                        command += ['--gptk-dxr', 'on' if gptk_metalfx.ray_tracing(args.profile, selected_backend) else 'off']
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')
@@ -817,7 +905,8 @@ def main():
                         if args.triple_buffering:
                             env['BOM_METAL_DRAWABLE_COUNT'] = '3'
                         video.configure_launch(args.profile, env)
-                        fex_metalfx.configure_launch(args.profile, env)
+                        fex_metalfx.configure_launch(args.profile, env, selected_backend)
+                        gptk_metalfx.configure_launch(args.profile, env, selected_backend)
                         treatment_cache.configure_launch(args.profile, env)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)

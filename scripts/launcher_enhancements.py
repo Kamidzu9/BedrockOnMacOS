@@ -13,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -21,13 +22,15 @@ import zipfile
 
 from launcher_profiles import atomic_json
 from launcher_paths import ROOT
-from launcher_content import installed_packs
+from launcher_content import content_roots, installed_packs, read_pack_manifest, worlds
 from launcher_versions import game_version, manifest_version, receipt_matches
 
 IDS = ('levilamina', 'betterrtx', 'vanillartx-tuner')
 MATERIALS = ('RTXStub.material.bin', 'RTXPostFX.Tonemapping.material.bin', 'RTXPostFX.Bloom.material.bin')
 MAX_BYTES = 256 * 1024 * 1024
 LEVI_VERSION = '26.60.5'
+# the Minecraft build LeviLamina's client data is made for (bedrock-runtime-data 26.60.5-client)
+LEVI_GAME_VERSION = '1.26.60.5'
 # Official client tooth.json dependency set, pinned to its supported game line.
 LEVI_PACKAGES = [('LeviLamina', LEVI_VERSION, 'client'), ('PreLoader', '1.16.8', ''),
                  ('PeEditor', '3.9.0', ''), ('CrashLogger', '1.4.0', ''),
@@ -65,6 +68,63 @@ def read_json(path):
     return json.loads(Path(path).read_text())
 
 
+# an installed enhancement left out of launches until it is enabled again (its files stay installed)
+DISABLED = 'disabled'
+
+
+def installed_on(prefix, identifier):
+    """The Minecraft versions of this profile's builds that have an enhancement installed (a receipt per build)."""
+    versions = []
+    for receipt in sorted(Path(prefix).glob('.blockintosh-enhancements/*/' + identifier + '/receipt.json')):
+        try:
+            version = read_json(receipt).get('gameVersion')
+        except (OSError, ValueError):
+            continue
+        if isinstance(version, str) and version not in versions:
+            versions.append(version)
+    return versions
+
+
+def set_enabled(prefix, game, identifier, enabled):
+    """LeviLamina and BetterRTX: left out of launches while disabled. The tuner, whose changes are in the packs
+    themselves: disabled, its packs get their original files back (backups and saved values kept); enabled, each pack
+    is tuned again with its saved values."""
+    root = root_for(prefix, game, identifier)
+    if not (root / 'receipt.json').is_file():
+        raise RuntimeError('Install this enhancement first.')
+    marker = root / DISABLED
+    if enabled:
+        marker.unlink(missing_ok=True)
+        if identifier == 'vanillartx-tuner':
+            for pack, tuning in saved_tuning(prefix, game).items():
+                try:
+                    tune(prefix, game, pack, tuning['fog'], tuning['emissivity'], tuning['roughness'])
+                except RuntimeError as error:
+                    print('Could not tune a pack again: ' + str(error), flush=True)
+    else:
+        if identifier == 'vanillartx-tuner':
+            put_back_originals(prefix, root)
+        marker.write_text('Left out of launches until enabled in Add-ons → Enhancements.\n')
+    print(('Enabled ' if enabled else 'Disabled ') + identifier + ' for this build.', flush=True)
+
+
+def put_back_originals(prefix, root):
+    """The tuned packs' original files back in place; their backups stay, for tuning them again."""
+    packs = {p['id']: p for p in tunable_packs(prefix)}
+    for record in (root / 'backups').glob('*/pack.json'):
+        info = read_json(record)
+        pack = packs.get(info.get('id'))
+        if pack is None or pack['path'] != info.get('path') or pack['uuid'] != info.get('uuid'):
+            print('A tuned pack changed or was removed; its originals stay in the tuner backups.', flush=True)
+            continue
+        originals = record.parent / 'original'
+        for source in originals.rglob('*'):
+            if source.is_symlink():
+                raise RuntimeError('Tuner backups must not be symbolic links.')
+            if source.is_file():
+                shutil.copy2(source, local(pack['path'], source.relative_to(originals).as_posix()))
+
+
 def status(prefix, game, version):
     result = []
     for identifier in IDS:
@@ -77,10 +137,104 @@ def status(prefix, game, version):
         if record and identifier != 'vanillartx-tuner' and not receipt_matches(record, game, version):
             reason = 'This build changed. Remove this enhancement and install it again for the new version.'
         result.append({'id': identifier, 'installed': bool(record), 'version': record.get('version'),
-                       'detail': reason, 'canInstall': reason is None})
-    packs = [{'id': p['id'], 'name': p['name']} for p in installed_packs(prefix)
+                       'enabled': not (root / DISABLED).exists(), 'preset': record.get('preset'),
+                       'detail': reason, 'canInstall': reason is None,
+                       # the build to install or select first, where that is why it can't be installed
+                       'requiresGame': LEVI_GAME_VERSION if identifier == 'levilamina' and reason and not record else None,
+                       # the builds of this profile it is installed on, when not on this one
+                       'installedOn': installed_on(prefix, identifier) if identifier != 'vanillartx-tuner' and not record else []})
+    saved = saved_tuning(prefix, game)
+    packs = [{'id': p['id'], 'name': p['name'], 'tuning': saved.get(p['id'])} for p in tunable_packs(prefix)]
+    worlds_with_rtx = rtx_worlds(prefix)
+    for world in worlds_with_rtx:
+        for pack in world.get('tunablePacks', []):
+            pack['tuning'] = saved.get(pack['id'])
+    return {'items': result, 'packs': packs, 'rtxWorlds': worlds_with_rtx, 'mods': installed_mods(prefix, game),
+            'moddedWorlds': modded_worlds(prefix, game)}
+
+
+def tunable_packs(prefix):
+    """The resource packs the RTX tuner can change: the profile's own, and the ray-traced or PBR packs a world carries
+    inside its folder (RTX showcase worlds do), named with their world."""
+    packs = [p for p in installed_packs(prefix)
              if p['kind'] in ('resource_packs', 'development_resource_packs') and not p.get('linked')]
-    return {'items': result, 'packs': packs}
+    for world in worlds(prefix):
+        folder = Path(world['path'])
+        if folder.is_symlink():
+            continue
+        for pack in sorted((folder / 'resource_packs').glob('*')):
+            try:
+                if pack.is_symlink() or not pack.is_dir():
+                    continue
+                manifest = read_pack_manifest(pack / 'manifest.json')
+                header = manifest.get('header') or {}
+                if not {'raytraced', 'pbr'} & set(manifest.get('capabilities') or []):
+                    continue
+                version = header.get('version', [])
+                name = re.sub(r'\u00a7.', '', str(header.get('name') or pack.name)).strip() or pack.name
+                packs.append({'id': str(pack), 'path': str(pack), 'kind': 'world_resource_packs', 'linked': False,
+                              'name': (name + ' · ' + world['name'])[:200], 'uuid': str(header.get('uuid', '')),
+                              'version': '.'.join(map(str, version)) if isinstance(version, list) else str(version)})
+            except (OSError, ValueError, RuntimeError, AttributeError, TypeError):
+                continue
+    return packs
+
+
+def _raytraced_packs(folder):
+    """{uuid: name} of the ray-traced resource packs (manifest capability "raytraced") directly in a folder."""
+    found = {}
+    for pack in sorted(Path(folder).glob('*')):
+        try:
+            if not pack.is_dir():
+                continue
+            manifest = read_pack_manifest(pack / 'manifest.json')
+            capabilities = manifest.get('capabilities') or []
+            header = manifest.get('header') or {}
+            if 'raytraced' in capabilities and header.get('uuid'):
+                # without Minecraft's formatting codes (§ and a character)
+                found[str(header['uuid']).lower()] = re.sub(r'\u00a7.', '', str(header.get('name') or pack.name)).strip()[:200] or pack.name
+        except (OSError, ValueError, RuntimeError, AttributeError, TypeError):
+            continue
+    return found
+
+
+def _active_pack_ids(path):
+    try:
+        entries = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return []
+    return [str(entry.get('pack_id', '')).lower() for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def rtx_worlds(prefix, limit=12):
+    """The worlds a ray-tracing enhancement (BetterRTX, the RTX tuner) shows in: those with a ray-traced resource pack
+    active, in the world's own pack list (from the profile or carried inside the world) or in the global one, newest
+    first, with the world's icon."""
+    shared, active_globally = {}, []
+    for root in content_roots(prefix):
+        for kind in ('resource_packs', 'development_resource_packs'):
+            shared.update(_raytraced_packs(root / kind))
+        active_globally += _active_pack_ids(root / 'minecraftpe/global_resource_packs.json')
+    tunable = tunable_packs(prefix)
+    output = []
+    for world in worlds(prefix):
+        folder = Path(world['path'])
+        available = {**shared, **_raytraced_packs(folder / 'resource_packs')}
+        active = _active_pack_ids(folder / 'world_resource_packs.json') + active_globally
+        names = list(dict.fromkeys(available[pack] for pack in active if pack in available))
+        if not names:
+            continue
+        # the packs the tuner can change for this world: those it carries, and the profile's packs it has active
+        carried = str(folder / 'resource_packs') + '/'
+        own = [{'id': p['id'], 'name': p['name'].split(' · ')[0] if p['id'].startswith(carried) else p['name'],
+                'shared': not p['id'].startswith(carried)}
+               for p in tunable if p['id'].startswith(carried) or (p.get('uuid') or '').lower() in active]
+        icon = folder / 'world_icon.jpeg'
+        output.append({'id': world['id'], 'name': world['name'], 'path': world['path'], 'edition': world['edition'],
+                       'modified': world['modified'], 'tunablePacks': own,
+                       'packs': names, 'iconPath': str(icon) if icon.is_file() else None})
+    output.sort(key=lambda world: world['modified'], reverse=True)
+    return output[:limit]
 
 
 def fetch(url, limit=MAX_BYTES):
@@ -186,9 +340,12 @@ def levi_payload(destination):
             raise RuntimeError('The LeviLamina client dependency set is incomplete: ' + relative)
 
 
-def install(prefix, game, version, identifier, source=None):
+def install(prefix, game, version, identifier, source=None, replace=False):
+    """replace: a BetterRTX preset in place of the installed one, which stays until the new one is ready; it keeps
+    the enhancement's on or off state."""
     current = root_for(prefix, game, identifier)
-    if current.exists():
+    replacing = replace and identifier == 'betterrtx' and (current / 'receipt.json').is_file()
+    if current.exists() and not replacing:
         raise RuntimeError('Remove the existing enhancement before installing another version.')
     if identifier == 'levilamina' and not version.startswith('1.26.60.'):
         raise RuntimeError('LeviLamina ' + LEVI_VERSION + ' requires Minecraft 1.26.60 Release.')
@@ -206,9 +363,19 @@ def install(prefix, game, version, identifier, source=None):
             if set(materials) != set(MATERIALS) or any(not data for data in materials.values()):
                 raise RuntimeError('This preset must contain all three BetterRTX material files.')
             write_files(stage / 'payload', materials)
-        atomic_json(stage / 'receipt.json', {'version': LEVI_VERSION if identifier == 'levilamina' else version,
-                                            'gameVersion': version, 'packageVersion': manifest_version(game)})
-        stage.rename(current)
+        receipt = {'version': LEVI_VERSION if identifier == 'levilamina' else version,
+                   'gameVersion': version, 'packageVersion': manifest_version(game)}
+        if identifier == 'betterrtx':
+            receipt['preset'] = Path(source).stem[:200]
+        atomic_json(stage / 'receipt.json', receipt)
+        if replacing:
+            if (current / DISABLED).exists():
+                (stage / DISABLED).write_text((current / DISABLED).read_text())
+            previous = Path(folder) / 'previous'
+            current.rename(previous)
+            stage.rename(current)
+        else:
+            stage.rename(current)
     print('Installed optional enhancement: ' + identifier, flush=True)
 
 
@@ -265,7 +432,7 @@ def overlay_file(stage, relative, source, *, linked=False):
 def prepare_launch(prefix, game, stage, wine, env):
     for identifier in ('betterrtx', 'levilamina'):
         root = root_for(prefix, game, identifier)
-        if not (root / 'receipt.json').is_file():
+        if not (root / 'receipt.json').is_file() or (root / DISABLED).exists():
             continue
         raw = manifest_version(game)
         if raw is None or not receipt_matches(read_json(root / 'receipt.json'), game, game_version(raw)):
@@ -282,13 +449,22 @@ def prepare_launch(prefix, game, stage, wine, env):
             for metadata in Path(game).iterdir():
                 if metadata.name.casefold() in ('appxmanifest.xml', 'microsoftgame.config') and metadata.is_file():
                     overlay_file(stage, metadata.name, metadata)
+            mods = payload / 'mods'
             for source in payload.rglob('*'):
                 if source.is_symlink():
                     raise RuntimeError('LeviLamina files must not be linked.')
+                relative = source.relative_to(payload)
+                # an installed mod (not LeviLamina's own folder) is linked as one folder, so what it saves beside itself
+                # (Arke's shaderpacks, config.json and logs) stays in the profile instead of the RAM disk
+                if source.parent == mods and source.is_dir() and source.name.casefold() != 'levilamina':
+                    overlay_file(stage, relative.as_posix(), source, linked=True)
+                    continue
+                if mods in source.parents and source.relative_to(mods).parts[0].casefold() != 'levilamina':
+                    continue
                 if source.is_file():
                     # Public loader/dependency files stay in the profile. Only
                     # licensed images and patch scratch need RAM storage.
-                    overlay_file(stage, source.relative_to(payload).as_posix(), source, linked=True)
+                    overlay_file(stage, relative.as_posix(), source, linked=True)
             configuration = local(root, 'config')
             configuration.mkdir(exist_ok=True)
             config_stage = Path(stage) / 'config'
@@ -308,17 +484,209 @@ def prepare_launch(prefix, game, stage, wine, env):
             print('LeviLamina client prepared on the RAM disk.', flush=True)
 
 
+# LeviLamina mods: each is a folder of its own in the client's mods folder, beside LeviLamina's, named by its manifest
+# (name, entry: its library, type), which the loader reads at startup.
+MOD_LIMIT = 512 * 1024 * 1024
+
+
+def mods_folder(prefix, game):
+    root = root_for(prefix, game, 'levilamina')
+    if not (root / 'receipt.json').is_file():
+        raise RuntimeError('Install LeviLamina for this build first.')
+    return root / 'payload/mods'
+
+
+def _mod_manifest(data):
+    try:
+        manifest = json.loads(data.decode('utf-8-sig'))
+    except (UnicodeError, ValueError):
+        return None
+    if not isinstance(manifest, dict) or not all(isinstance(manifest.get(key), str) and manifest[key]
+                                                  for key in ('name', 'entry', 'type')):
+        return None
+    return manifest
+
+
+def _mods_in(files):
+    """{folder in the archive: manifest} for every LeviLamina mod in a set of files (a manifest with name, entry, type)."""
+    found = {}
+    for name, data in files.items():
+        path = PurePosixPath(name)
+        if path.name != 'manifest.json' or '__MACOSX' in path.parts:
+            continue
+        manifest = _mod_manifest(data)
+        if manifest is not None:
+            found[path.parent.as_posix()] = manifest
+    # a mod inside another mod's folder (sample data, say) is part of that mod
+    return {folder: manifest for folder, manifest in found.items()
+            if not any(other != folder and (other == '.' or folder.startswith(other + '/')) for other in found)}
+
+
+def _mod_files(source):
+    source = Path(source)
+    if source.is_dir():
+        files, total = {}, 0
+        for path in sorted(source.rglob('*')):
+            if path.is_symlink():
+                raise RuntimeError('Mod files must not be symbolic links.')
+            if path.is_file() and '__MACOSX' not in path.parts and path.name != '.DS_Store':
+                total += path.stat().st_size
+                if total > MOD_LIMIT:
+                    raise RuntimeError('This mod is larger than 512 MB.')
+                files[path.relative_to(source).as_posix()] = path.read_bytes()
+        return files
+    if source.stat().st_size > MOD_LIMIT:
+        raise RuntimeError('This mod is larger than 512 MB.')
+    try:
+        return zip_files(source.read_bytes())
+    except zipfile.BadZipFile:
+        raise RuntimeError('Choose a mod’s .zip file or its folder.') from None
+
+
+def mod_candidates(folder, limit=8):
+    """Recent .zip files in a folder (Downloads) that hold a LeviLamina mod: [{path, names}]."""
+    output = []
+    zips = sorted((p for p in Path(folder).glob('*.zip') if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in zips[:40]:
+        try:
+            if path.stat().st_size > MOD_LIMIT:
+                continue
+            with zipfile.ZipFile(path) as archive:
+                manifests = {entry.filename: archive.read(entry) for entry in archive.infolist()
+                             if PurePosixPath(entry.filename).name == 'manifest.json' and entry.file_size < 65536}
+            mods = _mods_in(manifests)
+        except (OSError, zipfile.BadZipFile, RuntimeError):
+            continue
+        if mods:
+            output.append({'path': str(path), 'name': path.stem,
+                           'mods': [m['name'] for m in mods.values()], 'modified': path.stat().st_mtime})
+        if len(output) >= limit:
+            break
+    return output
+
+
+def install_mod(prefix, game, source):
+    """A mod from its .zip or folder, unpacked into the mods folder as LeviLamina expects; one already there by the same
+    name is replaced (its settings stay in the profile's config folder)."""
+    target = mods_folder(prefix, game)
+    files = _mod_files(source)
+    mods = _mods_in(files)
+    if not mods:
+        raise RuntimeError('No LeviLamina mod found: a mod has a manifest.json with its name and entry.')
+    installed = []
+    for folder, manifest in mods.items():
+        name = re.sub(r'[^A-Za-z0-9._ -]', '_', manifest['name']).strip(' .')[:100]
+        if not name or name.casefold() == 'levilamina':
+            raise RuntimeError('This archive does not hold a mod that can be installed: ' + manifest['name'])
+        if manifest.get('platform') == 'server':
+            raise RuntimeError(manifest['name'] + ' is a server plugin; it does not run in the game client.')
+        prefix_path = '' if folder == '.' else folder + '/'
+        payload = {name_[len(prefix_path):]: data for name_, data in files.items()
+                   if name_.startswith(prefix_path) and '__MACOSX' not in PurePosixPath(name_).parts
+                   and PurePosixPath(name_).name != '.DS_Store'}
+        entry = manifest['entry']
+        if entry not in payload:
+            raise RuntimeError(manifest['name'] + '’s manifest names ' + entry + ', which is not in the mod.')
+        with tempfile.TemporaryDirectory(prefix='.mod-', dir=target) as staging:
+            stage = Path(staging) / name
+            write_files(stage, payload)
+            destination = local(target, name)
+            if destination.exists():
+                shutil.rmtree(destination)
+            stage.rename(destination)
+        installed.append(manifest['name'] + ' ' + str(manifest.get('version', '')).strip())
+    print('Installed mod: ' + ', '.join(installed) + '. It loads the next time you launch this build.', flush=True)
+
+
+def installed_mods(prefix, game):
+    root = root_for(prefix, game, 'levilamina') / 'payload/mods'
+    output = []
+    for folder in sorted(root.glob('*')) if root.is_dir() else []:
+        if folder.name.casefold() == 'levilamina' or folder.is_symlink() or not folder.is_dir():
+            continue
+        try:
+            manifest = _mod_manifest((folder / 'manifest.json').read_bytes()) or {}
+        except OSError:
+            manifest = {}
+        output.append({'folder': folder.name, 'name': manifest.get('name', folder.name),
+                       'version': str(manifest.get('version', '')) or None, 'valid': bool(manifest)})
+    return output
+
+
+SESSIONS = 'sessions.json'
+
+
+def begin_mod_session(prefix, game):
+    """A LeviLamina session starting (the game launching with its mods): its start and the mods loaded, or None
+    without LeviLamina."""
+    root = root_for(prefix, game, 'levilamina')
+    if not (root / 'receipt.json').is_file() or (root / DISABLED).exists():
+        return None
+    return {'start': time.time(), 'mods': [m['name'] for m in installed_mods(prefix, game) if m['valid']]}
+
+
+def end_mod_session(prefix, game, session, end=None):
+    """The session over: the worlds saved while it ran played with its mods; kept with the session (the last 200)."""
+    if not session:
+        return
+    root = root_for(prefix, game, 'levilamina')
+    end = end or time.time()
+    played = [w['id'] for w in worlds(prefix) if session['start'] - 5 <= w['modified'] <= end + 120]
+    record = root / SESSIONS
+    try:
+        sessions = json.loads(record.read_text()) if record.is_file() else []
+    except (OSError, ValueError):
+        sessions = []
+    sessions.append({**session, 'end': end, 'worlds': played})
+    atomic_json(record, sessions[-200:])
+
+
+def modded_worlds(prefix, game, limit=24):
+    """The worlds played with LeviLamina's mods on this build, newest modded play first: each with its activity, its last
+    modded play, how many modded sessions, and the mods it ran with."""
+    record = root_for(prefix, game, 'levilamina') / SESSIONS
+    try:
+        sessions = json.loads(record.read_text()) if record.is_file() else []
+    except (OSError, ValueError):
+        return []
+    known = {w['id']: w for w in worlds(prefix)}
+    found = {}
+    for session in sessions:
+        for identifier in session.get('worlds', []):
+            world = known.get(identifier)
+            if world is None:
+                continue
+            entry = found.setdefault(identifier, {'id': identifier, 'name': world['name'], 'path': world['path'],
+                                                  'modified': world['modified'], 'lastModded': 0, 'sessions': 0, 'mods': []})
+            entry['sessions'] += 1
+            entry['lastModded'] = max(entry['lastModded'], session.get('end', 0))
+            for mod in session.get('mods', []):
+                if mod not in entry['mods']:
+                    entry['mods'].append(mod)
+    return sorted(found.values(), key=lambda w: w['lastModded'], reverse=True)[:limit]
+
+
+def remove_mod(prefix, game, folder):
+    target = mods_folder(prefix, game)
+    path = local(target, folder)
+    if folder.casefold() == 'levilamina' or not path.is_dir() or len(PurePosixPath(folder).parts) != 1:
+        raise RuntimeError('That mod is not installed.')
+    shutil.rmtree(path)
+    print('Removed mod: ' + folder + '.', flush=True)
+
+
 def tune(prefix, game, pack_id, fog=1.0, emissivity=1.0, roughness=1.0):
     from launcher_rtx_tuner import tuned_files
     root = root_for(prefix, game, 'vanillartx-tuner')
     if not (root / 'receipt.json').is_file():
         raise RuntimeError('Install the optional Vanilla RTX tuning controls first.')
+    if (root / DISABLED).exists():
+        raise RuntimeError('The tuner is disabled. Enable it to tune packs.')
     if any(not math.isfinite(value) or not 0 <= value <= 4 for value in (fog, emissivity, roughness)):
         raise RuntimeError('Tuning multipliers must be between 0 and 4.')
-    packs = installed_packs(prefix)
-    pack = next((p for p in packs if p['id'] == pack_id and p['kind'] in ('resource_packs', 'development_resource_packs') and not p.get('linked')), None)
+    pack = next((p for p in tunable_packs(prefix) if p['id'] == pack_id), None)
     if pack is None:
-        raise RuntimeError('Select an installed resource pack in this profile.')
+        raise RuntimeError('Select a resource pack in this profile or one of its worlds.')
     path = Path(pack['path'])
     backup = local(root, 'backups/' + hashlib.sha256(str(path).encode()).hexdigest()[:24])
     backup.mkdir(parents=True, exist_ok=True)
@@ -328,7 +696,10 @@ def tune(prefix, game, pack_id, fog=1.0, emissivity=1.0, roughness=1.0):
         if identity.get('uuid') != pack['uuid'] or identity.get('version') != pack.get('version'):
             raise RuntimeError('This resource pack changed. Remove and reinstall the tuner before tuning its new version.')
     # Track the actual pack identity and path, rather than a user-supplied path.
-    atomic_json(backup / 'pack.json', {'id': pack_id, 'path': str(path), 'uuid': pack['uuid'], 'version': pack.get('version')})
+    record = {'id': pack_id, 'path': str(path), 'uuid': pack['uuid'], 'version': pack.get('version')}
+    if previous.is_file() and isinstance(read_json(previous).get('tuning'), dict):
+        record['tuning'] = read_json(previous)['tuning']
+    atomic_json(backup / 'pack.json', record)
     updates = tuned_files(path, backup / 'original', fog, emissivity, roughness)
     if not updates:
         raise RuntimeError('This pack has no supported fog or MER texture settings to tune.')
@@ -343,11 +714,30 @@ def tune(prefix, game, pack_id, fog=1.0, emissivity=1.0, roughness=1.0):
     except BaseException:
         write_files(path, originals)
         raise
+    # the values this pack is tuned with now, which the tuner's controls start from next time
+    record['tuning'] = {'fog': fog, 'emissivity': emissivity, 'roughness': roughness, 'applied': time.time()}
+    atomic_json(backup / 'pack.json', record)
     print('Tuned ' + pack['name'] + '. Original files are backed up; repeated passes use those originals.', flush=True)
 
 
+def saved_tuning(prefix, game):
+    """{pack id: the multipliers it was last tuned with} for this build's tuner."""
+    root = root_for(prefix, game, 'vanillartx-tuner')
+    saved = {}
+    for record in (root / 'backups').glob('*/pack.json') if (root / 'receipt.json').is_file() else []:
+        try:
+            info = read_json(record)
+        except (OSError, ValueError):
+            continue
+        tuning = info.get('tuning')
+        if isinstance(tuning, dict) and isinstance(info.get('id'), str):
+            saved[info['id']] = {key: float(tuning.get(key, 1.0)) for key in ('fog', 'emissivity', 'roughness')} | \
+                                {'applied': float(tuning.get('applied', 0))}
+    return saved
+
+
 def restore_tuning(prefix, root):
-    packs = installed_packs(prefix)
+    packs = tunable_packs(prefix)
     for record in (root / 'backups').glob('*/pack.json'):
         info = read_json(record)
         pack = next((p for p in packs if p['id'] == info['id'] and p['path'] == info['path'] and p['uuid'] == info['uuid']

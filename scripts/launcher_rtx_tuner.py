@@ -1,12 +1,23 @@
 """Native pack tuning: fog distance, MER emissivity and roughness, from backups.
 
 Implements Minecraft's pack format directly. No Windows Store app or Python
-imaging dependency is required. Supports non-interlaced 8-bit RGB/RGBA/PNG8 MERs.
+imaging dependency is required. Reads every non-interlaced PNG a MER texture comes as: indexed and grayscale at 1, 2,
+4 or 8 bits, grayscale with alpha, and RGB and RGBA at 8 or 16 bits; writes 8-bit RGBA. An interlaced texture is left
+as it is (UnsupportedTexture), so one odd file does not stop a pack from being tuned.
 """
 import json
 from pathlib import Path
 import struct
 import zlib
+
+
+class UnsupportedTexture(RuntimeError):
+    """A MER texture in a PNG layout the tuner does not read (interlaced, or past 16 megapixels): left untuned."""
+
+
+# samples per pixel for each PNG colour type, and the bit depths it allows
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
 
 
 def tune_png(data, emissivity, roughness):
@@ -29,10 +40,15 @@ def tune_png(data, emissivity, roughness):
         elif kind == b'tRNS':
             transparency = chunk
         offset += length + 12
-    if depth != 8 or color not in (2, 3, 6) or interlace or compression or filtering or not width or not height or width * height > 16777216:
-        raise RuntimeError('MER tuning supports non-interlaced 8-bit RGB, RGBA and indexed PNG textures up to 16 megapixels.')
-    channels = {2: 3, 3: 1, 6: 4}[color]
-    stride = width * channels
+    if color not in CHANNELS or depth not in DEPTHS[color] or compression or filtering or not width or not height:
+        raise RuntimeError('The MER texture is not a valid PNG.')
+    if interlace or width * height > 16777216:
+        raise UnsupportedTexture('Interlaced or larger than 16 megapixels.')
+    samples = CHANNELS[color]
+    bits = samples * depth
+    stride = (width * bits + 7) // 8
+    # the filters' "previous pixel" is a whole pixel back, or one byte for pixels smaller than a byte
+    channels = max(1, bits // 8)
     decoder = zlib.decompressobj()
     raw = decoder.decompress(bytes(compressed), (stride + 1) * height + 1)
     if len(raw) != (stride + 1) * height or not decoder.eof:
@@ -63,18 +79,35 @@ def tune_png(data, emissivity, roughness):
             row[x] = (row[x] + predict) & 255
         previous = row
         output.append(0)
+        if depth < 8:
+            # packed samples, most significant bits first
+            mask, per_byte = (1 << depth) - 1, 8 // depth
+            values = [(row[x // per_byte] >> (8 - depth * (x % per_byte + 1))) & mask for x in range(width)]
+        elif depth == 16:
+            values = [(row[i * 2] << 8) | row[i * 2 + 1] for i in range(width * samples)]
+        else:
+            values = list(row)
+        top = (1 << depth) - 1
+        def byte(value):
+            return value if depth == 8 else value >> 8 if depth == 16 else value * 255 // top
         for x in range(width):
+            pixel = values[x * samples:(x + 1) * samples]
             if color == 3:
-                index = row[x]
+                index = pixel[0]
                 rgb = palette[index * 3:index * 3 + 3]
                 if len(rgb) != 3:
                     raise RuntimeError('Invalid MER texture palette.')
                 r, g, b = rgb
                 alpha = transparency[index] if index < len(transparency) else 255
+            elif color in (0, 4):
+                r = g = b = byte(pixel[0])
+                alpha = byte(pixel[1]) if color == 4 else 255
+                if color == 0 and len(transparency) == 2 and pixel[0] == struct.unpack('>H', transparency)[0]:
+                    alpha = 0
             else:
-                r, g, b = row[x * channels:x * channels + 3]
-                alpha = row[x * channels + 3] if channels == 4 else 255
-                if color == 2 and len(transparency) == 6 and (r, g, b) == struct.unpack('>HHH', transparency):
+                r, g, b = (byte(v) for v in pixel[:3])
+                alpha = byte(pixel[3]) if color == 6 else 255
+                if color == 2 and len(transparency) == 6 and tuple(pixel[:3]) == struct.unpack('>HHH', transparency):
                     alpha = 0
             output.extend((r, min(255, round(g * emissivity)), min(255, round(b * roughness)), alpha))
     def chunk(kind, content):
@@ -86,7 +119,7 @@ def tune_png(data, emissivity, roughness):
 def tuned_files(pack, originals, fog, emissivity, roughness):
     from launcher_enhancements import local
     pack, originals = Path(pack), Path(originals)
-    updates = {}
+    updates, skipped = {}, []
     def original(path):
         name = path.relative_to(pack).as_posix()
         backup = local(originals, name)
@@ -117,10 +150,15 @@ def tuned_files(pack, originals, fog, emissivity, roughness):
                     # Validate the reference before touching the texture.
                     candidate = local(pack, candidate.relative_to(pack).as_posix())
                     if candidate.is_file():
-                        updates[candidate.relative_to(pack).as_posix()] = tune_png(original(candidate), emissivity, roughness)
+                        try:
+                            updates[candidate.relative_to(pack).as_posix()] = tune_png(original(candidate), emissivity, roughness)
+                        except UnsupportedTexture:
+                            skipped.append(candidate.relative_to(pack).as_posix())
                         break
         elif relative.startswith('fogs/'):
             document = json.loads(original(path))
             fog_values(document)
             updates[relative] = json.dumps(document, indent=2).encode()
+    if skipped:
+        print(f'Left {len(skipped)} MER texture(s) untuned (interlaced or over 16 megapixels), e.g. {skipped[0]}.', flush=True)
     return updates

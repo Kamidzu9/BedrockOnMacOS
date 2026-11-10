@@ -1,4 +1,4 @@
-"""Pinned Blockintosh Wine 2.0 runtimes and their matching game hosts."""
+"""Pinned Blockintosh Wine 3.0 runtimes and their matching game hosts."""
 import platform
 import hashlib
 import json
@@ -7,13 +7,13 @@ from pathlib import Path
 from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
-VERSION = '2.0'
+VERSION = '3.0'
 INTEGRATION = 'blockintosh-wine-' + VERSION
 RUNTIME_NAME = 'blockintosh-wine-' + VERSION
 DEVELOPMENT_RUNTIME_NAME = 'blockintosh-wine-' + VERSION + '-arm64'
-ARCHIVE = 'Blockintosh-Wine-2.0-arm64.zip'
-SHA256 = '5aec03e2f7047ebfc750bc938aa2d555a71ebf7fc8dfb8203a5ffbcea781f5b2'
-URL = 'https://github.com/aaf2tbz/blockintosh-wine/releases/download/v2.0/' + ARCHIVE
+ARCHIVE = 'Blockintosh-Wine-3.0-arm64.zip'
+SHA256 = 'c6456499041f4cac1934effc5f217cd3194cc3fb59dad16a02f157f2475cb028'
+URL = 'https://github.com/aaf2tbz/blockintosh-wine/releases/download/v3.0/' + ARCHIVE
 
 
 def installed_root(architecture='arm64'):
@@ -66,7 +66,7 @@ def require_integration(root, architecture='arm64'):
 
 def graphics_for(engine, backend):
     # FEX uses its matched ARM64 stack. Rosetta retains the profile’s renderer,
-    # including D3DMetal/D3D12 and the optional DXMT/D3D11 fallback.
+    # including D3DMetal/D3D12 and its matched Mullion (DirectX 12).
     if engine == ENGINE:
         return backend if backend in ('fex-vkd3d', 'fex-mullion') else 'fex-vkd3d'
     if backend in ('fex-vkd3d', 'fex-mullion'):

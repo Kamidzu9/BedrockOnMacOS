@@ -24,7 +24,9 @@ def detected(prefix, game):
     # Match the two ways the launch stage receives client mods: the managed
     # loader overlay, or a manual install directly beside the game.
     overlay = enhancements.root_for(prefix, game, 'levilamina')
-    return ((overlay / 'receipt.json').is_file() and (overlay / 'payload/mods/arke/arke.dll').is_file()) or \
+    # a disabled LeviLamina loads no mods, so Arke's requirements don't apply
+    return ((overlay / 'receipt.json').is_file() and not (overlay / enhancements.DISABLED).exists() and
+            (overlay / 'payload/mods/arke/arke.dll').is_file()) or \
            (Path(game) / 'mods/arke/arke.dll').is_file()
 
 

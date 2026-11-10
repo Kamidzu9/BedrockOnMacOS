@@ -11,6 +11,19 @@ from launcher_paths import RUNTIME_ROOT, PACKAGED, ENGINE_VERSION
 # Retired IDs are accepted only when reading preferences/old shortcuts.
 RETIRED_BACKENDS = ('dxvk', 'd3dmetal-gptk4b3')
 BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt', 'fex-vkd3d', 'fex-mullion')
+# The Metal language version Mullion converts shaders for on every Mullion launch, Rosetta's and FEX's: 3.2 (macOS 15's).
+# Unset, Mullion takes the newest the Mac has (Metal 4.0 from macOS 26 on); it lowers it further where the system or
+# GPU lacks 3.2. Each launch's mullion.conf (launcher_fex_metalfx) and MULLION_CONFIG carry it.
+MULLION_SHADER_METAL_VERSION = 320
+MULLION_SHADER_CONFIG = f'mullion.shaderMetalVersion={MULLION_SHADER_METAL_VERSION}'
+MULLION_BACKENDS = ('dxmt', 'fex-mullion')
+# Mullion's Direct3D 12 renderer on Metal 3's command queues and encoders, not Metal 4's (its default where the GPU has
+# Metal 4), on every Mullion launch, with the Metal 3.2 shaders above
+MULLION_RENDERER_ENVIRONMENT = {'MULLION_D3D12_METAL4': '0'}
+# VKD3D-Proton's lane likewise: MoltenVK as on macOS 14 and 15 (MSL 3.2 shaders, none of the Metal 4 family's features,
+# its sparse binding on Metal 3's queue), on every VKD3D launch
+VKD3D_BACKENDS = ('fex-vkd3d',)
+VKD3D_RENDERER_ENVIRONMENT = {'METALSHARP_METAL_VERSION': '3'}
 SELECTABLE_BACKENDS = BACKENDS
 DEFAULT = 'd3dmetal'
 
@@ -65,7 +78,7 @@ def save_metal3_fallback(identifier, enabled):
     save_settings(identifier, {'metal3Fallback': enabled})
 
 
-def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False):
+def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=None):
     """Select a matched graphics stack without changing player prefixes."""
     require_supported(backend)
     if backend == 'fex-mullion':
@@ -116,25 +129,26 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
     if backend == 'dxmt':
         if metal4:
             raise ValueError('The Metal 4 diagnostic requires GPTK 4.')
-        # mcSoda ships DXMT as Wine builtins. Select its matched PE/Unix
-        # modules ahead of GPTK, without installing DLLs into the prefix.
+        # Rosetta's Mullion: the x86_64 runtime's matched Mullion (lib/dxmt, the backend's former DXMT name), Wine
+        # builtins for DirectX 12 and 11 selected ahead of GPTK, without installing DLLs into the prefix. DirectX 11
+        # only (d3d11_only) keeps Minecraft on its D3D11 renderer.
         engine = Path(root or RUNTIME_ROOT) / ('wine' if PACKAGED else 'engines/' + ENGINE_VERSION)
         wine = engine / 'lib/wine'
         lane = engine / 'lib/dxmt'
         if lane.is_dir():
             wine = lane
-        required = [wine / 'x86_64-windows' / name for name in
-                    ('d3d11.dll', 'dxgi.dll', 'd3d10core.dll', 'winemetal.dll')]
+        names = ('d3d11.dll', 'dxgi.dll', 'd3d10core.dll', 'winemetal.dll') + (() if d3d11_only else ('d3d12.dll', 'd3d12core.dll'))
+        required = [wine / 'x86_64-windows' / name for name in names]
         required.append(wine / 'x86_64-unix/winemetal.so')
         missing = [str(path) for path in required if not path.is_file()]
         return {'id': backend, 'available': not missing, 'experimental': True,
-                'description': 'DXMT · DirectX 11 · AMD AGS off · Experimental',
+                'description': 'Rosetta · Mullion · ' + ('DirectX 11' if d3d11_only else 'DirectX 12') + ' · AMD AGS off · Experimental',
                 'components': [str(wine)],
                 'environment': {'CX_ACTIVE_GRAPHICS_BACKEND': 'dxmt',
                                 'DXMT_RUNTIME_DIR': str(lane if lane.is_dir() else wine),
                                 'WINEDLLPATH_PREPEND': str(wine)},
-                'overrides': ['d3d11,dxgi,d3d10core,winemetal=b',
-                              'd3d12,d3d12core=d', 'amd_ags_x64=d'],
+                'overrides': (['d3d11,dxgi,d3d10core,winemetal=b', 'd3d12,d3d12core=d', 'amd_ags_x64=d'] if d3d11_only else
+                              ['d3d12,d3d12core,d3d11,dxgi,d3d10core,winemetal=b', 'amd_ags_x64=d']),
                 'native': {}, 'missing': missing}
     stable = backend == 'd3dmetal-gptk3'
     if stable and metal4:
@@ -163,13 +177,12 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
                    'D3DMETAL_RUNTIME_DIR': str(gptk),
                    'WINEDLLPATH_PREPEND': str(gptk / 'wine'),
                    'WINE_GPTK_LIBD3DSHARED_PATH': str(gptk / 'external/libd3dshared.dylib')}
-    if not stable and not dxr:
-        # GPTK 4 advertises DXR tier 1.1 but aborts in
-        # D3D12GraphicsCommandListMTL::BuildRaytracingAccelerationStructure,
-        # SIGKILLing the game with a black window on both its Metal backends.
-        # Refuse the capability so the game never offers the setting. GPTK 3
-        # renders ray-traced worlds and is left untouched; `dxr=True` is for
-        # probes only. See docs/gptk3-raytracing.md.
+    # dxr is the profile's ray tracing preference for this GPTK (None: the renderer's default). GPTK 4 advertises
+    # DXR tier 1.1 but aborts in D3D12GraphicsCommandListMTL::BuildRaytracingAccelerationStructure, SIGKILLing the
+    # game with a black window on both its Metal backends, so by default it refuses the capability and the game never
+    # offers the setting; turned on, it is offered as an experiment. GPTK 3 renders ray-traced worlds and offers it
+    # unless turned off. See docs/gptk3-raytracing.md.
+    if dxr is False or (dxr is None and not stable):
         environment['D3DM_SUPPORT_DXR'] = '0'
     if metal3_compatibility:
         environment['D3DM_MTL4'] = '0'
@@ -205,9 +218,9 @@ def available_backends():
             for plan in [runtime_plan(backend)]]
 
 
-def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=False, gptk2_runtime=None):
+def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False, metal3_fallback=None, dxr=None, gptk2_runtime=None):
     if gptk2_runtime is not None:
-        if backend != DEFAULT or metal4 or dxr:
+        if backend != DEFAULT or metal4 or dxr is not None:
             raise ValueError('GPTK 2 diagnostics require Rosetta D3DMetal without Metal 4 or DXR overrides.')
         import launcher_gptk2
         plan = launcher_gptk2.plan(gptk2_runtime, d3d11_only=d3d11_only)
@@ -227,7 +240,21 @@ def apply_environment(backend, env, root=None, *, d3d11_only=False, metal4=False
         env.pop(key, None)
     env.update(plan['environment'])
     env['WINEDLLPATH'] = ':'.join(plan['components'])
+    env.pop('MULLION_D3D12_METAL4', None)
+    env.pop('METALSHARP_METAL_VERSION', None)
+    if backend in MULLION_BACKENDS:
+        env['MULLION_CONFIG'] = with_mullion_shader_version(env.get('MULLION_CONFIG'))
+        env.update(MULLION_RENDERER_ENVIRONMENT)
+    if backend in VKD3D_BACKENDS:
+        env.update(VKD3D_RENDERER_ENVIRONMENT)
     return plan
+
+
+def with_mullion_shader_version(config):
+    """Mullion's inline configuration with the shader Metal version, unless it already names one."""
+    if config and 'shaderMetalVersion' in config:
+        return config
+    return ';'.join(filter(None, (config, MULLION_SHADER_CONFIG)))
 
 
 def prepare_session(wine, prefix, env, backend):
@@ -237,7 +264,11 @@ def prepare_session(wine, prefix, env, backend):
     marker = prefix / '.blockintosh-graphics.json'
     previous = json.loads(marker.read_text()) if marker.is_file() else {'backend': DEFAULT}
     current = {'backend': backend, 'metalMode': env.get('D3DM_MTL4', 'default')}
-    if backend in ('fex-mullion', 'fex-vkd3d'):
+    # the display's input scale is read when the session starts (Rosetta's Mullion and FEX's renderers)
+    if backend in ('d3dmetal', 'd3dmetal-gptk3'):
+        # GPTK's spatial factor divides the display the session shows (launcher_metalfx.configure_launch)
+        current['inputScale'] = env.get('BOM_GPTK_METALFX_SCALE', 'off')
+    if backend in ('fex-mullion', 'fex-vkd3d', 'dxmt'):
         current['inputScale'] = env.get('BOM_FEX_METALFX_SCALE', 'off')
         current['rtx'] = env.get('BOM_FEX_RTX', '0')
         current['dlss'] = env.get('BOM_FEX_DLSS', '0')

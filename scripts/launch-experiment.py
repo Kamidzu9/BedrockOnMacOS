@@ -38,6 +38,8 @@ def main(launch_context):
     parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: reproduce the macOS 27 Metal 4 regression; requires GPTK 4 and an explicit test prefix')
     parser.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge; requires an explicit test prefix and in-game upscaling')
     parser.add_argument('--metalfx-nvidia', action='store_true', help='Experimental NVIDIA vendor/device identity for the MetalFX launch; requires --metalfx')
+    parser.add_argument('--gptk-dxr', choices=('on', 'off'), help='The profile\'s ray tracing preference for GPTK: offer DirectX Raytracing to the game, or refuse it')
+    parser.add_argument('--gptk-dlss', action='store_true', help='The profile\'s DLSS via MetalFX for GPTK: the MetalFX bridge and NVIDIA identity, without its trace')
     parser.add_argument('--experimental-vkd3d-runtime', type=Path, help='Matched DXGI/D3D12/MoltenVK diagnostic bundle; requires an explicit isolated prefix')
     parser.add_argument('--experimental-gptk2-runtime', type=Path, help='Pinned complete GPTK 2.0 renderer; requires an explicit isolated Rosetta prefix')
     parser.add_argument('--metal-compatibility-library', type=Path, help='Explicit experimental Metal attachment bridge; requires --experimental-vkd3d-runtime')
@@ -104,10 +106,14 @@ def main(launch_context):
         graphics = args.graphics or 'fex-vkd3d'
     elif graphics in ('fex-vkd3d', 'fex-mullion'):
         parser.error('ARM64 graphics requires --engine metalsharp-fex')
-    if graphics == 'dxmt' and (args.require_d3d12 or args.wine_dllpath):
-        parser.error('DXMT requires its matched DirectX 11 stack; D3D12 and custom DLL paths are unavailable')
+    if graphics == 'dxmt' and args.wine_dllpath:
+        parser.error('Mullion requires its matched runtime stack; custom DLL paths are unavailable')
     if args.gptk4_metal4 and (not args.prefix or graphics != 'd3dmetal'):
         parser.error('--gptk4-metal4 requires an explicit test prefix and GPTK 4 graphics')
+    if args.gptk_dxr and graphics not in ('d3dmetal', 'd3dmetal-gptk3'):
+        parser.error('--gptk-dxr requires GPTK graphics')
+    if args.gptk_dlss:
+        args.metalfx = args.metalfx_nvidia = True
     if args.metalfx and (not args.prefix or graphics not in ('d3dmetal', 'd3dmetal-gptk3') or args.wine_dllpath or args.disable_d3d12 or args.experimental_vkd3d_runtime):
         parser.error('--metalfx requires an explicit test prefix and a complete GPTK D3D12 stack')
     if args.metalfx_nvidia and not args.metalfx:
@@ -235,10 +241,28 @@ def main(launch_context):
         fallback = None if args.metal3_fallback is None else args.metal3_fallback == 'on'
         plan = launcher_graphics.apply_environment(graphics, env, runtime, d3d11_only=args.disable_d3d12,
                                                   metal4=args.gptk4_metal4, metal3_fallback=fallback,
+                                                  dxr=None if args.gptk_dxr is None else args.gptk_dxr == 'on',
                                                   gptk2_runtime=args.experimental_gptk2_runtime)
         components.extend(Path(path) for path in plan['components'])
         overrides.extend(plan['overrides'])
         print('Graphics stack:', plan['description'], flush=True)
+        env.pop('BOM_METAL_SHADOW_HEAPS', None)
+        if graphics in ('d3dmetal', 'd3dmetal-gptk3') and not args.metalfx_nvidia:
+            # Blockintosh Wine shows a game that comes with DLSS an NVIDIA GPU, D3DMetal's included (D3DM_VENDOR_ID),
+            # and with an NVIDIA GPU Minecraft's ray tracing turns on its own DLSS upscaling. Without the profile's
+            # GPTK DLSS, GPTK keeps its own identity (AMD Compatibility Mode), so the game renders at the size it is
+            # shown and MetalFX spatial upscaling alone scales it.
+            env['D3DM_VENDOR_ID'] = '0x1002'
+        if graphics == 'd3dmetal' and args.gptk_dxr == 'on':
+            # GPTK 4 places acceleration structures and private buffers in shared heaps, which hold neither: the Metal
+            # helper makes them in a private twin of the heap (native/metal_shadow_heaps.m)
+            env['BOM_METAL_SHADOW_HEAPS'] = '1'
+        if env.get('BOM_METALFX_SPATIAL_FACTOR') and graphics in ('d3dmetal', 'd3dmetal-gptk3'):
+            # the Metal helper upscales the frames D3DMetal presents through Metal 3 command buffers
+            env['D3DM_MTL4'] = '0'
+            print('MetalFX spatial upscaling: ' + env['BOM_METALFX_SPATIAL_FACTOR'] + 'x; automatic input resolution = output / ' +
+                  env['BOM_METALFX_SPATIAL_FACTOR'] + '; sharpening ' +
+                  '%g%%' % (100 * float(env.get('BOM_METALFX_SHARPNESS') or 0)) + '.', flush=True)
     else:
         for key in ('WINE_GPTK_LIBD3DSHARED_PATH', 'CX_APPLEGPTK_LIBD3DSHARED_PATH',
                     'CX_ACTIVE_GRAPHICS_BACKEND', 'WINEDLLPATH_PREPEND'):
@@ -261,11 +285,12 @@ def main(launch_context):
     env["WINEDLLOVERRIDES"] = ";".join(overrides)
     if args.metalfx:
         env = launch_context.enter_context(launcher_metalfx.launch_environment(plan, env,
-            metal4_diagnostic=args.gptk4_metal4, nvidia=args.metalfx_nvidia))
+            metal4_diagnostic=args.gptk4_metal4, nvidia=args.metalfx_nvidia, trace=not args.gptk_dlss))
         if args.metalfx_nvidia:
             print('Experimental NVIDIA adapter identity: 10de:2684; D3D12 and device capability queries remain enabled.', flush=True)
         print('MetalFX test backend: Metal ' + ('4 diagnostic' if args.gptk4_metal4 else '3 compatibility (per-launch override)'), flush=True)
-        print('Experimental MetalFX bridge enabled; select upscaling in the game. Gameplay is unverified.', flush=True)
+        print(('DLSS via MetalFX enabled for GPTK; select DLSS in the game.' if args.gptk_dlss else
+               'Experimental MetalFX bridge enabled; select upscaling in the game. Gameplay is unverified.'), flush=True)
     if args.disable_d3d12:
         env['WINEDLLOVERRIDES'] += ';d3d12,d3d12core=d'
     if args.require_d3d12:
@@ -353,6 +378,7 @@ def main(launch_context):
         launcher_treatment_cache.prepare(env['WINEPREFIX'], edition, env,
                                         emit=lambda message: print(message, flush=True))
         launcher_video.prepare(env['WINEPREFIX'], edition, graphics, env)
+        launcher_metalfx.prepare_options(env['WINEPREFIX'], edition, graphics, env)
     if args.game_mode:
         launcher_game_host.prepare_session(wine, env)
     print("Starting licensed Minecraft" + (" with Metal HUD enabled." if args.metal_hud else "."), flush=True)

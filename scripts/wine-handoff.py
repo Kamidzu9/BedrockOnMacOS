@@ -71,6 +71,8 @@ def link_assets(source_dir, destination_dir):
 link_assets(game, stage)
 import launcher_enhancements
 launcher_enhancements.prepare_launch(Path(os.environ['WINEPREFIX']), game, stage, wine, dict(os.environ))
+# a LeviLamina session: the worlds saved while it runs are listed under LeviLamina as played with its mods
+mod_session = launcher_enhancements.begin_mod_session(Path(os.environ['WINEPREFIX']), game)
 launcher_metalfx.stage_bridge(os.environ, stage)
 backend = os.environ.get('BOM_GRAPHICS_BACKEND', 'builtin')
 if os.environ.get('BOM_EXPERIMENTAL_VKD3D_RUNTIME'):
@@ -194,4 +196,8 @@ with native_file_picker(env) as picker_env:
         result = subprocess.run(command, cwd=stage, env=wine_env)
     if not (stage / 'mods/arke/arke.dll').is_file():
         diagnostics.record_exit('wine', result.returncode, wine_env)
+try:
+    launcher_enhancements.end_mod_session(Path(os.environ['WINEPREFIX']), game, mod_session)
+except (OSError, ValueError, RuntimeError) as error:
+    print('Could not record the LeviLamina session: ' + str(error), flush=True)
 sys.exit(diagnostics.exit_status(result.returncode))
