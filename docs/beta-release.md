@@ -1,5 +1,19 @@
 # Blockintosh beta release preparation
 
+## 0.6.7 beta build 79.5
+
+Build 79.5 merges PR #4 onto the maintainer's 79.5 candidate: Blockintosh Wine
+3.0 (Mullion 5b9d0fd7, VKD3D-Proton-MacOS 5.4) for both runtimes, Rosetta's
+Mullion on DirectX 12 with ray tracing and DLSS, GPTK MetalFX spatial upscaling
+and GPTK 4 ray tracing, and enhancement management. Built with
+`build-beta-app.py --sdk macosx27.3` from build 73's release app as the base
+(its published SHA-256 verified), with the Arke bridge rebuilt from the pinned
+Arke 0.1.0 and a freshly compiled, source-matched icon cache. Info.plist differs
+from build 73 only in version and build. `verify-native-beta.py` passed on the
+relocated app. Signed with `sign_update --account blockintosh-releases`; the
+signature was verified with OpenSSL against build 73's `SUPublicEDKey`.
+Archive SHA-256 `5319a7bf43d8f631845a9ff8d656edde1136e631d10cccbbdb202e86ea7d3aba`.
+
 ## 0.6.6 beta build 73
 
 Build 73 bounds Wine's native Metal presentation pool to two drawables, adds
