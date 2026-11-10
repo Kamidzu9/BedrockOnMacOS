@@ -9,14 +9,70 @@ struct EnhancementSnapshot: Decodable {
         let version: String?
         let detail: String?
         let canInstall: Bool
+        var requiresGame: String? = nil
+        var installedOn: [String]? = nil
+        var enabled: Bool? = nil
+        var preset: String? = nil
     }
     struct Pack: Decodable, Identifiable {
         let id: String
         let name: String
+        var tuning: SavedTuning? = nil
+    }
+    /// the multipliers a pack was last tuned with (applied: when), which the controls start from
+    struct SavedTuning: Decodable {
+        let fog: Double
+        let emissivity: Double
+        let roughness: Double
+        var applied: Double? = nil
+    }
+    /// a world with a ray-traced resource pack active, which BetterRTX and the RTX tuner show in
+    struct RTXWorld: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let path: String
+        let modified: Double
+        let packs: [String]
+        var tunablePacks: [TunablePack]? = nil
+    }
+    /// a pack the tuner can change for one world: carried in it, or a profile pack it has active (shared)
+    struct TunablePack: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let shared: Bool
+        var tuning: SavedTuning? = nil
     }
     let items: [Item]
     let packs: [Pack]
     var arkeDetected: Bool? = nil
+    var rtxWorlds: [RTXWorld]? = nil
+    /// LeviLamina mods installed for this build (besides LeviLamina itself)
+    struct InstalledMod: Decodable, Identifiable {
+        let folder: String
+        let name: String
+        var version: String? = nil
+        let valid: Bool
+        var id: String { folder }
+    }
+    var mods: [InstalledMod]? = nil
+    /// a world played while LeviLamina's mods were loaded on this build
+    struct ModdedWorld: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let path: String
+        let modified: Double
+        let lastModded: Double
+        let sessions: Int
+        let mods: [String]
+    }
+    var moddedWorlds: [ModdedWorld]? = nil
+}
+/// a recent .zip in Downloads holding LeviLamina mods
+struct ModCandidate: Decodable, Identifiable {
+    let path: String
+    let name: String
+    let mods: [String]
+    var id: String { path }
 }
 
 struct EnhancementsView: View {
@@ -29,8 +85,23 @@ struct EnhancementsView: View {
     @State private var fog = 1.0
     @State private var emissivity = 1.0
     @State private var roughness = 1.0
+    // each world card's Manage Profile drop-down and its own tuning values
+    @State private var openWorlds: Set<String> = []
+    @State private var worldTuning: [String: WorldTuning] = [:]
+    // where each card sits in the page's visible area, to scroll back there when its drop-down closes
+    @State private var cardPositions = CardPositions()
     @State private var operationID: String?
     @State private var operationTitle = ""
+    // BetterRTX presets found in Downloads, offered before falling back to a file browser
+    @State private var presets: [URL] = []
+    @State private var choosingPreset = false
+    // mod zips found in Downloads, offered before a file browser (Install mod…)
+    @State private var modCandidates: [ModCandidate] = []
+    @State private var choosingMod = false
+    @State private var removingMod: EnhancementSnapshot.InstalledMod?
+    @State private var showingMods = false
+    // the preset chosen next replaces the installed one (Change preset…)
+    @State private var replacingPreset = false
     private var context: String { model.selectedProfileID + "|" + model.engine + "|" + model.selectedPath }
     private var loadKey: String { context + "|\(model.busy)|\(retry)" }
     private var canChange: Bool { model.canOperate && model.selectedBuild != nil && snapshot != nil }
@@ -48,11 +119,15 @@ struct EnhancementsView: View {
         LauncherColumns {
             VStack(alignment: .leading, spacing: 20) {
                 DashboardSection(title: "OPTIONAL ENHANCEMENTS") {
-                    DashboardFrame {
-                        VStack(spacing: 8) {
-                            ForEach(identifiers, id: \.self) { id in libraryRow(id) }
-                        }
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(identifiers, id: \.self) { id in libraryRow(id) }
                     }.fixedSize(horizontal: false, vertical: true)
+                }
+                if selectedID == "betterrtx" || selectedID == "vanillartx-tuner" {
+                    DashboardSection(title: "WORLDS IT APPLIES TO") { worldPreviews }
+                }
+                if selectedID == "levilamina", selected?.installed == true {
+                    DashboardSection(title: "WORLDS PLAYED WITH MODS") { moddedWorldPreviews }
                 }
                 if let message {
                     LauncherPanel(title: "COULDN’T CHECK ENHANCEMENTS") {
@@ -62,35 +137,21 @@ struct EnhancementsView: View {
                     }
                 }
                 if selectedID == "vanillartx-tuner", selected?.installed == true {
-                    LauncherPanel(title: "PACK TUNING") { tuner }
+                    if otherPacks.isEmpty == false || (snapshot?.rtxWorlds ?? []).isEmpty {
+                        LauncherPanel(title: (snapshot?.rtxWorlds ?? []).isEmpty ? "PACK TUNING" : "OTHER PACKS") { tuner }
+                    }
                 }
                 LauncherNote("Optional installs for this profile and build. Select an enhancement to manage it.")
             }
         } aside: {
             VStack(spacing: 20) {
                 management
-                LauncherPanel(title: "GRAPHICS") {
-                    Label(snapshot?.arkeDetected == true ? "Arke detected" : "DirectX 12 recommended", systemImage: "sparkles.tv")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
-                    if snapshot?.arkeDetected == true && model.graphicsBackend.hasPrefix("fex-") {
-                        LauncherNote("RTX and DLSS via MetalFX are enabled automatically when you launch Arke with VKD3D or Mullion.")
-                    } else if snapshot?.arkeDetected == true && model.graphicsBackend == "d3dmetal" {
-                        LauncherNote("Metal 3 fallback is enabled automatically for Arke with GPTK 4 to keep shaders rendering correctly.")
-                    } else {
-                        LauncherNote("BetterRTX needs ray tracing and an active RTX resource pack.")
-                    }
-                }
                 if model.busy && !model.running && operationID == nil {
                     LauncherPanel(title: "PREPARING MINECRAFT") {
                         HStack(spacing: 12) {
                             LauncherProgressRing(symbol: "play.fill")
                             LauncherNote(model.status)
                         }
-                    }
-                }
-                if model.graphicsBackend == "dxmt" {
-                    LauncherPanel(title: "DIRECTX 12 REQUIRED") {
-                        LauncherNote("You’re using DirectX 11. Choose a DirectX 12 renderer in Settings → Runtime for Arke or RTX shaders.")
                     }
                 }
             }
@@ -118,6 +179,32 @@ struct EnhancementsView: View {
             }
         } message: {
             Text(removing?.id == "vanillartx-tuner" ? "Original files will be restored for packs tuned with these controls." : "This build will launch without this enhancement. Your worlds and resource packs are kept.")
+        }
+        .confirmationDialog("Install a LeviLamina mod", isPresented: $choosingMod) {
+            ForEach(modCandidates) { candidate in
+                Button(candidate.mods.joined(separator: ", ") + " · " + candidate.name) { installMod(URL(fileURLWithPath: candidate.path)) }
+            }
+            Button("Choose another file…") { chooseModFile() }
+            Button("Get mods") { NSWorkspace.shared.open(URL(string: "https://levimc.org/mods/")!) }
+        } message: {
+            Text("Mods found in your Downloads folder, newest first. Blockintosh unzips the mod into this build’s mods folder; it loads the next time you play.")
+        }
+        .confirmationDialog("Remove \(removingMod?.name ?? "mod")?", isPresented: Binding(get: { removingMod != nil }, set: { if !$0 { removingMod = nil } })) {
+            if let removingMod {
+                Button("Remove", role: .destructive) {
+                    operationID = "levilamina"; operationTitle = "Removing mod"
+                    model.run(["enhancement-mod-remove", "--game-dir", model.selectedPath, "--folder", removingMod.folder], label: "Removing " + removingMod.name)
+                }
+            }
+        } message: { Text("Its settings stay in the profile’s LeviLamina config folder.") }
+        .confirmationDialog(replacingPreset ? "Change the BetterRTX preset" : "Install a BetterRTX preset", isPresented: $choosingPreset) {
+            ForEach(presets, id: \.self) { url in
+                Button(url.deletingPathExtension().lastPathComponent) { change("betterrtx", source: url) }
+            }
+            Button("Choose another file…") { choosePresetFile() }
+            Button("Get presets online") { NSWorkspace.shared.open(website("betterrtx")) }
+        } message: {
+            Text("Presets found in your Downloads folder, newest first. The preset installs into this profile’s Minecraft \(model.selectedBuild?.version ?? "build") automatically; choose one made for that version.")
         }
     }
 
@@ -148,35 +235,236 @@ struct EnhancementsView: View {
     private func symbol(_ id: String) -> String {
         id == "levilamina" ? "puzzlepiece.extension" : id == "betterrtx" ? "sun.max" : "slider.horizontal.3"
     }
+    /// an enhancement as one of three side-by-side tiles
     private func libraryRow(_ id: String) -> some View {
         let item = snapshot?.items.first { $0.id == id }
         let active = selectedID == id
+        // UNAVAILABLE: this build can't take it (LeviLamina is made for one Minecraft version), with what to do about it
+        let state = operationID == id && model.busy ? "WORKING" : item == nil && model.selectedBuild != nil && message == nil ? "CHECKING" :
+            item?.installed == true ? (item?.enabled == false ? "INSTALLED · OFF" : "INSTALLED") : item?.canInstall == false ? unavailable(item) : "OPTIONAL"
         return Button { selectedID = id } label: {
-            HStack(spacing: 14) {
-                Image(systemName: symbol(id)).font(.system(size: 21)).foregroundStyle(LauncherTheme.mint)
-                    .frame(width: 48, height: 48)
-                    .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title(id)).font(.system(size: 14, weight: .bold))
-                    Text(summary(id)).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Text(operationID == id && model.busy ? "WORKING" : item == nil && model.selectedBuild != nil && message == nil ? "CHECKING" : item?.installed == true ? "INSTALLED" : "OPTIONAL")
-                    .font(.system(size: 8, weight: .heavy)).tracking(0.8)
-                    .foregroundStyle(item?.installed == true ? LauncherTheme.mint : LauncherTheme.muted)
-                if operationID == id && model.busy {
-                    LauncherProgressRing(symbol: "", size: 16)
-                } else {
-                    Image(systemName: active ? "checkmark.circle.fill" : "chevron.right")
-                        .font(.system(size: active ? 15 : 9, weight: .semibold))
-                        .foregroundStyle(active ? LauncherTheme.mint : LauncherTheme.muted)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Image(systemName: symbol(id)).font(.system(size: 17)).foregroundStyle(LauncherTheme.mint)
+                        .frame(width: 36, height: 36)
+                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                    Spacer(minLength: 0)
+                    if operationID == id && model.busy {
+                        LauncherProgressRing(symbol: "", size: 16)
+                    } else if active {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(LauncherTheme.mint)
+                    }
                 }
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
-                .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(active ? LauncherTheme.mint.opacity(0.4) : .clear))
-                .contentShape(RoundedRectangle(cornerRadius: 17))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title(id)).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                    Text(summary(id)).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Text(state).font(.system(size: 8, weight: .heavy)).tracking(0.8).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(item?.installed == true ? LauncherTheme.mint : LauncherTheme.muted)
+            }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 15))
+                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(active ? LauncherTheme.mint.opacity(0.4) : LauncherTheme.text.opacity(0.04)))
+                .contentShape(RoundedRectangle(cornerRadius: 15))
         }.buttonStyle(.plain)
             .accessibilityLabel(title(id) + ", " + (item?.installed == true ? "installed" : "optional"))
             .accessibilityAddTraits(active ? .isSelected : [])
+    }
+    /// the installed build to switch to, for LeviLamina installed on another build of this profile and not usable here
+    private func switchTarget(_ item: EnhancementSnapshot.Item) -> InstalledBuild? {
+        guard item.id == "levilamina", !item.installed, !item.canInstall else { return nil }
+        let versions = item.installedOn ?? []
+        return model.installed.first { build in
+            versions.contains(build.version) && build.edition == (model.selectedBuild?.edition ?? model.edition)
+        }
+    }
+    private func unavailable(_ item: EnhancementSnapshot.Item?) -> String {
+        if let item, let other = switchTarget(item) { return "SWITCH TO " + other.version + " TO USE" }
+        guard let version = item?.requiresGame else { return "UNAVAILABLE" }
+        let installed = model.installed.contains { $0.version == version }
+        return "UNAVAILABLE · " + (installed ? "SELECT " + version : "INSTALL " + version + " FIRST")
+    }
+    /// packs the tuner can change that no RTX world card offers (tuned in the panel below the cards)
+    private var otherPacks: [EnhancementSnapshot.Pack] {
+        let inWorlds = Set((snapshot?.rtxWorlds ?? []).flatMap { ($0.tunablePacks ?? []).map(\.id) })
+        return (snapshot?.packs ?? []).filter { !inWorlds.contains($0.id) }
+    }
+    /// the worlds with a ray-traced resource pack active, where BetterRTX and the tuner's changes show: two columns of
+    /// cards, so a card's Manage Profile drop-down pushes down only the cards below it in its own column
+    @ViewBuilder private var worldPreviews: some View {
+        let worlds = snapshot?.rtxWorlds ?? []
+        let installed = selected?.installed == true
+        let enabled = selected?.enabled ?? true
+        VStack(alignment: .leading, spacing: 12) {
+            LauncherNote(selectedID == "betterrtx"
+                ? (!installed ? "Worlds with an RTX resource pack active. Install a preset to use BetterRTX in them."
+                   : enabled ? "BetterRTX is on for this build: it applies whenever you play these worlds with ray tracing on."
+                             : "BetterRTX is off for this build. Enable it in Manage enhancement to use it in these worlds.")
+                : installed ? "Worlds with an RTX resource pack active. Open Manage Profile on a world to tune its packs."
+                            : "Worlds with an RTX resource pack active. Install the tuner to adjust their packs.")
+            if worlds.isEmpty {
+                LauncherNote(snapshot == nil ? "Checking this profile’s worlds…" : "No world has an RTX resource pack active yet. Add one to a world’s resource packs in Minecraft.")
+            } else {
+                // the page's scroll view follows a Manage Profile drop-down as it opens
+                ScrollViewReader { scroll in
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(0..<2, id: \.self) { column in
+                            VStack(spacing: 12) {
+                                ForEach(Array(worlds.enumerated()).filter { $0.offset % 2 == column }.map(\.element)) { world in
+                                    worldCard(world, scroll: scroll)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .top)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private static let dropDown = Animation.easeInOut(duration: 0.25)
+    private func worldCard(_ world: EnhancementSnapshot.RTXWorld, scroll: ScrollViewProxy) -> some View {
+        let manageable = selectedID == "vanillartx-tuner" && selected?.installed == true && !(world.tunablePacks ?? []).isEmpty
+        let open = openWorlds.contains(world.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            WorldArtwork(path: world.path).frame(height: 150).frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(world.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                // last played, as Recent activity shows it: the world's newest save
+                Text(Date(timeIntervalSince1970: world.modified), style: .relative)
+                    .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+            }
+            Label(world.packs.joined(separator: ", "), systemImage: "sun.max").font(.system(size: 11))
+                .foregroundStyle(LauncherTheme.muted).lineLimit(2)
+            if manageable {
+                LauncherDivider()
+                Button {
+                    // the card's place in view before it opens, where closing brings it back
+                    if !open { cardPositions.opened[world.id] = cardPositions.top[world.id] }
+                    withAnimation(Self.dropDown) {
+                        if open { openWorlds.remove(world.id) } else { openWorlds.insert(world.id) }
+                    }
+                    // scroll with the drop-down's own animation, once it has its place in the layout: opening, until the
+                    // card's bottom is in view; closing, back to where the card was
+                    DispatchQueue.main.async {
+                        if !open {
+                            withAnimation(Self.dropDown) { scroll.scrollTo("world-card-" + world.id, anchor: .bottom) }
+                        } else if let top = cardPositions.opened.removeValue(forKey: world.id), cardPositions.viewport > 0 {
+                            let place = UnitPoint(x: 0.5, y: min(1, max(0, top / cardPositions.viewport)))
+                            withAnimation(Self.dropDown) { scroll.scrollTo("world-top-" + world.id, anchor: place) }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("Manage Profile", systemImage: "slider.horizontal.3").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }.foregroundStyle(LauncherTheme.mint).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                if open { worldTuner(world) }
+            }
+        }.padding(12)
+            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(open ? LauncherTheme.mint.opacity(0.3) : .clear))
+            .id("world-card-" + world.id)
+            .overlay(alignment: .top) { Color.clear.frame(height: 1).id("world-top-" + world.id) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { cardPositions.top[world.id] = $0.minY }
+            .onGeometryChange(for: CGFloat.self) { $0.bounds(of: .scrollView)?.height ?? 0 } action: { cardPositions.viewport = $0 }
+    }
+    /// one world's tuning: its packs, the three multipliers, and apply
+    private func worldTuner(_ world: EnhancementSnapshot.RTXWorld) -> some View {
+        let packs = world.tunablePacks ?? []
+        // until changed here, the world's last applied pack and the values it was applied with
+        let saved = { (id: String) in WorldTuning(pack: id, tuning: packs.first { $0.id == id }?.tuning) }
+        let lastApplied = packs.max { ($0.tuning?.applied ?? -1) < ($1.tuning?.applied ?? -1) }
+        let values = Binding(get: { worldTuning[world.id] ?? saved(lastApplied?.id ?? "") },
+                             set: { worldTuning[world.id] = $0 })
+        // choosing another pack starts from that pack's own saved values
+        let pack = Binding(get: { values.wrappedValue.pack }, set: { values.wrappedValue = saved($0) })
+        let chosen = packs.first { $0.id == values.wrappedValue.pack }
+        return VStack(alignment: .leading, spacing: 12) {
+            Picker("Pack", selection: pack) {
+                ForEach(packs) { Text($0.name).tag($0.id) }
+            }.font(.system(size: 12))
+            if chosen?.shared == true {
+                LauncherNote("A profile pack: tuning it changes every world that uses it.")
+            }
+            tuningSlider("Fog distance", value: values.fog)
+            tuningSlider("Emissivity", value: values.emissivity)
+            tuningSlider("Roughness", value: values.roughness)
+            HStack {
+                if operationID == "vanillartx-tuner" && model.busy {
+                    LauncherLoadingButton(title: "APPLYING", symbol: "slider.horizontal.3")
+                } else {
+                    Button("APPLY") {
+                        let tuning = values.wrappedValue
+                        operationID = "vanillartx-tuner"; operationTitle = "Applying"
+                        model.run(["enhancement-tune", "--game-dir", model.selectedPath, "--pack", tuning.pack,
+                                   "--fog", String(tuning.fog), "--emissivity", String(tuning.emissivity),
+                                   "--roughness", String(tuning.roughness)], label: "Tuning " + world.name)
+                    }.buttonStyle(MintButtonStyle()).disabled(!canChange || values.wrappedValue.pack.isEmpty)
+                }
+                Spacer()
+                Button("Reset") { values.wrappedValue = WorldTuning(pack: values.wrappedValue.pack) }.font(.system(size: 11))
+            }
+        }.disabled(!canChange)
+    }
+    /// the worlds played while LeviLamina's mods were loaded, newest first, two columns of cards like the RTX worlds
+    @ViewBuilder private var moddedWorldPreviews: some View {
+        let worlds = snapshot?.moddedWorlds ?? []
+        VStack(alignment: .leading, spacing: 12) {
+            if worlds.isEmpty {
+                LauncherNote(snapshot == nil ? "Checking this profile’s worlds…" : "No world played with mods yet. Worlds you play with LeviLamina on this build appear here.")
+            } else {
+                LauncherNote("Worlds played with LeviLamina on this build, with the mods that were loaded.")
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(0..<2, id: \.self) { column in
+                        VStack(spacing: 12) {
+                            ForEach(Array(worlds.enumerated()).filter { $0.offset % 2 == column }.map(\.element)) { world in
+                                moddedWorldCard(world)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .top)
+                    }
+                }
+            }
+        }
+    }
+    private func moddedWorldCard(_ world: EnhancementSnapshot.ModdedWorld) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            WorldArtwork(path: world.path).frame(height: 150).frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(world.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                // last played, as Recent activity shows it
+                Text(Date(timeIntervalSince1970: world.modified), style: .relative)
+                    .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+            }
+            Label(world.mods.isEmpty ? "LeviLamina only" : world.mods.joined(separator: ", "), systemImage: "puzzlepiece.extension")
+                .font(.system(size: 11)).foregroundStyle(LauncherTheme.muted).lineLimit(2)
+            Text("\(world.sessions) modded session\(world.sessions == 1 ? "" : "s") · last \(Date(timeIntervalSince1970: world.lastModded).formatted(.relative(presentation: .named)))")
+                .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+        }.padding(12)
+            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .accessibilityElement(children: .combine)
+    }
+    /// what the ray tracing enhancements need to show, in their own Manage panel (LeviLamina has no such need)
+    @ViewBuilder private var graphicsRequirement: some View {
+        LauncherDivider()
+        Label(snapshot?.arkeDetected == true ? "Arke detected" : "DirectX 12 ray tracing", systemImage: "sparkles.tv")
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+        if snapshot?.arkeDetected == true && model.graphicsBackend.hasPrefix("fex-") {
+            LauncherNote("RTX and DLSS via MetalFX are enabled automatically when you launch Arke with VKD3D or Mullion.")
+        } else if snapshot?.arkeDetected == true && model.graphicsBackend == "d3dmetal" {
+            LauncherNote("Metal 3 fallback is enabled automatically for Arke with GPTK 4 to keep shaders rendering correctly.")
+        } else {
+            LauncherNote(selectedID == "betterrtx"
+                ? "BetterRTX shows with ray tracing on (Settings → Runtime) in a world with an RTX resource pack active."
+                : "Tuned packs show with ray tracing on (Settings → Runtime). The tuner changes RTX and PBR packs in this profile or carried inside its worlds.")
+        }
     }
     private var management: some View {
         LauncherPanel(title: "MANAGE ENHANCEMENT", badge: selected?.installed == true ? "Installed" : nil) {
@@ -198,14 +486,53 @@ struct EnhancementsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else if item.installed {
                     if item.id == "levilamina" {
-                        LauncherAction(title: "Open mods folder", symbol: "folder") { openMods() }.disabled(!canChange)
+                        HStack(spacing: 8) {
+                            Button { findMods() } label: { Label("INSTALL MOD…", systemImage: "square.and.arrow.down") }
+                                .buttonStyle(MintButtonStyle()).disabled(!canChange || item.enabled == false)
+                            toggleButton(item)
+                        }
+                        if item.enabled == false {
+                            LauncherNote("LeviLamina is off: this build launches without it or any mods. Your mods stay installed.")
+                        }
+                        modList
+                    }
+                    if item.id == "betterrtx" {
+                        if let preset = item.preset { LauncherDetail(title: "Preset", value: preset) }
+                        HStack(spacing: 8) {
+                            Button {
+                                replacingPreset = true
+                                installPreset()
+                            } label: { Label("CHANGE PRESET…", systemImage: "arrow.triangle.2.circlepath") }
+                                .buttonStyle(MintButtonStyle()).disabled(!canChange)
+                            toggleButton(item)
+                        }
+                    }
+                    if item.id == "vanillartx-tuner" {
+                        let enabled = item.enabled ?? true
+                        LauncherAction(title: enabled ? "Disable enhancement" : "Enable enhancement",
+                                       symbol: enabled ? "pause.circle" : "play.circle") { setEnabled(item, !enabled) }
+                            .disabled(!canChange)
+                        if !enabled {
+                            LauncherNote("The tuner is off: your packs have their original files back. Enable it to tune them again with your saved values.")
+                        }
                     }
                     LauncherAction(title: "Remove enhancement", symbol: "minus.circle", role: .destructive) { removing = item }
                         .disabled(!canChange)
                 } else {
-                    Button { change(item.id) } label: {
-                        Label(item.id == "betterrtx" ? "INSTALL PRESET…" : "INSTALL", systemImage: "arrow.down.circle.fill")
-                    }.buttonStyle(MintButtonStyle()).disabled(!canChange || !item.canInstall)
+                    if let other = switchTarget(item) {
+                        // installed on another build of this profile: switching to it is the way to use it
+                        Button { model.changeVersion(to: other) } label: {
+                            Label("SWITCH TO \(other.version) TO USE LEVILAMINA", systemImage: "arrow.triangle.2.circlepath")
+                        }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                    } else {
+                    HStack(spacing: 8) {
+                        Button { change(item.id) } label: {
+                            Label(item.id == "betterrtx" ? "INSTALL PRESET…" : "INSTALL", systemImage: "arrow.down.circle.fill")
+                        }.buttonStyle(MintButtonStyle()).disabled(!canChange || !item.canInstall)
+                        // BetterRTX's on/off sits beside its preset button; off until a preset is installed
+                        if item.id == "betterrtx" { toggleButton(item).disabled(true).help("Install a preset first") }
+                    }
+                    }
                 }
             } else if model.selectedBuild != nil, message == nil {
                 VStack(alignment: .leading, spacing: 12) {
@@ -218,28 +545,135 @@ struct EnhancementsView: View {
                     }.accessibilityHidden(true)
                 }.padding(.vertical, 3)
             }
+            if selectedID != "levilamina" { graphicsRequirement }
             LauncherDivider()
+            if selectedID == "levilamina" {
+                // LeviMC's catalogue of LeviLamina mods (linked from its client install guide); downloaded mods go in
+                // the mods folder (Open mods folder)
+                LauncherAction(title: "Get mods", symbol: "arrow.down.circle") {
+                    NSWorkspace.shared.open(URL(string: "https://levimc.org/mods/")!)
+                }
+                LauncherNote("Choose client mods made for LeviLamina \(snapshot?.items.first { $0.id == "levilamina" }?.version ?? "26.60"), then put them in the mods folder. Server plugins don’t run in the game client.")
+            }
             LauncherAction(title: selectedID == "betterrtx" ? "Browse presets" : "Project & help", symbol: "arrow.up.right") {
                 NSWorkspace.shared.open(website(selectedID))
             }
             LauncherDetails(title: "About this enhancement") { LauncherNote(detail(selectedID)) }
         }
     }
-    private func openMods() {
+    /// Disable, or Enable once disabled, beside an enhancement's main button
+    private func toggleButton(_ item: EnhancementSnapshot.Item) -> some View {
+        let enabled = item.enabled ?? true
+        return Button { setEnabled(item, !enabled) } label: {
+            Label(enabled ? "DISABLE" : "ENABLE", systemImage: enabled ? "pause.circle" : "play.circle")
+        }.buttonStyle(LauncherButtonStyle()).disabled(!canChange)
+    }
+    private func setEnabled(_ item: EnhancementSnapshot.Item, _ enabled: Bool) {
+        operationID = item.id; operationTitle = enabled ? "Enabling" : "Disabling"
+        model.run(["enhancement-enable", "--game-dir", model.selectedPath, "--id", item.id, "--enabled", enabled ? "on" : "off"],
+                  label: operationTitle + " " + title(item.id))
+    }
+    /// installed mods in a drop-down (closed until asked for), each with its version and a minus to remove it; a long
+    /// list scrolls inside it
+    @ViewBuilder private var modList: some View {
+        let mods = snapshot?.mods ?? []
+        if mods.isEmpty {
+            LauncherNote("No mods yet. Install one from a .zip, or Get mods below.")
+        } else {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showingMods.toggle() }
+            } label: {
+                HStack {
+                    Label("Installed mods (\(mods.count))", systemImage: "puzzlepiece.extension")
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                        .rotationEffect(.degrees(showingMods ? 180 : 0))
+                }.foregroundStyle(LauncherTheme.mint).padding(.horizontal, 10).padding(.vertical, 9)
+                    .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain)
+            if showingMods {
+            ScrollView {
+            VStack(spacing: 6) {
+                ForEach(mods) { mod in
+                    HStack(spacing: 8) {
+                        Image(systemName: mod.valid ? "puzzlepiece.extension" : "exclamationmark.triangle")
+                            .font(.system(size: 11)).foregroundStyle(mod.valid ? LauncherTheme.mint : LauncherTheme.muted)
+                        Text(mod.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        if let version = mod.version {
+                            Text(version).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                        }
+                        Spacer(minLength: 4)
+                        Button { removingMod = mod } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.plain).foregroundStyle(LauncherTheme.muted).help("Remove " + mod.name)
+                            .disabled(!canChange)
+                    }.padding(.horizontal, 10).padding(.vertical, 8)
+                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                        .help(mod.valid ? mod.name : "No readable manifest.json: LeviLamina won’t load this folder.")
+                }
+            }
+            }.frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if mods.contains(where: { $0.folder.lowercased() == "arke" }) {
+            // Arke loads Java (Iris/OptiFine) shader packs from mods/arke/shaderpacks, kept in this profile
+            LauncherAction(title: "Open Arke shader packs folder", symbol: "sparkles") { openMods(subfolder: "arke/shaderpacks") }
+                .disabled(!canChange)
+            LauncherNote("Put Java shader pack .zip files there, then in game use Arke’s settings button (top left) and click Refresh.")
+        }
+        LauncherAction(title: "Open mods folder", symbol: "folder") { openMods() }.disabled(!canChange)
+    }
+    /// Install mod…: the mod zips already downloaded, else a file browser starting in Downloads
+    private func findMods() {
+        Task {
+            let found = (try? await model.request(["enhancement-mod-candidates", "--game-dir", model.selectedPath], as: [ModCandidate].self)) ?? []
+            modCandidates = found
+            if found.isEmpty { chooseModFile() } else { choosingMod = true }
+        }
+    }
+    private func chooseModFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip, .folder]
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.prompt = "Install"
+        panel.message = "Choose a LeviLamina mod’s .zip (or its folder) made for LeviLamina \(selected?.version ?? ""). Blockintosh unzips it into this build’s mods folder."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        installMod(url)
+    }
+    private func installMod(_ url: URL) {
+        guard canChange else { return }
+        operationID = "levilamina"; operationTitle = "Installing mod"
+        model.run(["enhancement-mod-install", "--game-dir", model.selectedPath, "--source", url.path], label: "Installing mod")
+    }
+    private func openMods(subfolder: String? = nil) {
         Task {
             do {
                 let reply = try await model.request(["enhancement-folder", "--game-dir", model.selectedPath], as: EnhancementFolder.self)
-                model.reveal(reply.path)
+                if let subfolder {
+                    let folder = URL(fileURLWithPath: reply.path).appendingPathComponent(subfolder, isDirectory: true)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(folder)
+                } else {
+                    model.reveal(reply.path)
+                }
             } catch { model.error = error.localizedDescription }
         }
     }
 
     private var tuner: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let packs = snapshot?.packs, !packs.isEmpty {
+            if !otherPacks.isEmpty {
                 Picker("Resource pack", selection: $pack) {
-                    ForEach(packs) { Text($0.name).tag($0.id) }
+                    ForEach(otherPacks) { Text($0.name).tag($0.id) }
                 }.font(.system(size: 12))
+                    .onChange(of: pack, initial: true) {
+                        // the pack's last applied values, until changed here
+                        let tuning = otherPacks.first { $0.id == pack }?.tuning
+                        fog = tuning?.fog ?? 1; emissivity = tuning?.emissivity ?? 1; roughness = tuning?.roughness ?? 1
+                    }
                 tuningSlider("Fog distance", value: $fog)
                 tuningSlider("Emissivity", value: $emissivity)
                 tuningSlider("Roughness", value: $roughness)
@@ -256,9 +690,11 @@ struct EnhancementsView: View {
                     Button("Reset controls") { fog = 1; emissivity = 1; roughness = 1 }
                         .font(.system(size: 11))
                 }
-                LauncherNote("Activate the pack in Minecraft’s resource settings. Remove the tuner to restore all of its original pack files.")
+                LauncherNote("Packs marked with a world name are carried inside that world. Activate a profile pack in Minecraft’s resource settings. Remove the tuner to restore all of its original pack files.")
             } else {
-                LauncherNote("Import an RTX resource pack into this profile to begin tuning.")
+                LauncherNote("No RTX or PBR resource pack in this profile or its worlds yet. Import one (.mcpack or .zip), or open a world that comes with one.")
+                Button(action: model.importContent) { Label("IMPORT PACK", systemImage: "square.and.arrow.down") }
+                    .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
             }
         }.disabled(!canChange)
     }
@@ -270,20 +706,61 @@ struct EnhancementsView: View {
                 .font(.system(size: 11, design: .monospaced)).frame(width: 48, alignment: .trailing)
         }.accessibilityElement(children: .combine)
     }
-    private func change(_ id: String, remove: Bool = false) {
+    /// BetterRTX's preset (.rtpack) files in Downloads, where a browser saves them from bedrock.graphics, newest first.
+    private func downloadedPresets() -> [URL] {
+        guard let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first,
+              let files = try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: [.contentModificationDateKey],
+                                                                      options: [.skipsHiddenFiles]) else { return [] }
+        let modified = { (url: URL) in (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
+        return Array(files.filter { $0.pathExtension.lowercased() == "rtpack" }.sorted { modified($0) > modified($1) }.prefix(6))
+    }
+    /// The install location is the profile's own; what is asked for is the preset. Offer the ones already downloaded,
+    /// else a file browser that starts in Downloads.
+    private func installPreset() {
+        presets = downloadedPresets()
+        if presets.isEmpty { choosePresetFile() } else { choosingPreset = true }
+    }
+    private func choosePresetFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "rtpack") ?? .data]
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.prompt = "Install"
+        panel.message = "Choose a BetterRTX .rtpack preset made for Minecraft \(model.selectedBuild?.version ?? "this build"). It installs into this profile automatically. Get presets from bedrock.graphics."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        change("betterrtx", source: url)
+    }
+    private func change(_ id: String, remove: Bool = false, source: URL? = nil) {
         guard canChange else { return }
         var args = [remove ? "enhancement-remove" : "enhancement-install", "--game-dir", model.selectedPath, "--id", id]
         if id == "betterrtx", !remove {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [UTType(filenameExtension: "rtpack") ?? .data]
-            panel.allowsMultipleSelection = false
-            panel.message = "Choose a BetterRTX .rtpack preset made for Minecraft \(model.selectedBuild?.version ?? "this build")."
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            args += ["--source", url.path]
+            guard let source else { replacingPreset = false; installPreset(); return }
+            args += ["--source", source.path]
+            if replacingPreset { args.append("--replace") }
         }
         operationID = id
-        operationTitle = remove ? "Removing" : "Installing"
+        operationTitle = remove ? "Removing" : replacingPreset && id == "betterrtx" ? "Changing preset" : "Installing"
+        replacingPreset = false
         model.run(args, label: operationTitle + " " + title(id))
     }
 }
 private struct EnhancementFolder: Decodable { let path: String }
+
+/// a world card's tuning values: its pack's saved ones until changed, kept while the app is open
+struct WorldTuning {
+    var pack: String
+    var fog = 1.0
+    var emissivity = 1.0
+    var roughness = 1.0
+    init(pack: String, tuning: EnhancementSnapshot.SavedTuning? = nil) {
+        self.pack = pack
+        fog = tuning?.fog ?? 1; emissivity = tuning?.emissivity ?? 1; roughness = tuning?.roughness ?? 1
+    }
+}
+
+/// the world cards' tops in the page's visible area (not observed: read only when a drop-down opens or closes)
+final class CardPositions {
+    var top: [String: CGFloat] = [:]
+    var opened: [String: CGFloat] = [:]
+    var viewport: CGFloat = 0
+}

@@ -66,7 +66,7 @@ def require_integration(root, architecture='arm64'):
 
 def graphics_for(engine, backend):
     # FEX uses its matched ARM64 stack. Rosetta retains the profile’s renderer,
-    # including D3DMetal/D3D12 and the optional DXMT/D3D11 fallback.
+    # including D3DMetal/D3D12 and its matched Mullion (DirectX 12).
     if engine == ENGINE:
         return backend if backend in ('fex-vkd3d', 'fex-mullion') else 'fex-vkd3d'
     if backend in ('fex-vkd3d', 'fex-mullion'):

@@ -357,6 +357,12 @@ static BOOL is_wine_layer(CAMetalLayer *layer)
     return !strcmp(name, "WineMetalView") || !strcmp(name, "MullionMetalView");
 }
 
+BOOL bom_is_wine_layer(CAMetalLayer *layer) { return is_wine_layer(layer); }
+
+/* MetalFX spatial upscaling for renderers without a scaler (metal_spatial_upscale.m) */
+void bom_spatial_prepare(CAMetalLayer *layer, BOOL wine);
+id<CAMetalDrawable> bom_spatial_drawable(CAMetalLayer *layer, id<CAMetalDrawable> drawable, BOOL wine);
+
 /* Report AppKit state on its main thread, without taking a screen capture.
  * Neither fullscreen geometry nor these flags prove actual Direct scanout. */
 static void observe_window(CAMetalLayer *layer)
@@ -515,6 +521,8 @@ static void observe_window(CAMetalLayer *layer)
         }
         if (trace) { remember_device(self.device); start_freeze_watchdog(); }
         double latencyAcquire = latencyTrace ? CACurrentMediaTime() : 0;
+        BOOL wine = is_wine_layer(self);
+        bom_spatial_prepare(self, wine);
         id<CAMetalDrawable> drawable = [self bom_nextDrawable];
         const char *presentTrace = getenv("BOM_METAL_PRESENT_TRACE");
         /* 1: one summary per second. 2: raw per-frame lines for probe-input-latency.py. */
@@ -562,7 +570,7 @@ static void observe_window(CAMetalLayer *layer)
                 objc_setAssociatedObject(self, &sizeKey, description, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
-        return drawable;
+        return bom_spatial_drawable(self, drawable, wine);
     }
 }
 @end

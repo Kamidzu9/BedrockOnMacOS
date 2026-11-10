@@ -46,6 +46,15 @@ struct LauncherView: View {
         .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
+        .alert("Playing Arke under GPTK causes rendering issues. Play on Mullion?",
+               isPresented: Binding(get: { model.arkeGPTKPrompt != nil }, set: { if !$0 { model.arkeGPTKPrompt = nil } }),
+               presenting: model.arkeGPTKPrompt) { editor in
+            Button("Yes") { model.playArkeOnMullion(editor: editor) }
+            Button("Quit", role: .cancel) { model.status = "Launch cancelled" }
+            Button("Proceed Anyways") { model.playArkeOnGPTK(editor: editor) }
+        } message: { _ in
+            Text("Arke needs Mullion or VKD3D-Proton. Yes switches this profile to Mullion with MetalFX upscaling at 1.75× and no sharpening.")
+        }
         .alert("Microsoft Store sign-in required", isPresented: Binding(get: { model.storeLaunchPrompt != nil }, set: { if !$0 { model.storeLaunchPrompt = nil } }), presenting: model.storeLaunchPrompt) { prompt in
             Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
             Button("Cancel", role: .cancel) {}

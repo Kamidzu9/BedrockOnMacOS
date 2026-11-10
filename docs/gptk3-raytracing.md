@@ -37,6 +37,26 @@ window stays black. This reproduces on GPTK 4's Metal 3 backend as well
 (`D3DM_MTL4=0`), so it is not a Metal 4 regression. Keep complete renderer
 stacks together; do not mix GPTK 3 files into GPTK 4.
 
+## GPTK 4: the Metal helper's private twin heaps — November 9, 2026
+
+The abort above, and the empty sky that follows once it is avoided, have one cause.
+`D3D12AccelerationStructure::GetAccelerationStructure` places each acceleration
+structure in the Metal heap behind the game's D3D12 buffer, at the buffer's
+offset (`newAccelerationStructureWithSize:offset:`), with a 64-byte private
+buffer beside it (`newBufferWithLength:64 options:Private offset:`). That heap is
+a shared placement heap (8 MB and 32 MB in an RTX world), which holds neither:
+Metal returns nil for the acceleration structure and asserts on the private
+buffer.
+
+With GPTK 4 ray tracing on, the launcher sets `BOM_METAL_SHADOW_HEAPS=1` and the
+Metal helper (`native/metal_shadow_heaps.m`) makes each such acceleration
+structure in a private placement heap of the same size (the heap's twin), at
+the same offset, and adds the twin to every residency set the heap is in.
+Private buffers and textures stay in place with the heap's storage: the 64-byte
+buffer sits at the game's D3D12 address, where D3DMetal's GPU code reads it —
+moved to the twin, the GPU faulted (`kIOGPUCommandBufferCallbackErrorPageFault`).
+An RTX world renders on GPTK 4 with its Metal 3 backend, with no GPU errors.
+
 ## Measured performance
 
 Four Metal System Trace captures of a ray-traced world on the complete GPTK 3

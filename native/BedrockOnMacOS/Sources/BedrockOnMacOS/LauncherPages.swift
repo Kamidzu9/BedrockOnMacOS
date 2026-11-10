@@ -4,8 +4,11 @@ struct BuildsPage: View {
     @EnvironmentObject private var model: LauncherModel
     let navigate: (LauncherPage) -> Void
     var body: some View {
+        page.task { if model.catalogue.isEmpty { model.refreshCatalogue() } }
+    }
+    private var page: some View {
         LauncherPageShell(title: "Minecraft builds", subtitle: "\(model.installed.count) installed · shared by all profiles") {
-            Button { model.refreshCatalogue() } label: { Label(model.loadingCatalogue ? "LOADING" : "LOAD VERSIONS", systemImage: "arrow.clockwise") }
+            Button { model.refreshCatalogue() } label: { Label(model.loadingCatalogue ? "LOADING" : "REFRESH VERSIONS", systemImage: "arrow.clockwise") }
                 .buttonStyle(MintButtonStyle()).disabled(model.loadingCatalogue)
         } content: {
             LauncherColumns {
@@ -27,10 +30,7 @@ struct BuildsPage: View {
                             LauncherChoice(title: "RELEASE", selected: model.edition == "release") { setEdition("release") }
                             LauncherChoice(title: "PREVIEW", selected: model.edition == "preview") { setEdition("preview") }
                         }.disabled(!model.canOperate)
-                        LauncherMenu(title: "Version", value: model.downloadVersion == "latest" ? "Latest from Microsoft" : model.downloadVersion) {
-                            LauncherMenuOption("Latest from Microsoft Store", selected: model.downloadVersion == "latest") { model.downloadVersion = "latest" }
-                            ForEach(model.catalogue) { build in LauncherMenuOption(build.version, selected: model.downloadVersion == build.version) { model.downloadVersion = build.version } }
-                        }.disabled(!model.canOperate)
+                        versionList.disabled(!model.canOperate)
                         BuildDownloadOptions(edition: model.edition, latest: model.downloadVersion == "latest")
                         if let progress = model.buildDownload {
                             BuildDownloadIndicator(progress: progress)
@@ -41,7 +41,7 @@ struct BuildsPage: View {
                                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                         }
                         LauncherDetails(title: "About installation") {
-                            LauncherNote("Downloads require your Microsoft Store account and Minecraft license. The selected profile’s runtime is prepared automatically.")
+                            LauncherNote("Builds install beside the ones you have; nothing is replaced. Select one for a profile in Play or Profiles. Downloads require your Microsoft Store account and Minecraft license. The selected profile’s runtime is prepared automatically.")
                         }
                     }
                     LauncherPanel(title: "READY TO LAUNCH") {
@@ -55,6 +55,48 @@ struct BuildsPage: View {
     }
     private func setEdition(_ value: String) {
         model.edition = value; model.catalogue = []; model.downloadVersion = "latest"
+        model.refreshCatalogue()
+    }
+    /// every version Microsoft offers for this edition, visible and selectable; installed ones are marked
+    private var versionList: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("VERSION").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+                Spacer()
+                if model.loadingCatalogue { ProgressView().controlSize(.mini) }
+            }
+            ScrollView {
+                VStack(spacing: 3) {
+                    versionRow("latest", title: "Latest from Microsoft Store", tag: nil)
+                    ForEach(Array(model.catalogue.enumerated()), id: \.element.id) { index, build in
+                        let installed = model.installed.contains { $0.edition == model.edition && $0.version == build.version }
+                        versionRow(build.version, title: build.version, tag: installed ? "INSTALLED" : index == 0 ? "NEWEST" : nil)
+                    }
+                    if model.catalogue.isEmpty && !model.loadingCatalogue {
+                        Text("Versions couldn’t be loaded. Refresh to try again.").font(.system(size: 10))
+                            .foregroundStyle(LauncherTheme.muted).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                    }
+                }.padding(4)
+            }.frame(height: 196)
+                .background(LauncherTheme.text.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+    private func versionRow(_ value: String, title: String, tag: String?) -> some View {
+        let selected = model.downloadVersion == value
+        return Button { model.downloadVersion = value } label: {
+            HStack(spacing: 8) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.system(size: 11))
+                    .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
+                Text(title).font(.system(size: 11, weight: selected ? .semibold : .regular)).lineLimit(1)
+                Spacer(minLength: 4)
+                if let tag {
+                    Text(tag).font(.system(size: 7, weight: .heavy)).tracking(0.7)
+                        .foregroundStyle(tag == "INSTALLED" ? LauncherTheme.muted : LauncherTheme.mint)
+                }
+            }.padding(.horizontal, 9).padding(.vertical, 7)
+                .background(selected ? LauncherTheme.mint.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func buildCard(_ build: InstalledBuild) -> some View {
         VStack(alignment: .leading, spacing: 0) {

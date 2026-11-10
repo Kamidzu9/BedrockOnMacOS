@@ -4,23 +4,32 @@ struct RuntimeSettingsView: View {
     @EnvironmentObject private var model: LauncherModel
     private var fex: Bool { model.engine == LauncherModel.fexEngineID }
     private var vkd3d: Bool { model.graphicsBackend == "fex-vkd3d" }
+    // Rosetta's Mullion: the x86_64 runtime's matched Mullion (backend "dxmt", its former DXMT name)
+    private var rosettaMullion: Bool { !fex && model.graphicsBackend == "dxmt" }
+    private var gptk: Bool { !fex && ["d3dmetal", "d3dmetal-gptk3"].contains(model.graphicsBackend) }
     private let vkd3dRTXReason = "Experimental on VKD3D: ray-traced worlds through MoltenVK's ray tracing. Use an RTX resource pack and turn on ray tracing in Minecraft's video settings. Applies on the next launch."
     private let vkd3dDLSSReason = "Experimental on VKD3D: DLSS runs on MetalFX's temporal scaler, rendering at half resolution (Performance) for ray tracing's sake. Select DLSS in-game. Applies on the next launch."
+    private let mullionRTXDetail = "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch."
+    private let mullionDLSSDetail = "Use Mullion’s MetalFX bridge when this game version includes DLSS. Select DLSS in-game. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support. Applies on the next launch."
+    private let gptkDLSSDetail = "Use Apple’s DLSS-to-MetalFX bridge and report an NVIDIA GPU, so Minecraft offers DLSS. Select DLSS in-game. Runs GPTK on Metal 3. Applies on the next launch."
     private var fexInstalled: Bool { model.graphicsBackends.contains { $0.id == "fex-vkd3d" && $0.available } }
+    private var rendererName: String {
+        if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion" : "VKD3D-Proton" }
+        return model.graphicsBackend == "dxmt" ? "Mullion" : model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"
+    }
     private var graphicsName: String {
-        if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion · Experimental" : "VKD3D-Proton" }
-        return model.graphicsBackend == "dxmt" ? "DXMT · Experimental" : model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"
+        rendererName + (model.graphicsBackend == "fex-mullion" || model.graphicsBackend == "dxmt" ? " · Experimental" : "")
     }
     private var graphicsNote: String {
         switch model.graphicsBackend {
         case "d3dmetal-gptk3":
             return "GPTK 3 offers performance close to GPTK 4 and supports experimental RTX features. Requires macOS 15.0 or later."
         case "dxmt":
-            return "DXMT is an experimental DirectX 11 fallback for macOS 15.0 or later. DirectX 12 and Vibrant Visuals are unavailable."
+            return "Mullion is an experimental DirectX 12 and 11 renderer on Metal for macOS 15.0 or later, with ray tracing, DLSS via MetalFX and MetalFX upscaling. Memory usage can be high; GPTK 4 remains the recommended Rosetta pipeline."
         case "fex-vkd3d":
             return "VKD3D-Proton is the default graphics pipeline for FEX and offers the best performance."
         case "fex-mullion":
-            return "Mullion is an experimental DXMT-based renderer with DirectX 12 support. Memory usage can be high; VKD3D-Proton remains the recommended FEX pipeline."
+            return "Mullion is an experimental DirectX 12 renderer on Metal. Memory usage can be high; VKD3D-Proton remains the recommended FEX pipeline."
         default:
             return "GPTK 4 is the default graphics pipeline for Rosetta and offers the best performance. Requires macOS 27.0 or later."
         }
@@ -50,50 +59,27 @@ struct RuntimeSettingsView: View {
                 HStack(spacing: 8) {
                     rendererButton("GPTK 4", identifier: "d3dmetal")
                     rendererButton("GPTK 3", identifier: "d3dmetal-gptk3")
-                    rendererButton("DXMT", identifier: "dxmt")
+                    rendererButton("Mullion", identifier: "dxmt")
                 }
             }
             LauncherNote(graphicsNote)
             if !fex && !model.gptk3Installed { GPTKCompatibilityView() }
             LauncherDivider()
-            LauncherDetails(title: "Advanced compatibility") {
+            LauncherDetails(title: rendererName + " settings") {
                 if fex {
-                    LauncherToggle(title: "RTX ray tracing · Experimental", detail: vkd3d ? vkd3dRTXReason : "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch.",
-                        isOn: Binding(get: { model.fexRayTracing }, set: model.setFEXRayTracing))
-                        .disabled(!model.canOperate)
-                        .help(vkd3d ? vkd3dRTXReason : "Enable experimental RTX for Mullion on the next launch.")
-                    LauncherDivider()
-                    LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: vkd3d ? vkd3dDLSSReason : "Use Mullion’s MetalFX bridge when this game version includes DLSS. Select DLSS in-game. Ray Reconstruction requires macOS 26; Frame Generation requires macOS 27 and game support. Applies on the next launch.",
-                        isOn: Binding(get: { model.fexDLSS }, set: model.setFEXDLSS))
-                        .disabled(!model.canOperate)
-                        .help(vkd3d ? vkd3dDLSSReason : "Enable experimental DLSS via MetalFX for Mullion on the next launch.")
-                    LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
-                    LauncherDivider()
-                    HStack {
-                        Text("MetalFX spatial upscaling").font(.system(size: 12, weight: .semibold))
-                        Spacer()
-                        Picker("MetalFX scale", selection: Binding(get: { model.fexMetalFXScale }, set: model.setFEXMetalFXScale)) {
-                            Text("Off").tag("off")
-                            Text("1.5× · Quality").tag("1.5")
-                            Text("1.75× · Balanced").tag("1.75")
-                            Text("2× · Performance").tag("2")
-                        }
-                        .labelsHidden().frame(width: 190)
-                        .disabled(!model.canOperate)
-                    }
-                    LauncherNote("Automatically renders at output resolution ÷ the selected factor, then upscales with MetalFX. No in-game resolution changes needed. Applies on the next launch.")
-                    LauncherDivider()
+                    fexRendererSettings
+                } else if rosettaMullion {
+                    rosettaMullionSettings
+                } else {
+                    gptkSettings
                 }
-                if !fex {
-                    LauncherToggle(title: "Use Metal 3 fallback", detail: "Recommended on macOS Golden Gate to avoid purple or transparent UI with GPTK 4. Applies on the next launch.",
-                        isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback))
-                        .disabled(!model.canOperate || model.graphicsBackend != "d3dmetal")
-                    LauncherDivider()
-                }
+                LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
+            }
+            LauncherDivider()
+            LauncherDetails(title: "Advanced compatibility") {
                 LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
                     isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
                     .disabled(!model.canOperate || !model.supportedRuntime)
-                LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
                 LauncherDivider()
                 LauncherToggle(title: "Detailed launch logging", detail: "Record module loading in the launch log to diagnose missing or rejected components. Leave off for normal play.", isOn: $model.verboseLogging)
                     .disabled(fex)
@@ -103,6 +89,134 @@ struct RuntimeSettingsView: View {
                 LauncherToggle(title: "Use three frame buffers", detail: "Restore the previous buffering. Can raise uncapped FPS but adds a queued frame of delay. Applies on the next launch.", isOn: $model.tripleBuffering)
                 LauncherNote("Every launch writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
             }
+        }
+    }
+
+    // VKD3D-Proton and Mullion on FEX share the FEX runtime's preferences.
+    @ViewBuilder private var fexRendererSettings: some View {
+        LauncherToggle(title: "RTX ray tracing · Experimental", detail: vkd3d ? vkd3dRTXReason : mullionRTXDetail,
+            isOn: Binding(get: { model.fexRayTracing }, set: model.setFEXRayTracing))
+            .disabled(!model.canOperate)
+            .help(vkd3d ? vkd3dRTXReason : "Enable experimental RTX for Mullion on the next launch.")
+        LauncherDivider()
+        LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: vkd3d ? vkd3dDLSSReason : mullionDLSSDetail,
+            isOn: Binding(get: { model.fexDLSS }, set: model.setFEXDLSS))
+            .disabled(!model.canOperate)
+            .help(vkd3d ? vkd3dDLSSReason : "Enable experimental DLSS via MetalFX for Mullion on the next launch.")
+        LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
+        LauncherDivider()
+        dlssQualityPicker(selection: Binding(get: { model.fexDLSSQuality }, set: { model.setDLSSQuality($0, lane: "fex") }),
+                          enabled: model.fexDLSS)
+        LauncherDivider()
+        metalFXPicker(selection: Binding(get: { model.fexMetalFXScale }, set: model.setFEXMetalFXScale))
+        LauncherDivider()
+        sharpeningPicker(selection: Binding(get: { model.fexMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "fex") }),
+                         enabled: model.fexMetalFXScale != "off")
+        LauncherDivider()
+    }
+
+    // Rosetta's Mullion keeps its own preferences, apart from FEX's.
+    @ViewBuilder private var rosettaMullionSettings: some View {
+        LauncherToggle(title: "RTX ray tracing · Experimental", detail: mullionRTXDetail,
+            isOn: Binding(get: { model.mullionRayTracing }, set: model.setMullionRayTracing))
+            .disabled(!model.canOperate)
+            .help("Enable experimental RTX for Mullion on the next launch.")
+        LauncherDivider()
+        LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: mullionDLSSDetail,
+            isOn: Binding(get: { model.mullionDLSS }, set: model.setMullionDLSS))
+            .disabled(!model.canOperate)
+            .help("Enable experimental DLSS via MetalFX for Mullion on the next launch.")
+        LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
+        LauncherDivider()
+        dlssQualityPicker(selection: Binding(get: { model.mullionDLSSQuality }, set: { model.setDLSSQuality($0, lane: "mullion") }),
+                          enabled: model.mullionDLSS)
+        LauncherDivider()
+        metalFXPicker(selection: Binding(get: { model.mullionMetalFXScale }, set: model.setMullionMetalFXScale))
+        LauncherDivider()
+        sharpeningPicker(selection: Binding(get: { model.mullionMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "mullion") }),
+                         enabled: model.mullionMetalFXScale != "off")
+        LauncherDivider()
+    }
+
+    @ViewBuilder private var gptkSettings: some View {
+        let gptk4 = model.graphicsBackend == "d3dmetal"
+        LauncherToggle(title: "Ray tracing" + (gptk4 ? " · Experimental" : ""),
+            detail: gptk4 ? "Offer DirectX Raytracing to the game on GPTK 4. Blockintosh places GPTK 4’s acceleration structures in GPU-only memory, which GPTK 4 alone does not, so ray-traced worlds render instead of closing the game. Applies on the next launch."
+                          : "Offer DirectX Raytracing to the game, so Minecraft’s ray-traced worlds can turn RTX on. Applies on the next launch.",
+            isOn: Binding(get: { gptk4 ? model.gptk4RayTracing : model.gptk3RayTracing }, set: model.setGPTKRayTracing))
+            .disabled(!model.canOperate || !gptk)
+            .help("Offer ray tracing to the game on the selected GPTK on the next launch.")
+        LauncherDivider()
+        LauncherToggle(title: "DLSS via MetalFX · Experimental", detail: gptkDLSSDetail,
+            isOn: Binding(get: { model.gptkDLSS }, set: model.setGPTKDLSS))
+            .disabled(!model.canOperate || !gptk)
+            .help("Enable experimental DLSS via MetalFX for GPTK on the next launch.")
+        LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
+        LauncherDivider()
+        metalFXPicker(selection: Binding(get: { model.gptkMetalFXScale }, set: model.setGPTKMetalFXScale))
+        LauncherDivider()
+        sharpeningPicker(selection: Binding(get: { model.gptkMetalFXSharpness }, set: model.setGPTKMetalFXSharpness),
+                         enabled: model.gptkMetalFXScale != "off")
+        LauncherDivider()
+        if model.graphicsBackend == "d3dmetal" {
+            LauncherToggle(title: "Use Metal 3 fallback", detail: "Recommended on macOS Golden Gate to avoid purple or transparent UI with GPTK 4. Applies on the next launch.",
+                isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback))
+                .disabled(!model.canOperate)
+            LauncherDivider()
+        }
+    }
+
+    private func sharpeningPicker(selection: Binding<String>, enabled: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("MetalFX sharpening").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Picker("MetalFX sharpening", selection: selection) {
+                    Text("Automatic").tag("auto")
+                    Text("Off").tag("0")
+                    Text("10%").tag("10")
+                    Text("15%").tag("15")
+                    Text("25%").tag("25")
+                }
+                .labelsHidden().frame(width: 190)
+                .disabled(!model.canOperate || !enabled)
+            }
+            LauncherNote("Sharpens the upscaled image, more where detail is soft and less at hard edges. Automatic matches the scale: none at 1.5×, 10% at 1.75×, 15% at 2×. Applies with spatial upscaling on the next launch.")
+        }
+    }
+
+    private func dlssQualityPicker(selection: Binding<String>, enabled: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("DLSS quality").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Picker("DLSS quality", selection: selection) {
+                    Text("Performance").tag("performance")
+                    Text("Balanced").tag("balanced")
+                    Text("Quality").tag("quality")
+                }
+                .labelsHidden().frame(width: 190)
+                .disabled(!model.canOperate || !enabled)
+            }
+            LauncherNote("The resolution DLSS renders at before upscaling: Performance at half, Balanced at 58%, Quality at two thirds of the output. Used whichever mode the game asks for. Applies with DLSS on the next launch.")
+        }
+    }
+
+    private func metalFXPicker(selection: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("MetalFX spatial upscaling").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Picker("MetalFX scale", selection: selection) {
+                    Text("Off").tag("off")
+                    Text("1.5× · Quality").tag("1.5")
+                    Text("1.75× · Balanced").tag("1.75")
+                    Text("2× · Performance").tag("2")
+                }
+                .labelsHidden().frame(width: 190)
+                .disabled(!model.canOperate)
+            }
+            LauncherNote("Automatically renders at output resolution ÷ the selected factor, then upscales with MetalFX. No in-game resolution changes needed. Applies on the next launch.")
         }
     }
 

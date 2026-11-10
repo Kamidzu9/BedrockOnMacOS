@@ -50,7 +50,7 @@ class RequirementsTests(unittest.TestCase):
                 requirements.require_game_macos('dxmt')
         for version in ('14.7.8', '14.3', ''):
             with self.subTest(version=version), patch.object(requirements.platform, 'mac_ver', return_value=(version, (), '')):
-                with self.assertRaisesRegex(RuntimeError, 'macOS 15.0.*DXMT'):
+                with self.assertRaisesRegex(RuntimeError, 'macOS 15.0.*Mullion'):
                     requirements.require_game_macos('dxmt')
 
     def test_rosetta_execution_probe_succeeds(self):

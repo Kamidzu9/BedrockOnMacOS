@@ -17,7 +17,7 @@ def build(output):
                     '-Wl,-headerpad_max_install_names',
                     ROOT / 'native/metal_frame_pacing.m', ROOT / 'native/clipboard_shortcuts.m',
                     ROOT / 'native/metal_hang_trace.m', ROOT / 'native/metal_fx_trace.mm',
-                    ROOT / 'native/metal_fx_private_output.mm', '-o', output], check=True)
+                    ROOT / 'native/metal_fx_private_output.mm', ROOT / 'native/metal_spatial_upscale.m', ROOT / 'native/metal_shadow_heaps.m', '-o', output], check=True)
     subprocess.run(['codesign', '--force', '--sign', '-', output], check=True)
 
 
