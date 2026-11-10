@@ -10,6 +10,7 @@ from pathlib import Path
 import uuid
 
 import launcher_graphics as graphics
+from launcher_shared_content import managed_path
 from launcher_profiles import DATA, atomic_json
 
 SETTING = 'treatmentCacheWorkaround'
@@ -44,6 +45,8 @@ def _local(path, boundary):
     path, boundary = Path(path).absolute(), Path(boundary).absolute()
     if not path.is_relative_to(boundary):
         raise RuntimeError('Treatment cache storage is outside its managed directory.')
+    if managed_path(path, boundary):
+        return path
     current = path
     while True:
         if current.is_symlink():
@@ -82,7 +85,8 @@ def clear(prefix, edition, identifier, *, emit=print):
             for name in CACHES:
                 source = _local(namespace / name, prefix)
                 if source.is_dir():
-                    sources.append(source)
+                    if not any(source.resolve() == old.resolve() for old in sources):
+                        sources.append(source)
     if not sources:
         emit('No Flighting or treatments caches found for this profile’s ' + edition + ' edition.')
         return None

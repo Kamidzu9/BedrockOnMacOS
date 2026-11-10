@@ -166,7 +166,25 @@ with native_file_picker(env) as picker_env:
         if pe + 84 <= len(header):
             wine_env['BOM_GAME_IMAGE_SIZE'] = str(struct.unpack_from('<I', header, pe + 24 + 56)[0])
     diagnostics.record_graphics(command, stage, wine_env)
-    if wine_env.get('BOM_HANG_TRACE') == '1':
+    if (stage / 'mods/arke/arke.dll').is_file():
+        import launcher_arke_shutdown
+        from launcher_process import run_streamed
+        evidence = launcher_arke_shutdown.ShutdownEvidence()
+
+        def supervise_arke(child):
+            diagnostics.record({'type': 'game-host-pid', 'pid': child.pid,
+                                'attempt': wine_env.get('BOM_LAUNCH_ATTEMPT')}, wine_env)
+            return launcher_hang.supervise(child, wine_env)
+
+        # Output is already captured by the outer launch worker. Observe this
+        # child's stream directly without starting another log collector.
+        raw = run_streamed(command, cwd=stage, env=wine_env, on_line=evidence.observe,
+                           persist_log=False,
+                           supervise=supervise_arke if wine_env.get('BOM_HANG_TRACE') == '1' else None)
+        diagnostics.record_exit('wine', raw, wine_env)
+        result = subprocess.CompletedProcess(command,
+            launcher_arke_shutdown.finish(wine, wine_env, evidence, raw))
+    elif wine_env.get('BOM_HANG_TRACE') == '1':
         with subprocess.Popen(command, cwd=stage, env=wine_env) as child:
             diagnostics.record({'type': 'game-host-pid', 'pid': child.pid,
                                 'attempt': wine_env.get('BOM_LAUNCH_ATTEMPT')}, wine_env)
@@ -174,5 +192,6 @@ with native_file_picker(env) as picker_env:
                 result = subprocess.CompletedProcess(command, child.wait())
     else:
         result = subprocess.run(command, cwd=stage, env=wine_env)
-    diagnostics.record_exit('wine', result.returncode, wine_env)
+    if not (stage / 'mods/arke/arke.dll').is_file():
+        diagnostics.record_exit('wine', result.returncode, wine_env)
 sys.exit(diagnostics.exit_status(result.returncode))

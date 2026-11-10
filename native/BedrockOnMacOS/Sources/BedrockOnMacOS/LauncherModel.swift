@@ -330,6 +330,10 @@ final class LauncherModel: ObservableObject {
     @Published var loadingCatalogue = false
     @Published var status = "Checking installation…"
     @Published var error: String?
+    @Published var arkeSettingsNotice: ArkeSettingsPresentation?
+    @Published var arkeSettingsMessage: String?
+    private var pendingArkeLaunch: (context: String, arguments: [String], label: String)?
+    private var arkeLaunchContext: String { selectedProfileID + "|" + engine + "|" + selectedPath }
     @Published var log = ""
     @Published var vsync = true
     @Published var fps = 0
@@ -337,7 +341,7 @@ final class LauncherModel: ObservableObject {
     private var process: Process?
     private var outputPipe: Pipe?
     private var polling: Task<Void, Never>?
-    var canOperate: Bool { !busy && !running }
+    var canOperate: Bool { !busy && !running && arkeSettingsNotice == nil }
     var selectedBuild: InstalledBuild? { installed.first { $0.path == selectedPath } }
     var selectedProfile: GameProfile? { profiles.first { $0.id == selectedProfileID } }
     var selectedProfileName: String { selectedProfile?.name ?? (selectedProfileID == "default" ? "Default" : "Choose profile") }
@@ -1042,11 +1046,64 @@ final class LauncherModel: ObservableObject {
                 if verboseLogging { args.append("--debug-channels=" + Self.verboseDebugChannels) }
                 if latencyTrace { args.append("--latency-trace") }
                 if tripleBuffering { args.append("--triple-buffering") }
-                run(args, label: editor ? "Starting The Editor" : "Starting Minecraft")
+                busy = true; status = "Preparing launch settings…"
+                let arke = try await request(["arke-prepare", "--game-dir", game, "--graphics-backend", backend], as: ArkePreparation.self)
+                busy = false
+                guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
+                for change in arke.changes {
+                    switch change.id {
+                    case "fexRayTracing": fexRayTracing = true
+                    case "fexDLSS": fexDLSS = true
+                    case "fexMetalFXScale": fexMetalFXScale = "off"
+                    case "metal3Fallback": metal3Fallback = true
+                    default: break
+                    }
+                }
+                let label = editor ? "Starting The Editor" : "Starting Minecraft"
+                if let notice = arke.notice {
+                    pendingArkeLaunch = (arkeLaunchContext, args, label)
+                    arkeSettingsMessage = nil
+                    arkeSettingsNotice = ArkeSettingsPresentation(notice: notice, profileName: selectedProfileName,
+                                                                 destination: editor ? "The Editor" : "Minecraft")
+                    status = "Arke settings updated"
+                    return
+                }
+                run(args, label: label)
             } catch {
                 busy = false
-                status = "Could not check launch requirements"
+                status = "Could not prepare Minecraft"
                 self.error = error.localizedDescription
+            }
+        }
+    }
+    func completeArkeSetup(launch: Bool) {
+        guard !busy, let presentation = arkeSettingsNotice, let pending = pendingArkeLaunch else { return }
+        guard pending.context == arkeLaunchContext else {
+            arkeSettingsNotice = nil; pendingArkeLaunch = nil
+            return
+        }
+        busy = true; arkeSettingsMessage = nil
+        Task {
+            do {
+                struct Reply: Decodable { let acknowledged: Bool }
+                let reply = try await request(["arke-settings-ack", "--graphics-backend", presentation.notice.backend,
+                                               "--notice", presentation.notice.id], as: Reply.self)
+                guard reply.acknowledged else { throw CocoaError(.fileWriteUnknown) }
+                busy = false
+                arkeSettingsNotice = nil; pendingArkeLaunch = nil
+                guard pending.context == arkeLaunchContext else { return }
+                if launch { run(pending.arguments, label: pending.label) }
+                else { status = "Ready to play" }
+            } catch {
+                busy = false
+                if launch { arkeSettingsMessage = error.localizedDescription }
+                else {
+                    // The explanation can be offered again next time if its
+                    // acknowledgment could not be saved; Back must still work.
+                    arkeSettingsNotice = nil; pendingArkeLaunch = nil
+                    status = "Ready to play"
+                    appendLog("Could not save the Arke notice acknowledgment: " + error.localizedDescription + "\n")
+                }
             }
         }
     }

@@ -13,6 +13,27 @@ from launcher_process import run_streamed
 
 
 class RuntimeProcessTests(unittest.TestCase):
+    def test_handoff_observes_output_without_creating_a_nested_capture(self):
+        from contextlib import contextmanager
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'outer.log'; log.write_text('outer collector owns this file\n')
+            observed, lifecycle = [], []
+
+            @contextmanager
+            def supervise(child):
+                lifecycle.append('started')
+                yield
+                lifecycle.append('finished')
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = run_streamed([sys.executable, '-c', "import os; print(os.getcwd()); print('Arke teardown')"],
+                                    cwd=folder, env=dict(os.environ, BOM_LAUNCH_LOG=str(log)),
+                                    persist_log=False, on_line=observed.append, supervise=supervise)
+            self.assertEqual(code, 0)
+            self.assertEqual(observed, [str(Path(folder).resolve()) + '\n', 'Arke teardown\n'])
+            self.assertEqual(lifecycle, ['started', 'finished'])
+            self.assertEqual(log.read_text(), 'outer collector owns this file\n')
+
     def test_background_crash_flood_stays_capped_after_parent_exits(self):
         from launcher_log_capture import MAX_LOG_BYTES, LIMIT_NOTICE
         with tempfile.TemporaryDirectory() as temporary:

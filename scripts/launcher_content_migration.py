@@ -27,6 +27,9 @@ def local_path(path, prefix):
     current = path
     while current != prefix.parent:
         if current.is_symlink():
+            from launcher_shared_content import managed_path
+            if managed_path(path, prefix):
+                return path
             raise RuntimeError('Minecraft data recovery cannot follow a linked user or data directory.')
         current = current.parent
     return path
@@ -42,7 +45,7 @@ def migrated_sources(prefix):
                 local_path(marker, prefix)
                 record = json.loads(marker.read_text())
                 target = marker.parent
-                if record.get('version') != 1 or record.get('target') != target.relative_to(prefix).as_posix():
+                if record.get('version') not in (1, 2) or record.get('target') != target.relative_to(prefix).as_posix():
                     continue
                 candidates.append((marker.stat().st_mtime_ns, target, record))
             except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
@@ -64,12 +67,14 @@ def migrated_sources(prefix):
     return sources
 
 
-def signature(path):
+def signature(path, *, ignore_migration_records=False):
     """Compare complete directory contents without following linked packs."""
     path = Path(path)
     digest = hashlib.sha256()
     entries = [path] + sorted(path.rglob('*')) if path.is_dir() and not path.is_symlink() else [path]
     for entry in entries:
+        if ignore_migration_records and entry.name == MARKER:
+            continue
         relative = entry.relative_to(path).as_posix()
         digest.update(relative.encode() + b'\0')
         mode = entry.lstat().st_mode
@@ -138,10 +143,27 @@ def recover(prefix, roaming, emit=print):
     backups = []
     for edition in EDITIONS:
         target = local_path(roaming / edition, prefix)
+        from launcher_shared_content import managed_path
+        if managed_path(target, prefix):
+            continue  # Already one library; never merge aliases of that library.
         local_path(target / MARKER, prefix)
-        already = migrated_sources(prefix)
-        sources = [local_path(p, prefix) for p in sorted(prefix.glob('drive_c/users/*/AppData/Roaming/' + edition))
-                   if p != target and p not in already and p.is_dir()]
+        previous_record = {}
+        if (target / MARKER).is_file():
+            previous_record = json.loads((target / MARKER).read_text())
+            if not isinstance(previous_record, dict) or previous_record.get('version') not in (1, 2) or previous_record.get('target') != target.relative_to(prefix).as_posix():
+                raise RuntimeError('The existing Minecraft recovery record is invalid. Original data was kept.')
+        fingerprints = previous_record.get('sourceSignatures', {})
+        if not isinstance(fingerprints, dict):
+            raise RuntimeError('The existing Minecraft recovery fingerprints are invalid. Original data was kept.')
+        sources, observed = [], {}
+        for candidate in sorted(prefix.glob('drive_c/users/*/AppData/Roaming/' + edition)):
+            source = local_path(candidate, prefix)
+            if source == target or not source.is_dir():
+                continue
+            name = source.relative_to(prefix).as_posix()
+            observed[name] = signature(source, ignore_migration_records=True)
+            if fingerprints.get(name) != observed[name]:
+                sources.append(source)
         if not sources:
             continue
         roaming.mkdir(parents=True, exist_ok=True)
@@ -149,21 +171,39 @@ def recover(prefix, roaming, emit=print):
         staged = stage / edition
         backup = None
         try:
+            target_before = signature(target) if target.exists() else None
             if target.exists():
                 clone(target, staged)
+                if signature(staged) != target_before:
+                    raise RuntimeError('The Minecraft recovery copy failed verification. Originals were kept.')
             else:
                 staged.mkdir()
             for source in sources:
                 merge(source, staged)
-            previous = []
-            if (target / MARKER).is_file():
-                previous = json.loads((target / MARKER).read_text()).get('sources', [])
-            record = {'version': 1, 'target': target.relative_to(prefix).as_posix(),
-                      'sources': sorted(set(previous + [p.relative_to(prefix).as_posix() for p in sources]))}
+            # Snapshot every contributing legacy tree before publishing. The
+            # original trees remain in place as well; a conflict must never rely
+            # on an old folder being retained forever to remain recoverable.
+            source_backups = stage / 'sources'
+            for source in sources:
+                copy = source_backups / source.parent.parent.parent.name / edition
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                clone(source, copy)
+                if signature(copy) != signature(source) or signature(source, ignore_migration_records=True) != observed[source.relative_to(prefix).as_posix()]:
+                    raise RuntimeError('Minecraft data changed during recovery. Publication stopped; originals were kept.')
+            previous = previous_record.get('sources', [])
+            if not isinstance(previous, list) or not all(isinstance(p, str) for p in previous):
+                raise RuntimeError('The existing Minecraft recovery sources are invalid. Original data was kept.')
+            record = {'version': 2, 'target': target.relative_to(prefix).as_posix(),
+                      'sources': sorted(set(previous + [p.relative_to(prefix).as_posix() for p in sources])),
+                      'sourceSignatures': {**fingerprints, **observed}}
             (staged / MARKER).write_text(json.dumps(record, indent=2) + '\n')
+            snapshot_root = local_path(prefix / '.blockintosh-content-backups' / str(uuid.uuid4()), prefix)
+            snapshot_root.mkdir(parents=True)
+            source_backups.rename(snapshot_root / 'sources')
+            if (signature(target) if target.exists() else None) != target_before:
+                raise RuntimeError('The active Minecraft data changed during recovery. Originals were kept.')
             if target.exists():
-                backup = local_path(prefix / '.blockintosh-content-backups' / str(uuid.uuid4()) / edition, prefix)
-                backup.parent.mkdir(parents=True)
+                backup = snapshot_root / edition
                 target.rename(backup)
             try:
                 staged.rename(target)
@@ -176,6 +216,7 @@ def recover(prefix, roaming, emit=print):
             emit('Recovered ' + edition + ' data into ' + str(target) + '. Legacy data was preserved.')
             if backup is not None:
                 emit('Previous runtime data backup: ' + str(backup))
+            emit('Legacy source snapshots: ' + str(snapshot_root / 'sources'))
         finally:
             shutil.rmtree(stage)
     return backups

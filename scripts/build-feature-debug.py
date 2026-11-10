@@ -36,7 +36,17 @@ def run(command, **kwargs):
     return subprocess.run(list(map(str, command)), check=True, **kwargs)
 
 
-def assemble(base, products, archive_directory, output, icon_cache):
+def assemble(base, products, archive_directory, output, icon_cache, *, production=False):
+    if production:
+        record = products / 'production-build.json'
+        if not record.is_file():
+            raise RuntimeError('Production packaging requires fresh release products from build-beta-app.py.')
+        compiled = json.loads(record.read_text())
+        if compiled.get('configuration') != 'release' or compiled.get('inputs') != inputs(ROOT):
+            raise RuntimeError('Production native-code provenance is stale or uses a debug configuration.')
+        for name in ('BedrockOnMacOS', 'BedrockCredentials', 'BlockintoshFilePicker', 'libBlockintoshMetal.dylib'):
+            if compiled['products'].get(name) != digest(products / name):
+                raise RuntimeError('Production native product changed: ' + name)
     output = output.resolve()
     if output.exists():
         raise RuntimeError('Choose a new output; existing apps are never replaced.')
@@ -81,7 +91,8 @@ def assemble(base, products, archive_directory, output, icon_cache):
         if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
             raise RuntimeError('Rebuild Xodus with Minecraft bundle selection first.')
         shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
-        report = {'version': release['version'], 'build': release['build'], 'configuration': 'debug (-g -Onone -D DEBUG)', 'runtimes': {}}
+        report = {'version': release['version'], 'build': release['build'],
+                  'configuration': 'release (-O)' if production else 'debug (-g -Onone -D DEBUG)', 'runtimes': {}}
         for arch, suffix in (('arm64', ''), ('x86_64', '_x86_64')):
             pin = lock['blockintosh_wine_release' + suffix]
             archive = archive_directory / pin['asset']
@@ -104,6 +115,8 @@ def assemble(base, products, archive_directory, output, icon_cache):
             for signed in (source / app_name, *(source / name for name in names)):
                 result = subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(signed)], capture_output=True, text=True)
                 signatures.append({'bundle': signed.name, 'exitCode': result.returncode, 'detail': (result.stderr or '').strip()})
+                if production and result.returncode:
+                    raise RuntimeError('The pinned runtime signature failed: ' + signed.name + ': ' + result.stderr.strip())
             for name in names:
                 shutil.copytree(source / name, backend / 'artifacts' / name, symlinks=True)
                 configuration = plistlib.loads((backend / 'artifacts' / name / 'Contents/Resources/WineRuntime.plist').read_bytes())
@@ -133,6 +146,16 @@ def assemble(base, products, archive_directory, output, icon_cache):
                     CFBundleVersion=release['build'], BlockintoshReleaseChannel='development',
                     BlockintoshFeatureDebugBuild=True, BlockintoshLocalTestCandidate=True,
                     LSMinimumSystemVersion=release['minimumMacOS'])
+        if production:
+            for key in list(info):
+                if key.startswith('Blockintosh') and any(word in key for word in ('Debug', 'Diagnostic', 'Test')):
+                    del info[key]
+            info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher', CFBundleName='Blockintosh',
+                        CFBundleDisplayName='Blockintosh', BlockintoshReleaseChannel=release['channel'],
+                        BlockintoshCanonicalAppName='Blockintosh.app')
+            from build_updater import configure_updater
+            configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt',
+                              'https://raw.githubusercontent.com/multision/blockintosh-releases/main/updates/appcast.xml')
         info.update(plistlib.loads((work / 'icon.plist').read_bytes()))
         info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
@@ -140,6 +163,19 @@ def assemble(base, products, archive_directory, output, icon_cache):
         manifest.update(release, channel='development', diagnosticBuild=False, featureDebugBuild=True,
                         localTestCandidate=True, engine='blockintosh-wine-2.0-x86_64', metalsharpVersion='2.0',
                         graphics='bundled-gptk3-and-gptk4-beta3')
+        if production:
+            for key in list(manifest):
+                if any(word in key.lower() for word in ('debug', 'diagnostic', 'localtest')):
+                    del manifest[key]
+            manifest.update(channel=release['channel'], arkeAutomaticSettings=True, arkeShutdownCleanup=True)
+            proxy = ROOT / 'artifacts/arke-bridge'
+            bridge = json.loads((proxy / 'arke-bridge-debug.json').read_text())
+            pins = {p.relative_to(ROOT).as_posix(): digest(p) for p in (ROOT / 'native/arke_bridge').glob('*') if p.is_file()}
+            if bridge.get('sourceSHA256') != pins or bridge['proxySHA256'] != digest(proxy / 'bomarkehk.dll'):
+                raise RuntimeError('Rebuild the Arke bridge from the current source before packaging.')
+            (backend / 'artifacts/arke-bridge').mkdir(exist_ok=True)
+            shutil.copy2(proxy / 'bomarkehk.dll', backend / 'artifacts/arke-bridge/bomarkehk.dll')
+            (backend / 'arke-bridge-debug.json').write_text(json.dumps(bridge, indent=2) + '\n')
         (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
         (contents / 'Resources/build-input-sha256.json').write_text(json.dumps(inputs(ROOT), indent=2) + '\n')
         for path in backend.rglob('*'):
@@ -152,6 +188,8 @@ def assemble(base, products, archive_directory, output, icon_cache):
         run(['/usr/bin/codesign', '--verify', '--strict', app])
         deep = subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], capture_output=True, text=True)
         report['deepSignatureCheck'] = {'exitCode': deep.returncode, 'detail': deep.stderr.strip()}
+        if production and deep.returncode:
+            raise RuntimeError('Production app signature failed: ' + deep.stderr.strip())
         report['launcherSHA256'] = digest(contents / 'MacOS/BedrockOnMacOS')
         report['published'] = False
         app.rename(output)

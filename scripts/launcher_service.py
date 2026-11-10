@@ -25,6 +25,7 @@ import launcher_enhancements as enhancements
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
+import launcher_arke_settings as arke_settings
 import launcher_hang
 import launcher_installation
 import launcher_news
@@ -371,6 +372,12 @@ def main():
                 enhancement.add_argument('--' + option, type=float, default=1.0)
     runtime_check = commands.add_parser('runtime-check')
     runtime_check.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS)
+    arke_prepare = commands.add_parser('arke-prepare')
+    arke_prepare.add_argument('--game-dir', type=Path, required=True)
+    arke_prepare.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS, required=True)
+    arke_ack = commands.add_parser('arke-settings-ack')
+    arke_ack.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS, required=True)
+    arke_ack.add_argument('--notice', required=True)
     commands.add_parser('onboarding-status')
     export_diagnostic = commands.add_parser('diagnostic-export')
     export_diagnostic.add_argument('--destination', type=Path, required=True)
@@ -527,6 +534,7 @@ def main():
             raise RuntimeError('LeviLamina currently supports Release builds only.')
     if args.command == 'enhancements-status':
         snapshot = enhancements.status(prefix, game, selected_game['version'])
+        snapshot['arkeDetected'] = arke_settings.detected(prefix, game)
         if selected_game['edition'] != 'release':
             snapshot['items'][0].update(canInstall=False, detail='LeviLamina requires a supported Release build.')
         print(json.dumps(snapshot))
@@ -616,7 +624,15 @@ def main():
                 raise RuntimeError('Close the current Minecraft session first.')
             if args.command in ('play', 'setup', 'repair', 'download'):
                 require_runtime(engine, args.graphics_backend or graphics_backend.read_backend(args.profile))
-            if args.command == 'onboarding-login':
+            if args.command == 'arke-prepare':
+                game = args.game_dir.resolve()
+                if game_record(game) is None:
+                    raise RuntimeError('Select an installed Minecraft build first.')
+                backend = effective_backend(engine, args.graphics_backend, args.profile)
+                print(json.dumps(arke_settings.prepare(args.profile, prefix, game, backend)))
+            elif args.command == 'arke-settings-ack':
+                print(json.dumps(arke_settings.acknowledge(args.profile, args.graphics_backend, args.notice)))
+            elif args.command == 'onboarding-login':
                 print(json.dumps(onboarding.sign_in(args.profile, args.expected_store_scope, XODUS)))
             elif args.command == 'install-metalsharp':
                 command = [sys.executable, str(ROOT / 'scripts/install-metalsharp.py')]
@@ -790,6 +806,12 @@ def main():
                         command.append('--setup-only')
                     online = False
                     if args.command == 'play':
+                        arke = arke_settings.prepare(args.profile, prefix, args.game_dir, selected_backend)
+                        # Also enforce requirements for shortcuts and CLI launches,
+                        # which do not necessarily pass through the native sheet.
+                        env['BOM_METAL3_FALLBACK'] = '1' if graphics_backend.metal3_fallback(args.profile) else '0'
+                        if arke['changes']:
+                            print('Arke settings applied: ' + ', '.join(row['title'] + ' ' + row['value'].lower() for row in arke['changes']) + '.', flush=True)
                         if args.latency_trace:
                             env.update(BOM_INPUT_LATENCY_TRACE='1', BOM_METAL_PRESENT_TRACE='1')
                         if args.triple_buffering:

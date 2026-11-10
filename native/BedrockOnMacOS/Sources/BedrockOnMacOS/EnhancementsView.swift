@@ -16,6 +16,7 @@ struct EnhancementSnapshot: Decodable {
     }
     let items: [Item]
     let packs: [Pack]
+    var arkeDetected: Bool? = nil
 }
 
 struct EnhancementsView: View {
@@ -28,6 +29,8 @@ struct EnhancementsView: View {
     @State private var fog = 1.0
     @State private var emissivity = 1.0
     @State private var roughness = 1.0
+    @State private var operationID: String?
+    @State private var operationTitle = ""
     private var context: String { model.selectedProfileID + "|" + model.engine + "|" + model.selectedPath }
     private var loadKey: String { context + "|\(model.busy)|\(retry)" }
     private var canChange: Bool { model.canOperate && model.selectedBuild != nil && snapshot != nil }
@@ -67,11 +70,27 @@ struct EnhancementsView: View {
             VStack(spacing: 20) {
                 management
                 LauncherPanel(title: "GRAPHICS") {
-                    Label("DirectX 12 recommended", systemImage: "sparkles.tv")
+                    Label(snapshot?.arkeDetected == true ? "Arke detected" : "DirectX 12 recommended", systemImage: "sparkles.tv")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
-                    LauncherNote("BetterRTX needs ray tracing and an active RTX resource pack.")
-                    if model.graphicsBackend == "dxmt" {
-                        LauncherNote("You’re using DirectX 11. Choose a DirectX 12 renderer in Settings → Runtime for RTX shaders.")
+                    if snapshot?.arkeDetected == true && model.graphicsBackend.hasPrefix("fex-") {
+                        LauncherNote("RTX and DLSS via MetalFX are enabled automatically when you launch Arke with VKD3D or Mullion.")
+                    } else if snapshot?.arkeDetected == true && model.graphicsBackend == "d3dmetal" {
+                        LauncherNote("Metal 3 fallback is enabled automatically for Arke with GPTK 4 to keep shaders rendering correctly.")
+                    } else {
+                        LauncherNote("BetterRTX needs ray tracing and an active RTX resource pack.")
+                    }
+                }
+                if model.busy && !model.running && operationID == nil {
+                    LauncherPanel(title: "PREPARING MINECRAFT") {
+                        HStack(spacing: 12) {
+                            LauncherProgressRing(symbol: "play.fill")
+                            LauncherNote(model.status)
+                        }
+                    }
+                }
+                if model.graphicsBackend == "dxmt" {
+                    LauncherPanel(title: "DIRECTX 12 REQUIRED") {
+                        LauncherNote("You’re using DirectX 11. Choose a DirectX 12 renderer in Settings → Runtime for Arke or RTX shaders.")
                     }
                 }
             }
@@ -92,6 +111,7 @@ struct EnhancementsView: View {
             }
         }
         .onChange(of: context) { snapshot = nil; removing = nil; pack = ""; fog = 1; emissivity = 1; roughness = 1 }
+        .onChange(of: model.busy) { if !$0 { operationID = nil } }
         .confirmationDialog("Remove \(removing.map { title($0.id) } ?? "enhancement")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             if let removing {
                 Button("Remove", role: .destructive) { change(removing.id, remove: true) }
@@ -140,12 +160,16 @@ struct EnhancementsView: View {
                     Text(title(id)).font(.system(size: 14, weight: .bold))
                     Text(summary(id)).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Text(item?.installed == true ? "INSTALLED" : "OPTIONAL")
+                Text(operationID == id && model.busy ? "WORKING" : item == nil && model.selectedBuild != nil && message == nil ? "CHECKING" : item?.installed == true ? "INSTALLED" : "OPTIONAL")
                     .font(.system(size: 8, weight: .heavy)).tracking(0.8)
                     .foregroundStyle(item?.installed == true ? LauncherTheme.mint : LauncherTheme.muted)
-                Image(systemName: active ? "checkmark.circle.fill" : "chevron.right")
-                    .font(.system(size: active ? 15 : 9, weight: .semibold))
-                    .foregroundStyle(active ? LauncherTheme.mint : LauncherTheme.muted)
+                if operationID == id && model.busy {
+                    LauncherProgressRing(symbol: "", size: 16)
+                } else {
+                    Image(systemName: active ? "checkmark.circle.fill" : "chevron.right")
+                        .font(.system(size: active ? 15 : 9, weight: .semibold))
+                        .foregroundStyle(active ? LauncherTheme.mint : LauncherTheme.muted)
+                }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
                 .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(active ? LauncherTheme.mint.opacity(0.4) : .clear))
@@ -168,7 +192,11 @@ struct EnhancementsView: View {
             }
             if let item = selected {
                 if let reason = item.detail { LauncherNote(reason) }
-                if item.installed {
+                if operationID == item.id && model.busy {
+                    LauncherLoadingButton(title: operationTitle.uppercased(), symbol: "puzzlepiece.extension")
+                    Text(model.status).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if item.installed {
                     if item.id == "levilamina" {
                         LauncherAction(title: "Open mods folder", symbol: "folder") { openMods() }.disabled(!canChange)
                     }
@@ -180,9 +208,16 @@ struct EnhancementsView: View {
                     }.buttonStyle(MintButtonStyle()).disabled(!canChange || !item.canInstall)
                 }
             } else if model.selectedBuild != nil, message == nil {
-                ProgressView("Checking installation…").controlSize(.small).font(.system(size: 11))
+                VStack(alignment: .leading, spacing: 12) {
+                    LauncherLoadingButton(title: "CHECKING", symbol: "magnifyingglass")
+                    Text("Checking this profile’s installation…").font(.system(size: 11))
+                        .foregroundStyle(LauncherTheme.muted)
+                    HStack(spacing: 8) {
+                        Capsule().fill(LauncherTheme.text.opacity(0.06)).frame(width: 94, height: 8)
+                        Capsule().fill(LauncherTheme.text.opacity(0.04)).frame(width: 52, height: 8)
+                    }.accessibilityHidden(true)
+                }.padding(.vertical, 3)
             }
-            if model.busy { ProgressView(model.status).controlSize(.small).font(.system(size: 10)) }
             LauncherDivider()
             LauncherAction(title: selectedID == "betterrtx" ? "Browse presets" : "Project & help", symbol: "arrow.up.right") {
                 NSWorkspace.shared.open(website(selectedID))
@@ -209,10 +244,15 @@ struct EnhancementsView: View {
                 tuningSlider("Emissivity", value: $emissivity)
                 tuningSlider("Roughness", value: $roughness)
                 HStack {
-                    Button("APPLY TO PACK") {
-                        model.run(["enhancement-tune", "--game-dir", model.selectedPath, "--pack", pack,
-                                   "--fog", String(fog), "--emissivity", String(emissivity), "--roughness", String(roughness)], label: "Tuning RTX resource pack")
-                    }.buttonStyle(MintButtonStyle()).disabled(!canChange || pack.isEmpty)
+                    if operationID == "vanillartx-tuner" && model.busy {
+                        LauncherLoadingButton(title: "APPLYING", symbol: "slider.horizontal.3")
+                    } else {
+                        Button("APPLY TO PACK") {
+                            operationID = "vanillartx-tuner"; operationTitle = "Applying"
+                            model.run(["enhancement-tune", "--game-dir", model.selectedPath, "--pack", pack,
+                                       "--fog", String(fog), "--emissivity", String(emissivity), "--roughness", String(roughness)], label: "Tuning RTX resource pack")
+                        }.buttonStyle(MintButtonStyle()).disabled(!canChange || pack.isEmpty)
+                    }
                     Button("Reset controls") { fog = 1; emissivity = 1; roughness = 1 }
                         .font(.system(size: 11))
                 }
@@ -241,7 +281,9 @@ struct EnhancementsView: View {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             args += ["--source", url.path]
         }
-        model.run(args, label: (remove ? "Removing " : "Installing ") + title(id))
+        operationID = id
+        operationTitle = remove ? "Removing" : "Installing"
+        model.run(args, label: operationTitle + " " + title(id))
     }
 }
 private struct EnhancementFolder: Decodable { let path: String }

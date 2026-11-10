@@ -21,7 +21,7 @@ def user_directory(prefix):
     for marker in users.glob('*/AppData/Roaming/*/' + MARKER):
         local_path(marker, prefix)
         record = json.loads(marker.read_text())
-        if record.get('version') == 1 and record.get('target') == marker.parent.relative_to(prefix).as_posix():
+        if record.get('version') in (1, 2) and record.get('target') == marker.parent.relative_to(prefix).as_posix():
             markers.append(marker)
     if markers:
         return max(markers, key=lambda p: p.stat().st_mtime_ns).parents[3]
@@ -55,7 +55,9 @@ def user_directory(prefix):
 
 def ensure_access(path, prefix, *, recursive=False):
     """Restore owner access only to local player data owned by this user."""
-    pending = [local_path(path, prefix)]
+    from launcher_shared_content import managed_path
+    path = local_path(path, prefix)
+    pending = [path.resolve() if managed_path(path, prefix) else path]
     repaired = 0
     while pending:
         current = pending.pop()

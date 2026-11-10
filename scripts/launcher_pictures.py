@@ -14,7 +14,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 
-from launcher_content import options_files, shared_content
+from launcher_content import options_files, shared_content, managed_path
 from launcher_profiles import atomic_json
 
 MAX_IMAGE = 4 * 1024 * 1024
@@ -64,7 +64,8 @@ def selected_skin(prefix, xuid=None, game_dirs=()):
     try:
         candidates = []
         for path in options_files(prefix):
-            if not local_image(path, prefix):
+            boundary = path.parent.parent if managed_path(path, prefix) else prefix
+            if not local_image(path, boundary):
                 continue
             values = dict(line.split(':', 1) for line in path.read_text().splitlines() if ':' in line)
             # Modern Bedrock directory names may be local user IDs rather than

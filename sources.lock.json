@@ -441,6 +441,11 @@
     "mullionCommit": "f5dad40efdc5b66518ac19ba304106deaf7e810c",
     "release": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v2.0",
     "recordSHA256": "1e204cffe32c28cd874faf15c99c2259d76da5360687f76b4482ddabaab886ba",
+    "vendorSDKLibraries": {
+      "share/metalsharp/runtime/d3dmetal-gptk3/external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib": "3ece96e39a4c1566892908562a61775561a5cd708681c58f2ac442dc0dbe2397",
+      "share/metalsharp/runtime/d3dmetal-gptk4-beta3/external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib": "1793762142986252eaefe154f333542e3577155a5c156456322ebf220072f203",
+      "lib/moltenvk-vkmt/libmetalirconverter.dylib": "a41296b0da21704678511a6e7fdf8aeae1cb732391eaa001e7433cfebee79f8a"
+    },
     "coreSHA256": "e21e2f0fd81fa33e0f67bc151f2d81449d835efa0b4cfeb447049524513f23be",
     "driverSHA256": "13135d65c1b25964774cdf54e4b6c03894cecca196fc4a494f31db2c434c8c59"
   },

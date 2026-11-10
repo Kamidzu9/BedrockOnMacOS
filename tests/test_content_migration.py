@@ -67,6 +67,59 @@ class MigrationTests(unittest.TestCase):
         self.recover()
         self.assertEqual(len(content.worlds(self.prefix)), 1)
 
+    def test_changes_in_previously_migrated_user_are_recovered_on_later_launches(self):
+        self.world('steamuser', 'first')
+        self.recover()
+        self.world('steamuser', 'later')
+        self.recover()
+        self.assertEqual({w['name'] for w in content.worlds(self.prefix)}, {'first', 'later'})
+        self.assertEqual(self.recover(), [])
+
+    def test_source_snapshot_preserves_conflicting_pack_without_overwriting_active_pack(self):
+        for user, value in [('steamuser', b'old pack'), ('crossover', b'current pack')]:
+            pack = self.game(user, account='Shared') / 'resource_packs/same'
+            pack.mkdir(parents=True)
+            (pack / 'manifest.json').write_bytes(value)
+        self.recover()
+        self.assertEqual((self.game('crossover', account='Shared') / 'resource_packs/same/manifest.json').read_bytes(), b'current pack')
+        copies = list((self.prefix / '.blockintosh-content-backups').glob('*/sources/steamuser/Minecraft Bedrock/Users/Shared/games/com.mojang/resource_packs/same/manifest.json'))
+        self.assertEqual(len(copies), 1)
+        self.assertEqual(copies[0].read_bytes(), b'old pack')
+
+    def test_new_changes_in_migrated_roots_are_included_in_profile_export_inventory(self):
+        self.world('steamuser', 'first')
+        self.recover()
+        later = self.world('steamuser', 'not-launched-yet')
+        import launcher_profile_lifecycle as lifecycle
+        roots = [p for p, _ in lifecycle.data_roots({'prefixes': {'mcsoda-x64': str(self.prefix)}})]
+        self.assertTrue(any(later.is_relative_to(root) for root in roots))
+
+    def test_source_backup_failure_cannot_publish_a_partial_union(self):
+        old = self.world('steamuser', 'old')
+        new = self.world('crossover', 'new')
+        before = migration.signature(new.parents[5])
+        clone = migration.clone
+        def copy(source, destination):
+            if 'sources' in destination.parts:
+                raise OSError('Backup disk full')
+            return clone(source, destination)
+        with patch.object(migration, 'clone', side_effect=copy), self.assertRaisesRegex(OSError, 'Backup disk full'):
+            self.recover()
+        self.assertEqual(migration.signature(new.parents[5]), before)
+        self.assertTrue(old.is_dir())
+
+    def test_active_target_changes_abort_without_replacing_them(self):
+        self.world('steamuser', 'old')
+        new = self.world('crossover', 'new')
+        merge = migration.merge
+        def mutate(source, destination):
+            result = merge(source, destination)
+            (new / 'db/live.ldb').write_bytes(b'newly written data')
+            return result
+        with patch.object(migration, 'merge', side_effect=mutate), self.assertRaisesRegex(RuntimeError, 'active Minecraft data changed'):
+            self.recover()
+        self.assertEqual((new / 'db/live.ldb').read_bytes(), b'newly written data')
+
     def test_returning_to_another_runtime_user_does_not_hide_both_trees(self):
         self.world('steamuser', 'old')
         self.world('crossover', 'new')
@@ -103,7 +156,7 @@ class MigrationTests(unittest.TestCase):
         before = migration.signature(new.parents[5])
         rename = Path.rename
         def fail_stage(path, destination):
-            if path.parent.name.startswith('.blockintosh-recover-'):
+            if path.name in migration.EDITIONS and path.parent.name.startswith('.blockintosh-recover-'):
                 raise OSError('Cannot publish')
             return rename(path, destination)
         with patch.object(Path, 'rename', fail_stage):

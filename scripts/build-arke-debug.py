@@ -27,7 +27,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-app', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True, help='New test delivery directory')
+    parser.add_argument('--build', default='79.5', choices=('79.4', '79.5'), help='Local Arke test candidate')
+    parser.add_argument('--launcher-binary', type=Path, help='Freshly compiled native launcher for the UX candidate')
     args = parser.parse_args()
+    build = args.build
+    if build == '79.5' and (args.launcher_binary is None or not args.launcher_binary.is_file()):
+        parser.error('Build 79.5 requires --launcher-binary from the current native source.')
     base, out = args.base_app.resolve(), args.output.resolve()
     if out.exists():
         raise RuntimeError('Choose a fresh output directory.')
@@ -41,32 +46,41 @@ def main():
     if record.get('sourceSHA256') != source_pins or record['proxySHA256'] != sha(proxy_root / 'bomarkehk.dll'):
         raise RuntimeError('Rebuild the Arke bridge before packaging.')
     out.mkdir(parents=True)
-    app = out / 'Blockintosh-Arke-Debug-build79.1.app'
-    shutil.copytree(base, app, symlinks=True,
-                    ignore=lambda folder, names: {'.DS_Store', '__pycache__'}.intersection(names))
+    app = out / ('Blockintosh-Arke-Debug-build' + build + '.app')
+    subprocess.run(['/bin/cp', '-cR', str(base), str(app)], check=True)
     print('Copied base debug app.', flush=True)
     contents = app / 'Contents'
     backend = contents / 'Resources/backend'
-    for name in ('launcher_arke_bridge.py', 'wine-handoff.py', 'launcher_diagnostics.py'):
+    if args.launcher_binary:
+        shutil.copy2(args.launcher_binary, contents / 'MacOS/BedrockOnMacOS')
+        subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(contents / 'MacOS/BedrockOnMacOS')], check=True)
+    changed_scripts = ('launcher_arke_bridge.py', 'wine-handoff.py', 'launcher_diagnostics.py',
+                       'launcher_process.py', 'launcher_arke_shutdown.py', 'launcher_paths.py',
+                       'launcher_graphics.py', 'launch-experiment.py', 'launcher_service.py',
+                       'launcher_arke_settings.py')
+    for name in changed_scripts:
         shutil.copy2(ROOT / 'scripts' / name, backend / 'scripts' / name)
     (backend / 'artifacts/arke-bridge').mkdir(exist_ok=True)
     shutil.copy2(proxy_root / 'bomarkehk.dll', backend / 'artifacts/arke-bridge/bomarkehk.dll')
     shutil.copy2(proxy_root / 'arke-bridge-debug.json', backend / 'arke-bridge-debug.json')
     manifest = json.loads((backend / 'bundle.json').read_text())
-    manifest.update(build='79.1', arkeBridgeDebug=True, featureDebugBuild=True, localTestCandidate=True)
+    for key in ('gptk4DxrDebug', 'gptk4ReferenceDebug'):
+        manifest.pop(key, None)
+    manifest.update(build=build, arkeBridgeDebug=True, featureDebugBuild=True, localTestCandidate=True,
+                    arkeShutdownCleanup=True, arkeAutomaticSettings=build == '79.5')
     (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
     release = json.loads((backend / 'release.json').read_text())
-    release.update(build='79.1', channel='development')
+    release.update(build=build, channel='development')
     (backend / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
     info = dict(base_info)
     for key in list(info):
         if key.startswith('SU') or key == 'BlockintoshCanonicalAppName':
             del info[key]
     info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.arke-debug', CFBundleName='Blockintosh Arke Debug',
-                CFBundleDisplayName='Blockintosh Arke Debug', CFBundleVersion='79.1',
+                CFBundleDisplayName='Blockintosh Arke Debug', CFBundleVersion=build,
                 BlockintoshArkeBridgeDebugBuild=True, BlockintoshReleaseChannel='development')
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
-    shutil.copy2(ROOT / 'docs/arke-arm64ec/client-bridge-debug.md', out / 'README.md')
+    shutil.copy2(ROOT / ('docs/arke-enhancements-ux.md' if build == '79.5' else 'docs/arke-shutdown.md'), out / 'README.md')
     tests = out / 'ABI-Probe'
     tests.mkdir()
     probe = ROOT / 'artifacts/arke-arm64ec/session-build'
@@ -87,15 +101,21 @@ probe_code=$?
 print "Result saved to $test_dir/ABI-Results/summary.json (exit $probe_code)."
 read -r "?Press Return to close. "
 exit "$probe_code"
-''')
+'''.replace('build79.1.app', 'build' + build + '.app'))
     command.chmod(0o755)
     # Retain the base's native-code provenance; describe this derivative rather
     # than implying that the inherited Swift executable was recompiled.
     record.update(parentApp=base.name, parentBuild=base_info['CFBundleVersion'],
-                  build='79.1', inheritedLauncherSHA256=sha(contents / 'MacOS/BedrockOnMacOS'),
+                  build=build, shutdownCleanup=True,
+                  inheritedLauncherSHA256=sha(contents / 'MacOS/BedrockOnMacOS'),
                   changedScripts={name: sha(backend / 'scripts' / name) for name in
-                                  ('launcher_arke_bridge.py', 'wine-handoff.py', 'launcher_diagnostics.py')},
+                                  changed_scripts},
                   rendererBinariesChanged=False, runtimeTestStatus='pending-sandbox-blocked')
+    record['launcherRecompiled'] = args.launcher_binary is not None
+    if args.launcher_binary:
+        record['launcherSHA256'] = record.pop('inheritedLauncherSHA256')
+        record['nativeSourceSHA256'] = {p.relative_to(ROOT).as_posix(): sha(p) for p in
+            sorted((ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS').glob('*.swift'))}
     (contents / 'Resources/arke-debug-validation.json').write_text(json.dumps(record, indent=2) + '\n')
     # Full payload verification also proves that renderer modules are identical
     # to the base app's checksum inventory, including its runtime markers.

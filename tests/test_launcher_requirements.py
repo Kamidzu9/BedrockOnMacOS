@@ -28,14 +28,15 @@ class RequirementsTests(unittest.TestCase):
                 requirements.require_game_macos()
 
     def test_gptk3_uses_its_own_minimum_while_gptk4_stays_gated(self):
-        for version in ('15.0', '15.4', '15.7.8', '26.3'):
+        for version in ('15.4', '15.7.8', '26.3'):
             with self.subTest(version=version), patch.object(requirements.platform, 'mac_ver', return_value=(version, (), '')):
                 requirements.require_game_macos('d3dmetal-gptk3')
                 with self.assertRaisesRegex(RuntimeError, 'gameplay requires macOS 27.0'):
                     requirements.require_game_macos('d3dmetal')
-        with patch.object(requirements.platform, 'mac_ver', return_value=('14.7', (), '')):
-            with self.assertRaisesRegex(RuntimeError, 'macOS 15.0'):
-                requirements.require_game_macos('d3dmetal-gptk3')
+        for version in ('14.7', '15.0', '15.3'):
+            with patch.object(requirements.platform, 'mac_ver', return_value=(version, (), '')):
+                with self.assertRaisesRegex(RuntimeError, 'macOS 15.4'):
+                    requirements.require_game_macos('d3dmetal-gptk3')
 
     def test_missing_rosetta_has_install_instructions_without_installing_it(self):
         with patch.object(requirements.subprocess, 'run', return_value=SimpleNamespace(returncode=1)) as run:

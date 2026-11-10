@@ -1,4 +1,4 @@
-"""Debug-only Arke import redirect on the verified RAM launch copy."""
+"""Pinned Arke import redirect on the verified RAM launch copy."""
 import hashlib
 import json
 from pathlib import Path
@@ -78,7 +78,7 @@ def redirected(data):
 
 
 def prepare(stage, backend, env):
-    """Activated solely by an explicit flag in the separate debug bundle."""
+    """Activated only when the app includes the verified bridge payload record."""
     marker = ROOT / 'arke-bridge-debug.json'
     if backend not in ('fex-vkd3d', 'fex-mullion') or not marker.is_file():
         return False
@@ -92,7 +92,7 @@ def prepare(stage, backend, env):
         return False
     data = source.read_bytes()
     if hashlib.sha256(data).hexdigest() != ARKE_010_SHA256:
-        raise RuntimeError('This debug bridge requires the tested Arke 0.1.0 binary. Use Rosetta or the normal app for other versions.')
+        raise RuntimeError('The FEX bridge supports Arke 0.1.0. Use Rosetta or install the supported Arke version.')
     proxy = ROOT / 'artifacts/arke-bridge' / PROXY
     if hashlib.sha256(proxy.read_bytes()).hexdigest() != record['proxySHA256']:
         raise RuntimeError('Arke bridge payload changed. Rebuild the debug app.')
@@ -118,5 +118,5 @@ def prepare(stage, backend, env):
         env['BOM_ARKE_BRIDGE_LOG'] = 'Z:' + log.replace('/', '\\')
         print('Arke bridge log: ' + log, flush=True)
     env['BOM_ARKE_EC_BRIDGE'] = '1'
-    print('Arke ARM64EC client bridge enabled (debug). Renderer binaries unchanged.', flush=True)
+    print('Arke ARM64EC client bridge enabled. Renderer binaries unchanged.', flush=True)
     return True

@@ -17,6 +17,7 @@ import uuid
 import unicodedata
 import zipfile
 from launcher_content_migration import migrated_sources
+from launcher_shared_content import managed_path
 
 MAX_ARCHIVE_BYTES = 16 * 1024**3
 MAX_ARCHIVE_ENTRIES = 100_000
@@ -42,7 +43,7 @@ def read_pack_manifest(path):
     return manifest
 
 
-def content_roots(prefix, edition=None):
+def content_roots(prefix, edition=None, *, include_migrated=False):
     """All saves in this Wine profile, including GDK Preview and legacy UWP."""
     prefix = Path(prefix).resolve()
     users = prefix / 'drive_c/users'
@@ -57,17 +58,18 @@ def content_roots(prefix, edition=None):
         packages = [packages[1 if edition == 'preview' else 0]]
     for package in packages:
         patterns.append('*/AppData/Local/Packages/' + package + '/LocalState/games/com.mojang')
-    roots = set()
+    roots = {}
     migrated = migrated_sources(prefix)
     for pattern in patterns:
         for path in users.glob(pattern):
             try:
                 resolved = path.resolve()
-                if resolved.is_relative_to(prefix) and path.is_dir() and not any(resolved.is_relative_to(old) for old in migrated):
-                    roots.add(resolved)
+                shared = managed_path(path, prefix)
+                if (shared or resolved.is_relative_to(prefix)) and path.is_dir() and (shared or include_migrated or not any(resolved.is_relative_to(old) for old in migrated)):
+                    roots.setdefault(resolved, path if shared else resolved)
             except OSError:
                 continue
-    return sorted(roots)
+    return sorted(roots.values())
 
 
 def options_files(prefix, edition=None):
@@ -85,7 +87,12 @@ def shared_content(prefix, edition=None):
     paths = list((Path(prefix) / 'drive_c/users').glob(
         '*/AppData/Roaming/' + name + '/Users/Shared/games/com.mojang'))
     migrated = migrated_sources(prefix)
-    paths = [p for p in paths if not any(p.resolve().is_relative_to(old) for old in migrated)]
+    paths = [p for p in paths if managed_path(p, prefix) or not any(p.resolve().is_relative_to(old) for old in migrated)]
+    paths = list({p.resolve(): p for p in paths}.values())
+    for path in paths:
+        # Validate external edition aliases before using them for imports.
+        if not path.resolve().is_relative_to(Path(prefix).resolve()) and not managed_path(path, prefix):
+            raise RuntimeError('Minecraft content is outside this profile.')
     if len(paths) == 1:
         return paths[0]
     latest = latest_options(prefix, edition)
@@ -276,6 +283,8 @@ def remove_pack(prefix, identifier, edition):
         if path == prefix:
             break
         if path.is_symlink() or not path.is_relative_to(prefix):
+            if path != folder and managed_path(folder, prefix):
+                continue
             raise RuntimeError('Installed pack paths must not contain symbolic links.')
     list(regular_tree(folder))
     removed = prefix / '.removed-packs'

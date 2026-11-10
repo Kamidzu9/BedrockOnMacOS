@@ -53,6 +53,10 @@ struct LauncherView: View {
         .sheet(isPresented: $model.versionPickerPresented) {
             ProfileVersionSheet(edition: model.selectedBuild?.edition ?? model.edition).environmentObject(model)
         }
+        .sheet(item: $model.arkeSettingsNotice) { presentation in
+            ArkeSettingsSheet(presentation: presentation, saving: model.busy,
+                              message: model.arkeSettingsMessage, finish: model.completeArkeSetup)
+        }
         .sheet(isPresented: Binding(get: { updater.isPresented }, set: { _ in }),
                onDismiss: { updater.updateSheetDidDismiss() }) {
             UpdateSheet(updater: updater)

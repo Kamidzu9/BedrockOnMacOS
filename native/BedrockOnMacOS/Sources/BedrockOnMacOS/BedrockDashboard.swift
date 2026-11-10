@@ -86,6 +86,8 @@ struct BedrockDashboard: View {
             HStack(spacing: 18) {
                 if let progress = model.buildDownload {
                     BuildDownloadIndicator(progress: progress)
+                } else if model.busy && !model.running {
+                    LauncherLoadingButton(title: model.status.hasPrefix("Starting") ? "STARTING" : "PREPARING", symbol: "play.fill")
                 } else {
                     Button(action: model.play) {
                         HStack(spacing: 10) {
@@ -105,6 +107,10 @@ struct BedrockDashboard: View {
                 stat("SAVED WORLDS", value: "\(model.worlds.count) WORLDS", symbol: "hourglass")
                 stat("ACCOUNT", value: model.effectiveAccountName.uppercased(), symbol: "person.crop.circle")
                 Spacer(minLength: 0)
+            }
+            if model.busy && !model.running && model.buildDownload == nil {
+                Text(model.status).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

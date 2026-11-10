@@ -18,6 +18,7 @@ from launcher_wine_paths import wine_prefix
 import launcher_engine
 import launcher_metalsharp as metalsharp
 import launcher_content_migration
+import launcher_shared_content
 import launcher_video
 from launcher_requirements import require_game_macos, require_loadable_runtime, require_rosetta, runtime_os_error
 import launcher_game_host
@@ -294,6 +295,7 @@ def main(launch_context):
             entries[r"Software\Microsoft\WindowsRuntime\ActivatableClassId" + "\\" + name] = {
                 "DllPath": "C:\\windows\\system32\\" + module + ".dll", "ThreadingModel": "Both"}
     require_loadable_runtime(wine, env)
+    launcher_shared_content.prepare(env["WINEPREFIX"])
     retained_user = launcher_user_paths.user_directory(env["WINEPREFIX"])
     launcher_engine.prepare(wine, env["WINEPREFIX"], env)
     launcher_controllers.apply(wine, env["WINEPREFIX"], env)
@@ -302,6 +304,7 @@ def main(launch_context):
     roaming = launcher_user_paths.apply(wine, env["WINEPREFIX"], env, user=retained_user)
     configure_registry(wine, env["WINEPREFIX"], env, entries)
     launcher_display.apply(wine, env["WINEPREFIX"], env, args.hidpi == "on")
+    launcher_shared_content.prepare(env["WINEPREFIX"])
     launcher_content_migration.prepare(wine, env["WINEPREFIX"], env, roaming=roaming)
     # GDK initialization searches the system runtime location, not the game directory.
     system = Path(env["WINEPREFIX"]) / "drive_c/windows/system32"

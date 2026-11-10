@@ -38,22 +38,32 @@ def pinned_vendor_sdk_rpath(binary, backend, value):
     """Apple's pinned shader converter retains an unused internal SDK path.
 
     Preserve its vendor signature and exact input digest. This exception is
-    restricted to that one binary, an absent Apple SDK directory, and a
+    restricted to pinned converter binaries, an absent Apple SDK directory, and a
     library whose dependencies are all absolute system libraries/frameworks.
     """
     relative = 'lib/libmetalirconverter.dylib'
+    lock = json.loads((Path(backend) / 'sources.lock.json').read_text())
+    pinned = None
+    for directory, key in (('blockintosh-wine-2.0', 'metalsharp_blockintosh'),
+                           ('wine', 'metalsharp_blockintosh_x86_64')):
+        runtime = Path(backend) / 'runtime' / directory
+        record_path = runtime / '.blockintosh-runtime.json'
+        if record_path.is_file() and hashlib.sha256(record_path.read_bytes()).hexdigest() == lock[key]['recordSHA256']:
+            record = json.loads(record_path.read_text())
+            for name, digest in {**record['graphicsSHA256'], **lock[key].get('vendorSDKLibraries', {})}.items():
+                if Path(name).name == 'libmetalirconverter.dylib' and Path(binary).resolve() == (runtime / name).resolve():
+                    pinned = digest
     # The signed app layout exposes lib through an internal relative link.
     # The payload walk visits the real Contents/lib path instead of that link.
-    if Path(binary).resolve() != (Path(backend) / 'runtime' / launcher_metalsharp.RUNTIME_NAME / relative).resolve():
+    if pinned is None and Path(binary).resolve() != (Path(backend) / 'runtime' / launcher_metalsharp.RUNTIME_NAME / relative).resolve():
         return False
-    sdk = r'/AppleInternal/Library/BuildRoots/[^/]+/Applications/Xcode\.app/Contents/Developer/Platforms/MacOSX\.platform/Developer/SDKs/MacOSX[0-9.]+\.Internal\.sdk/System/Library/PrivateFrameworks'
+    sdk = r'/AppleInternal/(?:Library/BuildRoots/[^/]+|Toolchains)/Applications/Xcode\.app/Contents/Developer/Platforms/MacOSX\.platform/Developer/SDKs/MacOSX[0-9.]+\.Internal\.sdk/System/Library/PrivateFrameworks'
     compiler = r'/Library/Caches/com\.apple\.xbs/Binaries/D3DRendererMetal/install/TempContent/Objects/EmbeddedProjects/GPUCompiler/Applications/Xcode\.app/Contents/Developer/Toolchains/XcodeDefault\.xctoolchain/usr/metal/[0-9]+/local/lib(?:/metalfe)?'
     if not re.fullmatch(sdk, value) and not re.fullmatch(compiler, value):
         return False
     if Path(value).exists():
         return False
-    lock = json.loads((Path(backend) / 'sources.lock.json').read_text())
-    expected = lock['metalsharp_blockintosh']['graphicsSHA256'][relative]
+    expected = pinned or lock['metalsharp_blockintosh']['graphicsSHA256'][relative]
     if hashlib.sha256(Path(binary).read_bytes()).hexdigest() != expected:
         return False
     loads = run(['/usr/bin/otool', '-L', binary]).stdout.splitlines()[1:]
@@ -100,15 +110,25 @@ def verify(app, game=None):
         for name, expected in inventory.items():
             if hashlib.sha256((backend / name).read_bytes()).hexdigest() != expected:
                 raise RuntimeError('Bundled payload hash mismatch: ' + name)
-        for path in backend.rglob('*'):
+        for path in (moved / 'Contents').rglob('*'):
             if path.is_symlink() and (not path.exists() or not path.resolve().is_relative_to(backend)):
-                raise RuntimeError('External or broken bundle link: ' + str(path))
+                if not path.exists() or not path.resolve().is_relative_to(moved / 'Contents'):
+                    raise RuntimeError('External or broken bundle link: ' + str(path))
             if packaging.is_macho(path):
                 for dependency in dylib_dependencies(path):
                     if dependency.startswith('/') and not dependency.startswith(('/usr/lib/', '/System/Library/')):
                         raise RuntimeError('External native dependency: ' + str(path) + ': ' + dependency)
                 commands = run(['/usr/bin/otool', '-l', path]).stdout.splitlines()
                 required_minimum = packaging.minimum_os_for(path, backend, minimum, release['minimumGameMacOS'])
+                # Wine 2.0's base runtime and GPTK 3 target macOS 15. Only
+                # the separately selected GPTK 4 renderer has the newer gate.
+                if (backend / 'runtime/wine/.blockintosh-runtime.json').is_file() and path.is_relative_to(backend / 'runtime'):
+                    if 'd3dmetal-gptk4-beta3' in path.parts:
+                        required_minimum = release['minimumGameMacOS']
+                    elif 'd3dmetal-gptk3' in path.parts:
+                        required_minimum = release['minimumGameMacOSByBackend']['d3dmetal-gptk3']
+                    else:
+                        required_minimum = minimum
                 for required in re.findall(r'^\s*minos (\d+(?:\.\d+)*)', '\n'.join(commands), re.M):
                     if tuple(map(int, required.split('.'))) > tuple(map(int, required_minimum.split('.'))):
                         raise RuntimeError('App minimum macOS is lower than a bundled dependency: ' + str(path))
@@ -144,7 +164,7 @@ try:
     try:
         requirements.require_game_macos()
     except RuntimeError as error:
-        assert 'gameplay requires macOS 26.4' in str(error)
+        assert 'requires macOS' in str(error)
     else:
         raise AssertionError('Old macOS gameplay was not blocked')
 finally:
@@ -152,7 +172,8 @@ finally:
 # Use the same Python preflight as Play, in addition to the native --verify probe.
 for bundle in (game_host.BUNDLE, game_host.PREVIEW_BUNDLE):
     game_host.executable(paths.engine_root(paths.ENGINE) / 'bin/wine', bundle)
-verify_signed_fex_hosts(paths.ROOT / 'artifacts', metalsharp.DEVELOPMENT_RUNTIME_NAME)
+metalsharp.require_integration(paths.engine_root(paths.ENGINE), 'x86_64')
+metalsharp.require_integration(paths.engine_root('metalsharp-fex'), 'arm64')
 for bundle in (game_host.FEX_BUNDLE, game_host.FEX_PREVIEW_BUNDLE):
     game_host.executable(paths.engine_root('metalsharp-fex') / 'bin/wine', bundle)
 print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'data':str(paths.DATA),'tlsRoots':ssl.create_default_context().cert_store_stats()}))
@@ -169,7 +190,7 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
         print(run([wine, '--version'], env=env).stdout, end='', flush=True)
         probe = scratch / 'runtime-load-probe'
         run(['/usr/bin/xcrun', 'clang', '-arch', 'x86_64', ROOT / 'tests/runtime_load_probe.c', '-o', probe])
-        renderer = backend / 'runtime/downloads/gptk-4.0-3/external/D3DMetal.framework/Versions/A/D3DMetal'
+        renderer = backend / 'runtime/wine/share/metalsharp/runtime/d3dmetal-gptk4-beta3/external/D3DMetal.framework/Versions/A/D3DMetal'
         print(run([probe, renderer], env=env).stdout, end='', flush=True)
         for host in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app'):
             print(run([backend / 'artifacts' / host / 'Contents/MacOS/MinecraftGameHost', '--verify'], env=env).stdout, end='', flush=True)
@@ -242,7 +263,7 @@ print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host
                 gdk_probe = scratch / 'gdk-probe.exe'
                 run([compiler, ROOT / 'tests/graphics_probe.c', '-o', graphics_probe, '-luuid'])
                 run([compiler, ROOT / 'tests/gdk_load_probe.c', '-o', gdk_probe])
-                gptk = backend / 'runtime/downloads/gptk-4.0-3'
+                gptk = backend / 'runtime/wine/share/metalsharp/runtime/d3dmetal-gptk4-beta3'
                 probe_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all',
                     CX_ACTIVE_GRAPHICS_BACKEND='d3dmetal',
                     WINE_GPTK_LIBD3DSHARED_PATH=str(gptk / 'external/libd3dshared.dylib'),

@@ -22,6 +22,7 @@ import launcher_display as display
 import launcher_graphics as graphics
 import launcher_video as video
 import launcher_presence as presence
+import launcher_shared_content as shared_content
 
 EXTENSION = '.bomprofile'
 # A reset clears everything in the launcher's Application Support directory
@@ -31,7 +32,8 @@ EXTENSION = '.bomprofile'
 # Profile identities are kept so the preserved worlds stay reachable.
 RESET_KEEP = ('profiles', 'default', 'removed-profiles', 'backups', 'runtimes',
               'operation.lock', '.runtime-compatibility.lock')
-PROFILE_KEEP = ('profile.json', 'prefixes')
+PROFILE_KEEP = ('profile.json', 'prefixes', shared_content.LIBRARY, shared_content.BACKUPS,
+                shared_content.JOURNAL, shared_content.LOCK)
 
 
 def local_folder(path, boundary):
@@ -61,12 +63,19 @@ def stop_profile(record):
 
 
 def data_roots(record):
+    seen = set()
     for engine, prefix in record['prefixes'].items():
         prefix = Path(prefix)
         if prefix.is_symlink():
             raise RuntimeError('Profile prefixes must not be symbolic links.')
-        for root in content.content_roots(prefix):
-            local_folder(root, prefix)
+        # An older runner can write into a previously migrated user folder.
+        # Exports must retain it even before the next launch reconciles it.
+        for root in content.content_roots(prefix, include_migrated=True):
+            if not shared_content.managed_path(root, prefix):
+                local_folder(root, prefix)
+            if root.resolve() in seen:
+                continue
+            seen.add(root.resolve())
             parts = root.relative_to(prefix.resolve()).parts
             wine_user = parts[2]
             if parts[4] == 'Roaming':
@@ -96,6 +105,9 @@ def archive_profile(identifier, destination, *, prefix_override=None, engine=Non
     for prefix in record['prefixes'].values():
         if destination.resolve().is_relative_to(Path(prefix).resolve()):
             raise RuntimeError('Save the archive outside the live profile prefixes.')
+        scope = shared_content.context(prefix)
+        if scope and destination.resolve().is_relative_to(scope[0] / shared_content.LIBRARY):
+            raise RuntimeError('Save the archive outside the live Minecraft library.')
     stop_profile(record)
     destination.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix='.profile-export-', dir=destination.parent)
@@ -335,17 +347,28 @@ def scrub_prefix(prefix):
     prefix = local_folder(prefix, profiles.DATA)
     if prefix.is_symlink() or not prefix.is_dir():
         return False
+    scope = shared_content.context(prefix)
+    if scope and (scope[0] / shared_content.JOURNAL).exists():
+        raise RuntimeError('Retry launching this profile to finish its saved-data recovery before resetting it. All backups were kept.')
     resolved = prefix.resolve()
     staging = prefix.parent / ('.reset-' + uuid.uuid4().hex)
     staging.mkdir(mode=0o700)
     held = []
     try:
-        for index, root in enumerate(content.content_roots(prefix)):
+        for index, root in enumerate(content.content_roots(prefix, include_migrated=True)):
+            if shared_content.managed_path(root, prefix):
+                continue  # Reset removes aliases, never the shared player library.
             if not root.is_relative_to(resolved):
                 continue
             destination = staging / str(index)
             root.rename(destination)
             held.append((destination, root.relative_to(resolved)))
+        # Retain snapshots from the older per-Wine-user recovery too.
+        legacy_backups = local_folder(prefix / '.blockintosh-content-backups', prefix)
+        if legacy_backups.is_dir():
+            destination = staging / 'legacy-content-backups'
+            legacy_backups.rename(destination)
+            held.append((destination, Path('.blockintosh-content-backups')))
         shutil.rmtree(prefix)
         prefix.mkdir(parents=True, mode=0o700)
         for source, relative in held:

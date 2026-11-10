@@ -6,9 +6,10 @@ import time
 import sys
 import threading
 from pathlib import Path
+from contextlib import contextmanager, nullcontext
 
 
-def run_streamed(command, *, env, check=False, on_line=None):
+def run_streamed(command, *, env, check=False, on_line=None, cwd=None, persist_log=True, supervise=None):
     pending = bytearray()
 
     def consume(data, final=False):
@@ -27,7 +28,13 @@ def run_streamed(command, *, env, check=False, on_line=None):
         if on_line:
             on_line(line)
 
-    if env.get('BOM_LAUNCH_LOG'):
+    @contextmanager
+    def process(**options):
+        with subprocess.Popen(command, env=env, cwd=cwd, **options) as child:
+            with supervise(child) if supervise else nullcontext():
+                yield child
+
+    if persist_log and env.get('BOM_LAUNCH_LOG'):
         # A detached collector bounds disk writes and keeps draining descendants.
         path = env['BOM_LAUNCH_LOG']
         collector = subprocess.Popen(
@@ -36,7 +43,7 @@ def run_streamed(command, *, env, check=False, on_line=None):
             start_new_session=True)
         with collector.stdin as output, open(path, 'rb') as reader:
             reader.seek(0, os.SEEK_END)
-            with subprocess.Popen(command, env=env, stdout=output, stderr=subprocess.STDOUT) as child:
+            with process(stdout=output, stderr=subprocess.STDOUT) as child:
                 while child.poll() is None:
                     data = reader.read(65536)
                     if data:
@@ -59,8 +66,7 @@ def run_streamed(command, *, env, check=False, on_line=None):
             raise subprocess.CalledProcessError(code, command)
         return code
 
-    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, bufsize=0) as child:
+    with process(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0) as child:
         with selectors.DefaultSelector() as selector:
             selector.register(child.stdout, selectors.EVENT_READ)
             while True:

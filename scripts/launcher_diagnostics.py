@@ -138,12 +138,13 @@ def record_exit(stage, returncode, env):
     record(event, env)
 
 
-def wine_returncode(env):
+def wine_returncode(env, *, effective=False):
     """Read only this attempt's final Wine status, never a previous retry's."""
     path = env.get('BOM_LAUNCH_EVENTS')
     if not path:
         return None
     result = None
+    raw = None
     try:
         with open(path) as source:
             for line in source:
@@ -153,7 +154,12 @@ def wine_returncode(env):
                     continue  # An interrupted diagnostic write must not hide Xodus's status.
                 if (isinstance(event, dict) and event.get('type') == 'process-exit' and event.get('stage') == 'wine' and
                         event.get('attempt') == env.get('BOM_LAUNCH_ATTEMPT') and type(event.get('returncode')) is int):
-                    result = event['returncode']
+                    raw = result = event['returncode']
+                elif (effective and isinstance(event, dict) and event.get('type') == 'arke-shutdown' and
+                        env.get('BOM_LAUNCH_ATTEMPT') and event.get('attempt') == env['BOM_LAUNCH_ATTEMPT']):
+                    from launcher_arke_shutdown import suppressed_event
+                    if suppressed_event(event, raw):
+                        result = 0
     except OSError:
         pass
     return result
@@ -161,7 +167,7 @@ def wine_returncode(env):
 
 def finish_xodus(result, env):
     record_exit('xodus', result.returncode, env)
-    wine_code = wine_returncode(env)
+    wine_code = wine_returncode(env, effective=True)
     code = wine_code if wine_code is not None and wine_code != 0 else result.returncode
     if code:
         import subprocess

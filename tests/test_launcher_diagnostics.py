@@ -122,6 +122,35 @@ class DiagnosticsTests(unittest.TestCase):
                     diagnostics.finish_xodus(subprocess.CompletedProcess(['xodus'], 42), self.env)
                 self.assertEqual(failure.exception.returncode, 42)
 
+    def test_verified_arke_teardown_keeps_raw_evidence_but_allows_successful_handoff(self):
+        event = {'type': 'arke-shutdown', 'attempt': 'current', 'rawReturncode': 9,
+                 'knownTeardown': True, 'cleanupComplete': True, 'suppressed': True,
+                 'signature': 'dxcompiler-teardown'}
+        with contextlib.redirect_stdout(io.StringIO()):
+            diagnostics.record_exit('wine', 9, self.env)
+            diagnostics.record(event, self.env)
+            self.assertEqual(diagnostics.wine_returncode(self.env), 9)
+            self.assertEqual(diagnostics.wine_returncode(self.env, effective=True), 0)
+            diagnostics.finish_xodus(subprocess.CompletedProcess(['xodus'], 0), self.env)
+            with self.assertRaises(subprocess.CalledProcessError):
+                diagnostics.finish_xodus(subprocess.CompletedProcess(['xodus'], 42), self.env)
+            # A later failure is never covered by a previous normalization.
+            diagnostics.record_exit('wine', -11, self.env)
+            self.assertEqual(diagnostics.wine_returncode(self.env, effective=True), -11)
+
+    def test_unverified_or_stale_arke_teardown_does_not_mask_failure(self):
+        original = {'type': 'arke-shutdown', 'attempt': 'current', 'rawReturncode': 9,
+                    'knownTeardown': True, 'cleanupComplete': True, 'suppressed': True,
+                    'signature': 'dxcompiler-teardown'}
+        for change in ({'attempt': 'previous'}, {'rawReturncode': -9}, {'cleanupComplete': False},
+                       {'signature': 'unknown'}, {'knownTeardown': False}, {'suppressed': False}):
+            with contextlib.redirect_stdout(io.StringIO()):
+                diagnostics.record_exit('wine', 9, self.env)
+                diagnostics.record({**original, **change}, self.env)
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    diagnostics.finish_xodus(subprocess.CompletedProcess(['xodus'], 0), self.env)
+                self.assertEqual(failure.exception.returncode, 9)
+
     def test_service_cli_preserves_child_status_and_signal_mapping(self):
         for raw, expected in ((37, 37), (-11, 139), (-15, 143)):
             with self.subTest(raw=raw), patch.object(service, 'main', side_effect=subprocess.CalledProcessError(raw, ['child'])), \
