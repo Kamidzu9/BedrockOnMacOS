@@ -509,9 +509,8 @@ struct EnhancementsView: View {
                     }
                     if item.id == "vanillartx-tuner" {
                         let enabled = item.enabled ?? true
-                        LauncherAction(title: enabled ? "Disable enhancement" : "Enable enhancement",
-                                       symbol: enabled ? "pause.circle" : "play.circle") { setEnabled(item, !enabled) }
-                            .disabled(!canChange)
+                        // the same Disable / Enable button as BetterRTX's and LeviLamina's
+                        HStack(spacing: 8) { toggleButton(item) }
                         if !enabled {
                             LauncherNote("The tuner is off: your packs have their original files back. Enable it to tune them again with your saved values.")
                         }
