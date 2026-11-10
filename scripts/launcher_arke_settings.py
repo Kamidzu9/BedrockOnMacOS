@@ -8,15 +8,27 @@ import launcher_fex_features as features
 import launcher_fex_metalfx as spatial
 
 NOTICE_KEY = 'arkeSettingsNotices'
-ROWS = {
-    'fexRayTracing': {'id': 'fexRayTracing', 'title': 'Ray tracing', 'value': 'Enabled',
-                     'detail': 'Arke needs Minecraft’s RTX rendering path to render shaders correctly.', 'symbol': 'sun.max'},
-    'fexDLSS': {'id': 'fexDLSS', 'title': 'DLSS via MetalFX', 'value': 'Enabled',
-                'detail': 'Arke requires the DLSS bridge when using VKD3D or Mullion.', 'symbol': 'sparkles.tv'},
-    'fexMetalFXScale': {'id': 'fexMetalFXScale', 'title': 'Spatial upscaling', 'value': 'Off',
-                       'detail': 'DLSS now handles upscaling, so the separate spatial scaler is turned off.', 'symbol': 'arrow.up.left.and.arrow.down.right'},
-    'metal3Fallback': {'id': 'metal3Fallback', 'title': 'Metal 3 fallback', 'value': 'Enabled',
-                       'detail': 'Arke can render incorrectly with GPTK 4’s Metal 4 path. Metal 3 keeps the shader output compatible.', 'symbol': 'square.3.layers.3d'},
+RTX = {'title': 'Ray tracing', 'value': 'Enabled', 'symbol': 'sun.max',
+       'detail': 'Arke needs Minecraft’s RTX rendering path to render shaders correctly.'}
+DLSS = {'title': 'DLSS via MetalFX', 'value': 'Enabled', 'symbol': 'sparkles.tv',
+        'detail': 'Arke requires the DLSS bridge to render.'}
+SPATIAL = {'title': 'Spatial upscaling', 'value': 'Off', 'symbol': 'arrow.up.left.and.arrow.down.right',
+           'detail': 'DLSS now handles upscaling, so the separate spatial scaler is turned off.'}
+METAL3 = {'title': 'Metal 3 fallback', 'value': 'Enabled', 'symbol': 'square.3.layers.3d'}
+# each setting Arke needs, by its profile setting's name
+ROWS = {key: {'id': key, **row} for key, row in {
+    'fexRayTracing': RTX, 'fexDLSS': DLSS, 'fexMetalFXScale': SPATIAL,
+    'mullionRayTracing': RTX, 'mullionDLSS': DLSS, 'mullionMetalFXScale': SPATIAL,
+    'gptk4RayTracing': RTX, 'gptk3RayTracing': RTX, 'gptkDLSS': DLSS, 'gptkMetalFXScale': SPATIAL,
+    'metal3Fallback': {**METAL3, 'detail': 'GPTK 4 runs Arke on Metal 3 instead of its Metal 4 path.'},
+}.items()}
+# applied, but not listed on the sheet: turning spatial upscaling off follows from DLSS replacing it
+QUIET = {'fexMetalFXScale', 'mullionMetalFXScale', 'gptkMetalFXScale'}
+# Metal 3 on every renderer: GPTK 4 by its setting above; the others always run Arke on it
+METAL3_ALWAYS = {
+    'fex': {'id': 'metal3', **METAL3, 'detail': 'VKD3D-Proton and Mullion always run Arke on Metal 3.'},
+    'mullion': {'id': 'metal3', **METAL3, 'detail': 'Mullion always runs Arke on Metal 3.'},
+    'gptk3': {'id': 'metal3', **METAL3, 'detail': 'GPTK 3 runs Arke on Metal 3.'},
 }
 
 
@@ -31,11 +43,13 @@ def detected(prefix, game):
 
 
 def family(backend):
-    return 'fex' if backend in ('fex-vkd3d', 'fex-mullion') else 'gptk4' if backend == 'd3dmetal' else None
+    return {'fex-vkd3d': 'fex', 'fex-mullion': 'fex', 'dxmt': 'mullion', 'd3dmetal': 'gptk4',
+            'd3dmetal-gptk3': 'gptk3'}.get(backend)
 
 
 def renderer_name(backend):
-    return {'fex-vkd3d': 'VKD3D', 'fex-mullion': 'Mullion', 'd3dmetal': 'GPTK 4'}.get(backend, backend)
+    return {'fex-vkd3d': 'VKD3D', 'fex-mullion': 'Mullion', 'dxmt': 'Mullion', 'd3dmetal': 'GPTK 4',
+            'd3dmetal-gptk3': 'GPTK 3'}.get(backend, backend)
 
 
 def prepare(identifier, prefix, game, backend):
@@ -46,15 +60,25 @@ def prepare(identifier, prefix, game, backend):
         return reply
     settings = graphics.read_settings(identifier)
     updates = {}
-    if group == 'fex':
-        if not features.enabled(identifier, 'rtx'):
-            updates['fexRayTracing'] = True
-        if not features.enabled(identifier, 'dlss'):
-            updates['fexDLSS'] = True
-        if spatial.scale(identifier) != 'off':
-            updates['fexMetalFXScale'] = 'off'
-    elif not graphics.metal3_fallback(identifier):
-        updates['metal3Fallback'] = True
+    if group in ('fex', 'mullion'):
+        # VKD3D-Proton and Mullion: Minecraft's RTX path, with DLSS via MetalFX doing the upscaling
+        if not features.enabled(identifier, 'rtx', group):
+            updates[features.setting(group, 'rtx')] = True
+        if not features.enabled(identifier, 'dlss', group):
+            updates[features.setting(group, 'dlss')] = True
+        if spatial.scale(identifier, group) != 'off':
+            updates[features.setting(group, 'scale')] = 'off'
+    else:
+        # GPTK: DLSS via Apple's MetalFX bridge in place of GPTK's spatial upscaling, and GPTK 4 on Metal 3
+        import launcher_metalfx as gptk
+        if not gptk.ray_tracing(identifier, backend):
+            updates[gptk.RAY_TRACING[backend][0]] = True
+        if not gptk.enabled(identifier):
+            updates[gptk.SETTING] = True
+        if gptk.scale(identifier) != 'off':
+            updates[gptk.SCALE_SETTING] = 'off'
+        if group == 'gptk4' and not graphics.metal3_fallback(identifier):
+            updates['metal3Fallback'] = True
     notices = settings.get(NOTICE_KEY, {})
     if not isinstance(notices, dict):
         raise RuntimeError('The Arke settings notice record is invalid.')
@@ -73,8 +97,13 @@ def prepare(identifier, prefix, game, backend):
             updates[NOTICE_KEY] = notices
         graphics.save_settings(identifier, updates)
     if state.get('id') and state.get('acknowledged') is not True:
-        rows = [ROWS[key] for key in state.get('settings', []) if key in ROWS]
+        rows = [ROWS[key] for key in state.get('settings', []) if key in ROWS and key not in QUIET]
         if rows:
+            # Metal 4 doesn't let Arke initialize properly: every sheet says it runs on Metal 3
+            if group == 'gptk4' and ROWS['metal3Fallback'] not in rows:
+                rows.append(ROWS['metal3Fallback'])
+            elif group in METAL3_ALWAYS:
+                rows.append(METAL3_ALWAYS[group])
             reply['notice'] = {'id': state['id'], 'backend': backend, 'renderer': renderer_name(backend), 'changes': rows}
     return reply
 

@@ -87,7 +87,10 @@ struct ArkeSettingsSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(LauncherTheme.border))
                 .padding(.horizontal, 28)
 
-            Text("Saved for this profile. These settings apply whenever you launch Arke with \(presentation.notice.renderer).")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Saved for this profile. These settings apply whenever you launch Arke with \(presentation.notice.renderer).")
+                Text("Metal 4 doesn’t let Arke initialize properly.")
+            }
                 .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 30).padding(.top, 18)

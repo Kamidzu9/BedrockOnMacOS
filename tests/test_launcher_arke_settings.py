@@ -69,28 +69,47 @@ class ArkeSettingsTests(unittest.TestCase):
         self.install_arke()
         graphics.save_settings(self.identifier, {'fexRayTracing': True, 'fexDLSS': False, 'fexMetalFXScale': '2'})
         result = self.prepare()
-        self.assertEqual([r['id'] for r in result['notice']['changes']], ['fexDLSS', 'fexMetalFXScale'])
+        # every sheet ends with Metal 3, which VKD3D-Proton and Mullion always run Arke on; spatial upscaling turns off
+        # without a row of its own
+        self.assertEqual([r['id'] for r in result['notice']['changes']], ['fexDLSS', 'metal3'])
         self.assertEqual(graphics.read_settings(self.identifier)['fexMetalFXScale'], 'off')
 
-    def test_gptk4_fallback_is_independent_of_fex_and_unsupported_backends(self):
+    def test_gptk4_gets_rtx_dlss_and_metal3_without_touching_other_renderers(self):
         self.install_arke()
-        graphics.save_settings(self.identifier, {'metal3Fallback': False, 'future': 123})
+        graphics.save_settings(self.identifier, {'metal3Fallback': False, 'gptkMetalFXScale': '1.75', 'future': 123})
         result = self.prepare('d3dmetal')
-        self.assertEqual([r['id'] for r in result['changes']], ['metal3Fallback'])
+        self.assertEqual([r['id'] for r in result['changes']],
+                         ['gptk4RayTracing', 'gptkDLSS', 'gptkMetalFXScale', 'metal3Fallback'])
+        self.assertEqual([r['id'] for r in result['notice']['changes']], ['gptk4RayTracing', 'gptkDLSS', 'metal3Fallback'])
         settings = graphics.read_settings(self.identifier)
+        self.assertIs(settings['gptk4RayTracing'], True)
+        self.assertIs(settings['gptkDLSS'], True)
+        self.assertEqual(settings['gptkMetalFXScale'], 'off')
         self.assertIs(settings['metal3Fallback'], True)
         self.assertNotIn('fexRayTracing', settings)
+        self.assertNotIn('mullionRayTracing', settings)
         self.assertEqual(settings['future'], 123)
-        before = graphics.settings_path(self.identifier).read_bytes()
-        for backend in ('d3dmetal-gptk3', 'dxmt'):
-            self.assertIsNone(self.prepare(backend)['notice'])
-        self.assertEqual(graphics.settings_path(self.identifier).read_bytes(), before)
 
-    def test_effective_os_fallback_already_on_requires_no_notice(self):
+    def test_gptk3_and_rosetta_mullion_get_their_own_requirements(self):
         self.install_arke()
+        gptk3 = self.prepare('d3dmetal-gptk3')
+        self.assertEqual([r['id'] for r in gptk3['notice']['changes']], ['gptkDLSS', 'metal3'])
+        self.assertEqual(gptk3['notice']['renderer'], 'GPTK 3')
+        mullion = self.prepare('dxmt')
+        self.assertEqual([r['id'] for r in mullion['notice']['changes']],
+                         ['mullionRayTracing', 'mullionDLSS', 'metal3'])
+        self.assertEqual(mullion['notice']['renderer'], 'Mullion')
+        settings = graphics.read_settings(self.identifier)
+        self.assertTrue(settings['mullionRayTracing'] and settings['mullionDLSS'])
+        self.assertNotIn('fexRayTracing', settings)
+
+    def test_gptk4_with_rtx_dlss_and_metal3_already_on_shows_no_notice(self):
+        self.install_arke()
+        graphics.save_settings(self.identifier, {'gptkDLSS': True, 'gptk4RayTracing': True})
+        before = graphics.settings_path(self.identifier).read_bytes()
         with patch.object(graphics, 'default_metal3_fallback', return_value=True):
             self.assertIsNone(self.prepare('d3dmetal')['notice'])
-        self.assertFalse(graphics.settings_path(self.identifier).exists())
+        self.assertEqual(graphics.settings_path(self.identifier).read_bytes(), before)
 
     def test_notice_and_settings_are_isolated_from_other_profiles_and_renderer_families(self):
         self.install_arke()
