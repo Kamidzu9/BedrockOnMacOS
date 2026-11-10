@@ -465,6 +465,13 @@ def prepare_launch(prefix, game, stage, wine, env):
                     # Public loader/dependency files stay in the profile. Only
                     # licensed images and patch scratch need RAM storage.
                     overlay_file(stage, relative.as_posix(), source, linked=True)
+            leviconfig = Path(stage) / 'mods/LeviLamina/config/config.json'
+            if not (payload / 'mods/LeviLamina/config/config.json').is_file() and not leviconfig.exists():
+                # LeviLamina's crash logger in the game's own process: its CrashLogger.exe would start as a second
+                # program attached to the game as a debugger, flashing a console window as the game starts. LeviLamina
+                # fills in its defaults around this one setting (this RAM-disk copy is rewritten every launch).
+                leviconfig.parent.mkdir(parents=True, exist_ok=True)
+                leviconfig.write_text(json.dumps({'modules': {'crashLogger': {'builtin': True}}}, indent=4) + '\n')
             configuration = local(root, 'config')
             configuration.mkdir(exist_ok=True)
             config_stage = Path(stage) / 'config'
