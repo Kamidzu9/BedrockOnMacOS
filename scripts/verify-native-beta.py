@@ -44,7 +44,7 @@ def pinned_vendor_sdk_rpath(binary, backend, value):
     relative = 'lib/libmetalirconverter.dylib'
     lock = json.loads((Path(backend) / 'sources.lock.json').read_text())
     pinned = None
-    for directory, key in (('blockintosh-wine-2.0', 'metalsharp_blockintosh'),
+    for directory, key in (('blockintosh-wine-3.0', 'metalsharp_blockintosh'),
                            ('wine', 'metalsharp_blockintosh_x86_64')):
         runtime = Path(backend) / 'runtime' / directory
         record_path = runtime / '.blockintosh-runtime.json'

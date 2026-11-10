@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the pinned Blockintosh Wine 2.0 release and matching hosts for both runtimes.
+"""Install the pinned Blockintosh Wine 3.0 release and matching hosts for both runtimes.
 
 Use --arch arm64 or --arch x86_64 for one lane, or --archive <release.zip> offline.
 Packaged launchers carry immutable runtimes and are updated as a complete app.
@@ -71,7 +71,7 @@ def install(archive=None, architecture='arm64'):
         runtime.require_integration(runtime.installed_root(architecture), architecture)
         return
     if archive is None and ready(architecture):
-        print('Blockintosh Wine 2.0 is ready:', architecture)
+        print('Blockintosh Wine 3.0 is ready:', architecture)
         return
     destination = runtime.installed_root(architecture)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -114,7 +114,7 @@ def install(archive=None, architecture='arm64'):
                 new.rename(target)
                 installed.append(target)
             if not hosts_ready(architecture):
-                raise RuntimeError('The installed hosts do not match Blockintosh Wine 2.0 (' + architecture + ').')
+                raise RuntimeError('The installed hosts do not match Blockintosh Wine 3.0 (' + architecture + ').')
         except BaseException:
             for target in reversed(installed):
                 if target.is_symlink():
@@ -124,7 +124,7 @@ def install(archive=None, architecture='arm64'):
             for old, target in reversed(previous):
                 old.rename(target)
             raise
-    print('Blockintosh Wine 2.0 is ready:', architecture, destination)
+    print('Blockintosh Wine 3.0 is ready:', architecture, destination)
 
 
 if __name__ == '__main__':

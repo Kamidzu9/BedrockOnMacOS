@@ -95,7 +95,7 @@ def main():
     command.write_text('''#!/bin/zsh
 set -u
 test_dir="${0:A:h}"
-wine_path="$test_dir/Blockintosh-Arke-Debug-build79.1.app/Contents/Resources/backend/runtime/blockintosh-wine-2.0/bin/wine"
+wine_path="$test_dir/Blockintosh-Arke-Debug-build79.1.app/Contents/Resources/backend/runtime/blockintosh-wine-3.0/bin/wine"
 /usr/bin/python3 "$test_dir/ABI-Probe/probe-arm64ec-hooks.py" --wine "$wine_path" --binaries "$test_dir/ABI-Probe" --output "$test_dir/ABI-Results"
 probe_code=$?
 print "Result saved to $test_dir/ABI-Results/summary.json (exit $probe_code)."

@@ -102,13 +102,13 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
             run(['/usr/bin/ditto', '-x', '-k', archive, unpacked])
             source = unpacked / pin['folder']
             app_name = 'Blockintosh Wine' + (' x86_64' if arch == 'x86_64' else '') + '.app'
-            destination = backend / ('runtime/blockintosh-wine-2.0' if arch == 'arm64' else 'runtime/wine')
+            destination = backend / ('runtime/blockintosh-wine-3.0' if arch == 'arm64' else 'runtime/wine')
             install_runtime_app(source / app_name, destination)
             (destination / '.blockintosh-install.json').write_text(json.dumps({
                 'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json')}))
             launcher_metalsharp.require_integration(destination, arch)
             names = ('MinecraftFEXGameHost.app', 'MinecraftPreviewFEXGameHost.app') if arch == 'arm64' else ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app')
-            alias = backend / 'artifacts/runtime/engines' / ('blockintosh-wine-2.0-' + arch)
+            alias = backend / 'artifacts/runtime/engines' / ('blockintosh-wine-3.0-' + arch)
             alias.parent.mkdir(parents=True, exist_ok=True)
             alias.symlink_to(os.path.relpath(destination, alias.parent), target_is_directory=True)
             signatures = []
@@ -128,7 +128,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 if executable != (destination / 'bin/wine').resolve():
                     raise RuntimeError('Host points at another runtime: ' + name)
             report['runtimes'][arch] = {'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json'), 'payloadVerified': True, 'hostsMatched': True, 'signatureChecks': signatures}
-            print('Staged pinned Wine 2.0 and matched hosts:', arch, flush=True)
+            print('Staged pinned Wine 3.0 and matched hosts:', arch, flush=True)
         resources = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources'
         for asset in resources.iterdir():
             if asset.is_file():
@@ -161,7 +161,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         manifest = json.loads((backend / 'bundle.json').read_text())
         manifest.update(release, channel='development', diagnosticBuild=False, featureDebugBuild=True,
-                        localTestCandidate=True, engine='blockintosh-wine-2.0-x86_64', metalsharpVersion='2.0',
+                        localTestCandidate=True, engine='blockintosh-wine-3.0-x86_64', metalsharpVersion='3.0',
                         graphics='bundled-gptk3-and-gptk4-beta3')
         if production:
             for key in list(manifest):
