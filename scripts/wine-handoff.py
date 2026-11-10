@@ -10,6 +10,7 @@ import launcher_graphics
 import launcher_metalfx
 import launcher_fex_metalfx
 import launcher_video
+import launcher_controllers
 import launcher_ramdisk
 import launcher_diagnostics as diagnostics
 
@@ -19,6 +20,9 @@ def plist(command):
 ram = Path(os.environ.get("XODUS_RAMDISK_DIR", "")).resolve()
 game = Path(os.environ["BOM_GAME_DIR"]).resolve()
 wine = Path(os.environ["BOM_WINE_EXEC"]).resolve()
+# macOS strips DYLD_* on the way into this handoff. Restore WineBus's SDL search path before anything here runs
+# Wine (LeviLamina's PeEditor starts the session's services, WineBus among them, before the game host does).
+launcher_controllers.sdl_search_path(os.environ, wine)
 info = plist(["/usr/sbin/diskutil", "info", "-plist", str(ram)])
 device = "/dev/" + info["DeviceIdentifier"]
 images = plist(["/usr/bin/hdiutil", "info", "-plist"])["images"]

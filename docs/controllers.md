@@ -23,6 +23,20 @@ Touchpad gestures, gyro, adaptive triggers, controller audio and PlayStation
 button artwork are outside this change. Rumble is provided by the existing
 Wine/SDL implementation and has not been hardware-tested here.
 
+## Blockintosh Wine 3.0
+
+Wine's controller service (WineBus) loads SDL by its bare name, `libSDL2-2.0.0.dylib`. Blockintosh Wine 3.0's
+x86_64 `winebus.so` looks only in its own folder, not in `lib/` where the engine keeps SDL, so on Rosetta the SDL bus
+never started and, with raw Sony HID turned off, no controller reached the game. The arm64 (FEX) engine finds SDL
+through its rpath.
+
+`launcher_controllers.sdl_search_path` puts a launcher-owned folder holding only a link to the engine's SDL
+(`controller-sdl/` in the data folder) first on `DYLD_FALLBACK_LIBRARY_PATH`, so no other library the engine loads
+by bare name is found anywhere new. macOS strips `DYLD_*` variables on the way through system binaries, so
+`wine-handoff.py` sets it again before anything there runs Wine: the first Wine process of the hosted session
+(LeviLamina's PeEditor when it is installed, otherwise the game host) starts WineBus, and the game inherits that
+service. Verified on November 10, 2026 with a Bluetooth DualSense in Minecraft on Rosetta and FEX.
+
 ## Source-tree input check
 
 With the pinned mcSoda runtime installed and MinGW available, run:

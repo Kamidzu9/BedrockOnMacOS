@@ -29,7 +29,7 @@ def main():
         env = dict(os.environ, WINEPREFIX=str(folder / 'prefix'), WINEDEBUG='-all,err+hid,warn+hid',
                    WINEMSYNC='0', MVK_CONFIG_LOG_LEVEL='0',
                    WINEDLLOVERRIDES='winemenubuilder.exe,mscoree,mshtml=d')
-        launcher_controllers.environment(env)
+        launcher_controllers.environment(env, wine)
         try:
             launcher_controllers.apply(wine, env['WINEPREFIX'], env)
             if launcher_controllers.apply(wine, env['WINEPREFIX'], env):

@@ -132,7 +132,7 @@ def main(launch_context):
     delegate = verify_delegate() if args.native_threading else None
     env = dict(os.environ)
     env.pop('BOM_GAME_HOST_CHAIN', None)
-    launcher_controllers.environment(env)
+    launcher_controllers.environment(env, wine)
     env['BOM_CPU_RUNTIME'] = args.engine
     if args.advanced_freeze_diagnostics or env.get('BOM_HANG_TRACE') == '1':
         import launcher_hang
