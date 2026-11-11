@@ -1,5 +1,44 @@
 # Blockintosh beta release preparation
 
+## Delta updates (from the release after build 80)
+
+Installed copies update through Sparkle deltas, so a player downloads only the files that changed. The full zip
+stays in every release for new installs and for any copy a delta does not fit.
+
+After the new app is built, zipped and signed, and before anything is published, make a delta from each recent
+release app players may have installed (at least the previous two):
+
+```bash
+python3 scripts/release_deltas.py --new-app artifacts/release-0681/Blockintosh.app \
+  --old-app artifacts/release-0680b/Blockintosh.app --old-app artifacts/release-0679/Blockintosh.app \
+  --publish artifacts/release-0681/publish --stem Blockintosh-0.6.7-build81 \
+  --download-url-prefix https://github.com/multision/blockintosh-releases/releases/download/v0.6.7-beta.81/
+```
+
+The script does the following for each old app:
+- builds the delta in a format the old app's own Sparkle reads;
+- applies it to a copy of the old app and requires the result to match the new app file for file and to pass
+  `codesign`;
+- signs it with `sign_update --account blockintosh-releases` and verifies the signature with OpenSSL against
+  the old app's `SUPublicEDKey`.
+
+It also writes `publish/deltas.xml` and adds the deltas to `SHA256SUMS.txt`. When publishing:
+- upload every `.delta` to the GitHub release with the zip, then download each one back and verify it the same
+  way;
+- paste `deltas.xml` inside the new `<item>` in `updates/appcast.xml`, after its `<enclosure>`.
+
+An old app must be the exact published release app (keep each release's `artifacts/release-*/Blockintosh.app`).
+A player on any other build, or with a changed bundle, gets the full zip: Sparkle checks the installed app before
+applying a delta and falls back to the full download.
+
+Checked on 2026-11-10 with 79.5 → 80, served from a local feed and not published:
+- the delta is 443 KB against the 740 MB zip;
+- the 79.5 app downloaded only the delta, never the zip;
+- the updated app was identical to build 80.
+
+A new Wine version (4.0) still works this way. The delta carries the new Wine files compressed, and removes the
+old ones, so it grows to roughly the compressed size of the new engine but stays smaller than the full zip.
+
 ## 0.6.7 beta build 80
 
 Build 80 is merged PR #5 on build 79.5:
@@ -23,6 +62,17 @@ Checks:
 
 Archive SHA-256 `8e91996715d0551b43687e9247c60e045c79ed84eb46c7533063fef0a21a753f`. It replaced a first build 80
 archive (`6a9116bb…7ebd`) that was pulled the same day because it carried an earlier draft of the release notes.
+
+Delta updates were added to build 80 after release, with no rebuild. Each delta was made from that build's
+published app (the 73 and 72 apps came from their release zips, checksum-verified), and the deltas went on the
+`v0.6.7-beta.80` release and into its appcast item:
+- from 79.5: 443 KB, SHA-256 `ce11577b3ebf3ed1d39275005678387145c061afa8aced9f5f4dd84c6344171f`;
+- from 73: 180 MB, SHA-256 `62fa342ccc0e6534b56bda63ed9ef3a2bb22a5b3f5dca06d9a3a42d0cb406616`;
+- from 72: 182 MB, SHA-256 `69f0026e32933e95e98a495bcb2dc52f2ac981381c0cda86845e0d6ccae41cde`.
+
+The 73 and 72 deltas are larger because they bring in Blockintosh Wine 3.0, which arrived in 79.5. A 79.5 app
+unzipped from the browser-downloaded release zip (quarantined) updated from the live feed in about 9 seconds. It
+fetched only the 79.5 delta and ended identical to build 80.
 
 Known issue: Vibrant Visuals is unavailable on FEX (a resource pack fails to load); Rosetta is unaffected.
 
