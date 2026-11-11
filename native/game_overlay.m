@@ -120,6 +120,7 @@ static void watch_controllers(void)
 
 /* the overlay */
 
+
 /* A small controller: body and grips, a D-pad with its up arm lit, and a diamond of face buttons with the top one lit,
  * D-Pad Up + Y (Triangle) as the overlay's quit hint shows it. */
 static NSImage *controller_glyph(NSColor *body, NSColor *dim, NSColor *lit)
@@ -206,20 +207,35 @@ static void show_overlay(NSWindow *game)
     NSRect area = screen.visibleFrame;
     /* at the right edge, halfway down the screen */
     NSRect shown = NSMakeRect(NSMaxX(area) - width - margin, round(NSMidY(area) - height / 2), width, height);
-    NSRect hidden = NSOffsetRect(shown, width + margin + 8, 0);
+    /* The panel sits still from the card's left to the screen edge, and the card slides inside it. The slide in, the
+     * pause and the slide out are one Core Animation sequence the render server plays by itself: on FEX the game's
+     * main thread stops running delayed work once the game is up, which stranded an AppKit animation off screen. */
+    const CGFloat pad = 18;
+    NSRect frame = NSMakeRect(shown.origin.x - pad, shown.origin.y - pad, NSMaxX(area) - shown.origin.x + pad, height + 2 * pad);
+    const CGFloat away = width + margin + pad + 12;   /* past the panel's right edge, off the screen */
 
-    overlay = [[NSPanel alloc] initWithContentRect:hidden
+    overlay = [[NSPanel alloc] initWithContentRect:frame
                                          styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                                            backing:NSBackingStoreBuffered defer:NO];
     overlay.releasedWhenClosed = NO;
     overlay.level = NSScreenSaverWindowLevel;
     overlay.opaque = NO;
     overlay.backgroundColor = NSColor.clearColor;
-    overlay.hasShadow = YES;
+    overlay.hasShadow = NO;   /* a window shadow cannot follow the card; the container's layer casts one */
     overlay.ignoresMouseEvents = YES;
     overlay.hidesOnDeactivate = NO;
     overlay.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary |
                                  NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
+    NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
+    root.wantsLayer = YES;
+    overlay.contentView = root;
+    NSView *slider = [[NSView alloc] initWithFrame:NSMakeRect(pad, pad, width, height)];
+    slider.wantsLayer = YES;
+    slider.layer.shadowColor = NSColor.blackColor.CGColor;
+    slider.layer.shadowOpacity = 0.35;
+    slider.layer.shadowRadius = 12;
+    slider.layer.shadowOffset = CGSizeMake(0, -4);
+    [root addSubview:slider];
 
     NSVisualEffectView *card = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
     card.material = NSVisualEffectMaterialHUDWindow;
@@ -229,7 +245,7 @@ static void show_overlay(NSWindow *game)
     card.wantsLayer = YES;
     card.layer.cornerRadius = 18;
     card.layer.masksToBounds = YES;
-    overlay.contentView = card;
+    [slider addSubview:card];
 
     const char *icon = getenv("BOM_OVERLAY_ICON"), *gamertag = getenv("BOM_OVERLAY_GAMERTAG");
     const char *gamerpic = getenv("BOM_OVERLAY_GAMERPIC");
@@ -250,22 +266,97 @@ static void show_overlay(NSWindow *game)
     hint.attributedStringValue = quit_hint(hint.font, hint.textColor);
     [card addSubview:hint];
 
+    /* off to the right when nothing animates it, so it can never be left on screen */
+    slider.layer.transform = CATransform3DMakeTranslation(away, 0, 0);
+    [overlay displayIfNeeded];
     [overlay orderFrontRegardless];
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-        context.duration = 0.45;
-        context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [overlay.animator setFrame:shown display:YES];
-    } completionHandler:nil];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-            context.duration = 0.4;
-            context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
-            [overlay.animator setFrame:hidden display:YES];
-        } completionHandler:^{
-            [overlay orderOut:nil];
-            overlay = nil;
-        }];
+    const double in = 0.45, hold = 5.5, out = 0.4, total = in + hold + out;
+    CAKeyframeAnimation *slide = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+    slide.values = @[@(away), @0, @0, @(away)];
+    slide.keyTimes = @[@0, @(in / total), @((in + hold) / total), @1];
+    slide.timingFunctions = @[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut],
+                              [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
+                              [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn]];
+    slide.duration = total;
+    slide.fillMode = kCAFillModeForwards;
+    slide.removedOnCompletion = NO;
+    [CATransaction begin];
+    [slider.layer addAnimation:slide forKey:@"blockintosh-slide"];
+    [CATransaction commit];
+    [CATransaction flush];
+    fprintf(stderr, "Blockintosh: overlay for window %.0fx%.0f on screen %.0fx%.0f (%lu screen(s)); card at %.0f,%.0f, sliding in; "
+            "icon %s, gamertag %s, gamerpic %s, D-pad and buttons %s\n",
+            game.frame.size.width, game.frame.size.height, screen.frame.size.width, screen.frame.size.height,
+            (unsigned long)NSScreen.screens.count, shown.origin.x, shown.origin.y, logo ? "yes" : "no",
+            gamertag && *gamertag ? "yes" : "no", avatar ? "yes" : "no",
+            getenv("BOM_OVERLAY_DPAD") && getenv("BOM_OVERLAY_BUTTONS") ? "yes" : "no (drawn controller instead)");
+    /* tidy the empty panel away afterwards, where the main thread still runs delayed work (it is click-through anyway) */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((total + 0.5) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [overlay orderOut:nil];
+        overlay = nil;
     });
+}
+
+/* The game's window: a visible WineWindow big enough to be the game's own (not a helper or a hidden one). */
+static NSWindow *game_window(void)
+{
+    Class wine = NSClassFromString(@"WineWindow");
+    if (!wine) return nil;
+    for (NSWindow *window in NSApp.windows)
+        if ([window isKindOfClass:wine] && window.isVisible && window.frame.size.width >= 320 && window.frame.size.height >= 240 &&
+            (window.occlusionState & NSWindowOcclusionStateVisible))
+            return window;
+    return nil;
+}
+
+static BOOL overlay_shown;
+static NSMutableArray *overlay_observers;
+static dispatch_source_t overlay_poll;
+
+static void stop_watching_for_the_game(void)
+{
+    for (id observer in overlay_observers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    overlay_observers = nil;
+    if (overlay_poll) dispatch_source_cancel(overlay_poll);
+    overlay_poll = nil;
+}
+
+/* Show the overlay once, a second after the game's window first appears, whichever sign of it comes first: on FEX
+ * with Mullion its window can come up without ever being reported as key. */
+static void look_for_the_game(const char *sign)
+{
+    if (overlay_shown) return;
+    NSWindow *window = game_window();
+    if (!window) return;
+    overlay_shown = YES;
+    stop_watching_for_the_game();
+    fprintf(stderr, "Blockintosh: game window %.0fx%.0f found (%s)\n", window.frame.size.width, window.frame.size.height, sign);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ show_overlay(window); });
+}
+
+static void watch_for_the_game(void)
+{
+    overlay_observers = [NSMutableArray array];
+    NSDictionary *signs = @{NSWindowDidBecomeKeyNotification: @"became key", NSWindowDidBecomeMainNotification: @"became main",
+                            NSWindowDidChangeOcclusionStateNotification: @"became visible",
+                            NSApplicationDidBecomeActiveNotification: @"app active"};
+    for (NSNotificationName name in signs) {
+        const char *sign = [signs[name] UTF8String];
+        [overlay_observers addObject:[NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
+            usingBlock:^(__unused NSNotification *note) { look_for_the_game(sign); }]];
+    }
+    /* and a look twice a second for the first minute, in case none of those come */
+    overlay_poll = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    __block int looks = 0;
+    dispatch_source_set_timer(overlay_poll, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), NSEC_PER_SEC / 2, NSEC_PER_SEC / 10);
+    dispatch_source_set_event_handler(overlay_poll, ^{
+        look_for_the_game("found while looking");
+        if (++looks >= 120 && !overlay_shown) {
+            fprintf(stderr, "Blockintosh: no game window appeared in a minute; no launch overlay\n");
+            stop_watching_for_the_game();
+        }
+    });
+    dispatch_resume(overlay_poll);
 }
 
 @interface BOMGameOverlay : NSObject
@@ -275,18 +366,10 @@ static void show_overlay(NSWindow *game)
 {
     if (!getenv("BOM_GAME_DIR") || !is_game_process()) return;
     BOOL wants_overlay = getenv("BOM_OVERLAY") && !strcmp(getenv("BOM_OVERLAY"), "1");
+    fprintf(stderr, "Blockintosh: launch overlay %s\n", wants_overlay ? "waiting for the game's window" : "off for this launch");
     dispatch_async(dispatch_get_main_queue(), ^{
         watch_controllers();
-        if (!wants_overlay) return;
-        __block id observer = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidBecomeKeyNotification
-            object:nil queue:nil usingBlock:^(NSNotification *note) {
-                NSWindow *window = note.object;
-                Class wine = NSClassFromString(@"WineWindow");
-                if (!wine || ![window isKindOfClass:wine] || window.frame.size.width < 320) return;
-                [NSNotificationCenter.defaultCenter removeObserver:observer];
-                observer = nil;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ show_overlay(window); });
-            }];
+        if (wants_overlay) watch_for_the_game();
     });
 }
 @end
