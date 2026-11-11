@@ -1,5 +1,30 @@
 # Blockintosh beta release preparation
 
+## 0.6.7 beta build 80
+
+Build 80 is merged PR #5 on build 79.5:
+- Controllers on Rosetta: WineBus finds Blockintosh Wine 3.0's SDL there.
+- Quit with Cmd+Opt+Q, or hold D-Pad Up + Y / Triangle. The prefix's own `wineserver -k` stops the game, and
+  `options.txt` is guarded.
+- The launch overlay.
+- Controller navigation in the launcher.
+- Arke set up on every renderer: MetalFX at 1.75x stands in for DLSS, and the sheet appears on every Arke launch.
+- Enhancements are shared by FEX and Rosetta.
+- LeviLamina's crash logger runs inside the game.
+
+Built with `build-beta-app.py --sdk macosx27.3` from build 79.5's release app as the base, with the pinned
+Blockintosh Wine 3.0 zips, the 79.5 icon cache (its source is unchanged) and the current Arke bridge.
+
+Checks:
+- Info.plist differs from 79.5 only in the build number.
+- `verify-native-beta.py` passed on the relocated app.
+- Signed with `sign_update --account blockintosh-releases`. The signature was verified with OpenSSL against
+  79.5's `SUPublicEDKey`.
+
+Archive SHA-256 `6a9116bbdefc6bcf65f75299ce68b90f58a51788542cd7248308c5d8405f7ebd`.
+
+Known issue: Vibrant Visuals is unavailable on FEX (a resource pack fails to load); Rosetta is unaffected.
+
 ## 0.6.7 beta build 79.5
 
 Build 79.5 merges PR #4 onto the maintainer's 79.5 candidate: Blockintosh Wine
