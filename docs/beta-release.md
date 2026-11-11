@@ -21,7 +21,8 @@ Checks:
 - Signed with `sign_update --account blockintosh-releases`. The signature was verified with OpenSSL against
   79.5's `SUPublicEDKey`.
 
-Archive SHA-256 `6a9116bbdefc6bcf65f75299ce68b90f58a51788542cd7248308c5d8405f7ebd`.
+Archive SHA-256 `8e91996715d0551b43687e9247c60e045c79ed84eb46c7533063fef0a21a753f`. It replaced a first build 80
+archive (`6a9116bb…7ebd`) that was pulled the same day because it carried an earlier draft of the release notes.
 
 Known issue: Vibrant Visuals is unavailable on FEX (a resource pack fails to load); Rosetta is unaffected.
 
