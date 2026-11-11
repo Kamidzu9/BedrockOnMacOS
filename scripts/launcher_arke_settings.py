@@ -10,20 +10,22 @@ import launcher_fex_metalfx as spatial
 NOTICE_KEY = 'arkeSettingsNotices'
 RTX = {'title': 'Ray tracing', 'value': 'Enabled', 'symbol': 'sun.max',
        'detail': 'Arke needs Minecraft’s RTX rendering path to render shaders correctly.'}
-DLSS = {'title': 'DLSS via MetalFX', 'value': 'Enabled', 'symbol': 'sparkles.tv',
-        'detail': 'Arke requires the DLSS bridge to render.'}
-SPATIAL = {'title': 'Spatial upscaling', 'value': 'Off', 'symbol': 'arrow.up.left.and.arrow.down.right',
-           'detail': 'DLSS now handles upscaling, so the separate spatial scaler is turned off.'}
+# Arke's shaders replace the renderer Minecraft's DLSS works in, so DLSS never loads under Arke: MetalFX upscaling at
+# 1.75x, unsharpened, stands in for it on every renderer
+SCALE, SHARPNESS = '1.75', '0'
+# shown as DLSS: 1.75x renders at 57% of the display, DLSS Balanced's scale
+METALFX = {'title': 'DLSS', 'value': 'On', 'symbol': 'sparkles.tv', 'detail': 'Balanced preset.'}
+DLSS_OFF = {'title': 'DLSS', 'value': 'Off', 'symbol': 'sparkles.tv', 'detail': 'MetalFX upscaling takes its place.'}
+SHARPENING = {'title': 'MetalFX sharpening', 'value': 'Off', 'symbol': 'wand.and.stars', 'detail': 'Arke’s shaders look right unsharpened.'}
 METAL3 = {'title': 'Metal 3 fallback', 'value': 'Enabled', 'symbol': 'square.3.layers.3d'}
 # each setting Arke needs, by its profile setting's name
 ROWS = {key: {'id': key, **row} for key, row in {
-    'fexRayTracing': RTX, 'fexDLSS': DLSS, 'fexMetalFXScale': SPATIAL,
-    'mullionRayTracing': RTX, 'mullionDLSS': DLSS, 'mullionMetalFXScale': SPATIAL,
-    'gptk4RayTracing': RTX, 'gptk3RayTracing': RTX, 'gptkDLSS': DLSS, 'gptkMetalFXScale': SPATIAL,
+    'fexRayTracing': RTX, 'fexDLSS': DLSS_OFF, 'fexMetalFXScale': METALFX, 'fexMetalFXSharpness': SHARPENING,
+    'mullionRayTracing': RTX, 'mullionDLSS': DLSS_OFF, 'mullionMetalFXScale': METALFX, 'mullionMetalFXSharpness': SHARPENING,
+    'gptk4RayTracing': RTX, 'gptk3RayTracing': RTX, 'gptkDLSS': DLSS_OFF, 'gptkMetalFXScale': METALFX,
+    'gptkMetalFXSharpness': SHARPENING,
     'metal3Fallback': {**METAL3, 'detail': 'GPTK 4 runs Arke on Metal 3 instead of its Metal 4 path.'},
 }.items()}
-# applied, but not listed on the sheet: turning spatial upscaling off follows from DLSS replacing it
-QUIET = {'fexMetalFXScale', 'mullionMetalFXScale', 'gptkMetalFXScale'}
 # Metal 3 on every renderer: GPTK 4 by its setting above; the others always run Arke on it
 METAL3_ALWAYS = {
     'fex': {'id': 'metal3', **METAL3, 'detail': 'VKD3D-Proton and Mullion always run Arke on Metal 3.'},
@@ -61,52 +63,49 @@ def prepare(identifier, prefix, game, backend):
     settings = graphics.read_settings(identifier)
     updates = {}
     if group in ('fex', 'mullion'):
-        # VKD3D-Proton and Mullion: Minecraft's RTX path, with DLSS via MetalFX doing the upscaling
+        # VKD3D-Proton and Mullion: Minecraft's RTX path, upscaled by the renderer's MetalFX
         if not features.enabled(identifier, 'rtx', group):
             updates[features.setting(group, 'rtx')] = True
-        if not features.enabled(identifier, 'dlss', group):
-            updates[features.setting(group, 'dlss')] = True
-        if spatial.scale(identifier, group) != 'off':
-            updates[features.setting(group, 'scale')] = 'off'
+        if features.enabled(identifier, 'dlss', group):
+            updates[features.setting(group, 'dlss')] = False
+        if spatial.scale(identifier, group) != SCALE:
+            updates[features.setting(group, 'scale')] = SCALE
+        if spatial.sharpness(identifier, group) != SHARPNESS:
+            updates[features.setting(group, 'sharpness')] = SHARPNESS
     else:
-        # GPTK: DLSS via Apple's MetalFX bridge in place of GPTK's spatial upscaling, and GPTK 4 on Metal 3
+        # GPTK: ray tracing, Blockintosh's MetalFX upscaling of D3DMetal, and GPTK 4 on Metal 3
         import launcher_metalfx as gptk
         if not gptk.ray_tracing(identifier, backend):
             updates[gptk.RAY_TRACING[backend][0]] = True
-        if not gptk.enabled(identifier):
-            updates[gptk.SETTING] = True
-        if gptk.scale(identifier) != 'off':
-            updates[gptk.SCALE_SETTING] = 'off'
+        if gptk.enabled(identifier):
+            updates[gptk.SETTING] = False
+        if gptk.scale(identifier) != SCALE:
+            updates[gptk.SCALE_SETTING] = SCALE
+        if gptk.sharpness(identifier) != SHARPNESS:
+            updates[gptk.SHARPNESS_SETTING] = SHARPNESS
         if group == 'gptk4' and not graphics.metal3_fallback(identifier):
             updates['metal3Fallback'] = True
+    if group in ('fex', 'mullion'):
+        required = [features.setting(group, 'rtx'), features.setting(group, 'scale')]
+    else:
+        import launcher_metalfx as gptk
+        required = [gptk.RAY_TRACING[backend][0], gptk.SCALE_SETTING] + (['metal3Fallback'] if group == 'gptk4' else [])
     notices = settings.get(NOTICE_KEY, {})
     if not isinstance(notices, dict):
         raise RuntimeError('The Arke settings notice record is invalid.')
     notices = dict(notices)
-    state = notices.get(group, {})
-    if not isinstance(state, dict):
-        raise RuntimeError('The Arke settings notice record is invalid.')
-    state = dict(state)
-    if updates:
-        reply['changes'] = [ROWS[key] for key in updates]
-        if state.get('acknowledged') is not True:
-            previous = state.get('settings', [])
-            state.update(id=state.get('id') or uuid.uuid4().hex,
-                         settings=list(dict.fromkeys([key for key in previous if key in ROWS] + list(updates))))
-            notices[group] = state
-            updates[NOTICE_KEY] = notices
-        graphics.save_settings(identifier, updates)
-    if state.get('id') and state.get('acknowledged') is not True:
-        rows = [ROWS[key] for key in state.get('settings', []) if key in ROWS and key not in QUIET]
-        if rows:
-            # Metal 4 doesn't let Arke initialize properly: every sheet says it runs on Metal 3
-            if group == 'gptk4' and ROWS['metal3Fallback'] not in rows:
-                rows.append(ROWS['metal3Fallback'])
-            elif group in METAL3_ALWAYS:
-                rows.append(METAL3_ALWAYS[group])
-            reply['notice'] = {'id': state['id'], 'backend': backend, 'renderer': renderer_name(backend), 'changes': rows}
+    # The sheet comes up on every Arke launch with everything Arke runs with on this renderer, so switching renderers
+    # or launching again always says so; 'updated' tells it whether this launch changed any of them.
+    notice_id = uuid.uuid4().hex
+    notices[group] = {'id': notice_id}
+    reply['changes'] = [ROWS[key] for key in updates]
+    graphics.save_settings(identifier, {**updates, NOTICE_KEY: notices})
+    rows = [ROWS[key] for key in required]
+    if group in METAL3_ALWAYS:
+        rows.append(METAL3_ALWAYS[group])
+    reply['notice'] = {'id': notice_id, 'backend': backend, 'renderer': renderer_name(backend),
+                       'updated': bool(updates), 'changes': rows}
     return reply
-
 
 def acknowledge(identifier, backend, notice_id):
     settings = graphics.read_settings(identifier)

@@ -1106,22 +1106,8 @@ final class LauncherModel: ObservableObject {
                 let arke = try await request(["arke-prepare", "--game-dir", game, "--graphics-backend", backend], as: ArkePreparation.self)
                 busy = false
                 guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
-                for change in arke.changes {
-                    switch change.id {
-                    case "fexRayTracing": fexRayTracing = true
-                    case "fexDLSS": fexDLSS = true
-                    case "fexMetalFXScale": fexMetalFXScale = "off"
-                    case "metal3Fallback": metal3Fallback = true
-                    case "mullionRayTracing": mullionRayTracing = true
-                    case "mullionDLSS": mullionDLSS = true
-                    case "mullionMetalFXScale": mullionMetalFXScale = "off"
-                    case "gptk4RayTracing": gptk4RayTracing = true
-                    case "gptk3RayTracing": gptk3RayTracing = true
-                    case "gptkDLSS": gptkDLSS = true
-                    case "gptkMetalFXScale": gptkMetalFXScale = "off"
-                    default: break
-                    }
-                }
+                // Arke's settings were just saved: reload them, so Settings shows what this launch uses
+                if !arke.changes.isEmpty { await refresh() }
                 let label = editor ? "Starting The Editor" : "Starting Minecraft"
                 if let notice = arke.notice {
                     pendingArkeLaunch = (arkeLaunchContext, args, label)

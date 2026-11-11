@@ -42,49 +42,58 @@ class ArkeSettingsTests(unittest.TestCase):
         self.assertFalse(self.prepare()['detected'])
         self.assertFalse(graphics.settings_path(self.identifier).exists())
 
-    def test_fex_enables_requirements_and_keeps_pending_notice_until_acknowledged(self):
+    def test_fex_enables_requirements_and_shows_the_sheet_on_every_arke_launch(self):
         self.install_arke()
         first = self.prepare('fex-vkd3d')
-        self.assertEqual([r['id'] for r in first['changes']], ['fexRayTracing', 'fexDLSS'])
+        self.assertEqual([r['id'] for r in first['changes']], ['fexRayTracing', 'fexMetalFXScale', 'fexMetalFXSharpness'])
         self.assertEqual(first['notice']['renderer'], 'VKD3D')
+        self.assertIs(first['notice']['updated'], True)
+        arke.acknowledge(self.identifier, 'fex-vkd3d', first['notice']['id'])
+        # switching to Mullion (or launching again) still says what Arke runs with, as already set
         second = self.prepare()
         self.assertEqual(second['changes'], [])
-        self.assertEqual(second['notice']['id'], first['notice']['id'])
         self.assertEqual(second['notice']['renderer'], 'Mullion')
-        arke.acknowledge(self.identifier, 'fex-mullion', first['notice']['id'])
-        self.assertIsNone(self.prepare()['notice'])
+        self.assertIs(second['notice']['updated'], False)
+        self.assertNotEqual(second['notice']['id'], first['notice']['id'])
+        self.assertEqual([r['id'] for r in second['notice']['changes']], ['fexRayTracing', 'fexMetalFXScale', 'metal3'])
         settings = graphics.read_settings(self.identifier)
         self.assertIs(settings['fexRayTracing'], True)
-        self.assertIs(settings['fexDLSS'], True)
+        self.assertEqual((settings['fexMetalFXScale'], settings['fexMetalFXSharpness']), ('1.75', '0'))
         self.assertNotIn('metal3Fallback', settings)
 
-    def test_already_correct_preferences_do_not_show_a_popup_or_get_rewritten(self):
+    def test_already_correct_preferences_show_a_ready_sheet_and_stay_as_they_are(self):
         self.install_arke(False)
-        graphics.save_settings(self.identifier, {'fexRayTracing': True, 'fexDLSS': True, 'future': 'keep'})
-        before = graphics.settings_path(self.identifier).read_bytes()
-        self.assertIsNone(self.prepare()['notice'])
-        self.assertEqual(graphics.settings_path(self.identifier).read_bytes(), before)
-
-    def test_notice_lists_only_missing_requirements_and_conflicting_spatial_scaling(self):
-        self.install_arke()
-        graphics.save_settings(self.identifier, {'fexRayTracing': True, 'fexDLSS': False, 'fexMetalFXScale': '2'})
+        graphics.save_settings(self.identifier, {'fexRayTracing': True, 'fexMetalFXScale': '1.75', 'fexMetalFXSharpness': '0',
+                                                 'future': 'keep'})
         result = self.prepare()
-        # every sheet ends with Metal 3, which VKD3D-Proton and Mullion always run Arke on; spatial upscaling turns off
-        # without a row of its own
-        self.assertEqual([r['id'] for r in result['notice']['changes']], ['fexDLSS', 'metal3'])
-        self.assertEqual(graphics.read_settings(self.identifier)['fexMetalFXScale'], 'off')
+        self.assertEqual(result['changes'], [])
+        self.assertIs(result['notice']['updated'], False)
+        settings = graphics.read_settings(self.identifier)
+        self.assertEqual((settings['fexRayTracing'], settings['fexMetalFXScale'], settings['future']), (True, '1.75', 'keep'))
 
-    def test_gptk4_gets_rtx_dlss_and_metal3_without_touching_other_renderers(self):
+    def test_dlss_gives_way_to_metalfx_at_1_75_without_sharpening(self):
         self.install_arke()
-        graphics.save_settings(self.identifier, {'metal3Fallback': False, 'gptkMetalFXScale': '1.75', 'future': 123})
+        graphics.save_settings(self.identifier, {'fexRayTracing': True, 'fexDLSS': True, 'fexMetalFXScale': '2',
+                                                 'fexMetalFXSharpness': '15'})
+        result = self.prepare()
+        self.assertEqual([r['id'] for r in result['changes']], ['fexDLSS', 'fexMetalFXScale', 'fexMetalFXSharpness'])
+        # the sheet lists what Arke runs with, ending with Metal 3; DLSS and sharpening turn off without rows
+        self.assertEqual([r['id'] for r in result['notice']['changes']], ['fexRayTracing', 'fexMetalFXScale', 'metal3'])
+        settings = graphics.read_settings(self.identifier)
+        self.assertEqual((settings['fexDLSS'], settings['fexMetalFXScale'], settings['fexMetalFXSharpness']), (False, '1.75', '0'))
+
+    def test_gptk4_gets_rtx_metalfx_and_metal3_without_touching_other_renderers(self):
+        self.install_arke()
+        graphics.save_settings(self.identifier, {'metal3Fallback': False, 'gptkDLSS': True, 'future': 123})
         result = self.prepare('d3dmetal')
         self.assertEqual([r['id'] for r in result['changes']],
-                         ['gptk4RayTracing', 'gptkDLSS', 'gptkMetalFXScale', 'metal3Fallback'])
-        self.assertEqual([r['id'] for r in result['notice']['changes']], ['gptk4RayTracing', 'gptkDLSS', 'metal3Fallback'])
+                         ['gptk4RayTracing', 'gptkDLSS', 'gptkMetalFXScale', 'gptkMetalFXSharpness', 'metal3Fallback'])
+        self.assertEqual([r['id'] for r in result['notice']['changes']], ['gptk4RayTracing', 'gptkMetalFXScale', 'metal3Fallback'])
+        self.assertIs(result['notice']['updated'], True)
         settings = graphics.read_settings(self.identifier)
         self.assertIs(settings['gptk4RayTracing'], True)
-        self.assertIs(settings['gptkDLSS'], True)
-        self.assertEqual(settings['gptkMetalFXScale'], 'off')
+        self.assertIs(settings['gptkDLSS'], False)
+        self.assertEqual((settings['gptkMetalFXScale'], settings['gptkMetalFXSharpness']), ('1.75', '0'))
         self.assertIs(settings['metal3Fallback'], True)
         self.assertNotIn('fexRayTracing', settings)
         self.assertNotIn('mullionRayTracing', settings)
@@ -93,23 +102,26 @@ class ArkeSettingsTests(unittest.TestCase):
     def test_gptk3_and_rosetta_mullion_get_their_own_requirements(self):
         self.install_arke()
         gptk3 = self.prepare('d3dmetal-gptk3')
-        self.assertEqual([r['id'] for r in gptk3['notice']['changes']], ['gptkDLSS', 'metal3'])
+        self.assertEqual([r['id'] for r in gptk3['changes']], ['gptkMetalFXScale', 'gptkMetalFXSharpness'])
+        self.assertEqual([r['id'] for r in gptk3['notice']['changes']], ['gptk3RayTracing', 'gptkMetalFXScale', 'metal3'])
         self.assertEqual(gptk3['notice']['renderer'], 'GPTK 3')
         mullion = self.prepare('dxmt')
         self.assertEqual([r['id'] for r in mullion['notice']['changes']],
-                         ['mullionRayTracing', 'mullionDLSS', 'metal3'])
+                         ['mullionRayTracing', 'mullionMetalFXScale', 'metal3'])
         self.assertEqual(mullion['notice']['renderer'], 'Mullion')
         settings = graphics.read_settings(self.identifier)
-        self.assertTrue(settings['mullionRayTracing'] and settings['mullionDLSS'])
+        self.assertTrue(settings['mullionRayTracing'])
+        self.assertEqual((settings['mullionMetalFXScale'], settings['mullionMetalFXSharpness']), ('1.75', '0'))
         self.assertNotIn('fexRayTracing', settings)
 
-    def test_gptk4_with_rtx_dlss_and_metal3_already_on_shows_no_notice(self):
+    def test_gptk4_already_set_up_shows_a_ready_sheet(self):
         self.install_arke()
-        graphics.save_settings(self.identifier, {'gptkDLSS': True, 'gptk4RayTracing': True})
-        before = graphics.settings_path(self.identifier).read_bytes()
+        graphics.save_settings(self.identifier, {'gptk4RayTracing': True, 'gptkMetalFXScale': '1.75', 'gptkMetalFXSharpness': '0'})
         with patch.object(graphics, 'default_metal3_fallback', return_value=True):
-            self.assertIsNone(self.prepare('d3dmetal')['notice'])
-        self.assertEqual(graphics.settings_path(self.identifier).read_bytes(), before)
+            result = self.prepare('d3dmetal')
+        self.assertEqual(result['changes'], [])
+        self.assertIs(result['notice']['updated'], False)
+        self.assertEqual([r['id'] for r in result['notice']['changes']], ['gptk4RayTracing', 'gptkMetalFXScale', 'metal3Fallback'])
 
     def test_notice_and_settings_are_isolated_from_other_profiles_and_renderer_families(self):
         self.install_arke()
@@ -123,15 +135,15 @@ class ArkeSettingsTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             arke.acknowledge(self.identifier, 'd3dmetal', result['notice']['id'])
 
-    def test_requirements_are_reapplied_without_repeating_an_acknowledged_notice(self):
+    def test_requirements_are_reapplied_and_the_sheet_says_so_again(self):
         self.install_arke()
         result = self.prepare()
         arke.acknowledge(self.identifier, 'fex-vkd3d', result['notice']['id'])
-        graphics.save_settings(self.identifier, {'fexRayTracing': False, 'fexDLSS': False})
+        graphics.save_settings(self.identifier, {'fexRayTracing': False, 'fexMetalFXScale': 'off'})
         result = self.prepare()
         self.assertEqual(len(result['changes']), 2)
-        self.assertIsNone(result['notice'])
-        self.assertTrue(graphics.read_settings(self.identifier)['fexDLSS'])
+        self.assertIs(result['notice']['updated'], True)
+        self.assertEqual(graphics.read_settings(self.identifier)['fexMetalFXScale'], '1.75')
 
     def test_cli_uses_operation_lock_and_refuses_to_change_a_running_game(self):
         self.install_arke()
