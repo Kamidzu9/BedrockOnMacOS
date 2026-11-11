@@ -51,16 +51,93 @@ def local(root, relative):
     return path
 
 
+LEGACY = '.blockintosh-enhancements'
+# development keeps one probe prefix per runtime, all of them the default profile's
+DEV_PREFIXES = ('minecraft-probe-prefix', 'minecraft-metalsharp-probe-prefix', 'minecraft-fex-probe-prefix',
+                'minecraft-10-probe-prefix')
+
+
+def shared_store(prefix):
+    """The profile's own enhancements folder, which its FEX and Rosetta runtimes share, and the profile's runtime
+    prefixes; None for other prefixes."""
+    import launcher_profiles as profiles
+    from launcher_shared_content import context
+    # the prefix as the profile records spell it, also when it reaches here resolved (/private/var for /var)
+    data = Path(profiles.DATA).absolute()
+    candidates = [prefix]
+    try:
+        candidates.append(data / prefix.resolve().relative_to(data.resolve()))
+    except (OSError, ValueError):
+        pass
+    for candidate in candidates:
+        try:
+            scope = context(candidate)
+        except RuntimeError:
+            scope = None
+        if scope is not None:
+            prefixes = scope[0] / 'prefixes'
+            runtimes = sorted(prefixes.iterdir()) if prefixes.is_dir() and not prefixes.is_symlink() else []
+            return scope[0] / 'enhancements', [p for p in runtimes if p.is_dir() and not p.is_symlink()]
+    from launcher_paths import ARTIFACTS
+    if prefix.parent == Path(ARTIFACTS).absolute() and prefix.name in DEV_PREFIXES:
+        return prefix.parent / 'default-enhancements', [prefix.parent / name for name in DEV_PREFIXES]
+    return None
+
+
+def adopt(legacy, shared):
+    """Move a runtime's own enhancements into the profile's shared folder. One the shared folder already has for the
+    same build stays in the runtime, set aside under another name, never deleted."""
+    if legacy.is_symlink() or not legacy.is_dir():
+        return
+    shared.mkdir(parents=True, exist_ok=True)
+    for build in sorted(legacy.iterdir()):
+        target = shared / build.name
+        try:
+            if build.is_symlink():
+                continue
+            if not target.exists():
+                shutil.move(str(build), str(target))
+            elif build.is_dir() and target.is_dir():
+                for item in sorted(build.iterdir()):
+                    if not item.is_symlink() and not (target / item.name).exists():
+                        shutil.move(str(item), str(target / item.name))
+                if not any(build.iterdir()):
+                    build.rmdir()
+        except FileNotFoundError:
+            continue  # another launcher process moved it first
+    try:
+        if any(legacy.iterdir()):
+            legacy.rename(legacy.with_name(LEGACY + '.set-aside-' + str(time.time_ns())))
+        else:
+            legacy.rmdir()
+    except FileNotFoundError:
+        pass
+
+
+def store(prefix):
+    """Where a profile's enhancements live. One install serves both of its runtimes: LeviLamina, its mods, BetterRTX
+    and the RTX tuner are Windows content keyed by the Minecraft build, the same on FEX and Rosetta."""
+    prefix = Path(prefix).absolute()
+    scope = shared_store(prefix)
+    if scope is None:
+        return prefix / LEGACY
+    shared, prefixes = scope
+    # what any of the profile's runtimes installed before, this one first
+    for runtime in [prefix] + [p for p in prefixes if p != prefix]:
+        adopt(runtime / LEGACY, shared)
+    return shared
+
+
 def base(prefix, game):
     key = hashlib.sha256(str(Path(game).resolve()).encode()).hexdigest()[:24]
-    return local(prefix, '.blockintosh-enhancements/' + key)
+    return local(store(prefix), key)
 
 
 def root_for(prefix, game, identifier):
     if identifier not in IDS:
         raise RuntimeError('Unknown optional enhancement.')
     if identifier == 'vanillartx-tuner':
-        return local(prefix, '.blockintosh-enhancements/pack-tuner')
+        return local(store(prefix), 'pack-tuner')
     return local(base(prefix, game), identifier)
 
 
@@ -75,7 +152,7 @@ DISABLED = 'disabled'
 def installed_on(prefix, identifier):
     """The Minecraft versions of this profile's builds that have an enhancement installed (a receipt per build)."""
     versions = []
-    for receipt in sorted(Path(prefix).glob('.blockintosh-enhancements/*/' + identifier + '/receipt.json')):
+    for receipt in sorted(store(prefix).glob('*/' + identifier + '/receipt.json')):
         try:
             version = read_json(receipt).get('gameVersion')
         except (OSError, ValueError):
