@@ -71,8 +71,11 @@ NSEvent *bom_command_shortcut_event(NSEvent *event, BOOL pressed[128])
        charactersIgnoringModifiers:event.charactersIgnoringModifiers isARepeat:event.isARepeat keyCode:code];
 }
 
+BOOL bom_quit_shortcut(NSEvent *event);  /* game_overlay.m */
+
 static void send_event(id app, SEL selector, NSEvent *event)
 {
+    if (bom_quit_shortcut(event)) return;
     Class wineWindow = NSClassFromString(@"WineWindow");
     NSEvent *mapped = event;
     if (wineWindow && [event.window isKindOfClass:wineWindow]) {

@@ -12,6 +12,8 @@ struct ArkeSettingsNotice: Decodable, Identifiable {
     let id: String
     let backend: String
     let renderer: String
+    /// whether this launch changed any of the settings (the sheet comes up on every Arke launch)
+    var updated: Bool? = nil
     let changes: [ArkeSettingChange]
 }
 
@@ -47,7 +49,9 @@ struct ArkeSettingsSheet: View {
                         .foregroundStyle(LauncherTheme.mint)
                     Text("Your shaders, set up.")
                         .font(.system(size: 25, weight: .bold)).tracking(-0.7)
-                    Text("We found Arke and adjusted the settings it needs to render correctly.")
+                    Text(presentation.notice.updated == false
+                         ? "We found Arke. The settings it needs to render correctly are already on."
+                         : "We found Arke and adjusted the settings it needs to render correctly.")
                         .font(.system(size: 12)).foregroundStyle(LauncherTheme.muted)
                         .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 }
@@ -59,7 +63,7 @@ struct ArkeSettingsSheet: View {
                     Text("·").foregroundStyle(LauncherTheme.muted)
                     Text(presentation.notice.renderer)
                     Spacer(minLength: 0)
-                    Text("UPDATED").font(.system(size: 8, weight: .heavy)).tracking(0.8)
+                    Text(presentation.notice.updated == false ? "READY" : "UPDATED").font(.system(size: 8, weight: .heavy)).tracking(0.8)
                         .foregroundStyle(LauncherTheme.mint)
                 }.font(.system(size: 11, weight: .semibold))
                 LauncherDivider()
@@ -87,7 +91,10 @@ struct ArkeSettingsSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(LauncherTheme.border))
                 .padding(.horizontal, 28)
 
-            Text("Saved for this profile. These settings apply whenever you launch Arke with \(presentation.notice.renderer).")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Saved for this profile. These settings apply whenever you launch Arke with \(presentation.notice.renderer).")
+                Text("Metal 4 doesn’t let Arke initialize properly.")
+            }
                 .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 30).padding(.top, 18)

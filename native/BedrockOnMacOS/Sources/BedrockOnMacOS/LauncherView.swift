@@ -41,20 +41,19 @@ struct LauncherView: View {
         .focusedSceneValue(\.launcherNavigation, model.onboardingPresented ? nil : navigate)
         .onAppear { if model.directLaunch { page = .activity }; model.discordPage = page.rawValue }
         .onChange(of: page) { model.discordPage = page.rawValue }
+        .onAppear { LauncherControllerNavigation.shared.start() }
+        // LB / RB on a controller: the previous or next page
+        .onReceive(NotificationCenter.default.publisher(for: .launcherControllerPage)) { note in
+            guard !model.onboardingPresented, let delta = note.object as? Int,
+                  let index = LauncherPage.allCases.firstIndex(of: page) else { return }
+            let pages = LauncherPage.allCases
+            navigate(pages[(index + delta + pages.count) % pages.count])
+        }
         .task { await model.refresh(); await model.refreshAccountPictures() }
         .task(id: notificationContext) { await model.watchNotifications() }
         .alert("Launcher", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
-        .alert("Playing Arke under GPTK causes rendering issues. Play on Mullion?",
-               isPresented: Binding(get: { model.arkeGPTKPrompt != nil }, set: { if !$0 { model.arkeGPTKPrompt = nil } }),
-               presenting: model.arkeGPTKPrompt) { editor in
-            Button("Yes") { model.playArkeOnMullion(editor: editor) }
-            Button("Quit", role: .cancel) { model.status = "Launch cancelled" }
-            Button("Proceed Anyways") { model.playArkeOnGPTK(editor: editor) }
-        } message: { _ in
-            Text("Arke needs Mullion or VKD3D-Proton. Yes switches this profile to Mullion with MetalFX upscaling at 1.75× and no sharpening.")
-        }
         .alert("Microsoft Store sign-in required", isPresented: Binding(get: { model.storeLaunchPrompt != nil }, set: { if !$0 { model.storeLaunchPrompt = nil } }), presenting: model.storeLaunchPrompt) { prompt in
             Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
             Button("Cancel", role: .cancel) {}

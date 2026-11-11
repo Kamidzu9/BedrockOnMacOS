@@ -22,6 +22,58 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(env['SDL_GAMECONTROLLERCONFIG'], 'custom')
         self.assertEqual(env['SDL_JOYSTICK_HIDAPI_XBOX'], '0')
 
+    def engine(self, root, sdl=True):
+        contents = Path(root) / 'Blockintosh Wine x86_64.app/Contents'
+        (contents / 'bin').mkdir(parents=True)
+        (contents / 'lib').mkdir()
+        (contents / 'bin/wine').write_text('')
+        if sdl:
+            (contents / 'lib' / controllers.SDL_LIBRARY).write_text('sdl')
+        # the engine folder links bin/ into the app, as installed engines do
+        engine = Path(root) / 'engine'
+        engine.mkdir()
+        (engine / 'bin').symlink_to(contents / 'bin')
+        return engine / 'bin/wine', (contents / 'lib' / controllers.SDL_LIBRARY).resolve()
+
+    def test_environment_puts_only_the_engines_sdl_first_on_the_fallback_path(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(controllers, 'DATA', Path(root) / 'data'):
+            wine, library = self.engine(root)
+            env = {}
+            controllers.environment(env, wine)
+            parts = env['DYLD_FALLBACK_LIBRARY_PATH'].split(':')
+            folder = Path(parts[0])
+            self.assertEqual(parts[1:], controllers.DYLD_DEFAULT_FALLBACK)
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), [controllers.SDL_LIBRARY])
+            self.assertEqual((folder / controllers.SDL_LIBRARY).resolve(), library)
+            # a second launch reuses the folder without adding it twice
+            controllers.environment(env, wine)
+            self.assertEqual(env['DYLD_FALLBACK_LIBRARY_PATH'].split(':'), parts)
+
+    def test_environment_keeps_an_existing_fallback_path(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(controllers, 'DATA', Path(root) / 'data'):
+            wine, _ = self.engine(root)
+            env = {'DYLD_FALLBACK_LIBRARY_PATH': '/custom/lib'}
+            controllers.environment(env, wine)
+            self.assertEqual(env['DYLD_FALLBACK_LIBRARY_PATH'].split(':')[1:], ['/custom/lib'])
+
+    def test_environment_without_engine_sdl_leaves_the_loader_alone(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(controllers, 'DATA', Path(root) / 'data'):
+            wine, _ = self.engine(root, sdl=False)
+            env = {}
+            controllers.environment(env, wine)
+            self.assertNotIn('DYLD_FALLBACK_LIBRARY_PATH', env)
+
+    def test_environment_repairs_a_link_left_by_a_moved_app(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(controllers, 'DATA', Path(root) / 'data'):
+            wine, library = self.engine(root)
+            env = {}
+            folder = controllers.sdl_search_path(env, wine)
+            link = folder / controllers.SDL_LIBRARY
+            link.unlink()
+            link.symlink_to('/moved/away/' + controllers.SDL_LIBRARY)
+            controllers.sdl_search_path({}, wine)
+            self.assertEqual(link.resolve(), library)
+
     def test_upgrade_imports_policy_then_restarts_only_selected_prefix(self):
         env = {'WINEPREFIX': '/profiles/sony'}
         with patch.object(controllers, 'configure_registry', return_value=True) as configure, \

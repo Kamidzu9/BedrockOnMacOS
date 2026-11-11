@@ -41,7 +41,7 @@ GRAPHICS_ENVIRONMENT = (
     'BOM_METALFX_TRACE',
     'BOM_METALFX_PRIVATE_OUTPUT',
     'BOM_METAL_VSYNC', 'BOM_METAL_MAX_FPS', 'BOM_METAL_OPAQUE', 'BOM_METAL_SURFACE_TRACE', 'BOM_METAL_PERFORMANCE_TRACE',
-    'BOM_INPUT_LATENCY_TRACE', 'BOM_METAL_PRESENT_TRACE', 'BOM_METAL_DRAWABLE_COUNT', 'DYLD_INSERT_LIBRARIES',
+    'BOM_INPUT_LATENCY_TRACE', 'BOM_METAL_PRESENT_TRACE', 'BOM_METAL_DRAWABLE_COUNT', 'DYLD_INSERT_LIBRARIES', 'DYLD_FALLBACK_LIBRARY_PATH',
     'WINEDLLPATH', 'WINEDLLPATH_PREPEND', 'WINEDLLOVERRIDES',
     'WINE_GPTK_LIBD3DSHARED_PATH', 'CX_APPLEGPTK_LIBD3DSHARED_PATH',
     'CX_ACTIVE_GRAPHICS_BACKEND', 'BOM_GAME_HOST_EXEC', 'BOM_GAME_HOST_TARGET', 'BOM_GAME_HOST_CHAIN', 'WINEDEBUG', 'WINEMSYNC',
@@ -155,6 +155,9 @@ def wine_returncode(env, *, effective=False):
                 if (isinstance(event, dict) and event.get('type') == 'process-exit' and event.get('stage') == 'wine' and
                         event.get('attempt') == env.get('BOM_LAUNCH_ATTEMPT') and type(event.get('returncode')) is int):
                     raw = result = event['returncode']
+                elif (effective and isinstance(event, dict) and event.get('type') == 'quit-shortcut' and
+                        env.get('BOM_LAUNCH_ATTEMPT') and event.get('attempt') == env['BOM_LAUNCH_ATTEMPT']):
+                    result = 0  # Cmd+Opt+Q or the controller shortcut: a quit the player asked for
                 elif (effective and isinstance(event, dict) and event.get('type') == 'arke-shutdown' and
                         env.get('BOM_LAUNCH_ATTEMPT') and event.get('attempt') == env['BOM_LAUNCH_ATTEMPT']):
                     from launcher_arke_shutdown import suppressed_event

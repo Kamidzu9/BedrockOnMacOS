@@ -10,6 +10,7 @@ import launcher_graphics
 import launcher_metalfx
 import launcher_fex_metalfx
 import launcher_video
+import launcher_controllers
 import launcher_ramdisk
 import launcher_diagnostics as diagnostics
 
@@ -19,6 +20,9 @@ def plist(command):
 ram = Path(os.environ.get("XODUS_RAMDISK_DIR", "")).resolve()
 game = Path(os.environ["BOM_GAME_DIR"]).resolve()
 wine = Path(os.environ["BOM_WINE_EXEC"]).resolve()
+# macOS strips DYLD_* on the way into this handoff. Restore WineBus's SDL search path before anything here runs
+# Wine (LeviLamina's PeEditor starts the session's services, WineBus among them, before the game host does).
+launcher_controllers.sdl_search_path(os.environ, wine)
 info = plist(["/usr/sbin/diskutil", "info", "-plist", str(ram)])
 device = "/dev/" + info["DeviceIdentifier"]
 images = plist(["/usr/bin/hdiutil", "info", "-plist"])["images"]
@@ -153,6 +157,10 @@ if editor_uri:
     if editor_uri not in ('minecraft://creator/?Editor=true', 'minecraft-preview://creator/?Editor=true'):
         raise SystemExit('Invalid Editor activation URI.')
     command.append(editor_uri)
+import launcher_quit
+# a Cmd+Opt+Q quit kills the game mid-write: keep its options.txt as launched, and forget an earlier request
+launcher_quit.consume(os.environ['WINEPREFIX'])
+options_snapshot = launcher_quit.snapshot_options(Path(os.environ['WINEPREFIX']))
 from launcher_file_picker import native_file_picker
 with native_file_picker(env) as picker_env:
     wine_env = launcher_video.wine_environment(picker_env)
@@ -196,6 +204,12 @@ with native_file_picker(env) as picker_env:
         result = subprocess.run(command, cwd=stage, env=wine_env)
     if not (stage / 'mods/arke/arke.dll').is_file():
         diagnostics.record_exit('wine', result.returncode, wine_env)
+if launcher_quit.consume(os.environ['WINEPREFIX']):
+    print('Minecraft quit with the quit shortcut; its Wine session was stopped.', flush=True)
+    # the launch reads the game's exit back from its events: this one was asked for
+    diagnostics.record({'type': 'quit-shortcut', 'attempt': wine_env.get('BOM_LAUNCH_ATTEMPT')}, wine_env)
+    launcher_quit.repair_options(options_snapshot, emit=lambda message: print(message, flush=True))
+    result = subprocess.CompletedProcess(result.args, 0)
 try:
     launcher_enhancements.end_mod_session(Path(os.environ['WINEPREFIX']), game, mod_session)
 except (OSError, ValueError, RuntimeError) as error:

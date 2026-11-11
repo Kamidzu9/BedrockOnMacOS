@@ -432,6 +432,7 @@ def main():
     for name in ('account-select', 'profile-account', 'xbox-login', 'xbox-logout', 'account-store-login'):
         command = commands.add_parser(name)
         command.add_argument('--account', required=True)
+    commands.add_parser('stop-game')
     picture = commands.add_parser('account-picture')
     picture.add_argument('--account', required=True)
     picture.add_argument('--force', action='store_true')
@@ -646,6 +647,25 @@ def main():
         if accounts.resolve(args.profile) == args.account:
             launcher_notifications.watch(args.profile, args.account, args.edition,
                                          lambda event: print(json.dumps(event), flush=True))
+    elif args.command == 'stop-game':
+        # Cmd+Opt+Q from the launcher: every Wine process of this profile's prefixes, whichever runtime ran the game
+        import launcher_quit
+        from launcher_paths import engine_root
+        stopped = []
+        for runtime, folder in find_profile(args.profile)['prefixes'].items():
+            folder = Path(folder).expanduser()
+            try:
+                server = engine_root(runtime) / 'bin/wineserver'
+            except (KeyError, OSError, RuntimeError):
+                continue
+            if not (folder / 'system.reg').is_file() or not server.is_file():
+                continue
+            launcher_quit.request(folder)
+            if launcher_quit.stop_prefix(folder, server):
+                stopped.append(runtime)
+            else:
+                launcher_quit.consume(folder)
+        print(json.dumps({'stopped': stopped}))
     elif args.command == 'account-picture':
         accounts.find_account(args.account)
         folder = xbox.account_folder(args.account)
@@ -919,6 +939,8 @@ def main():
                         if not args.no_game_mode and engine in (ENGINE, metalsharp.ENGINE):
                             command.append('--game-mode')
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
+                        import launcher_overlay
+                        launcher_overlay.configure_launch(args.profile, env)
                         if online:
                             command.append('--native-threading')
                     online_presence = presence.session(args.profile, emit=lambda message: print(message, flush=True)) if online else presence.Session()
