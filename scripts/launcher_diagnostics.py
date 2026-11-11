@@ -155,6 +155,9 @@ def wine_returncode(env, *, effective=False):
                 if (isinstance(event, dict) and event.get('type') == 'process-exit' and event.get('stage') == 'wine' and
                         event.get('attempt') == env.get('BOM_LAUNCH_ATTEMPT') and type(event.get('returncode')) is int):
                     raw = result = event['returncode']
+                elif (effective and isinstance(event, dict) and event.get('type') == 'quit-shortcut' and
+                        env.get('BOM_LAUNCH_ATTEMPT') and event.get('attempt') == env['BOM_LAUNCH_ATTEMPT']):
+                    result = 0  # Cmd+Opt+Q or the controller shortcut: a quit the player asked for
                 elif (effective and isinstance(event, dict) and event.get('type') == 'arke-shutdown' and
                         env.get('BOM_LAUNCH_ATTEMPT') and event.get('attempt') == env['BOM_LAUNCH_ATTEMPT']):
                     from launcher_arke_shutdown import suppressed_event

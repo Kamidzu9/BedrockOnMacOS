@@ -206,6 +206,8 @@ with native_file_picker(env) as picker_env:
         diagnostics.record_exit('wine', result.returncode, wine_env)
 if launcher_quit.consume(os.environ['WINEPREFIX']):
     print('Minecraft quit with the quit shortcut; its Wine session was stopped.', flush=True)
+    # the launch reads the game's exit back from its events: this one was asked for
+    diagnostics.record({'type': 'quit-shortcut', 'attempt': wine_env.get('BOM_LAUNCH_ATTEMPT')}, wine_env)
     launcher_quit.repair_options(options_snapshot, emit=lambda message: print(message, flush=True))
     result = subprocess.CompletedProcess(result.args, 0)
 try:

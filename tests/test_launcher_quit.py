@@ -57,6 +57,25 @@ class QuitTests(unittest.TestCase):
         self.assertTrue(all(c[1].endswith(Path(prefix).name) and not c[2] for c in calls))
 
 
+    def test_a_shortcut_quit_counts_as_a_normal_exit_for_the_launch(self):
+        import json
+        import launcher_diagnostics as diagnostics
+        with tempfile.TemporaryDirectory() as root:
+            events = Path(root) / 'events.jsonl'
+            env = {'BOM_LAUNCH_EVENTS': str(events), 'BOM_LAUNCH_ATTEMPT': 'this'}
+            lines = [{'type': 'process-exit', 'stage': 'wine', 'returncode': 1, 'attempt': 'this'}]
+            events.write_text(''.join(json.dumps(line) + '\n' for line in lines))
+            self.assertEqual(diagnostics.wine_returncode(env, effective=True), 1)
+            # another launch's quit does not count for this one
+            lines.append({'type': 'quit-shortcut', 'attempt': 'other'})
+            events.write_text(''.join(json.dumps(line) + '\n' for line in lines))
+            self.assertEqual(diagnostics.wine_returncode(env, effective=True), 1)
+            lines.append({'type': 'quit-shortcut', 'attempt': 'this'})
+            events.write_text(''.join(json.dumps(line) + '\n' for line in lines))
+            self.assertEqual(diagnostics.wine_returncode(env, effective=True), 0)
+            self.assertEqual(diagnostics.wine_returncode(env), 1)
+
+
 class OverlayTests(unittest.TestCase):
     def test_overlay_carries_the_players_gamertag_and_picture(self):
         with tempfile.TemporaryDirectory() as root:
