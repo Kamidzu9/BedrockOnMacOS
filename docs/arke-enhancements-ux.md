@@ -1,37 +1,52 @@
-# Arke setup and Enhancements UX — build 79.5
+# Arke setup and Enhancements UX
 
-The candidate includes the previous shutdown cleanup, the bundled
-blockintosh-wine renderers, and the normal GPTK DXR policy. No renderer files
-are changed. The native launcher has been recompiled for the new interface.
+## One-time recommended settings
 
-## Automatic requirements
+Arke is detected in the selected profile's managed client-mod overlay, or in a
+manual installation's `mods/arke/arke.dll`. Before Play or Editor starts,
+Blockintosh applies these defaults once per renderer family in the profile:
 
-Arke is detected in the selected runtime/profile/build's managed client-mod
-overlay, or in a manual installation's `mods/arke/arke.dll`. Before Play or
-Editor starts, Blockintosh applies these requirements to the current profile:
-
-| Renderer | Required launch settings |
+| Renderer | Recommended launch settings |
 | --- | --- |
-| VKD3D or Mullion | RTX on; DLSS via MetalFX on; separate spatial scaling off |
-| GPTK 4 | Metal 3 fallback on |
+| VKD3D or Mullion (FEX or Rosetta) | RTX on; DLSS via MetalFX on; spatial scaling off |
+| GPTK 3 | RTX on; DLSS via MetalFX on; spatial scaling off |
+| GPTK 4 | RTX on; DLSS via MetalFX on; spatial scaling off; Metal 3 fallback on |
 
-Other profiles and renderers are unaffected. Existing correct settings are
-kept. Requirements are enforced again at launch if changed manually. CLI and
-shortcut launches use the same backend policy.
+Other profiles are unaffected. Existing correct settings are kept. The setup
+record prevents subsequent launches from overriding manual changes. CLI and
+shortcut launches use the same backend policy. The previous automatic 1.75× spatial preset is corrected once to enable the real
+DLSS toggle and disable spatial scaling. Explicit customizations and legacy
+preferences that differ from that old preset are kept.
 
 ## First-time explanation
 
-If settings changed, the native launcher pauses before starting Minecraft
-and shows a themed sheet listing only the changes and why Arke needs them.
-The profile and active renderer are identified. Continue acknowledges the
-explanation and resumes the pending launch; Back acknowledges it and returns
-to the launcher. Settings are already saved when the explanation appears.
+If settings changed, the native launcher pauses before starting Minecraft and
+shows a themed sheet listing only the changes and why Arke needs them. The
+profile and active renderer are identified. Continue acknowledges the explanation
+and resumes the pending launch; Back acknowledges it and returns to the launcher.
+Settings are already saved when the explanation appears; Back keeps them saved.
 
-The notice remains pending across launcher restarts until acknowledged.
-VKD3D and Mullion share one acknowledgment because they use the same profile
-settings. GPTK has its own explanation if its fallback needs to change.
-Already-correct profiles receive no new notice. Switching profiles or builds
-cannot resume an older pending launch.
+The notice remains pending across launcher restarts until acknowledged, without
+reapplying defaults. FEX's VKD3D and Mullion share setup because they share profile
+settings. Rosetta Mullion and each GPTK have their own setup records.
+Already-correct profiles receive no notice. The sheet lists only actual changes,
+including the real DLSS toggle being enabled and spatial scaling being turned
+off. Existing DLSS quality and sharpening choices are kept. The list scrolls so the buttons
+stay accessible. Switching profiles or builds cannot resume an older pending launch.
+
+## Changing settings
+
+Before the first graphics customization in a profile with Arke installed or a
+previous Arke setup record, the launcher warns that changing ray tracing, DLSS,
+spatial scaling, sharpening, or Metal 3 fallback can break shaders. Cancel leaves
+the setting and acknowledgment untouched. Change Settings saves the warning
+acknowledgment and applies the requested change. The acknowledgment is stored
+per profile, so it survives restarts and is not repeated for later tweaks.
+
+Explicit graphics settings commands, including CLI commands, opt the profile
+out of further automatic defaults. This also preserves changes made before its
+first Arke launch and shared GPTK settings when switching renderers. CLI commands
+do not display a popup. Existing DLSS/spatial-scaling mutual exclusion still applies.
 
 ## Loading states
 
@@ -48,14 +63,13 @@ supports keyboard Continue and Back and keeps acknowledgment errors visible.
 ## Validation
 
 Backend tests cover missing Arke, manual/managed detection, partial setup,
-already-correct settings, profile isolation, both renderer families, pending
-notices, acknowledgment, reapplying requirements, and the running-game gate.
-The native source compiles against the installed macOS 26.5 SDK. Popup
-previews are rendered from the actual SwiftUI sheet and shared launcher
-styles, without changing real profile settings.
+already-correct settings, profile isolation, renderer families, stable pending
+notices, acknowledgment, preserving manual changes, legacy notice migration,
+customization before first launch, the one-time warning, and the running-game gate.
 
-Live game launches remain unverified in the sandbox. Test the new build by
-opening Enhancements, then launching Arke with one required setting off.
-Check the sheet's changed-settings list, use Back, then Play again to confirm
-the explanation is not repeated. Shader/game compatibility remains subject
-to the selected renderer's existing limitations.
+Live verification: launch a new Arke profile with one recommended setting off.
+Check the actual changed-settings list, use Back, then Play again to confirm the
+explanation is not repeated. Change a runtime setting, cancel the warning and
+verify nothing changed; repeat and continue, then relaunch to confirm the choice
+persists. Restart the launcher and verify later changes do not repeat the warning.
+Shader/game compatibility remains subject to the selected renderer's limitations.

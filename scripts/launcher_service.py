@@ -390,6 +390,8 @@ def main():
     arke_ack = commands.add_parser('arke-settings-ack')
     arke_ack.add_argument('--graphics-backend', choices=graphics_backend.BACKENDS, required=True)
     arke_ack.add_argument('--notice', required=True)
+    arke_warning = commands.add_parser('arke-settings-warning')
+    arke_warning.add_argument('--acknowledge', action='store_true')
     commands.add_parser('onboarding-status')
     export_diagnostic = commands.add_parser('diagnostic-export')
     export_diagnostic.add_argument('--destination', type=Path, required=True)
@@ -697,6 +699,9 @@ def main():
                 print(json.dumps({'detected': game_record(game) is not None and arke_settings.detected(prefix, game)}))
             elif args.command == 'arke-settings-ack':
                 print(json.dumps(arke_settings.acknowledge(args.profile, args.graphics_backend, args.notice)))
+            elif args.command == 'arke-settings-warning':
+                print(json.dumps(arke_settings.customization_warning(
+                    args.profile, prefix, [g['path'] for g in installed_games()], args.acknowledge)))
             elif args.command == 'onboarding-login':
                 print(json.dumps(onboarding.sign_in(args.profile, args.expected_store_scope, XODUS)))
             elif args.command == 'install-metalsharp':
@@ -891,6 +896,10 @@ def main():
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
                     launcher_installation.verify(args.game_dir)
+                    if args.command == 'play':
+                        # Configure a new Arke profile before deriving DLSS/DXR launch flags.
+                        # Subsequent launches preserve the player's settings.
+                        arke = arke_settings.prepare(args.profile, prefix, args.game_dir, selected_backend)
                     command = game_command(args.game_dir, prefix, engine, selected_backend,
                                            getattr(args, 'debug_channels', diagnostics.DEFAULT_DEBUG_CHANNELS))
                     if getattr(args, 'advanced_freeze_diagnostics', False):
@@ -914,9 +923,6 @@ def main():
                         command.append('--setup-only')
                     online = False
                     if args.command == 'play':
-                        arke = arke_settings.prepare(args.profile, prefix, args.game_dir, selected_backend)
-                        # Also enforce requirements for shortcuts and CLI launches,
-                        # which do not necessarily pass through the native sheet.
                         env['BOM_METAL3_FALLBACK'] = '1' if graphics_backend.metal3_fallback(args.profile) else '0'
                         if arke['changes']:
                             print('Arke settings applied: ' + ', '.join(row['title'] + ' ' + row['value'].lower() for row in arke['changes']) + '.', flush=True)
@@ -954,6 +960,8 @@ def main():
                         online_presence.stop()
                         if online:
                             xbox.clear_registry(prefix, engine)
+            if args.command in arke_settings.CUSTOMIZATION_COMMANDS:
+                arke_settings.customize(args.profile)
 
 
 def cli():

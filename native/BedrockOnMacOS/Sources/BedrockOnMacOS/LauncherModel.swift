@@ -376,6 +376,8 @@ final class LauncherModel: ObservableObject {
     @Published var error: String?
     @Published var arkeSettingsNotice: ArkeSettingsPresentation?
     @Published var arkeSettingsMessage: String?
+    @Published var arkeSettingsWarningPresented = false
+    private var pendingArkeSettingsChange: (context: String, arguments: [String], label: String)?
     private var pendingArkeLaunch: (context: String, arguments: [String], label: String)?
     private var arkeLaunchContext: String { selectedProfileID + "|" + engine + "|" + selectedPath }
     @Published var log = ""
@@ -385,7 +387,7 @@ final class LauncherModel: ObservableObject {
     private var process: Process?
     private var outputPipe: Pipe?
     private var polling: Task<Void, Never>?
-    var canOperate: Bool { !busy && !running && arkeSettingsNotice == nil }
+    var canOperate: Bool { !busy && !running && arkeSettingsNotice == nil && !arkeSettingsWarningPresented }
     var selectedBuild: InstalledBuild? { installed.first { $0.path == selectedPath } }
     var selectedProfile: GameProfile? { profiles.first { $0.id == selectedProfileID } }
     var selectedProfileName: String { selectedProfile?.name ?? (selectedProfileID == "default" ? "Default" : "Choose profile") }
@@ -1262,61 +1264,109 @@ final class LauncherModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         run(["install-gptk3", "--source", url.path], label: "Installing GPTK 3 from the selected image")
     }
+    private func changeArkeSetting(_ arguments: [String], label: String) {
+        guard canOperate else { return }
+        let pending = (context: arkeLaunchContext, arguments: arguments, label: label)
+        busy = true; status = "Checking Arke settings…"
+        Task {
+            do {
+                struct Reply: Decodable { let required: Bool }
+                let warning = try await request(["arke-settings-warning"], as: Reply.self)
+                busy = false
+                guard pending.context == arkeLaunchContext else { return }
+                if warning.required {
+                    pendingArkeSettingsChange = pending
+                    arkeSettingsWarningPresented = true
+                    status = "Review Arke settings change"
+                } else {
+                    run(pending.arguments, label: pending.label)
+                }
+            } catch {
+                busy = false; status = "Could not check Arke settings"
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    func completeArkeSettingsChange(continueChange: Bool) {
+        arkeSettingsWarningPresented = false
+        guard let pending = pendingArkeSettingsChange else { return }
+        pendingArkeSettingsChange = nil
+        guard continueChange, pending.context == arkeLaunchContext else {
+            status = "Ready to play"
+            return
+        }
+        busy = true; status = "Saving Arke settings choice…"
+        Task {
+            do {
+                struct Reply: Decodable { let required: Bool }
+                let reply = try await request(["arke-settings-warning", "--acknowledge"], as: Reply.self)
+                guard !reply.required else { throw CocoaError(.fileWriteUnknown) }
+                busy = false
+                guard pending.context == arkeLaunchContext else { return }
+                run(pending.arguments, label: pending.label)
+            } catch {
+                busy = false; status = "Could not save Arke settings choice"
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
     func setMetal3Fallback(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
-        run(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
+        changeArkeSetting(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
     }
     /// lane: "fex" (FEX's Mullion and VKD3D) or "mullion" (Rosetta's Mullion)
     func setDLSSQuality(_ quality: String, lane: String) {
         guard canOperate, ["performance", "balanced", "quality"].contains(quality) else { return }
-        run(["fex-dlss-quality", "--quality", quality, "--lane", lane], label: "Saving DLSS quality")
+        changeArkeSetting(["fex-dlss-quality", "--quality", quality, "--lane", lane], label: "Saving DLSS quality")
     }
     func setMetalFXSharpness(_ sharpness: String, lane: String) {
         guard canOperate, ["auto", "0", "10", "15", "25"].contains(sharpness) else { return }
-        run(["fex-metalfx-setting", "--sharpness", sharpness, "--lane", lane], label: "Saving MetalFX sharpening")
+        changeArkeSetting(["fex-metalfx-setting", "--sharpness", sharpness, "--lane", lane], label: "Saving MetalFX sharpening")
     }
     func setFEXMetalFXScale(_ scale: String) {
         guard canOperate, engine == Self.fexEngineID, ["off", "1.5", "1.75", "2"].contains(scale) else { return }
-        run(["fex-metalfx-setting", "--scale", scale], label: "Saving MetalFX scale")
+        changeArkeSetting(["fex-metalfx-setting", "--scale", scale], label: "Saving MetalFX scale")
     }
     func setFEXRayTracing(_ enabled: Bool) {
         guard canOperate, engine == Self.fexEngineID, ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) else { return }
-        run(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off"], label: "Saving FEX ray tracing")
+        changeArkeSetting(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off"], label: "Saving FEX ray tracing")
     }
     func setFEXDLSS(_ enabled: Bool) {
         guard canOperate, engine == Self.fexEngineID, ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) else { return }
-        run(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off"], label: "Saving DLSS via MetalFX")
+        changeArkeSetting(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off"], label: "Saving DLSS via MetalFX")
     }
     func setMullionMetalFXScale(_ scale: String) {
         guard canOperate, engine == Self.engineID, graphicsBackend == "dxmt", ["off", "1.5", "1.75", "2"].contains(scale) else { return }
-        run(["fex-metalfx-setting", "--scale", scale, "--lane", "mullion"], label: "Saving Mullion MetalFX scale")
+        changeArkeSetting(["fex-metalfx-setting", "--scale", scale, "--lane", "mullion"], label: "Saving Mullion MetalFX scale")
     }
     func setMullionRayTracing(_ enabled: Bool) {
         guard canOperate, engine == Self.engineID, graphicsBackend == "dxmt" else { return }
-        run(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion ray tracing")
+        changeArkeSetting(["fex-feature-setting", "--feature", "rtx", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion ray tracing")
     }
     func setMullionDLSS(_ enabled: Bool) {
         guard canOperate, engine == Self.engineID, graphicsBackend == "dxmt" else { return }
-        run(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion DLSS via MetalFX")
+        changeArkeSetting(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion DLSS via MetalFX")
     }
     func setGPTKMetalFXScale(_ scale: String) {
         guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
               ["off", "1.5", "1.75", "2"].contains(scale) else { return }
-        run(["gptk-metalfx-setting", "--scale", scale], label: "Saving GPTK MetalFX scale")
+        changeArkeSetting(["gptk-metalfx-setting", "--scale", scale], label: "Saving GPTK MetalFX scale")
     }
     func setGPTKMetalFXSharpness(_ sharpness: String) {
         guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
               ["auto", "0", "10", "15", "25"].contains(sharpness) else { return }
-        run(["gptk-metalfx-setting", "--sharpness", sharpness], label: "Saving GPTK MetalFX sharpening")
+        changeArkeSetting(["gptk-metalfx-setting", "--sharpness", sharpness], label: "Saving GPTK MetalFX sharpening")
     }
     func setGPTKRayTracing(_ enabled: Bool) {
         guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
-        run(["gptk-rtx-setting", "--backend", graphicsBackend, "--enabled", enabled ? "on" : "off"],
+        changeArkeSetting(["gptk-rtx-setting", "--backend", graphicsBackend, "--enabled", enabled ? "on" : "off"],
             label: "Saving " + (graphicsBackend == "d3dmetal" ? "GPTK 4" : "GPTK 3") + " ray tracing")
     }
     func setGPTKDLSS(_ enabled: Bool) {
         guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
-        run(["gptk-dlss-setting", "--enabled", enabled ? "on" : "off"], label: "Saving GPTK DLSS via MetalFX")
+        changeArkeSetting(["gptk-dlss-setting", "--enabled", enabled ? "on" : "off"], label: "Saving GPTK DLSS via MetalFX")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {
         guard canOperate, supportedRuntime, selectedProfile != nil else { return }

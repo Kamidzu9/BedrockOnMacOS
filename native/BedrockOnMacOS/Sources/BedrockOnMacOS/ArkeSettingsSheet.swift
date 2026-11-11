@@ -12,7 +12,7 @@ struct ArkeSettingsNotice: Decodable, Identifiable {
     let id: String
     let backend: String
     let renderer: String
-    /// whether this launch changed any of the settings (the sheet comes up on every Arke launch)
+    /// The first setup notice stays pending until acknowledged.
     var updated: Bool? = nil
     let changes: [ArkeSettingChange]
 }
@@ -47,53 +47,58 @@ struct ArkeSettingsSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("READY FOR ARKE").font(.system(size: 9, weight: .heavy)).tracking(1.5)
                         .foregroundStyle(LauncherTheme.mint)
-                    Text("Your shaders, set up.")
+                    Text("Arke settings updated.")
                         .font(.system(size: 25, weight: .bold)).tracking(-0.7)
                     Text(presentation.notice.updated == false
                          ? "We found Arke. The settings it needs to render correctly are already on."
-                         : "We found Arke and adjusted the settings it needs to render correctly.")
+                         : "We found Arke and applied its recommended settings once. Here’s what changed.")
                         .font(.system(size: 12)).foregroundStyle(LauncherTheme.muted)
                         .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(28)
 
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 7) {
-                    Text(presentation.profileName).lineLimit(1).truncationMode(.middle)
-                    Text("·").foregroundStyle(LauncherTheme.muted)
-                    Text(presentation.notice.renderer)
-                    Spacer(minLength: 0)
-                    Text(presentation.notice.updated == false ? "READY" : "UPDATED").font(.system(size: 8, weight: .heavy)).tracking(0.8)
-                        .foregroundStyle(LauncherTheme.mint)
-                }.font(.system(size: 11, weight: .semibold))
-                LauncherDivider()
-                ForEach(presentation.notice.changes) { change in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: change.symbol)
-                            .font(.system(size: 16, weight: .medium)).foregroundStyle(LauncherTheme.mint)
-                            .frame(width: 24, height: 25)
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 12) {
-                                Text(change.title).font(.system(size: 13, weight: .semibold))
-                                Spacer(minLength: 0)
-                                Text(change.value).font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(LauncherTheme.mint)
-                                    .padding(.horizontal, 10).padding(.vertical, 4)
-                                    .background(LauncherTheme.mint.opacity(0.09), in: Capsule())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 7) {
+                        Text(presentation.profileName).lineLimit(1).truncationMode(.middle)
+                        Text("·").foregroundStyle(LauncherTheme.muted)
+                        Text(presentation.notice.renderer)
+                        Spacer(minLength: 0)
+                        Text(presentation.notice.updated == false ? "READY" : "UPDATED").font(.system(size: 8, weight: .heavy)).tracking(0.8)
+                            .foregroundStyle(LauncherTheme.mint)
+                    }.font(.system(size: 11, weight: .semibold))
+                    LauncherDivider()
+                    ForEach(presentation.notice.changes) { change in
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: change.symbol)
+                                .font(.system(size: 16, weight: .medium)).foregroundStyle(LauncherTheme.mint)
+                                .frame(width: 24, height: 25)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 12) {
+                                    Text(change.title).font(.system(size: 13, weight: .semibold))
+                                    Spacer(minLength: 0)
+                                    Text(change.value).font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(LauncherTheme.mint)
+                                        .padding(.horizontal, 10).padding(.vertical, 4)
+                                        .background(LauncherTheme.mint.opacity(0.09), in: Capsule())
+                                }
+                                Text(change.detail).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
+                                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                             }
-                            Text(change.detail).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
-                                .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }.accessibilityElement(children: .combine)
-                }
-            }.padding(20)
+                        }.accessibilityElement(children: .combine)
+                    }
+                }.padding(20)
+            }.frame(maxHeight: 360)
                 .background(LauncherTheme.frame.opacity(0.45), in: RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(LauncherTheme.border))
                 .padding(.horizontal, 28)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Saved for this profile. These settings apply whenever you launch Arke with \(presentation.notice.renderer).")
-                Text("Metal 4 doesn’t let Arke initialize properly.")
+                Text("These changes are already saved for this profile. Back to Launcher cancels this launch and keeps the settings.")
+                Text("You can change them in Settings → Runtime. Your choices will be kept on future launches.")
+                if presentation.notice.backend == "d3dmetal" {
+                    Text("Metal 4 doesn’t let Arke initialize properly.")
+                }
             }
                 .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)

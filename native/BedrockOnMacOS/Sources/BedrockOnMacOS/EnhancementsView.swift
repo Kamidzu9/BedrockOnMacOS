@@ -456,10 +456,8 @@ struct EnhancementsView: View {
         LauncherDivider()
         Label(snapshot?.arkeDetected == true ? "Arke detected" : "DirectX 12 ray tracing", systemImage: "sparkles.tv")
             .font(.system(size: 12, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
-        if snapshot?.arkeDetected == true && model.graphicsBackend.hasPrefix("fex-") {
-            LauncherNote("RTX and DLSS via MetalFX are enabled automatically when you launch Arke with VKD3D or Mullion.")
-        } else if snapshot?.arkeDetected == true && model.graphicsBackend == "d3dmetal" {
-            LauncherNote("Metal 3 fallback is enabled automatically for Arke with GPTK 4 to keep shaders rendering correctly.")
+        if snapshot?.arkeDetected == true {
+            LauncherNote("Arke’s recommended settings are applied once: ray tracing on, DLSS via MetalFX on, spatial upscaling off, and Metal 3 for GPTK 4. You can customize them in Settings → Runtime; your choices are kept on future launches.")
         } else {
             LauncherNote(selectedID == "betterrtx"
                 ? "BetterRTX shows with ray tracing on (Settings → Runtime) in a world with an RTX resource pack active."
