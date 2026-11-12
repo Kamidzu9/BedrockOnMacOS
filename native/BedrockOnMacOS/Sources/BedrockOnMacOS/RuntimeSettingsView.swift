@@ -64,6 +64,7 @@ struct RuntimeSettingsView: View {
             }
             LauncherNote(graphicsNote)
             if !fex && !model.gptk3Installed { GPTKCompatibilityView() }
+            Group { // Swift 5.8: at most 10 views per builder
             LauncherDivider()
             LauncherDetails(title: rendererName + " settings") {
                 if fex {
@@ -89,6 +90,7 @@ struct RuntimeSettingsView: View {
                 LauncherToggle(title: "Use three frame buffers", detail: "Restore the previous buffering. Can raise uncapped FPS but adds a queued frame of delay. Applies on the next launch.", isOn: $model.tripleBuffering)
                 LauncherNote("Every launch writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
             }
+            }
         }
     }
 
@@ -104,6 +106,7 @@ struct RuntimeSettingsView: View {
             .disabled(!model.canOperate)
             .help(vkd3d ? vkd3dDLSSReason : "Enable experimental DLSS via MetalFX for Mullion on the next launch.")
         LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
+        Group { // Swift 5.8: at most 10 views per builder
         LauncherDivider()
         dlssQualityPicker(selection: Binding(get: { model.fexDLSSQuality }, set: { model.setDLSSQuality($0, lane: "fex") }),
                           enabled: model.fexDLSS)
@@ -113,6 +116,7 @@ struct RuntimeSettingsView: View {
         sharpeningPicker(selection: Binding(get: { model.fexMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "fex") }),
                          enabled: model.fexMetalFXScale != "off")
         LauncherDivider()
+        }
     }
 
     // Rosetta's Mullion keeps its own preferences, apart from FEX's.
@@ -127,6 +131,7 @@ struct RuntimeSettingsView: View {
             .disabled(!model.canOperate)
             .help("Enable experimental DLSS via MetalFX for Mullion on the next launch.")
         LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
+        Group { // Swift 5.8: at most 10 views per builder
         LauncherDivider()
         dlssQualityPicker(selection: Binding(get: { model.mullionDLSSQuality }, set: { model.setDLSSQuality($0, lane: "mullion") }),
                           enabled: model.mullionDLSS)
@@ -136,6 +141,7 @@ struct RuntimeSettingsView: View {
         sharpeningPicker(selection: Binding(get: { model.mullionMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "mullion") }),
                          enabled: model.mullionMetalFXScale != "off")
         LauncherDivider()
+        }
     }
 
     @ViewBuilder private var gptkSettings: some View {

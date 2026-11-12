@@ -26,6 +26,7 @@ enum WallpaperSnapshot {
                       $0.isOnScreen && isWallpaper(bundleID: $0.owningApplication?.bundleIdentifier, layer: $0.windowLayer,
                                   frame: $0.frame, displayFrame: display.frame)
                   }) else { return nil }
+            #if compiler(>=5.9)
             let filter = SCContentFilter(desktopIndependentWindow: wallpaper)
             let config = SCStreamConfiguration()
             // A wallpaper renderer may span multiple displays in one window.
@@ -43,6 +44,11 @@ enum WallpaperSnapshot {
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
             guard !Task.isCancelled else { return nil }
             return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+            #else
+            // Swift 5.8 builds (macOS 13 SDK) have no SCScreenshotManager: use the neutral surface.
+            _ = wallpaper
+            return nil
+            #endif
         } catch {
             if ProcessInfo.processInfo.environment["BOM_WALLPAPER_DIAGNOSTICS"] == "1" {
                 NSLog("Wallpaper snapshot failed: %@", String(describing: error))

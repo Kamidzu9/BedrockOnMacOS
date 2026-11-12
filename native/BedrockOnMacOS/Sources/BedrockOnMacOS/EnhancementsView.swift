@@ -210,16 +210,16 @@ struct EnhancementsView: View {
 
     private func title(_ id: String) -> String {
         switch id {
-        case "levilamina": "LeviLamina"
-        case "betterrtx": "BetterRTX"
-        default: "Vanilla RTX Tuner"
+        case "levilamina": return "LeviLamina"
+        case "betterrtx": return "BetterRTX"
+        default: return "Vanilla RTX Tuner"
         }
     }
     private func detail(_ id: String) -> String {
         switch id {
-        case "levilamina": "An experimental client mod loader for native Bedrock mods. Installs the loader and its matching dependencies. Requires a supported Release build; compatibility under Wine may vary."
-        case "betterrtx": "Give ray tracing a new look. Download a preset from BetterRTX, then install its .rtpack file for this build. Choose a preset made for your Minecraft version."
-        default: "Native controls for fog distance, emissivity and roughness in compatible RTX packs. Changes are backed up and each pass starts from the original. This provides a focused set of tuning tools; the Windows Vanilla RTX App has additional features."
+        case "levilamina": return "An experimental client mod loader for native Bedrock mods. Installs the loader and its matching dependencies. Requires a supported Release build; compatibility under Wine may vary."
+        case "betterrtx": return "Give ray tracing a new look. Download a preset from BetterRTX, then install its .rtpack file for this build. Choose a preset made for your Minecraft version."
+        default: return "Native controls for fog distance, emissivity and roughness in compatible RTX packs. Changes are backed up and each pass starts from the original. This provides a focused set of tuning tools; the Windows Vanilla RTX App has additional features."
         }
     }
     private func website(_ id: String) -> URL {
@@ -227,9 +227,9 @@ struct EnhancementsView: View {
     }
     private func summary(_ id: String) -> String {
         switch id {
-        case "levilamina": "Client mod loader"
-        case "betterrtx": "Ray tracing shader presets"
-        default: "Fog, emissivity & roughness controls"
+        case "levilamina": return "Client mod loader"
+        case "betterrtx": return "Ray tracing shader presets"
+        default: return "Fog, emissivity & roughness controls"
         }
     }
     private func symbol(_ id: String) -> String {
