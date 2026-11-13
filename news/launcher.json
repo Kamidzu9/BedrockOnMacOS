@@ -1,62 +1,50 @@
 {
-  "id": "blockintosh-0.6.7-beta-build80",
-  "title": "Blockintosh 0.6.7 Beta · Build 80",
-  "summary": "0.6.7-beta build 80: controllers on Rosetta, a quit shortcut that always works, the launcher with a controller, and Arke set up on every renderer.",
-  "publishedAt": "2026-11-11T00:14:55Z",
+  "id": "blockintosh-0.6.7-beta-build81",
+  "title": "Blockintosh 0.6.7 Beta · Build 81",
+  "summary": "0.6.7-beta build 81: Arke settings that stay how you left them, cleaner popups, fixed mod buttons, and smaller updates.",
+  "publishedAt": "2026-11-13T15:07:41Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "What's new since build 79.5?"
+      "text": "What's new since build 80?"
     },
     {
       "kind": "bullet",
-      "text": "Fixed controllers not working on Rosetta. Blockintosh Wine 3.0 couldn't find its controller library there, so the game saw no controller at all. DualShock, DualSense and Xbox controllers work on Rosetta and FEX again."
+      "text": "Arke now sets up its recommended graphics settings once, then leaves your choices alone. Turning something off or changing the upscaling no longer gets undone the next time you play."
     },
     {
       "kind": "bullet",
-      "text": "Quit anytime: press Cmd + Opt + Q, or hold D-Pad Up and Triangle (Y on Xbox) for two seconds. Minecraft closes right away, along with any Wine processes left behind, even if the game is stuck."
+      "text": "Fixed Arke setup enabling the separate spatial upscaler instead of DLSS via MetalFX. The old automatic preset gets corrected once, while settings youve already customized stay yours."
     },
     {
       "kind": "bullet",
-      "text": "Quitting this way keeps your settings safe. If Minecraft's options file gets cut short, it's restored from when you started playing."
+      "text": "Arke only shows its setup popup when something actually changed. It remembers your acknowledgment, and the popup now matches the rest of the launcher."
     },
     {
       "kind": "bullet",
-      "text": "A small card slides in when the game starts with your gamertag and picture, and how to quit."
+      "text": "Theres a one-time heads-up before changing graphics settings that could break Arke’s shaders. Cancel leaves your settings alone; continue saves your choice for that profile."
+    },
+    {
+      "kind": "bullet",
+      "text": "Fixed the Install Mod button in LeviLamina’s Enhancements card. Both buttons fill the row properly, and stack on narrow cards so their labels dont get cut off."
     },
     {
       "kind": "heading",
-      "text": "The launcher with a controller"
+      "text": "smaller updates"
     },
     {
       "kind": "bullet",
-      "text": "You can use the whole launcher with a controller. The D-pad or left stick moves between buttons, A presses, B goes back, LB and RB switch pages, and the right stick scrolls."
+      "text": "Sparkle can download just whats changed when updating from a recent release. It checks the update before installing and falls back to the full download when needed. New installs still get the full app. (introduced in 0.6.7-beta build 80)"
     },
     {
       "kind": "heading",
-      "text": "Arke & client mods"
-    },
-    {
-      "kind": "bullet",
-      "text": "Arke now sets itself up on every renderer: GPTK, Mullion and VKD3D-Proton, on both Rosetta and FEX. You'll see what it uses each time you play with Arke."
-    },
-    {
-      "kind": "bullet",
-      "text": "With Arke, ray tracing is on and DLSS Enabled with MetalFX, with Metal 3 Fallback for Proper Rendering"
-    },
-    {
-      "kind": "bullet",
-      "text": "Enhancements are installed once per profile and shared by Rosetta and FEX. LeviLamina, your mods, BetterRTX and RTX tuning carry over between runtimes, and existing installs move over on their own."
-    },
-    {
-      "kind": "heading",
-      "text": "Requirements & beta notes"
+      "text": "requirements & beta notes"
     },
     {
       "kind": "paragraph",
-      "text": "Requirements haven't changed since build 79.5. Apple silicon and macOS 15+ are required for the launcher and FEX. Bundled GPTK 4 requires macOS 27+, GPTK 3 needs macOS 15.4+, and Mullion supports macOS 15+. Rosetta gameplay needs Rosetta installed. You need your own Minecraft for Windows license; Minecraft isn't included."
+      "text": "Requirements havent changed. Apple silicon and macOS 15+ are required for the launcher and FEX. GPTK 4 needs macOS 27+, GPTK 3 needs macOS 15.4+, and Mullion supports macOS 15+. Rosetta gameplay needs Rosetta installed. You need your own Minecraft for Windows license; Minecraft isnt included."
     },
     {
       "kind": "paragraph",

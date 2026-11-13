@@ -31,11 +31,13 @@ enum LauncherMotion {
 }
 
 struct LauncherButtonStyle: ButtonStyle {
+    var fillWidth = false
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(maxWidth: fillWidth ? .infinity : nil)
             .foregroundStyle(enabled ? LauncherTheme.mint : LauncherTheme.muted)
             .background(configuration.isPressed ? LauncherTheme.mint.opacity(0.18) : LauncherTheme.text.opacity(0.06), in: Capsule())
             .opacity(enabled ? 1 : 0.5)
@@ -60,6 +62,7 @@ struct LauncherIconButtonStyle: ButtonStyle {
 }
 
 struct MintButtonStyle: ButtonStyle {
+    var fillWidth = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
@@ -68,6 +71,7 @@ struct MintButtonStyle: ButtonStyle {
             .font(.system(size: 11, weight: .heavy))
             .foregroundStyle(LauncherTheme.onAccent)
             .padding(.horizontal, 20).padding(.vertical, 9)
+            .frame(maxWidth: fillWidth ? .infinity : nil)
             .background(LauncherTheme.mint.opacity(hovered ? 1 : 0.95), in: Capsule())
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .opacity(enabled ? 1 : 0.42)

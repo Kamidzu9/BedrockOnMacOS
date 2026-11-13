@@ -58,11 +58,9 @@ struct LauncherView: View {
             Button("Sign in to Microsoft Store") { model.signInForLaunch(prompt) }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in Text(prompt.message) }
-        .alert("Change Arke’s recommended settings?", isPresented: $model.arkeSettingsWarningPresented) {
-            Button("Cancel", role: .cancel) { model.completeArkeSettingsChange(continueChange: false) }
-            Button("Change Settings") { model.completeArkeSettingsChange(continueChange: true) }
-        } message: {
-            Text("Changing ray tracing, DLSS, MetalFX upscaling or sharpening, or Metal 3 fallback may stop Arke’s shaders from working correctly. Your choices will be kept on future launches. This warning appears once per profile after you continue.")
+        .sheet(isPresented: $model.arkeSettingsWarningPresented) {
+            ArkeSettingsWarningSheet(profileName: model.selectedProfileName,
+                                     finish: model.completeArkeSettingsChange)
         }
         .sheet(isPresented: $model.versionPickerPresented) {
             ProfileVersionSheet(edition: model.selectedBuild?.edition ?? model.edition).environmentObject(model)

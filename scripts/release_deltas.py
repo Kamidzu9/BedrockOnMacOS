@@ -33,9 +33,7 @@ from xml.sax.saxutils import quoteattr
 
 ROOT = Path(__file__).resolve().parent.parent
 SPARKLE_BIN = ROOT / 'native/BedrockOnMacOS/.build/artifacts/sparkle/Sparkle/bin'
-OPENSSL = '/opt/homebrew/bin/openssl'
 ACCOUNT = 'blockintosh-releases'
-ED25519_DER_PREFIX = bytes.fromhex('302a300506032b6570032100')
 
 
 def info(app):
@@ -84,16 +82,15 @@ def sign(sparkle_bin, path):
 
 
 def verify_signature(path, signature, public_key):
-    with tempfile.TemporaryDirectory() as folder:
-        key = Path(folder) / 'public.der'
-        key.write_bytes(ED25519_DER_PREFIX + base64.b64decode(public_key))
-        sig = Path(folder) / 'signature'
-        sig.write_bytes(base64.b64decode(signature))
-        result = subprocess.run([OPENSSL, 'pkeyutl', '-verify', '-pubin', '-keyform', 'DER', '-inkey', str(key),
-                                 '-rawin', '-in', str(path), '-sigfile', str(sig)], capture_output=True, text=True)
-    if 'Signature Verified Successfully' not in result.stdout + result.stderr:
-        raise SystemExit(f'{path.name}: the signature does not verify with the old app\'s SUPublicEDKey.\n'
-                         + (result.stdout + result.stderr).strip())
+    # The bundled release Python already includes cryptography. Do not depend
+    # on a Homebrew OpenSSL installation or macOS's older LibreSSL executable.
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    try:
+        key = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key, validate=True))
+        key.verify(base64.b64decode(signature, validate=True), Path(path).read_bytes())
+    except (InvalidSignature, ValueError) as error:
+        raise SystemExit(f'{Path(path).name}: the signature does not verify with the old app\'s SUPublicEDKey.') from error
 
 
 def enclosure(url, old_build, length, signature):

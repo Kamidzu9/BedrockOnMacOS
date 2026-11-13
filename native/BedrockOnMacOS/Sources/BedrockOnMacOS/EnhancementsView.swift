@@ -484,10 +484,15 @@ struct EnhancementsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else if item.installed {
                     if item.id == "levilamina" {
-                        HStack(spacing: 8) {
-                            Button { findMods() } label: { Label("INSTALL MOD…", systemImage: "square.and.arrow.down") }
-                                .buttonStyle(MintButtonStyle()).disabled(!canChange || item.enabled == false)
-                            toggleButton(item)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                installModButton(item)
+                                toggleButton(item, fillWidth: true)
+                            }
+                            VStack(spacing: 8) {
+                                installModButton(item)
+                                toggleButton(item, fillWidth: true)
+                            }
                         }
                         if item.enabled == false {
                             LauncherNote("LeviLamina is off: this build launches without it or any mods. Your mods stay installed.")
@@ -558,12 +563,20 @@ struct EnhancementsView: View {
             LauncherDetails(title: "About this enhancement") { LauncherNote(detail(selectedID)) }
         }
     }
-    /// Disable, or Enable once disabled, beside an enhancement's main button
-    private func toggleButton(_ item: EnhancementSnapshot.Item) -> some View {
+    private func installModButton(_ item: EnhancementSnapshot.Item) -> some View {
+        Button { findMods() } label: {
+            Label("INSTALL MOD", systemImage: "square.and.arrow.down")
+                .fixedSize(horizontal: true, vertical: false)
+        }.buttonStyle(MintButtonStyle(fillWidth: true)).disabled(!canChange || item.enabled == false)
+    }
+
+    /// Disable, or Enable once disabled, beside an enhancement's main button.
+    private func toggleButton(_ item: EnhancementSnapshot.Item, fillWidth: Bool = false) -> some View {
         let enabled = item.enabled ?? true
         return Button { setEnabled(item, !enabled) } label: {
             Label(enabled ? "DISABLE" : "ENABLE", systemImage: enabled ? "pause.circle" : "play.circle")
-        }.buttonStyle(LauncherButtonStyle()).disabled(!canChange)
+                .fixedSize(horizontal: fillWidth, vertical: false)
+        }.buttonStyle(LauncherButtonStyle(fillWidth: fillWidth)).disabled(!canChange)
     }
     private func setEnabled(_ item: EnhancementSnapshot.Item, _ enabled: Bool) {
         operationID = item.id; operationTitle = enabled ? "Enabling" : "Disabling"

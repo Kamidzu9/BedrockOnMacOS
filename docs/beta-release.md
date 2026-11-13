@@ -5,6 +5,10 @@
 Installed copies update through Sparkle deltas, so a player downloads only the files that changed. The full zip
 stays in every release for new installs and for any copy a delta does not fit.
 
+Run the delta tool with a Python environment that includes `cryptography`; the
+launcher’s bundled Python already includes it. Signature verification does not
+require a separate Homebrew OpenSSL installation.
+
 After the new app is built, zipped and signed, and before anything is published, make a delta from each recent
 release app players may have installed (at least the previous two):
 
@@ -19,7 +23,7 @@ The script does the following for each old app:
 - builds the delta in a format the old app's own Sparkle reads;
 - applies it to a copy of the old app and requires the result to match the new app file for file and to pass
   `codesign`;
-- signs it with `sign_update --account blockintosh-releases` and verifies the signature with OpenSSL against
+- signs it with `sign_update --account blockintosh-releases` and verifies the signature against
   the old app's `SUPublicEDKey`.
 
 It also writes `publish/deltas.xml` and adds the deltas to `SHA256SUMS.txt`. When publishing:

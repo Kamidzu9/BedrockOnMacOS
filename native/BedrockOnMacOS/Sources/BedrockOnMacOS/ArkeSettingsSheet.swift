@@ -30,6 +30,89 @@ struct ArkeSettingsPresentation: Identifiable {
     var id: String { notice.id }
 }
 
+struct ArkeSettingsWarningSheet: View {
+    let profileName: String
+    let finish: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 16) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(LauncherTheme.mint)
+                    .frame(width: 48, height: 48)
+                    .background(LauncherTheme.brandSurface, in: RoundedRectangle(cornerRadius: 15))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ARKE · GRAPHICS SETTINGS")
+                        .font(.system(size: 9, weight: .heavy)).tracking(1.5)
+                        .foregroundStyle(LauncherTheme.mint)
+                    Text("Change Arke’s settings?")
+                        .font(.system(size: 25, weight: .bold)).tracking(-0.7)
+                    Text("The recommended settings help Arke’s shaders render correctly. Changing them may cause missing effects or broken visuals.")
+                        .font(.system(size: 12)).foregroundStyle(LauncherTheme.muted)
+                        .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                }
+            }.padding(28)
+
+            VStack(alignment: .leading, spacing: 17) {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.stack.3d.up")
+                        .foregroundStyle(LauncherTheme.mint)
+                    Text(profileName).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Text("THIS PROFILE ONLY")
+                        .font(.system(size: 8, weight: .heavy)).tracking(0.8)
+                        .foregroundStyle(LauncherTheme.muted)
+                }.font(.system(size: 11, weight: .semibold))
+
+                LauncherDivider()
+
+                VStack(alignment: .leading, spacing: 14) {
+                    settingRow("Ray tracing & DLSS", symbol: "sun.max")
+                    settingRow("MetalFX upscaling & sharpening", symbol: "sparkles.tv")
+                    settingRow("Metal 3 fallback", symbol: "square.3.layers.3d")
+                }
+            }
+            .padding(20)
+            .background(LauncherTheme.frame.opacity(0.45), in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(LauncherTheme.border))
+            .padding(.horizontal, 28)
+
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: "checkmark.circle")
+                    .foregroundStyle(LauncherTheme.mint).padding(.top, 1)
+                Text("Your choices will stay saved for future launches. We’ll only ask once for this profile after you continue.")
+                    .foregroundStyle(LauncherTheme.muted)
+                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 11))
+            .padding(.horizontal, 30).padding(.top, 20)
+
+            HStack(spacing: 12) {
+                Button("CANCEL", role: .cancel) { finish(false) }
+                    .buttonStyle(LauncherButtonStyle()).keyboardShortcut(.cancelAction)
+                Spacer(minLength: 0)
+                Button("CHANGE SETTINGS") { finish(true) }
+                    .buttonStyle(MintButtonStyle()).keyboardShortcut(.defaultAction)
+            }.padding(28)
+        }
+        .frame(width: 560)
+        .foregroundStyle(LauncherTheme.text)
+        .background(LauncherTheme.surface)
+        .tint(LauncherTheme.mint)
+        .interactiveDismissDisabled()
+    }
+
+    private func settingRow(_ title: String, symbol: String) -> some View {
+        Label {
+            Text(title).font(.system(size: 12, weight: .medium))
+        } icon: {
+            Image(systemName: symbol).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(LauncherTheme.mint).frame(width: 24)
+        }
+    }
+}
+
 struct ArkeSettingsSheet: View {
     let presentation: ArkeSettingsPresentation
     var saving = false

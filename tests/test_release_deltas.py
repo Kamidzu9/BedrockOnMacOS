@@ -1,6 +1,8 @@
 """Delta updates are made in a format the installed app's Sparkle reads, and listed the way Sparkle expects."""
 from pathlib import Path
+import base64
 import sys
+import tempfile
 import unittest
 import xml.dom.minidom
 
@@ -9,6 +11,24 @@ import release_deltas as deltas
 
 
 class ReleaseDeltaTests(unittest.TestCase):
+    def test_delta_signature_checks_the_exact_payload_and_old_public_key(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        key = Ed25519PrivateKey.generate()
+        public = base64.b64encode(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).decode()
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'update.delta'
+            path.write_bytes(b'exact delta payload')
+            signature = base64.b64encode(key.sign(path.read_bytes())).decode()
+            deltas.verify_signature(path, signature, public)
+            path.write_bytes(b'changed delta payload')
+            with self.assertRaises(SystemExit):
+                deltas.verify_signature(path, signature, public)
+            path.write_bytes(b'exact delta payload')
+            other = Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+            with self.assertRaises(SystemExit):
+                deltas.verify_signature(path, signature, base64.b64encode(other).decode())
+
     def test_format_follows_the_old_apps_sparkle(self):
         self.assertEqual(deltas.delta_format((2, 9, 6)), 4)
         self.assertEqual(deltas.delta_format((2, 10)), 4)
