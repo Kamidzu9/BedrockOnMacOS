@@ -1,0 +1,40 @@
+{
+  "play": {
+    "src": "assets/launcher-screenshot.png",
+    "alt": "Blockintosh 0.6.7 beta Play page with Minecraft builds, worlds, news and Xbox friends",
+    "caption": "Your next session starts here."
+  },
+  "worlds": {
+    "src": null,
+    "alt": "Blockintosh Worlds page showing the selected profile’s saved worlds",
+    "caption": "Your worlds stay with your profile when you switch runtimes."
+  },
+  "addons": {
+    "src": "assets/feature-addons.png",
+    "alt": "A mammoth in a snowy Minecraft landscape at sunset",
+    "caption": "Bring something new into your next world.",
+    "kind": "scene"
+  },
+  "enhancements": {
+    "src": "assets/feature-enhancements.png",
+    "alt": "A Minecraft interior with reflective walls and floors beneath bright skylights",
+    "caption": "A different atmosphere for your next world.",
+    "kind": "scene"
+  },
+  "runtime": {
+    "src": null,
+    "alt": "Blockintosh Runtime settings showing runtime and renderer choices",
+    "caption": "Choose a runtime and renderer for your Mac."
+  },
+  "friends": {
+    "src": "assets/feature-friends.png",
+    "alt": "Two Minecraft players together in a snowy landscape",
+    "caption": "Your next adventure can be a shared one.",
+    "kind": "scene"
+  },
+  "controllers": {
+    "src": "assets/feature-controllers.gif",
+    "alt": "Full-frame recording of controller navigation in the Blockintosh launcher",
+    "caption": "Controller navigation in the launcher. A 10-second demo."
+  }
+}

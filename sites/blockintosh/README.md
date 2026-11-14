@@ -5,13 +5,30 @@ Buildless static HTML, CSS, and JavaScript for cPanel hosting. No application se
 ## Pages
 
 - `index.html`: landing page, white app icon, image cards linking to their own pages, and the supplied real launcher screenshot. The pixel apple SVG appears only in the navbar and footer.
-- `features.html`: feature overview linking to four dedicated feature pages.
+- `features.html`: feature overview linking to six dedicated feature pages.
 - `feature-native.html`, `feature-worlds.html`, `feature-addons.html`, `feature-friends.html`: feature details.
+- `feature-enhancements.html`, `feature-controllers.html`: optional client mods/shaders and controller setup/navigation.
 - `changelog.html`: live release history from `updates/appcast.xml`.
 - `docs.html`: requirements, installation, accounts/builds, profiles, backups, add-ons, updates, and troubleshooting.
 - `faq.html`: common beta questions.
 
 `build.py` owns the common HTML shell and page content. After changes, regenerate pages with `python3 sites/blockintosh/build.py` from the repository root. CSS and JavaScript are edited directly in `dist/`.
+
+## Current refresh and screenshots
+
+The local refresh reflects 0.6.7 beta build 81, including Blockintosh Wine 3.0,
+shared worlds, Enhancements, controller navigation and delta updates. Requirements
+have been corrected throughout the download panel, guide and FAQ.
+
+See [SCREENSHOTS.md](SCREENSHOTS.md) for the capture list and final upload steps.
+`screenshots.json` assigns supplied images to named slots across the site. Pending
+slots use the documented existing artwork or omit the detail figure. Setting a
+slot's `src` to a nonexistent image stops the build. The supplied Play, Add-ons, Enhancements and Friends images are integrated.
+The controller demo is a trimmed, full-frame 1280 × 720 GIF that autoplays
+in cards and on the controller page without a play button. Worlds and Runtime are optional future captures.
+
+The screenshot pass and responsive checks are complete. A fresh cPanel ZIP is
+prepared locally; the source MOV is preserved in assets but excluded from the ZIP.
 
 The visual direction retains the supplied CheatBreaker reference's centered composition, dotted background, rounded inset cards, and mint Blockintosh palette. Public pages have no repository links or source-code branding. Attached artwork is copied unchanged.
 
@@ -23,6 +40,7 @@ From the repository root:
 python3 sites/blockintosh/build.py
 python3 sites/blockintosh/check.py
 node --check sites/blockintosh/dist/app.js
+node sites/blockintosh/test-release-urls.cjs
 python3 -m http.server 4173 --directory sites/blockintosh/dist
 ```
 
@@ -34,7 +52,7 @@ Both changelog and download buttons use the public `blockintosh-releases/main/up
 
 For release notes it prefers the structured JSON sidecar emitted by `scripts/sparkle-appcast.py` beside the HTML notes. The public feed and sidecar host supports cross-origin reads. It falls back to sanitized linked HTML, plain Markdown, or inline RSS descriptions. Feed content is rendered as data; scripts, embeds, event handlers, unsafe links, and private-repository links are not inserted into the page. The web page does not verify Sparkle signatures; the launcher handles update verification.
 
-When the feed is missing, malformed, empty, or unreachable, the website shows an honest empty/unavailable state. No fixture news or fake downloads are bundled. A missing feed is expected until release hosting is set up. Build 52 replaces the previous formatting-test notes with real beta release notes.
+When the feed is missing, malformed, empty, or unreachable, the website shows an honest empty/unavailable state. No fixture news or fake downloads are bundled. The homepage feature highlights are a static overview; release history and download selection continue to come from the published feed.
 
 ## cPanel upload
 
@@ -42,4 +60,4 @@ See [CPANEL.md](CPANEL.md). Upload the **contents** of `dist/` to the subdomain'
 
 ## Responsive layout
 
-Phone layouts use single-column cards, full-width primary actions, compact spacing, and larger touch targets. Tablet layouts pair cards and turn an odd last card into a horizontal feature. Documentation navigation scrolls within its own row. The menu collapses below 951px and resets when returning to desktop. Discord uses the direct `https://discord.gg/GhkEQ6zz9R` invite in navigation, footer, and homepage actions. Cards have no image overlays.
+Phone layouts use single-column cards, full-width primary actions, compact spacing, and larger touch targets. Tablet layouts pair cards and turn an odd last card into a horizontal feature. Documentation navigation scrolls within its own row. The menu collapses below 951px and resets when returning to desktop. Discord uses the direct `https://discord.gg/GhkEQ6zz9R` invite in navigation, footer, and homepage actions. Launcher and controller cards preserve the full, sharp foreground image over an enlarged, blurred copy with a dark overlay; gameplay cards retain their existing presentation.

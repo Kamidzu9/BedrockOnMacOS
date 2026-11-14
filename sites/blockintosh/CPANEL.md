@@ -12,7 +12,12 @@ Release HTML and JSON notes are kept beside that feed in the release-only reposi
 
 ## Upload this website revision
 
-Upload the contents of `artifacts/blockintosh-landing-cpanel.zip` into your existing subdomain document root. Include `app.js`, all HTML pages, styles, assets, and `.htaccess`. No Node or PHP setup is required. This revision changes the website from the unconfigured local `/updates/appcast.xml` path to the public GitHub feed.
+The November refresh includes the supplied still images and a trimmed HD
+controller GIF. The upload ZIP below has been regenerated. See
+[SCREENSHOTS.md](SCREENSHOTS.md) for the media inventory and optional future captures.
+The original large controller MOV is retained locally and excluded from the ZIP.
+
+Upload the contents of a freshly prepared `artifacts/blockintosh-landing-cpanel.zip` into your existing subdomain document root. Include `app.js`, all HTML pages, styles, assets, and `.htaccess`. No Node or PHP setup is required. The site uses the public GitHub feed for releases and download selection.
 
 Do not replace your main domain's files or delete existing server content. No private source code, credentials, or signing keys are included in the website ZIP.
 
