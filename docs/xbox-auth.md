@@ -71,6 +71,28 @@ The general polling contract is documented by
   stops pending authorization/preparation; an account already authorized is
   removed with Remove Xbox account.
 
+## Keychain prompts after updates (2026-11-13)
+
+Every update used to make macOS ask again for Keychain access to the Xodus
+Store items. Both Keychain clients were ad-hoc signed (`xodus-cli` only had
+its linker signature). An ad-hoc designated requirement is the build's
+`cdhash`, so each rebuild looked like a new, untrusted app to the item ACLs.
+
+`scripts/build_signing.py` now signs only the two Keychain clients with the
+Developer ID Application identity (or `BOM_CODESIGN_IDENTITY`) and fixed
+identifiers: `dev.bedrockonmacos.xodus` and `dev.bedrockonmacos.credentials`.
+Their requirement becomes identifier + team `TQK8H7V7RP`, which stays the same
+across builds. Two different `BedrockCredentials` builds that had different
+`cdhash` requirements now produce identical requirements. Signing runs after
+`relocate_libraries`, whose ad-hoc pass would otherwise overwrite it.
+Production assembly (`build-beta-app.py`) refuses ad-hoc Keychain clients.
+Development builds without an identity warn and continue. The launcher bundle
+signature is unchanged, so Sparkle validation is unaffected.
+
+Existing items still name the old ad-hoc hashes. The first update with this
+signing prompts once more; after **Always Allow**, later updates are silent.
+Changing either identifier or the team prompts again.
+
 ## Validation
 
 The release build and strict app/helper signatures pass. Tests cover device

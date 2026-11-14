@@ -19,6 +19,7 @@ import tempfile
 from build_icons import compile_icon
 from build_provenance import inputs
 from build_runtime import install_runtime_app
+from build_signing import sign_keychain_client
 import launcher_metalsharp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +76,9 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         shutil.copytree(framework, contents / 'Frameworks/Sparkle.framework', symlinks=True)
         for name in ('BedrockOnMacOS', 'BedrockCredentials'):
             shutil.copy2(products / name, contents / 'MacOS' / name)
-            run(['/usr/bin/codesign', '--force', '--sign', '-', contents / 'MacOS' / name])
+        run(['/usr/bin/codesign', '--force', '--sign', '-', contents / 'MacOS/BedrockOnMacOS'])
+        # Keychain clients keep one identity across updates; see build_signing.py.
+        sign_keychain_client(contents / 'MacOS/BedrockCredentials', require_stable=production)
         picker = backend / 'artifacts/BlockintoshFilePicker.app'
         shutil.copy2(products / 'BlockintoshFilePicker', picker / 'Contents/MacOS/BlockintoshFilePicker')
         run(['/usr/bin/codesign', '--force', '--sign', '-', picker])
@@ -95,6 +98,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
             raise RuntimeError('Rebuild Xodus with Minecraft bundle selection first.')
         shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
+        sign_keychain_client(backend / 'upstream/xodus/target/release/xodus-cli', require_stable=production)
         report = {'version': release['version'], 'build': release['build'],
                   'configuration': 'release (-O)' if production else 'debug (-g -Onone -D DEBUG)', 'runtimes': {}}
         for arch, suffix in (('arm64', ''), ('x86_64', '_x86_64')):

@@ -317,6 +317,9 @@ def package(destination, runtime_source, python_source):
                       and not path.is_relative_to(fex_runtime) and not path.is_relative_to(engine)]
     for nested in sorted(nested_bundles, key=lambda path: len(path.parts), reverse=True):
         run(['/usr/bin/codesign', '--force', '--sign', '-', nested], capture_output=True)
+    # relocate_libraries ad-hoc signed every Mach-O; restore Xodus's stable Keychain identity.
+    from build_signing import sign_keychain_client
+    sign_keychain_client(destination / 'upstream/xodus/target/release/xodus-cli')
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', engine,
          '--output-root', destination / 'artifacts', '--relative-runtime'])

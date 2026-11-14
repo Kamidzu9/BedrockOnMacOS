@@ -15,6 +15,7 @@ from build_icons import compile_icon
 from build_provenance import inputs as build_inputs, require_current
 from build_updater import configure_updater
 from build_runtime import prune_optional_game_shims, stage_fex_runtime
+from build_signing import sign_keychain_client
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -146,7 +147,7 @@ if not compiled_icon.is_file() or not (bundle / 'Resources/Assets.car').is_file(
     raise RuntimeError('Icon Composer compilation did not produce the required app icon assets.')
 # Retain the filename consumed by game-host and direct-launch bundles.
 shutil.copy2(compiled_icon, bundle / 'Resources/BedrockOnMacOS.icns')
-subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle / 'MacOS/BedrockCredentials')], check=True)
+sign_keychain_client(bundle / 'MacOS/BedrockCredentials')
 info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Blockintosh',
         'CFBundleDisplayName': 'Blockintosh', 'CFBundleExecutable': 'BedrockOnMacOS',
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
@@ -222,6 +223,7 @@ elif args.test_base_app:
     if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
         raise RuntimeError('Rebuild Xodus with Minecraft bundle support before creating a test candidate.')
     shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
+    sign_keychain_client(backend / 'upstream/xodus/target/release/xodus-cli')
     import launcher_metalsharp
     metalsharp = launcher_metalsharp.installed_root()
     fex_destination = backend / 'runtime' / launcher_metalsharp.RUNTIME_NAME
