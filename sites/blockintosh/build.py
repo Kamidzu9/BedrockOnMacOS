@@ -5,6 +5,7 @@ from functools import lru_cache
 import hashlib
 import json
 import re
+import struct
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
@@ -52,17 +53,33 @@ def button(text='Get Blockintosh'):
     return f'<button class="button primary" data-download>{icon("apple")} <span>{text}</span> {icon("download")}</button>'
 
 DISCORD = 'https://discord.gg/GhkEQ6zz9R'
+SITE_URL = 'https://blockintosh.multision.dev'
 links = [('Features', 'features.html'), ('Changelog', 'changelog.html'), ('Documentation', 'docs.html'), ('Discord ↗', DISCORD)]
 
 def page(filename, title, description, content):
+    canonical = SITE_URL + ('/' if filename == 'index.html' else '/' + filename)
+    embed = SITE_URL + '/' + asset_url('assets/blockintosh-icon.png')
+    embed_width, embed_height = struct.unpack('>II', (DIST / 'assets/blockintosh-icon.png').read_bytes()[16:24])
+    meta_title, meta_description = escape(title, quote=True), escape(description, quote=True)
     def nav():
         return ''.join(f'<a href="{url}"'+(' aria-current="page"' if url == filename else '')+(' target="_blank" rel="noopener noreferrer"' if url == DISCORD else '')+f'>{label}</a>' for label,url in links)
     html = f'''<!doctype html>
-<html lang="en"><head>
+<html lang="en" prefix="og: https://ogp.me/ns#"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101114"><meta name="description" content="{description}">
-<meta property="og:title" content="{title}"><meta property="og:description" content="{description}"><meta property="og:type" content="website">
-<title>{title}</title><link rel="icon" href="assets/blockintosh-icon.png" type="image/png"><link rel="apple-touch-icon" href="assets/blockintosh-icon.png"><link rel="stylesheet" href="styles.css?v=11"></head><body>
+<meta name="theme-color" content="#101114"><meta name="description" content="{meta_description}">
+<link rel="canonical" href="{canonical}">
+<meta property="og:site_name" content="Blockintosh"><meta property="og:type" content="website"><meta property="og:url" content="{canonical}">
+<meta property="og:title" content="{meta_title}"><meta property="og:description" content="{meta_description}">
+<meta property="og:image" content="{embed}"><meta property="og:image:secure_url" content="{embed}"><meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="{embed_width}"><meta property="og:image:height" content="{embed_height}"><meta property="og:image:alt" content="Blockintosh app icon">
+<meta name="twitter:card" content="summary"><meta name="twitter:title" content="{meta_title}"><meta name="twitter:description" content="{meta_description}"><meta name="twitter:image" content="{embed}"><meta name="twitter:image:alt" content="Blockintosh app icon">
+<title>{meta_title}</title>
+<link rel="icon" href="favicon.ico?v=app-icon-1" type="image/x-icon" sizes="16x16 32x32 48x48">
+<link rel="icon" href="{asset_url('assets/favicon-16.png')}" type="image/png" sizes="16x16">
+<link rel="icon" href="{asset_url('assets/favicon-32.png')}" type="image/png" sizes="32x32">
+<link rel="icon" href="{asset_url('assets/favicon-48.png')}" type="image/png" sizes="48x48">
+<link rel="apple-touch-icon" href="{asset_url('assets/apple-touch-icon.png')}" sizes="180x180">
+<link rel="stylesheet" href="styles.css?v=11"></head><body>
 <a class="skip-link" href="#main">Skip to content</a>
 {icons}
 <header class="site-header"><div class="header-inner"><a class="brand" href="index.html" aria-label="Blockintosh home"><img class="pixel-logo" src="assets/blockintosh.svg" alt="" width="28" height="35">Blockintosh</a><nav class="desktop-nav" aria-label="Main navigation">{nav()}</nav><button class="menu-toggle icon-button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open navigation"><span></span><span></span><span></span></button></div><nav id="mobile-menu" aria-label="Mobile navigation" hidden>{nav()}</nav></header>

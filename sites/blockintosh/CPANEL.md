@@ -13,7 +13,8 @@ Release HTML and JSON notes are kept beside that feed in the release-only reposi
 ## Upload this website revision
 
 The November refresh includes the supplied still images and a trimmed HD
-controller GIF. The upload ZIP below has been regenerated. See
+controller GIF, plus browser icons from the supplied app icon and compact link previews.
+The upload ZIP below has been regenerated. See
 [SCREENSHOTS.md](SCREENSHOTS.md) for the media inventory and optional future captures.
 The original large controller MOV is retained locally and excluded from the ZIP.
 

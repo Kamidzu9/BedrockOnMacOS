@@ -46,6 +46,18 @@ python3 -m http.server 4173 --directory sites/blockintosh/dist
 
 Visit http://localhost:4173. Public archive and release-note links use HTTPS; GitHub permissions remain unchanged.
 
+## Browser icons and link embeds
+
+Every page uses the exact supplied `assets/blockintosh-icon.png` for compact
+link-preview images. The head includes Open Graph image metadata, absolute
+production URLs, page-specific canonical URLs and a compact `summary` card.
+Preview layout is ultimately chosen by the receiving app.
+
+`build-brand-assets.py` uses macOS `sips` to resize that same image into
+16/32/48px PNG favicons, a root ICO and a 180px touch icon. Artwork, colors and
+background are preserved. Run it before `build.py` after replacing the app icon.
+Include the root `favicon.ico` and icon assets in the upload ZIP.
+
 ## Release data
 
 Both changelog and download buttons use the public `blockintosh-releases/main/updates/appcast.xml` feed on raw.githubusercontent.com. There is no separate hand-maintained website changelog. The reader supports Sparkle version metadata on items or enclosures, sorts builds newest first, and excludes future-dated or non-macOS items. It does not silently offer an older download if the latest entry has an unusable archive URL.

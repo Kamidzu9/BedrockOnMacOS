@@ -30,6 +30,8 @@ AddDefaultCharset UTF-8
   AddType application/json .json
   AddType application/xml .xml
   AddType image/svg+xml .svg
+  AddType image/png .png
+  AddType image/x-icon .ico
   AddType image/webp .webp
   AddType image/avif .avif
   AddType font/woff2 .woff2
