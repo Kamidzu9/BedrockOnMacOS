@@ -12,6 +12,12 @@ struct CatalogueBuild: Codable, Identifiable {
     let version: String
     var id: String { version }
 }
+struct DeletedBuild: Decodable {
+    let path: String
+    let version: String
+    let edition: String
+    let freedBytes: Int64
+}
 private struct InstalledBuildResult: Decodable {
     let type: String
     let build: InstalledBuild
@@ -1469,6 +1475,39 @@ final class LauncherModel: ObservableObject {
                 LauncherPreferences.forgetProfile(identifier)
                 log += "\nDeleted profile permanently: " + deleted.name + "\n"
                 if selectedProfileID == identifier { selectedProfileID = "default" }
+            } catch { self.error = error.localizedDescription }
+            busy = false
+            await refresh()
+        }
+    }
+    /// Removes a shared Minecraft build from the library. Profiles keep their worlds, packs and enhancements;
+    /// any profile that used this build chooses another one.
+    func deleteBuild(_ build: InstalledBuild) {
+        guard canOperate, installed.contains(build) else { return }
+        let users = LauncherPreferences.profiles(using: build.path)
+            .compactMap { id in profiles.first { $0.id == id }?.name }
+        let edition = build.edition == "preview" ? "Preview" : "Release"
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Delete Minecraft \(build.version) (\(edition))?"
+        var detail = "Removes this build’s game files from your library. Worlds, packs, enhancements, settings and sign-ins are kept. You can install the same version again from Builds."
+        if !users.isEmpty {
+            detail += "\n\nUsed by: " + users.joined(separator: ", ") + ". " + (users.count == 1 ? "That profile" : "Those profiles") + " will need another build selected before playing."
+        }
+        alert.informativeText = detail
+        alert.addButton(withTitle: "Delete build")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        busy = true; status = "Deleting Minecraft \(build.version)"
+        Task {
+            do {
+                let deleted = try await request(["delete-build", "--game-dir", build.path], as: DeletedBuild.self)
+                LauncherPreferences.forgetBuildPath(build.path)
+                installed.removeAll { $0.path == build.path }
+                if selectedPath == build.path { selectedPath = "" }
+                let freed = ByteCountFormatter.string(fromByteCount: deleted.freedBytes, countStyle: .file)
+                appendLog("Deleted Minecraft \(deleted.version) (\(edition)), freeing \(freed). Profile data was kept.\n")
+                status = "Minecraft \(deleted.version) deleted"
             } catch { self.error = error.localizedDescription }
             busy = false
             await refresh()

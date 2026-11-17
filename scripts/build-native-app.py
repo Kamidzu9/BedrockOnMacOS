@@ -177,6 +177,7 @@ if args.diagnostic:
     info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.debug', CFBundleName='Blockintosh Debug', CFBundleDisplayName='Blockintosh Debug', BlockintoshDiagnosticBuild=True)
 (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
 subprocess.run([sys.executable, str(ROOT / 'scripts/build-metal-frame-pacing.py')], env=env, check=True)
+subprocess.run([sys.executable, str(ROOT / 'scripts/build-dll-injector.py')], env=env, check=True)
 if args.development:
     info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.development',
                 CFBundleName='Blockintosh Development', CFBundleDisplayName='Blockintosh Development')

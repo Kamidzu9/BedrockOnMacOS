@@ -37,3 +37,43 @@ def verify(game):
         raise RuntimeError('Minecraft has missing or incomplete game files. Reinstall this same build to repair '
                            'its assets before launching. Your worlds have not been modified.')
     return report
+
+
+def folder_bytes(folder):
+    total = 0
+    for path in Path(folder).rglob('*'):
+        try:
+            if path.is_file() and not path.is_symlink():
+                total += path.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
+def delete_build(game, installed, library_roots):
+    """Remove one shared Minecraft build from the launcher's library.
+
+    Only a folder the launcher itself discovered as an installed build, and that
+    lives directly in one of its library folders, is removed. Profiles, worlds,
+    packs, enhancements and sign-ins are stored elsewhere and are kept. The
+    folder is first renamed to a hidden name so the build disappears from the
+    library atomically, even if removing its files is interrupted.
+    """
+    import shutil
+    game = Path(game).resolve()
+    record = next((g for g in installed if Path(g['path']).resolve() == game), None)
+    if record is None:
+        raise RuntimeError('That Minecraft build is no longer installed. Refresh Builds and try again.')
+    roots = [Path(root).resolve() for root in library_roots]
+    if not any(game == root or game.parent == root or game.parent.parent == root for root in roots):
+        raise RuntimeError('Blockintosh only removes builds stored in its own library. Remove this folder in Finder.')
+    size = folder_bytes(game)
+    hidden = game.with_name('.deleting-' + game.name)
+    if hidden.exists():
+        shutil.rmtree(hidden)
+    game.rename(hidden)
+    shutil.rmtree(hidden, ignore_errors=True)
+    if hidden.exists():
+        raise RuntimeError('Some files of Minecraft ' + record['version'] + ' could not be removed. '
+                           'The build was taken out of the library; remove ' + str(hidden) + ' in Finder.')
+    return {'path': str(game), 'version': record['version'], 'edition': record['edition'], 'freedBytes': size}

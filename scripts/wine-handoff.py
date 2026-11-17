@@ -176,6 +176,10 @@ with native_file_picker(env) as picker_env:
         if pe + 84 <= len(header):
             wine_env['BOM_GAME_IMAGE_SIZE'] = str(struct.unpack_from('<I', header, pe + 24 + 56)[0])
     diagnostics.record_graphics(command, stage, wine_env)
+    # player-chosen DLLs (Add-ons → Enhancements → DLL injection), loaded once the game is running
+    import launcher_dll_injection
+    injector = launcher_dll_injection.start(Path(os.environ['WINEPREFIX']), game, wine, wine_env,
+                                            emit=lambda message: print(message, flush=True))
     if (stage / 'mods/arke/arke.dll').is_file():
         import launcher_arke_shutdown
         from launcher_process import run_streamed
@@ -202,6 +206,7 @@ with native_file_picker(env) as picker_env:
                 result = subprocess.CompletedProcess(command, child.wait())
     else:
         result = subprocess.run(command, cwd=stage, env=wine_env)
+    launcher_dll_injection.stop(injector)
     if not (stage / 'mods/arke/arke.dll').is_file():
         diagnostics.record_exit('wine', result.returncode, wine_env)
 if launcher_quit.consume(os.environ['WINEPREFIX']):

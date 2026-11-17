@@ -1,6 +1,6 @@
 # Optional enhancements
 
-Add-ons → Enhancements contains three independent, opt-in tools. Nothing is
+Add-ons → Enhancements contains four independent, opt-in tools. Nothing is
 installed by default. Close Minecraft before changing an enhancement. The page
 shows the current profile and build and refreshes its state after each operation.
 
@@ -73,6 +73,36 @@ in a recovery folder instead of being restored over a different pack version. Re
 
 Upstream project and full feature set:
 https://github.com/Vanilla-RTX/Vanilla-RTX-App
+
+## DLL Injection
+
+Loads player-chosen 64-bit Windows DLLs into Minecraft once it is running,
+separately from LeviLamina: no loader, no PE patching, and the licensed image is
+not touched. It works on any Release or Preview build, on FEX and Rosetta.
+
+Add DLL… copies the file into the profile's enhancement store for the selected
+build (`<store>/<build>/dll-injection/dlls`, beside LeviLamina's payload), so the
+original can be moved or deleted. Only x64 DLLs are accepted; 32-bit, ARM64 and
+non-DLL files are refused with the reason. Adding the first DLL turns injection on.
+Each DLL has its own checkbox, and Disable leaves all of them out of launches
+without removing them. "Load after start" waits 0–60 seconds (default 10)
+after the game process appears, for DLLs that expect the game to be initialised.
+
+At launch, `wine-handoff.py` starts `artifacts/dll-injector/blockintosh-injector.exe`
+(source: `native/dll_injector/blockintosh_injector.c`, built by
+`scripts/build-dll-injector.py`) with the game's own Wine and prefix, without
+the game-host routing variables. It waits up to 240 seconds for
+`Minecraft.Windows.exe`, then loads each enabled DLL in order with `LoadLibraryW`
+on a remote thread. Activity shows one line per DLL (loaded, or why not); the
+helper is stopped when the game exits. A failed injection never stops the game.
+
+The approach follows Injectosh (https://github.com/NaySurGithub/Injectosh), a
+standalone injector app for Blockintosh. The helper here is a separate
+implementation of the same standard technique; no Injectosh code is bundled.
+
+Validated with Blockintosh Wine 3.0 on both the arm64/FEX and x86_64/Rosetta
+builds against a stand-in `Minecraft.Windows.exe` and a probe DLL. Not yet
+validated with real Minecraft and real client DLLs.
 
 ## Validation limits
 

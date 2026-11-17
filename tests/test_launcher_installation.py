@@ -53,3 +53,32 @@ class InstallationTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError): installation.verify('/tmp/game')
         with patch.object(installation.subprocess, 'run', return_value=subprocess.CompletedProcess([], 2, '', 'unknown command')):
             with self.assertRaises(RuntimeError): installation.verify('/tmp/game')
+
+
+class DeleteBuildTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.library = Path(self.temporary.name) / 'games'
+        self.build = self.library / 'release' / 'build-1'
+        (self.build / 'data').mkdir(parents=True)
+        (self.build / 'data/file.bin').write_bytes(b'x' * 100)
+        self.record = {'path': str(self.build), 'version': '1.26.60.5', 'edition': 'release'}
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_removes_a_discovered_library_build(self):
+        result = installation.delete_build(self.build, [self.record], [self.library])
+        self.assertFalse(self.build.exists())
+        self.assertEqual(result['freedBytes'], 100)
+        self.assertEqual(list((self.library / 'release').iterdir()), [])
+
+    def test_refuses_folders_the_launcher_did_not_discover(self):
+        with self.assertRaisesRegex(RuntimeError, 'no longer installed'):
+            installation.delete_build(self.build, [], [self.library])
+        self.assertTrue(self.build.exists())
+
+    def test_refuses_builds_outside_its_library(self):
+        with self.assertRaisesRegex(RuntimeError, 'own library'):
+            installation.delete_build(self.build, [self.record], [Path(self.temporary.name) / 'elsewhere'])
+        self.assertTrue(self.build.exists())

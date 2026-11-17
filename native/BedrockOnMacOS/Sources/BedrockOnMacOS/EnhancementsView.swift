@@ -66,6 +66,21 @@ struct EnhancementSnapshot: Decodable {
         let mods: [String]
     }
     var moddedWorlds: [ModdedWorld]? = nil
+    /// player-chosen DLLs loaded into Minecraft once it is running (separate from LeviLamina)
+    struct DLLInjection: Decodable {
+        struct DLL: Decodable, Identifiable {
+            let file: String
+            let enabled: Bool
+            let size: Int64
+            var id: String { file }
+        }
+        let enabled: Bool
+        let delaySeconds: Int
+        let dlls: [DLL]
+        let helperAvailable: Bool
+        var folder: String? = nil
+    }
+    var dllInjection: DLLInjection? = nil
 }
 /// a recent .zip in Downloads holding LeviLamina mods
 struct ModCandidate: Decodable, Identifiable {
@@ -102,13 +117,14 @@ struct EnhancementsView: View {
     @State private var showingMods = false
     // the preset chosen next replaces the installed one (Change preset…)
     @State private var replacingPreset = false
+    @State private var removingDLL: EnhancementSnapshot.DLLInjection.DLL?
     private var context: String { model.selectedProfileID + "|" + model.engine + "|" + model.selectedPath }
     private var loadKey: String { context + "|\(model.busy)|\(retry)" }
     private var canChange: Bool { model.canOperate && model.selectedBuild != nil && snapshot != nil }
 
     private let previewSnapshot: EnhancementSnapshot?
     @State private var selectedID = "levilamina"
-    private let identifiers = ["levilamina", "betterrtx", "vanillartx-tuner"]
+    private let identifiers = ["levilamina", "betterrtx", "vanillartx-tuner", "dll-injection"]
     init(previewSnapshot: EnhancementSnapshot? = nil) {
         self.previewSnapshot = previewSnapshot
         _snapshot = State(initialValue: previewSnapshot)
@@ -197,6 +213,13 @@ struct EnhancementsView: View {
                 }
             }
         } message: { Text("Its settings stay in the profile’s LeviLamina config folder.") }
+        .confirmationDialog("Remove \(removingDLL?.file ?? "DLL")?", isPresented: Binding(get: { removingDLL != nil }, set: { if !$0 { removingDLL = nil } })) {
+            if let removingDLL {
+                Button("Remove", role: .destructive) {
+                    dllOperation(["enhancement-dll-remove", "--dll", removingDLL.file], title: "Removing DLL")
+                }
+            }
+        } message: { Text("It stops loading into Minecraft from the next launch. The original file you chose is not touched.") }
         .confirmationDialog(replacingPreset ? "Change the BetterRTX preset" : "Install a BetterRTX preset", isPresented: $choosingPreset) {
             ForEach(presets, id: \.self) { url in
                 Button(url.deletingPathExtension().lastPathComponent) { change("betterrtx", source: url) }
@@ -212,12 +235,14 @@ struct EnhancementsView: View {
         switch id {
         case "levilamina": "LeviLamina"
         case "betterrtx": "BetterRTX"
+        case "dll-injection": "DLL Injection"
         default: "Vanilla RTX Tuner"
         }
     }
     private func detail(_ id: String) -> String {
         switch id {
         case "levilamina": "An experimental client mod loader for native Bedrock mods. Installs the loader and its matching dependencies. Requires a supported Release build; compatibility under Wine may vary."
+        case "dll-injection": "Load your own 64-bit Windows DLLs into Minecraft once it’s running, in the order listed. Separate from LeviLamina: nothing is patched, and the game files stay untouched. Each DLL is copied into this profile for this build. A DLL runs with full access to the game, so only add DLLs you trust; some servers don’t allow client modifications."
         case "betterrtx": "Give ray tracing a new look. Download a preset from BetterRTX, then install its .rtpack file for this build. Choose a preset made for your Minecraft version."
         default: "Native controls for fog distance, emissivity and roughness in compatible RTX packs. Changes are backed up and each pass starts from the original. This provides a focused set of tuning tools; the Windows Vanilla RTX App has additional features."
         }
@@ -229,19 +254,23 @@ struct EnhancementsView: View {
         switch id {
         case "levilamina": "Client mod loader"
         case "betterrtx": "Ray tracing shader presets"
+        case "dll-injection": "Load your own .dll mods"
         default: "Fog, emissivity & roughness controls"
         }
     }
     private func symbol(_ id: String) -> String {
-        id == "levilamina" ? "puzzlepiece.extension" : id == "betterrtx" ? "sun.max" : "slider.horizontal.3"
+        id == "levilamina" ? "puzzlepiece.extension" : id == "betterrtx" ? "sun.max" : id == "dll-injection" ? "syringe" : "slider.horizontal.3"
     }
     /// an enhancement as one of three side-by-side tiles
     private func libraryRow(_ id: String) -> some View {
-        let item = snapshot?.items.first { $0.id == id }
+        let injection = id == "dll-injection" ? snapshot?.dllInjection : nil
+        let item = injection.map { EnhancementSnapshot.Item(id: id, installed: !$0.dlls.isEmpty, version: nil, detail: nil, canInstall: true, enabled: $0.enabled) }
+            ?? snapshot?.items.first { $0.id == id }
         let active = selectedID == id
         // UNAVAILABLE: this build can't take it (LeviLamina is made for one Minecraft version), with what to do about it
         let state = operationID == id && model.busy ? "WORKING" : item == nil && model.selectedBuild != nil && message == nil ? "CHECKING" :
-            item?.installed == true ? (item?.enabled == false ? "INSTALLED · OFF" : "INSTALLED") : item?.canInstall == false ? unavailable(item) : "OPTIONAL"
+            injection.map { $0.dlls.isEmpty ? "OPTIONAL" : "\($0.dlls.count) DLL\($0.dlls.count == 1 ? "" : "S")" + ($0.enabled ? "" : " · OFF") } ??
+            (item?.installed == true ? (item?.enabled == false ? "INSTALLED · OFF" : "INSTALLED") : item?.canInstall == false ? unavailable(item) : "OPTIONAL")
         return Button { selectedID = id } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -469,6 +498,7 @@ struct EnhancementsView: View {
             Text(title(selectedID)).font(.system(size: 17, weight: .semibold))
             LauncherNote(selectedID == "levilamina" ? "Load compatible Bedrock client mods. Supports Minecraft 1.26.60 Release." :
                          selectedID == "betterrtx" ? "Install a .rtpack preset made for your Minecraft version." :
+                         selectedID == "dll-injection" ? "Load 64-bit .dll mods into Minecraft after it starts. Works on any build." :
                          "Tune compatible resource packs with original files kept as backups.")
             if let build = model.selectedBuild {
                 LauncherDetail(title: "Minecraft", value: build.version)
@@ -476,7 +506,13 @@ struct EnhancementsView: View {
             } else {
                 LauncherNote("Select an installed Minecraft build in Play to get started.")
             }
-            if let item = selected {
+            if selectedID == "dll-injection" {
+                if let injection = snapshot?.dllInjection {
+                    dllInjectionControls(injection)
+                } else if model.selectedBuild != nil, message == nil {
+                    LauncherLoadingButton(title: "CHECKING", symbol: "magnifyingglass")
+                }
+            } else if let item = selected {
                 if let reason = item.detail { LauncherNote(reason) }
                 if operationID == item.id && model.busy {
                     LauncherLoadingButton(title: operationTitle.uppercased(), symbol: "puzzlepiece.extension")
@@ -547,7 +583,7 @@ struct EnhancementsView: View {
                     }.accessibilityHidden(true)
                 }.padding(.vertical, 3)
             }
-            if selectedID != "levilamina" { graphicsRequirement }
+            if selectedID != "levilamina" && selectedID != "dll-injection" { graphicsRequirement }
             LauncherDivider()
             if selectedID == "levilamina" {
                 // LeviMC's catalogue of LeviLamina mods (linked from its client install guide); downloaded mods go in
@@ -557,11 +593,96 @@ struct EnhancementsView: View {
                 }
                 LauncherNote("Choose client mods made for LeviLamina \(snapshot?.items.first { $0.id == "levilamina" }?.version ?? "26.60"), then put them in the mods folder. Server plugins don’t run in the game client.")
             }
-            LauncherAction(title: selectedID == "betterrtx" ? "Browse presets" : "Project & help", symbol: "arrow.up.right") {
-                NSWorkspace.shared.open(website(selectedID))
+            if selectedID != "dll-injection" {
+                LauncherAction(title: selectedID == "betterrtx" ? "Browse presets" : "Project & help", symbol: "arrow.up.right") {
+                    NSWorkspace.shared.open(website(selectedID))
+                }
             }
             LauncherDetails(title: "About this enhancement") { LauncherNote(detail(selectedID)) }
         }
+    }
+    /// DLL Injection's controls: add, on/off, the delay after start, and the DLLs in load order
+    @ViewBuilder private func dllInjectionControls(_ injection: EnhancementSnapshot.DLLInjection) -> some View {
+        if operationID == "dll-injection" && model.busy {
+            LauncherLoadingButton(title: operationTitle.uppercased(), symbol: "syringe")
+            Text(model.status).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(spacing: 8) {
+                Button { chooseDLL() } label: {
+                    Label("ADD DLL…", systemImage: "plus.circle.fill").fixedSize(horizontal: true, vertical: false)
+                }.buttonStyle(MintButtonStyle(fillWidth: true)).disabled(!canChange || !injection.helperAvailable)
+                Button {
+                    dllOperation(["enhancement-dll-setting", "--enabled", injection.enabled ? "off" : "on"],
+                                 title: injection.enabled ? "Disabling" : "Enabling")
+                } label: {
+                    Label(injection.enabled ? "DISABLE" : "ENABLE", systemImage: injection.enabled ? "pause.circle" : "play.circle")
+                        .fixedSize(horizontal: true, vertical: false)
+                }.buttonStyle(LauncherButtonStyle(fillWidth: true)).disabled(!canChange || injection.dlls.isEmpty)
+            }
+        }
+        if !injection.helperAvailable {
+            LauncherNote("The injector helper is missing from this Blockintosh build. Reinstall Blockintosh to use DLL injection.")
+        } else if !injection.enabled && !injection.dlls.isEmpty {
+            LauncherNote("DLL injection is off: this build launches without these DLLs. They stay in the list.")
+        }
+        HStack(alignment: .center, spacing: 20) {
+            Text("Load after start").font(.system(size: 12, weight: .semibold))
+            Spacer(minLength: 0)
+            LauncherMenu(title: "", value: injection.delaySeconds == 0 ? "Immediately" : "\(injection.delaySeconds) seconds") {
+                ForEach([0, 5, 10, 20, 30, 60], id: \.self) { delay in
+                    LauncherMenuOption(delay == 0 ? "Immediately" : "\(delay) seconds", selected: injection.delaySeconds == delay) {
+                        dllOperation(["enhancement-dll-setting", "--delay", String(delay)], title: "Saving")
+                    }
+                }
+            }.fixedSize().frame(width: 150, alignment: .trailing).accessibilityLabel("Load after start")
+        }.disabled(!canChange)
+        if injection.dlls.isEmpty {
+            LauncherNote("No DLLs yet. Add a 64-bit (x64) .dll; it loads into Minecraft the next time you play.")
+        } else {
+            VStack(spacing: 6) {
+                ForEach(Array(injection.dlls.enumerated()), id: \.element.id) { index, dll in
+                    HStack(spacing: 8) {
+                        Button {
+                            dllOperation(["enhancement-dll-setting", "--dll", dll.file, "--dll-enabled", dll.enabled ? "off" : "on"],
+                                         title: dll.enabled ? "Disabling" : "Enabling")
+                        } label: {
+                            Image(systemName: dll.enabled ? "checkmark.circle.fill" : "circle").font(.system(size: 12))
+                                .foregroundStyle(dll.enabled ? LauncherTheme.mint : LauncherTheme.muted)
+                        }.buttonStyle(.plain).help(dll.enabled ? "Loads at launch. Click to skip it." : "Skipped. Click to load it at launch.")
+                            .accessibilityLabel((dll.enabled ? "Skip " : "Load ") + dll.file)
+                        Text("\(index + 1)").font(.system(size: 10, design: .monospaced)).foregroundStyle(LauncherTheme.muted)
+                        Text(dll.file).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                            .opacity(dll.enabled ? 1 : 0.55)
+                        Spacer(minLength: 4)
+                        Text(ByteCountFormatter.string(fromByteCount: dll.size, countStyle: .file))
+                            .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                        Button { removingDLL = dll } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.plain).foregroundStyle(LauncherTheme.muted).help("Remove " + dll.file)
+                    }.padding(.horizontal, 10).padding(.vertical, 8)
+                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }.disabled(!canChange)
+        }
+        if let folder = injection.folder {
+            LauncherAction(title: "Open DLL folder", symbol: "folder") { model.reveal(folder) }
+        }
+        LauncherNote("DLLs load in this order once Minecraft is running; Activity shows whether each one loaded. Only add DLLs you trust.")
+    }
+    private func dllOperation(_ arguments: [String], title: String) {
+        guard canChange else { return }
+        operationID = "dll-injection"; operationTitle = title
+        model.run([arguments[0], "--game-dir", model.selectedPath] + arguments.dropFirst(), label: title + " DLL injection")
+    }
+    private func chooseDLL() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "dll") ?? .data]
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.prompt = "Add"
+        panel.message = "Choose a 64-bit (x64) Windows .dll to load into Minecraft \(model.selectedBuild?.version ?? "") for this profile."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        dllOperation(["enhancement-dll-add", "--source", url.path], title: "Adding DLL")
     }
     private func installModButton(_ item: EnhancementSnapshot.Item) -> some View {
         Button { findMods() } label: {

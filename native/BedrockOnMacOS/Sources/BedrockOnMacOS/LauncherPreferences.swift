@@ -25,6 +25,19 @@ enum LauncherPreferences {
         defaults.set(paths, forKey: "profileBuildPaths")
     }
 
+    /// Profiles (by ID) whose saved build is this path.
+    static func profiles(using path: String, defaults: UserDefaults = .standard) -> [String] {
+        ((defaults.dictionary(forKey: "profileBuildPaths") as? [String: String]) ?? [:]).filter { $0.value == path }.map(\.key).sorted()
+    }
+
+    /// A deleted build: profiles that chose it fall back to choosing another one.
+    static func forgetBuildPath(_ path: String, defaults: UserDefaults = .standard) {
+        var paths = defaults.dictionary(forKey: "profileBuildPaths") as? [String: String] ?? [:]
+        for (profile, saved) in paths where saved == path { paths[profile] = "" }
+        defaults.set(paths, forKey: "profileBuildPaths")
+        if defaults.string(forKey: "selectedBuildPath") == path { defaults.set("", forKey: "selectedBuildPath") }
+    }
+
     // Copy only missing launcher choices. Accounts, secrets, graphics settings
     // and profiles already use shared storage and must not be copied or reset.
     static func diagnosticAdditions(existing: [String: Any], normal: [String: Any]) -> [String: Any] {

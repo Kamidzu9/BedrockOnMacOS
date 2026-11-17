@@ -22,6 +22,7 @@ from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, d
 import launcher_mods
 from launcher_versions import game_version
 import launcher_enhancements as enhancements
+import launcher_dll_injection as dll_injection
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
@@ -361,7 +362,8 @@ def main():
             parsed.add_argument('--expected-store-scope')
     commands.add_parser('content-status')
     for name in ('enhancements-status', 'enhancement-install', 'enhancement-remove', 'enhancement-tune', 'enhancement-folder',
-                 'enhancement-enable', 'enhancement-mod-install', 'enhancement-mod-remove', 'enhancement-mod-candidates'):
+                 'enhancement-enable', 'enhancement-mod-install', 'enhancement-mod-remove', 'enhancement-mod-candidates',
+                 'enhancement-dll-add', 'enhancement-dll-remove', 'enhancement-dll-setting'):
         enhancement = commands.add_parser(name)
         enhancement.add_argument('--game-dir', type=Path, required=True)
         if name in ('enhancement-install', 'enhancement-remove', 'enhancement-enable'):
@@ -375,6 +377,14 @@ def main():
         if name == 'enhancement-install':
             enhancement.add_argument('--source', type=Path)
             enhancement.add_argument('--replace', action='store_true', help='BetterRTX: another preset in place of the installed one')
+        if name == 'enhancement-dll-add':
+            enhancement.add_argument('--source', type=Path, required=True, help='A 64-bit Windows .dll')
+        if name in ('enhancement-dll-remove', 'enhancement-dll-setting'):
+            enhancement.add_argument('--dll', required=name == 'enhancement-dll-remove')
+        if name == 'enhancement-dll-setting':
+            enhancement.add_argument('--enabled', choices=('on', 'off'))
+            enhancement.add_argument('--delay', type=int, choices=dll_injection.DELAYS)
+            enhancement.add_argument('--dll-enabled', choices=('on', 'off'))
         if name == 'enhancement-tune':
             enhancement.add_argument('--pack', required=True)
             for option in ('fog', 'emissivity', 'roughness'):
@@ -453,6 +463,8 @@ def main():
     commands.add_parser('reset-launcher')
     recover = commands.add_parser('profile-recover')
     recover.add_argument('--id', required=True)
+    delete_game = commands.add_parser('delete-build')
+    delete_game.add_argument('--game-dir', type=Path, required=True)
     versions = commands.add_parser('catalogue')
     versions.add_argument('--edition', choices=PRODUCTS, default='release')
     download = commands.add_parser('download')
@@ -565,6 +577,7 @@ def main():
     if args.command == 'enhancements-status':
         snapshot = enhancements.status(prefix, game, selected_game['version'])
         snapshot['arkeDetected'] = arke_settings.detected(prefix, game)
+        snapshot['dllInjection'] = dll_injection.status(prefix, game)
         if selected_game['edition'] != 'release':
             snapshot['items'][0].update(canInstall=False, detail='LeviLamina requires a supported Release build.')
         print(json.dumps(snapshot))
@@ -745,6 +758,10 @@ def main():
                 print(json.dumps(lifecycle.remove_profile(args.profile)))
             elif args.command == 'profile-delete':
                 print(json.dumps(lifecycle.delete_profile(args.profile, removed=args.removed)))
+            elif args.command == 'delete-build':
+                # shared by every profile; profile data (worlds, packs, enhancements) is kept
+                print(json.dumps(launcher_installation.delete_build(
+                    args.game_dir, installed_games(), [ARTIFACTS / 'games', ARTIFACTS / 'Minecraft'])))
             elif args.command == 'reset-launcher':
                 summary = lifecycle.reset_launcher()
                 print('Launcher settings reset to defaults. Xbox accounts removed: '
@@ -844,6 +861,20 @@ def main():
                 enhancements.install_mod(prefix, game, args.source)
             elif args.command == 'enhancement-mod-remove':
                 enhancements.remove_mod(prefix, game, args.folder)
+            elif args.command == 'enhancement-dll-add':
+                dll_injection.add(prefix, game, args.source)
+            elif args.command == 'enhancement-dll-remove':
+                dll_injection.remove(prefix, game, args.dll)
+            elif args.command == 'enhancement-dll-setting':
+                if args.enabled is None and args.delay is None and args.dll_enabled is None:
+                    raise ValueError('Choose a DLL injection setting.')
+                if args.dll_enabled is not None and args.dll is None:
+                    raise ValueError('Name the DLL to enable or disable.')
+                dll_injection.configure(prefix, game,
+                                        enabled=None if args.enabled is None else args.enabled == 'on',
+                                        delay=args.delay, dll=args.dll,
+                                        dll_enabled=None if args.dll_enabled is None else args.dll_enabled == 'on')
+                print('DLL injection settings saved. Apply on the next launch.', flush=True)
             elif args.command == 'enhancement-enable':
                 enhancements.set_enabled(prefix, game, args.id, args.enabled == 'on')
             elif args.command == 'enhancement-tune':

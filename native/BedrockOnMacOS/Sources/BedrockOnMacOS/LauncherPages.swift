@@ -115,8 +115,12 @@ struct BuildsPage: View {
                     Spacer()
                     if model.selectedPath == build.path { Image(systemName: "checkmark.circle.fill").foregroundStyle(LauncherTheme.mint) }
                 }
-                HStack {
+                HStack(spacing: 12) {
                     Button("Reveal") { model.reveal(build.path) }
+                    Button { model.deleteBuild(build) } label: { Image(systemName: "trash") }
+                        .buttonStyle(.plain).foregroundStyle(LauncherTheme.sand)
+                        .help("Delete this build").accessibilityLabel("Delete Minecraft \(build.version)")
+                        .disabled(!model.canOperate)
                     Spacer(minLength: 0)
                     Button(model.selectedPath == build.path ? "SELECTED" : "SELECT") { model.selectedPath = build.path }
                         .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
