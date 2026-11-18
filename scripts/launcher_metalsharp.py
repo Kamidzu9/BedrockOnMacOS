@@ -1,4 +1,4 @@
-"""Pinned Blockintosh Wine 3.0 runtimes and their matching game hosts."""
+"""Pinned Blockintosh Wine runtimes and their matching game hosts."""
 import platform
 import hashlib
 import json
@@ -7,13 +7,13 @@ from pathlib import Path
 from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
-VERSION = '3.0'
+VERSION = '4.0'
 INTEGRATION = 'blockintosh-wine-' + VERSION
 RUNTIME_NAME = 'blockintosh-wine-' + VERSION
 DEVELOPMENT_RUNTIME_NAME = 'blockintosh-wine-' + VERSION + '-arm64'
-ARCHIVE = 'Blockintosh-Wine-3.0-arm64.zip'
-SHA256 = 'c6456499041f4cac1934effc5f217cd3194cc3fb59dad16a02f157f2475cb028'
-URL = 'https://github.com/aaf2tbz/blockintosh-wine/releases/download/v3.0/' + ARCHIVE
+ARCHIVE = 'Blockintosh-Wine-' + VERSION + '-arm64.zip'
+SHA256 = '9e00b4c05075fde1ca77e81d5e5f93267d9d57f98990c470d47c991be6bd18b7'
+URL = 'https://github.com/aaf2tbz/blockintosh-wine/releases/download/v' + VERSION + '/' + ARCHIVE
 
 
 def installed_root(architecture='arm64'):

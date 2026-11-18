@@ -1251,7 +1251,7 @@ final class LauncherModel: ObservableObject {
     }
     func installMetalSharp() {
         guard canOperate else { return }
-        run(["install-metalsharp"], label: "Installing Blockintosh Wine 3.0")
+        run(["install-metalsharp"], label: "Installing Blockintosh Wine 4.0")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }

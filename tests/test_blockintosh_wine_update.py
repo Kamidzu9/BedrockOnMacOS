@@ -1,4 +1,4 @@
-"""Validate both 3.0 architecture records and failed-install rollback."""
+"""Validate both architecture records and failed-install rollback."""
 from pathlib import Path
 import hashlib
 import importlib.util
@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import launcher_metalsharp as runtime
 import launcher_graphics as graphics
+import launcher_paths as paths
 from build_runtime import install_runtime_app, stage_fex_runtime
 
 spec = importlib.util.spec_from_file_location('wine_installer', Path(runtime.ROOT) / 'scripts/install-metalsharp.py')
@@ -20,13 +21,31 @@ installer = importlib.util.module_from_spec(spec); spec.loader.exec_module(insta
 
 
 class WineUpdateTests(unittest.TestCase):
+    def test_pins_and_runtime_paths_use_one_release_for_both_architectures(self):
+        lock = json.loads((runtime.ROOT / 'sources.lock.json').read_text())
+        self.assertEqual(paths.ENGINE_VERSION, runtime.RUNTIME_NAME + '-x86_64')
+        for architecture, suffix in (('arm64', ''), ('x86_64', '_x86_64')):
+            with self.subTest(architecture=architecture):
+                pin = lock['blockintosh_wine_release' + suffix]
+                integration = lock['metalsharp_blockintosh' + suffix]
+                self.assertEqual(pin['version'], runtime.VERSION)
+                self.assertEqual(pin['tag'], 'v' + runtime.VERSION)
+                self.assertEqual(pin['asset'], 'Blockintosh-Wine-' + runtime.VERSION + '-' + architecture + '.zip')
+                self.assertEqual(integration['blockintoshWine'], runtime.VERSION)
+                self.assertEqual(integration['integration'], runtime.INTEGRATION)
+                self.assertEqual(integration['architecture'], architecture)
+                self.assertEqual(integration['release'], pin['url'])
+                if architecture == 'arm64':
+                    self.assertEqual(runtime.SHA256, pin['sha256'])
+                    self.assertEqual(runtime.ARCHIVE, pin['asset'])
+
     def fixture(self, root, architecture):
         unix = 'aarch64' if architecture == 'arm64' else 'x86_64'
         files = {f'lib/wine/{unix}-unix/ntdll.so': b'core', f'lib/wine/{unix}-unix/winemac.so': b'driver',
                  'lib/graphics.dll': b'graphics'}
         for name, data in files.items():
             target = root / name; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
-        record = dict(blockintoshWine='3.0', integration='blockintosh-wine-3.0', metalsharpVersion='6.0',
+        record = dict(blockintoshWine='4.0', integration='blockintosh-wine-4.0', metalsharpVersion='8.0',
                       wineCommit='pin', architecture=architecture, coreSHA256=hashlib.sha256(b'core').hexdigest(),
                       driverSHA256=hashlib.sha256(b'driver').hexdigest(), graphicsSHA256={'lib/graphics.dll': hashlib.sha256(b'graphics').hexdigest()})
         data = json.dumps(record).encode(); (root / '.blockintosh-runtime.json').write_bytes(data)

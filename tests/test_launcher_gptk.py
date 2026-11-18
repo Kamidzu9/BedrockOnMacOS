@@ -43,6 +43,10 @@ class StableGPTKTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        # A developer runtime may already bundle GPTK. These installer tests
+        # must exercise their fixtures, never read or alter that signed bundle.
+        bundled = patch.object(graphics, 'bundled_gptk', return_value=self.root / 'no-bundled-renderer')
+        bundled.start(); self.addCleanup(bundled.stop)
         for module in (gptk, profiles, service, accounts):
             scope = patch.object(module, 'DATA', self.root / 'player')
             scope.start(); self.addCleanup(scope.stop)

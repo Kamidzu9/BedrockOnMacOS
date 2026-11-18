@@ -44,7 +44,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         compiled = json.loads(record.read_text())
         if compiled.get('configuration') != 'release' or compiled.get('inputs') != inputs(ROOT):
             raise RuntimeError('Production native-code provenance is stale or uses a debug configuration.')
-        for name in ('BedrockOnMacOS', 'BedrockCredentials', 'BlockintoshFilePicker', 'libBlockintoshMetal.dylib'):
+        for name in ('BedrockOnMacOS', 'BedrockCredentials', 'BlockintoshFilePicker', 'libBlockintoshMetal.dylib', 'blockintosh-injector.exe'):
             if compiled['products'].get(name) != digest(products / name):
                 raise RuntimeError('Production native product changed: ' + name)
     output = output.resolve()
@@ -80,13 +80,17 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         shutil.copy2(products / 'BlockintoshFilePicker', picker / 'Contents/MacOS/BlockintoshFilePicker')
         run(['/usr/bin/codesign', '--force', '--sign', '-', picker])
         shutil.copy2(products / 'libBlockintoshMetal.dylib', backend / 'artifacts/libBlockintoshMetal.dylib')
+        (backend / 'artifacts/dll-injector').mkdir(exist_ok=True)
+        injector = products / 'blockintosh-injector.exe' if production else ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
+        shutil.copy2(injector, backend / 'artifacts/dll-injector/blockintosh-injector.exe')
         for file in (ROOT / 'scripts').glob('*.py'):
             if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py'):
                 shutil.copy2(file, backend / 'scripts' / file.name)
         for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
             shutil.copy2(ROOT / name, backend / name)
         for name in ('docs', 'licenses', 'news', 'patches'):
-            shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True)
+            shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns('.DS_Store', '__pycache__'))
         xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
         if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
             raise RuntimeError('Rebuild Xodus with Minecraft bundle selection first.')
@@ -102,13 +106,13 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
             run(['/usr/bin/ditto', '-x', '-k', archive, unpacked])
             source = unpacked / pin['folder']
             app_name = 'Blockintosh Wine' + (' x86_64' if arch == 'x86_64' else '') + '.app'
-            destination = backend / ('runtime/blockintosh-wine-3.0' if arch == 'arm64' else 'runtime/wine')
+            destination = backend / 'runtime' / (launcher_metalsharp.RUNTIME_NAME if arch == 'arm64' else 'wine')
             install_runtime_app(source / app_name, destination)
             (destination / '.blockintosh-install.json').write_text(json.dumps({
                 'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json')}))
             launcher_metalsharp.require_integration(destination, arch)
             names = ('MinecraftFEXGameHost.app', 'MinecraftPreviewFEXGameHost.app') if arch == 'arm64' else ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app')
-            alias = backend / 'artifacts/runtime/engines' / ('blockintosh-wine-3.0-' + arch)
+            alias = backend / 'artifacts/runtime/engines' / (launcher_metalsharp.RUNTIME_NAME + '-' + arch)
             alias.parent.mkdir(parents=True, exist_ok=True)
             alias.symlink_to(os.path.relpath(destination, alias.parent), target_is_directory=True)
             signatures = []
@@ -128,10 +132,10 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 if executable != (destination / 'bin/wine').resolve():
                     raise RuntimeError('Host points at another runtime: ' + name)
             report['runtimes'][arch] = {'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json'), 'payloadVerified': True, 'hostsMatched': True, 'signatureChecks': signatures}
-            print('Staged pinned Wine 3.0 and matched hosts:', arch, flush=True)
+            print('Staged pinned Wine', launcher_metalsharp.VERSION, 'and matched hosts:', arch, flush=True)
         resources = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources'
         for asset in resources.iterdir():
-            if asset.is_file():
+            if asset.is_file() and asset.name != '.DS_Store':
                 shutil.copy2(asset, contents / 'Resources' / asset.name)
         compile_icon(resources / 'blockintosh.icon', contents / 'Resources', 'blockintosh', work / 'icon.plist',
                      env={**os.environ, 'BOM_COMPILED_ICON_CACHE': str(icon_cache.resolve())})
@@ -161,7 +165,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         manifest = json.loads((backend / 'bundle.json').read_text())
         manifest.update(release, channel='development', diagnosticBuild=False, featureDebugBuild=True,
-                        localTestCandidate=True, engine='blockintosh-wine-3.0-x86_64', metalsharpVersion='3.0',
+                        localTestCandidate=True, engine=launcher_metalsharp.RUNTIME_NAME + '-x86_64', metalsharpVersion=lock['metalsharp_blockintosh']['metalsharpVersion'],
                         graphics='bundled-gptk3-and-gptk4-beta3')
         if production:
             for key in list(manifest):

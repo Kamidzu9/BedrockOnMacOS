@@ -53,6 +53,8 @@ def main():
         shutil.copy2(products / name, delivery / name)
     subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/build-metal-frame-pacing.py'),
                     '--output', str(delivery / 'libBlockintoshMetal.dylib')], env=env, check=True)
+    subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/build-dll-injector.py'),
+                    '--output', str(delivery / 'blockintosh-injector.exe')], env=env, check=True)
     for name in ('BedrockOnMacOS', 'BedrockCredentials', 'BlockintoshFilePicker', 'libBlockintoshMetal.dylib'):
         clean_build_rpaths(delivery / name)
     if inputs(ROOT) != snapshot:

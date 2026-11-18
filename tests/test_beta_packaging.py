@@ -22,6 +22,36 @@ spec.loader.exec_module(packaging)
 
 
 class PackagingTests(unittest.TestCase):
+    def test_unused_runtime_rpath_requires_pin_and_earlier_internal_dependency(self):
+        spec = importlib.util.spec_from_file_location('verify_beta', ROOT / 'scripts/verify-native-beta.py')
+        verifier = importlib.util.module_from_spec(spec); spec.loader.exec_module(verifier)
+        with tempfile.TemporaryDirectory() as temporary:
+            backend = Path(temporary).resolve()
+            binary = backend / 'runtime' / verifier.launcher_metalsharp.RUNTIME_NAME / 'lib/wine/aarch64-unix/winemac.so'
+            binary.parent.mkdir(parents=True); binary.write_bytes(b'pinned driver')
+            dependency = binary.parent / 'win32u.so'; dependency.write_bytes(b'internal dependency')
+            (backend / 'sources.lock.json').write_text(json.dumps({'metalsharp_blockintosh': {
+                'driverSHA256': hashlib.sha256(binary.read_bytes()).hexdigest()}}))
+            missing = str(backend / 'absent-build-machine/lib')
+            rpaths = f'cmd LC_RPATH\ncmdsize 32\npath @loader_path/ (offset 12)\ncmd LC_RPATH\ncmdsize 100\npath {missing} (offset 12)\n'
+            def inspect(command):
+                return subprocess.CompletedProcess(command, 0, stdout=rpaths)
+            with patch.object(verifier, 'run', side_effect=inspect), patch.object(verifier, 'dylib_dependencies',
+                    return_value=['@rpath/win32u.so', '/usr/lib/libSystem.B.dylib']):
+                self.assertTrue(verifier.pinned_unused_runtime_rpath(binary, backend, missing))
+                self.assertFalse(verifier.pinned_unused_runtime_rpath(binary, backend, '/tmp/unrecorded'))
+                dependency.unlink()
+                self.assertFalse(verifier.pinned_unused_runtime_rpath(binary, backend, missing))
+                dependency.symlink_to(backend / 'external')
+                (backend / 'external').write_bytes(b'outside runtime')
+                self.assertFalse(verifier.pinned_unused_runtime_rpath(binary, backend, missing))
+                dependency.unlink(); dependency.write_bytes(b'internal dependency')
+                binary.write_bytes(b'changed driver')
+                self.assertFalse(verifier.pinned_unused_runtime_rpath(binary, backend, missing))
+                binary.write_bytes(b'pinned driver')
+                rpaths = f'cmd LC_RPATH\ncmdsize 100\npath {missing} (offset 12)\ncmd LC_RPATH\ncmdsize 32\npath @loader_path/ (offset 12)\n'
+                self.assertFalse(verifier.pinned_unused_runtime_rpath(binary, backend, missing))
+
     def test_native_dependency_audit_excludes_library_identity_but_keeps_external_loads(self):
         spec = importlib.util.spec_from_file_location('verify_beta', ROOT / 'scripts/verify-native-beta.py')
         verifier = importlib.util.module_from_spec(spec); spec.loader.exec_module(verifier)

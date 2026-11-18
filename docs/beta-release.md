@@ -1,5 +1,26 @@
 # Blockintosh beta release preparation
 
+## 0.6.8 beta build 82
+
+Pins the signed Blockintosh Wine 4.0 release for FEX and Rosetta, based on
+MetalSharp Wine 8.0, with Mullion alpha 4 and VKD3D-Proton-MacOS 6.0. Both
+lanes retain their matching signed Release/Preview game hosts. Production
+packaging also builds and includes the native DLL-injection helper.
+
+Owner-style notes: `docs/build82-release-notes.md` and `news/launcher.json`.
+Validation and remaining gameplay coverage: `docs/build82-validation.md`.
+Public release: https://github.com/multision/blockintosh-releases/releases/tag/v0.6.8-beta.82
+
+Direct signed deltas cover the published 81, 80, 79.5, 73 and 72 apps. The full
+signed ZIP remains available for other versions and modified app bundles.
+
+Run regression tests before freezing release artifacts. Test subprocesses may
+write Python bytecode even when the parent test runner disables it. Keep that
+test interpreter outside the frozen candidate, exclude Finder metadata and
+bytecode while packaging, and compare the complete candidate file/symlink set
+and permissions with the signed ZIP before verifying deltas. Only clean the
+build candidate; never modify someone's installed copy to make a delta fit.
+
 ## Delta updates (from the release after build 80)
 
 Installed copies update through Sparkle deltas, so a player downloads only the files that changed. The full zip

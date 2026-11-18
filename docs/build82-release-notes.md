@@ -1,6 +1,6 @@
-# Blockintosh 0.6.7 Beta · Build 82 (draft)
+# Blockintosh 0.6.8 Beta · Build 82
 
-0.6.7-beta build 82: a proper delete button for mc builds, native dll injection, and a heads-up on whats next for the runtime.
+0.6.8-beta build 82: a proper delete button for mc builds, native dll injection, and Blockintosh Wine 4.0 with newer FEX, Mullion and VKD3D.
 
 ## What's new since build 81?
 
@@ -16,19 +16,21 @@
 
 - Activity shows whether each dll loaded or why it didnt. If a dll fails it never stops the game from launching.
 
+- Blockintosh Wine 4.0 is here for both FEX and Rosetta. It brings the newer FEX, Mullion alpha 4, VKD3D 6.0 and WineMetalGL 4.0, all on the newer MetalSharp Wine 8.0 base. Your profiles, worlds and add-ons stay where they are.
+
+- Mullion and VKD3D have improvements to shader caching and loading, with less work blocking the game while shaders get ready. Ray tracing and DLSS via MetalFX get fixes too. How much it helps depends on your Mac, renderer and world.
+
+- Fixed keys showing up as "Button 229" when a Japanese, Chinese or Korean input method is selected in macOS. Minecraft gets normal key presses again. Full input-method composition in chat still isnt supported.
+
 ## smaller updates
 
 - Shoutout to Injectosh by NaySurGithub for the idea. Blockintosh does it natively now with its own built-in injector, so you dont need a separate app.
 
 - Only add dlls you trust. A dll runs with full access to the game, and some servers dont allow client mods.
 
-## coming up
+## achievements
 
-- The keybind fix (every key showing up as 229 on Rosetta/x86_64) is merged into Blockintosh Wine. It ships with the next runtime, not this build.
-
-- Blockintosh Wine 4.0 is being prepped on MetalSharp Wine 7.0, with the newer FEX and Mullion. Local builds are up and running, but it still needs signing before it can ship. This build stays on Blockintosh Wine 3.0.
-
-- Looked into achievements. Wine doesnt send the in-game events xbox needs to unlock them, so thats on hold for now.
+- We're skipping achievement support for now for user safety. Unlocking them doesnt work with our current Wine setup, and testing a workaround would mean sending real achievement events from your xbox account. We're not comfortable experimenting with peoples accounts, so achievements are staying out of Blockintosh for now.
 
 ## requirements & beta notes
 

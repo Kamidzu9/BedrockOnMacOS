@@ -1,5 +1,10 @@
 # Blockintosh Wine 4.0 (local, unsigned) on MetalSharp Wine 7.0
 
+Historical local-build notes below. Superseded on 2026-11-18 by the signed
+Blockintosh Wine v4.0 release, based on MetalSharp Wine **8.0**, now pinned for
+Blockintosh 0.6.8 build 82. It includes Mullion alpha 4, VKD3D-Proton-MacOS 6.0
+and matching signed FEX/Rosetta game hosts. Do not package the `4.0-local` builds.
+
 Status, 2026-11-17: built locally and smoke-tested. **Not** a release, and not
 wired into the launcher; `sources.lock.json` and `launcher_metalsharp.py` still pin
 Blockintosh Wine 3.0. A signed rebuild needs the Developer ID and the FEX

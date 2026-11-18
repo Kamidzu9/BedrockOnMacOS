@@ -150,13 +150,14 @@ no NVIDIA game feature DLLs are added. Exact archive, patch and output hashes
 are recorded in sources.lock.json. Build instructions and pinned source URLs
 are in docs/runtime-selection.md and scripts/build-metalsharp5-runtime.py.
 
-## Blockintosh Wine 2.0 and optional enhancements
+## Blockintosh Wine 4.0 and optional enhancements
 
-Both current runtime lanes use aaf2tbz/blockintosh-wine v2.0, based on
-MetalSharp Wine 6.0, with VKD3D-Proton-MacOS 5.3 and Mullion. Signed bundles
+Both current runtime lanes use aaf2tbz/blockintosh-wine v4.0, based on
+MetalSharp Wine 8.0, with VKD3D-Proton-MacOS 6.0, Mullion alpha 4 and
+WineMetalGL 4.0.0. The Rosetta lane also includes DXVK-MacOS 3.1.1-macos.4. Signed bundles
 retain their share/licenses trees, including Apple’s unmodified GPTK licenses
 and acknowledgements. Source and archive pins are in sources.lock.json.
-https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v2.0
+https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0
 
 LeviLamina and its dependencies are downloaded only on request from their
 official LiteLDev repositories; upstream license files in placed payloads are

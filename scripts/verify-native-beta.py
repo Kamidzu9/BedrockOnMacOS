@@ -44,7 +44,7 @@ def pinned_vendor_sdk_rpath(binary, backend, value):
     relative = 'lib/libmetalirconverter.dylib'
     lock = json.loads((Path(backend) / 'sources.lock.json').read_text())
     pinned = None
-    for directory, key in (('blockintosh-wine-3.0', 'metalsharp_blockintosh'),
+    for directory, key in ((launcher_metalsharp.RUNTIME_NAME, 'metalsharp_blockintosh'),
                            ('wine', 'metalsharp_blockintosh_x86_64')):
         runtime = Path(backend) / 'runtime' / directory
         record_path = runtime / '.blockintosh-runtime.json'
@@ -71,6 +71,45 @@ def pinned_vendor_sdk_rpath(binary, backend, value):
                     for line in loads if ' (compatibility version' in line]
     dependencies = [path for path in dependencies if path != '@rpath/libmetalirconverter.dylib']
     return bool(dependencies) and all(path.startswith(('/usr/lib/', '/System/Library/')) for path in dependencies)
+
+
+def pinned_unused_runtime_rpath(binary, backend, value):
+    """Accept a redundant path only when a pinned core resolves every load locally.
+
+    Some signed Wine builds retain their build machine's dependency directory
+    after @loader_path. Preserve their signatures when that directory is absent
+    and every non-system load already resolves inside this runtime before it.
+    """
+    binary, backend = Path(binary).resolve(), Path(backend)
+    runtime = backend / 'runtime' / launcher_metalsharp.RUNTIME_NAME
+    lock = json.loads((backend / 'sources.lock.json').read_text())['metalsharp_blockintosh']
+    for name, key in (('ntdll.so', 'coreSHA256'), ('winemac.so', 'driverSHA256')):
+        if binary == (runtime / 'lib/wine/aarch64-unix' / name).resolve():
+            expected = lock[key]
+            break
+    else:
+        return False
+    if (not value.startswith('/') or Path(value).exists()
+            or hashlib.sha256(binary.read_bytes()).hexdigest() != expected):
+        return False
+    lines = run(['/usr/bin/otool', '-l', binary]).stdout.splitlines()
+    rpaths = [lines[index + 2].strip().removeprefix('path ').split(' (offset', 1)[0]
+              for index, line in enumerate(lines) if line.strip() == 'cmd LC_RPATH']
+    if value not in rpaths:
+        return False
+    earlier = rpaths[:rpaths.index(value)]
+    if not earlier or any(not path.startswith('@loader_path/') for path in earlier):
+        return False
+    for dependency in dylib_dependencies(binary):
+        if dependency.startswith(('/usr/lib/', '/System/Library/')):
+            continue
+        if not dependency.startswith('@rpath/'):
+            return False
+        candidates = [(binary.parent / path.removeprefix('@loader_path/') /
+                       dependency.removeprefix('@rpath/')).resolve() for path in earlier]
+        if not any(path.is_file() and path.is_relative_to(runtime.resolve()) for path in candidates):
+            return False
+    return True
 
 
 def run(command, env=None, timeout=180):
@@ -136,7 +175,8 @@ def verify(app, game=None):
                     if line.strip() == 'cmd LC_RPATH':
                         value = commands[index + 2].strip().removeprefix('path ').split(' (offset', 1)[0]
                         if value.startswith('/') and not value.startswith(('/usr/lib/', '/System/Library/')):
-                            if not pinned_vendor_sdk_rpath(path, backend, value):
+                            if not (pinned_vendor_sdk_rpath(path, backend, value)
+                                    or pinned_unused_runtime_rpath(path, backend, value)):
                                 raise RuntimeError('External native library search path: ' + str(path) + ': ' + value)
         print('Signature, payload hashes and internal links verified', flush=True)
         probe = '''import json,sys,ssl,ctypes,sqlite3,decimal,lzma,cryptography,cffi,websocket,olefile
@@ -145,11 +185,13 @@ assert decimal.Decimal("0.1") + decimal.Decimal("0.2") == decimal.Decimal("0.3")
 sys.path.insert(0, sys.argv[1])
 import launcher_paths as paths, launcher_graphics as graphics, launcher_service as service, launcher_discord as discord
 import launcher_game_host as game_host
+import launcher_dll_injection as injection
 import launcher_metalsharp as metalsharp
 from build_runtime import verify_signed_fex_hosts
 import launcher_requirements as requirements
 from threading_runtime import verify_delegate
 assert paths.PACKAGED
+assert injection.HELPER.is_file(), 'The bundled DLL-injection helper is missing'
 assert graphics.runtime_plan('d3dmetal')['available']
 assert not service.installed_games()
 assert discord.activity({'enabled': True, 'showLauncher': True, 'launcherStartedAt': 100})['details'] == 'In the launcher'

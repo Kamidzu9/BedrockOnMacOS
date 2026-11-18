@@ -284,19 +284,22 @@
     "minimumMacOS": "15.4"
   },
   "metalsharp_blockintosh": {
-    "blockintoshWine": "3.0",
-    "metalsharpVersion": "6.0",
-    "integration": "blockintosh-wine-3.0",
+    "blockintoshWine": "4.0",
+    "metalsharpVersion": "8.0",
+    "integration": "blockintosh-wine-4.0",
     "architecture": "arm64",
-    "wineCommit": "702b230e88d538a2fa77bc3541726fcd7ada8f74",
-    "sourceCommit": "8c8d270fc38a719876cf9bcf31cf51cd57504bcc",
-    "vkd3dVersion": "5.4",
-    "vkd3dCommit": "6a1326c480419701097b4d53b2bed0d0dd3ad4f1",
-    "mullionCommit": "5b9d0fd79ee54078c3e548580e7e013b99b0bf73",
-    "release": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0",
-    "recordSHA256": "a2dedaf6aa1492e6e106b4cc8cfbd1c60ddfd49e6d676a18bd52c85841093403",
-    "coreSHA256": "c584f8e7afa9d6a4f30a786bab1b80a398de40f4b6bf159e4fb5f815f1cc851e",
-    "driverSHA256": "c85ff2205945aee8ae0016044fa010c2db8ce432d46934e84acf8c120c2cc15e"
+    "wineCommit": "07dcccb27dc80297b53c98198c8c1d58562bfc4b",
+    "sourceCommit": "e7e5177ab1a83360abb729cf68d6f77733770050",
+    "vkd3dVersion": "6.0",
+    "vkd3dCommit": "2178b9019e771c090188657562834b8a22f3a8b4",
+    "mullionCommit": "f62d816a41e8fb04665b588a52f30400d846085a",
+    "fexCommit": "4589993629da91259f9c6e73df3ac776d6ee31e5",
+    "coreSHA256": "421fc02fe719235977998f959f1b885b5b2f8fa6f865bc27c2bfb88520cb5321",
+    "driverSHA256": "c370975812c78fe7c7a9f2e66989ddbbca72c771629d81b16bff9c9f86a5fe15",
+    "imeSHA256": "df61f235d7055e4dfffa099f404dd35d8742cef7ab230132095ccb67e9377e35",
+    "patchSHA256": "224da05d879003d0e8840faf1befd0761e2a6ac3f7c6c87d553c7d24bc949504",
+    "release": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0",
+    "recordSHA256": "582dc70f5dc3b2fc17d9254007d18a4dd38fd5c2f1514055d52c41aa85e590a0"
   },
   "gptk2_experiment": {
     "url": "https://github.com/frankea/Whisky/releases/download/v2.5.0/Libraries.tar.gz",
@@ -412,42 +415,45 @@
     "configSiteSHA256": "15a6523c71ff0490ae65170c55277860ffb1195550bc6d85509699525d8e13fa"
   },
   "blockintosh_wine_release": {
-    "version": "3.0",
+    "version": "4.0",
     "repository": "aaf2tbz/blockintosh-wine",
-    "tag": "v3.0",
-    "url": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0",
-    "asset": "Blockintosh-Wine-3.0-arm64.zip",
-    "folder": "Blockintosh-Wine-3.0-arm64",
-    "sha256": "c6456499041f4cac1934effc5f217cd3194cc3fb59dad16a02f157f2475cb028"
+    "tag": "v4.0",
+    "url": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0",
+    "asset": "Blockintosh-Wine-4.0-arm64.zip",
+    "folder": "Blockintosh-Wine-4.0-arm64",
+    "sha256": "9e00b4c05075fde1ca77e81d5e5f93267d9d57f98990c470d47c991be6bd18b7"
   },
   "blockintosh_wine_release_x86_64": {
-    "version": "3.0",
+    "version": "4.0",
     "repository": "aaf2tbz/blockintosh-wine",
-    "tag": "v3.0",
-    "url": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0",
-    "asset": "Blockintosh-Wine-3.0-x86_64.zip",
-    "folder": "Blockintosh-Wine-3.0-x86_64",
-    "sha256": "affb724bf521ca0aa799977e34ea32ea5e6b6493ee7e784127e7e6be61f604c0"
+    "tag": "v4.0",
+    "url": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0",
+    "asset": "Blockintosh-Wine-4.0-x86_64.zip",
+    "folder": "Blockintosh-Wine-4.0-x86_64",
+    "sha256": "05c88e7de33e822044dc1643123f4862208efdb2df448431fffd5a1905cb3b80"
   },
   "metalsharp_blockintosh_x86_64": {
-    "blockintoshWine": "3.0",
-    "metalsharpVersion": "6.0",
-    "integration": "blockintosh-wine-3.0",
+    "blockintoshWine": "4.0",
+    "metalsharpVersion": "8.0",
+    "integration": "blockintosh-wine-4.0",
     "architecture": "x86_64",
-    "wineCommit": "5d534bacbb6327e09aedf95c55ddcacf4b8f9455",
-    "sourceCommit": "8c8d270fc38a719876cf9bcf31cf51cd57504bcc",
-    "vkd3dVersion": "5.4",
-    "vkd3dCommit": "6a1326c480419701097b4d53b2bed0d0dd3ad4f1",
-    "mullionCommit": "5b9d0fd79ee54078c3e548580e7e013b99b0bf73",
-    "release": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0",
-    "recordSHA256": "ceb223b5d76c745b1000275d6f25cf8f8a334bde6640a02b370915ab895a60b7",
+    "wineCommit": "73de1ff1b1b59d441b299869cc6aa73c7de0fceb",
+    "sourceCommit": "e7e5177ab1a83360abb729cf68d6f77733770050",
+    "vkd3dVersion": "6.0",
+    "vkd3dCommit": "2178b9019e771c090188657562834b8a22f3a8b4",
+    "mullionCommit": "f62d816a41e8fb04665b588a52f30400d846085a",
+    "coreSHA256": "f20fe2452bc71c250176b211db29a33982a8dff2ab8b23d5b57a05df7ab58d15",
+    "driverSHA256": "41f4c36d45d747805e1e49c0420c3b0a78ab7c5e2c2fb6848f110ed46c8bc19d",
+    "imeSHA256": "85149d5c1a5acca6616ca380113ea66e48baf4fca57fb2a49668017ab8536f05",
+    "patchSHA256": "393cdcdffe0925739aecaa49c2da6bb6887a14639920e88abda1f85545c42a35",
+    "release": "https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0",
+    "recordSHA256": "3643f58433d589208fc5807ddedc2f399ffd51ba366843c817952169a5ce3b35",
     "vendorSDKLibraries": {
-      "share/metalsharp/runtime/d3dmetal-gptk3/external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib": "3ece96e39a4c1566892908562a61775561a5cd708681c58f2ac442dc0dbe2397",
+      "lib/moltenvk-vkmt/libmetalirconverter.dylib": "78556c7a7b066bbb365908ab76a9b3ffdde6be82ab0e3601b939cfc75ca84f0d",
+      "lib/wine/x86_64-unix/libmetalirconverter.dylib": "a41296b0da21704678511a6e7fdf8aeae1cb732391eaa001e7433cfebee79f8a",
       "share/metalsharp/runtime/d3dmetal-gptk4-beta3/external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib": "1793762142986252eaefe154f333542e3577155a5c156456322ebf220072f203",
-      "lib/moltenvk-vkmt/libmetalirconverter.dylib": "a41296b0da21704678511a6e7fdf8aeae1cb732391eaa001e7433cfebee79f8a"
-    },
-    "coreSHA256": "e0ed66147ab02affb91c6b5f2543b321f7d8431d8517782e18052b2cc6df3bc5",
-    "driverSHA256": "23b18ddae931a111bd93d3f22e4bcbf52148130cba03210f4912ba6066158c2b"
+      "share/metalsharp/runtime/d3dmetal-gptk3/external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib": "3ece96e39a4c1566892908562a61775561a5cd708681c58f2ac442dc0dbe2397"
+    }
   },
   "levilamina_client_downloads": {
     "https://github.com/LiteLDev/PeEditor/releases/download/v3.9.0/peeditor-windows-x64.zip": {
