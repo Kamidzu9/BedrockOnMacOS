@@ -208,7 +208,9 @@ struct LauncherOnboardingView: View {
                     .font(.system(size: 26, weight: .heavy)).tracking(-0.7)
                 Text(setup.snapshot?.signedIn == true
                      ? "Your Microsoft Store credentials are saved. You can continue to your Mac’s setup."
-                     : "Sign in through Xodus so Minecraft can use your Microsoft Store license.")
+                     : LauncherRelease.isUnifiedAuth
+                        ? "Sign in once with Microsoft for your Minecraft Store license and Xbox online play."
+                        : "Sign in with Microsoft so Minecraft can use your Store license.")
                     .font(.system(size: 12)).foregroundStyle(LauncherTheme.muted).lineSpacing(4)
             }
             VStack(alignment: .leading, spacing: 12) {
@@ -219,9 +221,11 @@ struct LauncherOnboardingView: View {
                 .background(LauncherTheme.frame.opacity(0.38), in: RoundedRectangle(cornerRadius: 15))
             if setup.working { workingStatus }
             else if setup.snapshot?.xodusAvailable == false {
-                note("Xodus is missing from this launcher. Reinstall Blockintosh to sign in.", symbol: "exclamationmark.circle")
+                note("Microsoft sign-in components are missing. Reinstall Blockintosh to sign in.", symbol: "exclamationmark.circle")
             } else {
-                note("Xbox online sign-in is separate. You can add it in Accounts after setup.", symbol: "info.circle")
+                note(LauncherRelease.isUnifiedAuth
+                     ? "The same Microsoft account will connect the Store and Xbox."
+                     : "Xbox online sign-in is separate. You can add it in Accounts after setup.", symbol: "info.circle")
             }
         }
     }

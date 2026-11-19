@@ -2,9 +2,10 @@
 import json
 from pathlib import Path
 import subprocess
+import launcher_auth
 
 ROOT = Path(__file__).resolve().parents[1]
-XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
+XODUS = launcher_auth.core_path() if launcher_auth.enabled() else ROOT / 'upstream/xodus/target/release/xodus-cli'
 
 
 def download_problem(game):

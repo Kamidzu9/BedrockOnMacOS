@@ -470,6 +470,7 @@ final class LauncherModel: ObservableObject {
         task.arguments = ["-u", "-B", workspace + "/scripts/launcher_service.py", "--profile", selectedProfileID, "--runtime", engine] + arguments
         task.currentDirectoryURL = URL(fileURLWithPath: workspace)
         var env = ProcessInfo.processInfo.environment
+        if LauncherRelease.isUnifiedAuth { env["BOM_UNIFIED_AUTH"] = "1" }
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["BOM_CREDENTIAL_HELPER"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/BedrockCredentials").path
         if LauncherRelease.isPackaged {
@@ -1002,7 +1003,8 @@ final class LauncherModel: ObservableObject {
             task.standardOutput = pipe; task.standardError = pipe
             process = task; busy = true; xboxSigningIn = true
             xboxCode = nil; xboxURL = nil; xboxExpires = nil
-            xboxMessage = "Contacting Microsoft…"; status = "Xbox sign-in"
+            xboxMessage = LauncherRelease.isUnifiedAuth ? "Opening Microsoft sign-in for Store and Xbox…" : "Contacting Microsoft…"
+            status = LauncherRelease.isUnifiedAuth ? "Microsoft sign-in" : "Xbox sign-in"
             try task.run()
             Task {
                 await Task.detached {

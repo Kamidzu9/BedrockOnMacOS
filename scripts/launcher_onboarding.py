@@ -20,6 +20,12 @@ def sign_in(profile, expected_scope, xodus):
     scope = accounts.store_scope(profile)
     if scope != expected_scope:
         raise RuntimeError('The selected account changed. Check setup again before signing in.')
+    import launcher_auth
+    if launcher_auth.enabled():
+        identifier = launcher_auth.add_account(lambda event: None, replace=accounts.resolve(profile))
+        if accounts.resolve(profile) != identifier:
+            accounts.assign(profile, identifier)
+        return snapshot(profile, xodus)
     if not xodus.is_file():
         raise RuntimeError('Xodus is missing. Reinstall Blockintosh, then try again.')
     if scope != 'default' and b'BOM_XODUS_PROFILE' not in xodus.read_bytes():

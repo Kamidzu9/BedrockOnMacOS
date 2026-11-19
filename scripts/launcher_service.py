@@ -48,11 +48,12 @@ import launcher_presence as presence
 import launcher_game_session as game_session
 import launcher_onboarding as onboarding
 import launcher_diagnostics as diagnostics
+import launcher_auth
 from launcher_requirements import require_game_macos, require_rosetta
 from launcher_process import run_streamed
 
 ROOT = Path(__file__).resolve().parent.parent
-XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
+XODUS = launcher_auth.core_path() if launcher_auth.enabled() else ROOT / 'upstream/xodus/target/release/xodus-cli'
 DEFAULT_PREFIX = default_prefix(ENGINE)
 INDEX = 'https://raw.githubusercontent.com/MinecraftBedrockArchiver/GdkLinks/master/urls.json'
 PRODUCTS = {'release': ('9NBLGGH2JHXJ', '7792d9ce-355a-493c-afbd-768f4a77c3b0'),
@@ -903,9 +904,15 @@ def main():
                 env = accounts.scope_environment(scope)
                 env['BOM_HIDPI'] = '1' if display.enabled(args.profile) else '0'
                 env['BOM_METAL3_FALLBACK'] = '1' if graphics_backend.metal3_fallback(args.profile) else '0'
-                if scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
+                if not launcher_auth.enabled() and scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
                     raise RuntimeError('Rebuild native Xodus before using saved-account Store sign-in.')
                 if args.command in ('login', 'account-store-login'):
+                    if launcher_auth.enabled():
+                        identifier = launcher_auth.add_account(lambda event: print(json.dumps(event), flush=True),
+                            replace=args.account if args.command == 'account-store-login' else accounts.resolve(args.profile))
+                        if args.command == 'login' and accounts.resolve(args.profile) != identifier:
+                            accounts.assign(args.profile, identifier)
+                        return
                     subprocess.run([str(XODUS), 'login'], env=env, check=True)
                     store = accounts.store_status(scope)
                     if not store['available'] or not store['saved']:

@@ -7,7 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGED = (ROOT / 'bundle.json').is_file() or (ROOT.name == 'backend' and ROOT.parent.name == 'Resources')
 if PACKAGED and not (ROOT / 'bundle.json').is_file():
     raise RuntimeError('The bundled runtime manifest is missing. Reinstall Blockintosh.')
-DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
+PACKAGED_UNIFIED_AUTH = PACKAGED and json.loads((ROOT / 'bundle.json').read_text()).get('unifiedAuth') is True
+_data_name = 'Blockintosh-UnifiedAuth-Test' if PACKAGED_UNIFIED_AUTH or os.environ.get('BOM_UNIFIED_AUTH') == '1' else 'BedrockOnMacOS'
+DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support' / _data_name)).expanduser().resolve()
 # An explicit data location isolates development launches too. Keep their
 # compiled runtime in the checkout, but put downloads and prefixes together.
 USER_STORAGE = PACKAGED or 'BOM_DATA_DIR' in os.environ

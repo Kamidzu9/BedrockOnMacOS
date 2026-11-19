@@ -182,10 +182,18 @@ def scope_environment(scope):
     env = dict(os.environ)
     env.pop('BOM_XODUS_PROFILE', None)
     if scope != 'default': env['BOM_XODUS_PROFILE'] = scope
+    import launcher_auth
+    if launcher_auth.enabled():
+        env['BOM_AUTH_SCOPE'] = scope
     return env
 
 
 def store_request(action, scope, timeout=5):
+    import launcher_auth
+    if launcher_auth.enabled():
+        if action == 'store-status': return launcher_auth.vault('status', scope)
+        if action == 'store-delete': return launcher_auth.vault('delete', scope)
+        raise RuntimeError('Invalid unified account request.')
     from launcher_profiles import ROOT
     helper = os.environ.get('BOM_CREDENTIAL_HELPER', str(ROOT / 'artifacts/BedrockOnMacOS.app/Contents/MacOS/BedrockCredentials'))
     result = subprocess.run([helper], input=json.dumps({'action': action, 'account': valid_id(scope)}),
@@ -199,7 +207,7 @@ def store_status(scope):
     try:
         payload = store_request('store-status', scope)
         return {'saved': payload.get('saved') is True, 'available': payload.get('available') is True}
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
         return {'saved': False, 'available': False}
 
 
@@ -208,7 +216,7 @@ def store_forget(scope):
     try:
         store_request('store-delete', scope, timeout=20)
         return True
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
         return False
 
 

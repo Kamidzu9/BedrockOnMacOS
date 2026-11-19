@@ -19,6 +19,14 @@ GPL-licensed derivative. Xodus's license is retained in upstream/xodus/LICENSE.
 The rebuilt binary's corresponding source is the pinned tree with the five
 BedrockOnLinux patches and the listed local macOS patches applied.
 
+The experimental Blockintosh unified-auth engine is also a GPL-3.0 Xodus
+derivative. It adds the shared-session sign-in patch supplied by Avery Felts
+and the private credential transport in native/BlockintoshCore. The build
+script stages the pinned source, all reviewed patches and that overlay under
+artifacts/unified-auth/source. Experimental app packages include this complete
+corresponding engine source (without build caches) under
+Contents/Resources/backend/sources/blockintosh-core, including Xodus's LICENSE.
+
 The WineGDK DLLs are built from LGPL Wine/WineGDK source with the indicated
 BedrockOnLinux follow-up patches. Its corresponding build inputs and source
 remain under upstream/WineGDK, artifacts/gdk-build, artifacts/winrt-build and

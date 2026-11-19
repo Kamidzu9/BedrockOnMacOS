@@ -47,6 +47,9 @@ def credential_account(profile):
 
 
 def credential(action, profile, value=None):
+    import launcher_auth
+    if launcher_auth.enabled():
+        return launcher_auth.xbox_credential(action, profile, value)
     helper = Path(os.environ.get('BOM_CREDENTIAL_HELPER', ROOT / 'artifacts/BedrockOnMacOS.app/Contents/MacOS/BedrockCredentials'))
     if not helper.is_file():
         raise RuntimeError('Rebuild the native launcher to enable Xbox Keychain storage.')
@@ -202,6 +205,10 @@ def prepare_tokens(profile, refresh, access=None, emit=lambda event: None):
 
 
 def sign_in(profile, emit):
+    import launcher_auth
+    if launcher_auth.enabled():
+        launcher_auth.add_account(emit, replace=profile)
+        return
     cancelled = threading.Event()
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
     for sig in previous:
@@ -278,10 +285,16 @@ def sign_out(identifier):
     credential('delete', identifier)
     atomic_json(account_folder(identifier) / 'account.json', {'linked': False, 'prepared': False})
     accounts.forget(identifier)
-    print('Xbox account removed from the launcher. Store credentials remain saved.', flush=True)
+    import launcher_auth
+    print('Microsoft account removed from the launcher.' if launcher_auth.enabled()
+          else 'Xbox account removed from the launcher. Store credentials remain saved.', flush=True)
 
 
 def add_account(emit):
+    import launcher_auth
+    if launcher_auth.enabled():
+        launcher_auth.add_account(emit)
+        return
     identifier = accounts.add()
     try:
         sign_in(identifier, emit)

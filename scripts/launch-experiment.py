@@ -397,7 +397,9 @@ def main(launch_context):
         print(log.read_text(), end="")
         raise SystemExit(0)
     env['BOM_LAUNCH_ATTEMPT'] = uuid.uuid4().hex
-    result = subprocess.run([str(ROOT / "upstream/xodus/target/release/xodus-cli"), "run",
+    import launcher_auth
+    core = launcher_auth.core_path() if launcher_auth.enabled() else ROOT / "upstream/xodus/target/release/xodus-cli"
+    result = subprocess.run([str(core), "run",
                     str(game), str(ROOT / "scripts/wine-handoff.py")],
                    env=env)
     diagnostics.finish_xodus(result, env)

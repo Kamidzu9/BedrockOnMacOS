@@ -12,7 +12,9 @@ struct AccountsPage: View {
                 DashboardSection(title: "SAVED ACCOUNTS") {
                     DashboardFrame {
                         if model.accounts.isEmpty {
-                            LauncherEmpty(title: "Meet your next adventure", message: "Add an Xbox account to play online. Your credentials are kept in macOS Keychain.", symbol: "person.crop.circle")
+                            LauncherEmpty(title: "Meet your next adventure", message: LauncherRelease.isUnifiedAuth
+                                ? "Add your Microsoft account once for Xbox online play and your Minecraft Store license. Your credentials are kept in macOS Keychain."
+                                : "Add an Xbox account to play online. Your credentials are kept in macOS Keychain.", symbol: "person.crop.circle")
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
                                 ForEach(model.accounts) { account in accountCard(account) }
@@ -38,7 +40,9 @@ struct AccountsPage: View {
                             if !model.xboxMessage.isEmpty { LauncherNote(model.xboxMessage) }
                             LauncherDetails(title: "Account details") {
                                 LauncherDetail(title: "Global selection", value: model.globalAccount?.name ?? "Offline")
-                                LauncherNote("Use the same Microsoft account for Xbox and Store sign-in. The Store checks your Minecraft license for downloads and play.")
+                                LauncherNote(LauncherRelease.isUnifiedAuth
+                                    ? "Your Microsoft account connects Xbox and the Store. The Store checks your Minecraft license for downloads and play."
+                                    : "Use the same Microsoft account for Xbox and Store sign-in. The Store checks your Minecraft license for downloads and play.")
                                 LauncherNote("Profiles can follow the global account, select another saved account or play offline.")
                                 LauncherNote(model.showingSkin ? "Showing this profile’s selected classic skin." : "Xbox pictures are cached after sign-in. A selected classic skin appears when its texture is available locally.")
                             }
@@ -54,9 +58,9 @@ struct AccountsPage: View {
                 PlayerPortrait(name: account.name, imagePath: account.avatarPath, size: 54, online: account.linked)
                 Spacer()
                 Menu {
-                    Button("Refresh Xbox sign-in") { model.signInXbox(account: account.id) }.disabled(!model.canOperate)
+                    Button(LauncherRelease.isUnifiedAuth ? "Refresh Microsoft sign-in" : "Refresh Xbox sign-in") { model.signInXbox(account: account.id) }.disabled(!model.canOperate)
                     Button("Refresh gamerpic") { Task { await model.refreshAccountPictures(force: true, accountID: account.id) } }
-                    Button("Remove Xbox account", role: .destructive) { model.removeXboxAccount(account.id) }.disabled(!model.canOperate)
+                    Button(LauncherRelease.isUnifiedAuth ? "Remove Microsoft account" : "Remove Xbox account", role: .destructive) { model.removeXboxAccount(account.id) }.disabled(!model.canOperate)
                 } label: { Image(systemName: "ellipsis").frame(width: 20, height: 24) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).accessibilityLabel("Actions for " + account.name)
             }
@@ -72,7 +76,9 @@ struct AccountsPage: View {
                 Image(systemName: account.store.saved ? "checkmark.shield" : "bag").foregroundStyle(LauncherTheme.mint)
                 Text(account.store.label).font(.system(size: 9)).foregroundStyle(LauncherTheme.muted)
             }
-            Button("Microsoft Store sign-in") { model.signInStore(account: account.id) }.disabled(!model.canOperate)
+            if !LauncherRelease.isUnifiedAuth {
+                Button("Microsoft Store sign-in") { model.signInStore(account: account.id) }.disabled(!model.canOperate)
+            }
         }
     }
     private var signInPanel: some View {

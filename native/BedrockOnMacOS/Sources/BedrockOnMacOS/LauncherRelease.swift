@@ -1,6 +1,10 @@
 import Foundation
 
 enum LauncherRelease {
+    static var isUnifiedAuth: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "BlockintoshUnifiedAuth") as? Bool == true ||
+        ProcessInfo.processInfo.environment["BOM_UNIFIED_AUTH"] == "1"
+    }
     static var isFeatureDebug: Bool { Bundle.main.object(forInfoDictionaryKey: "BlockintoshFeatureDebugBuild") as? Bool ?? false }
     static var isDiagnostic: Bool { Bundle.main.object(forInfoDictionaryKey: "BlockintoshDiagnosticBuild") as? Bool ?? false }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.7" }
