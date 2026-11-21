@@ -41,6 +41,8 @@ if args.diagnostic:
 from launcher_paths import ENGINE_VERSION
 
 release = json.loads((ROOT / 'release.json').read_text())
+# Shown in the standard About panel. The full terms ship as backend/LICENSE.
+COPYRIGHT = 'Copyright © 2026 the Blockintosh contributors. Free software under the GNU AGPL v3.0 only.'
 if args.diagnostic:
     release.update(build=release['build'] + '.3', diagnosticBuild=True, diagnosticID='freeze3')
 if release['channel'] not in ('release', 'beta', 'development'):
@@ -61,7 +63,7 @@ if args.metadata_only:
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     info.update(CFBundleShortVersionString=release['version'], CFBundleVersion=release['build'],
                 BlockintoshReleaseChannel='development' if args.development else release['channel'],
-                LSMinimumSystemVersion=release['minimumMacOS'])
+                LSMinimumSystemVersion=release['minimumMacOS'], NSHumanReadableCopyright=COPYRIGHT)
     if not args.development and not args.diagnostic: info['BlockintoshCanonicalAppName'] = 'Blockintosh.app'
     configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt', os.environ.get('BOM_SPARKLE_FEED_URL'))
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
@@ -70,7 +72,7 @@ if args.metadata_only:
     if backend.is_dir():
         manifest = json.loads((backend / 'bundle.json').read_text())
         (backend / 'bundle.json').write_text(json.dumps({**manifest, **release}, indent=2) + '\n')
-        for name in ('release.json', 'THIRD_PARTY_NOTICES.md'):
+        for name in ('release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
             shutil.copy2(ROOT / name, backend / name)
         if args.diagnostic:
             (backend / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
@@ -151,7 +153,8 @@ info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Bl
         'CFBundleDisplayName': 'Blockintosh', 'CFBundleExecutable': 'BedrockOnMacOS',
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
         'CFBundleVersion': release['build'], 'BlockintoshReleaseChannel': 'development' if args.development else release['channel'],
-        'LSMinimumSystemVersion': release['minimumMacOS'], 'NSHighResolutionCapable': True}
+        'LSMinimumSystemVersion': release['minimumMacOS'], 'NSHighResolutionCapable': True,
+        'NSHumanReadableCopyright': COPYRIGHT}
 if not args.development and not args.diagnostic:
     info['BlockintoshCanonicalAppName'] = 'Blockintosh.app'
 # Updates stay dormant until a feed URL is explicitly supplied at build time.
@@ -210,7 +213,7 @@ elif args.test_base_app:
     for path in ROOT.joinpath('scripts').glob('*.py'):
         if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name == 'install-metalsharp.py':
             shutil.copy2(path, backend / 'scripts' / path.name)
-    for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
+    for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
         shutil.copy2(ROOT / name, backend / name)
     shutil.copytree(ROOT / 'news', backend / 'news', dirs_exist_ok=True)
     shutil.copytree(ROOT / 'docs', backend / 'docs', dirs_exist_ok=True)

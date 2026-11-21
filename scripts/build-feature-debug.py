@@ -86,7 +86,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         for file in (ROOT / 'scripts').glob('*.py'):
             if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py'):
                 shutil.copy2(file, backend / 'scripts' / file.name)
-        for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
+        for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
             shutil.copy2(ROOT / name, backend / name)
         for name in ('docs', 'licenses', 'news', 'patches'):
             shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True,

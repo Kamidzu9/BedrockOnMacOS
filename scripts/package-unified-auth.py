@@ -82,6 +82,7 @@ def main():
         if path.is_dir(): shutil.copytree(path, corresponding / path.name, dirs_exist_ok=True)
         else: shutil.copy2(path, corresponding / path.name)
     shutil.copy2(ROOT / 'THIRD_PARTY_NOTICES.md', backend / 'THIRD_PARTY_NOTICES.md')
+    shutil.copy2(ROOT / 'LICENSE', backend / 'LICENSE')
     shutil.copy2(ROOT / 'docs/unified-auth-handoff.md', destination / 'HANDOFF.md')
     shutil.copy2(ROOT / 'docs/unified-auth.md', destination / 'README.md')
     record = {'baseApplication': str(base), 'unifiedAuth': True,
