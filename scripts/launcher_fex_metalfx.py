@@ -1,12 +1,31 @@
 """Per-profile spatial upscaling for the Mullion and VKD3D-Proton renderers (FEX, and Rosetta's Mullion)."""
 from pathlib import Path
+import subprocess
 
 import launcher_graphics as graphics
 import launcher_fex_features as features
 
 SCALES = ('off', '1.5', '1.75', '2')
+FANLESS_MACBOOK_AIR_MODELS = frozenset({
+    'MacBookAir10,1',
+    'Mac14,2', 'Mac14,15',
+    'Mac15,12', 'Mac15,13',
+    'Mac16,12', 'Mac16,13',
+    'Mac17,3',
+})
+FANLESS_FEX_SCALE = '1.5'
 ENVIRONMENT = 'BOM_FEX_METALFX_SCALE'
 SHARPNESS_ENVIRONMENT = 'BOM_FEX_METALFX_SHARPNESS'
+
+
+def fanless_macbook_air():
+    """Identify known Apple-silicon MacBook Airs without slowing other machines' launches."""
+    try:
+        result = subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.model'],
+                                capture_output=True, text=True, timeout=1)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and result.stdout.strip() in FANLESS_MACBOOK_AIR_MODELS
 
 
 def sharpness(identifier, lane='fex'):
@@ -43,9 +62,23 @@ def save(identifier, value, lane='fex'):
 def configure_launch(identifier, env, backend=None):
     """The selected renderer's lane: FEX's preferences unless Rosetta's Mullion is selected."""
     lane = features.lane_for(backend) or 'fex'
-    env[ENVIRONMENT] = scale(identifier, lane)
+    selected_scale = scale(identifier, lane)
+    force_fanless_scale = backend in features.LANES['fex']['backends'] and fanless_macbook_air()
+    if force_fanless_scale:
+        selected_scale = FANLESS_FEX_SCALE
+    env[ENVIRONMENT] = selected_scale
     env[SHARPNESS_ENVIRONMENT] = sharpness(identifier, lane)
     features.configure_launch(identifier, env, lane)
+    if force_fanless_scale:
+        if env[features.ENVIRONMENT['rtx']] == '1':
+            # Use Minecraft's temporal DLSS path for RTX instead of stacking it with spatial upscaling.
+            env[ENVIRONMENT] = 'off'
+            env[features.ENVIRONMENT['dlss']] = '1'
+            env[features.QUALITY_ENVIRONMENT] = 'performance'
+            print('Fanless MacBook Air with FEX ray tracing: using DLSS via MetalFX at Performance.', flush=True)
+        else:
+            env[features.ENVIRONMENT['dlss']] = '0'
+            print('Fanless MacBook Air detected: using FEX MetalFX spatial upscaling at 1.5x.', flush=True)
 
 
 def prepare(backend, directory, env):
