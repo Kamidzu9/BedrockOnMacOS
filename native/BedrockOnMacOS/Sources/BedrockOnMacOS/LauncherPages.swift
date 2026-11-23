@@ -295,10 +295,13 @@ struct WallpaperSettingsView: View {
     @AppStorage(WallpaperAccess.enabledKey) private var enabled = true
     var body: some View {
         LauncherPanel(title: "LAUNCHER BACKGROUND") {
-            LauncherToggle(title: "Desktop wallpaper", detail: "Use a still snapshot of your current wallpaper with the launcher’s blur. Requires Screen Recording access.", isOn: $enabled)
+            LauncherToggle(title: "Desktop wallpaper", detail: "Show your current wallpaper, including live wallpaper apps, behind the launcher’s blur. Requires Screen Recording access.", isOn: $enabled)
             if enabled {
-                LauncherAction(title: "Allow wallpaper snapshots", symbol: "photo") { WallpaperAccess.requestAccess() }
-                LauncherNote("Only the wallpaper is captured. Snapshots stay in memory and are refreshed while the launcher is visible.")
+                if !WallpaperAccess.granted {
+                    LauncherAction(title: "Allow wallpaper snapshots", symbol: "photo") { WallpaperAccess.requestAccess() }
+                    LauncherNote("Screen Recording access is off, so the launcher shows its default artwork. After allowing it, reopen Blockintosh if the wallpaper doesn’t appear.")
+                }
+                LauncherNote("Only the wallpaper is captured. Snapshots stay in memory. The background only changes when your wallpaper does.")
             }
         }
     }

@@ -39,10 +39,17 @@ import SwiftUI
         func accepted(_ owner: String?, _ layer: Int, _ frame: CGRect) -> Bool {
             WallpaperSnapshot.isWallpaper(bundleID: owner, layer: layer, frame: frame, displayFrame: display)
         }
+        let iconLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
         precondition(accepted("com.apple.wallpaper.agent", desktopLayer, display))
         precondition(accepted("com.apple.dock", desktopLayer, display))
+        precondition(accepted("com.apple.WindowManager", desktopLayer - 1, display), "macOS 27 draws the wallpaper below desktopWindow")
         precondition(!accepted("com.apple.finder", desktopLayer, display), "Never capture desktop icons")
+        precondition(!accepted("com.apple.finder", iconLayer, display), "Never capture desktop icons")
+        precondition(!accepted("com.apple.WindowManager", iconLayer, display), "Never capture the icon-layer event shield")
+        precondition(!accepted("com.apple.loginwindow", desktopLayer - 2, .zero), "Ignore empty system windows")
         precondition(accepted("app.wallpapermachine", desktopLayer, display), "Support third-party wallpaper renderers")
+        precondition(!accepted("app.wallpapermachine", desktopLayer + 1, CGRect(x: 1952, y: 62, width: 1856, height: 895)),
+                     "Ignore partial helper windows in the wallpaper band")
         precondition(!accepted("com.example.app", 0, display), "Never capture an application window")
         precondition(!accepted("com.apple.dock", 0, display), "Never capture the Dock")
         precondition(!accepted(nil, desktopLayer, display))
@@ -77,11 +84,31 @@ import SwiftUI
         observer.refresh()
         try await Task.sleep(for: .milliseconds(100))
         precondition(captures == count, "Do not capture on every polling tick")
+        // Polling ticks must not republish a frame that looks the same, or the
+        // crossfade makes the background pulse. A real change still lands.
+        let shown = received
+        observer.snapshot = { _ in captures += 1; return image(.blue, width: 300) }
+        observer.refresh(force: true)
+        try await waitUntil { captures == count + 1 }
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(received === shown, "Unchanged wallpaper must not replace the image on screen")
+        observer.snapshot = { _ in captures += 1; return image(.red, width: 300) }
+        observer.refresh(force: true)
+        try await waitUntil { received !== shown }
+        observer.snapshot = { _ in captures += 1; return nil }
+        let beforeBlip = received
+        observer.refresh(force: true)
+        try await waitUntil { captures == count + 3 }
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(received === beforeBlip, "A transient capture failure keeps the current wallpaper")
+        observer.snapshot = { _ in captures += 1; return image(.blue, width: dark ? 200 : 300) }
+        let baseline = captures
+
         dark = true; observer.refresh()
         try await waitUntil { received?.size.width == 200 }
         allowed = false; observer.refresh()
         try await waitUntil { received == nil }
-        precondition(captures == count + 1, "Denied permission must never start a capture")
+        precondition(captures == baseline + 1, "Denied permission must never start a capture")
         allowed = true
         observer.snapshot = { _ in nil }
         let beforeFailure = completed
@@ -104,6 +131,6 @@ import SwiftUI
         try await waitUntil { received?.size.width == 500 }
         try await Task.sleep(for: .milliseconds(300))
         precondition(received?.size.width == 500, "Discard cancelled wallpaper snapshots")
-        print("Wallpaper checks passed: wallpaper-only filtering, display selection, contrast, permission denial, capture failure, appearance refresh, polling throttle and stale-snapshot cancellation")
+        print("Wallpaper checks passed: wallpaper-only filtering, display selection, contrast, permission denial, capture failure, appearance refresh, polling throttle, change gating and stale-snapshot cancellation")
     }
 }
