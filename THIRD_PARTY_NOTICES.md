@@ -93,6 +93,10 @@ script stages the pinned source, all reviewed patches and that overlay under
 complete corresponding engine source (without build caches) under
 `Contents/Resources/backend/sources/blockintosh-core`, including Xodus's
 LICENSE.
+Its passkey bridge (`native/BlockintoshCore/passkey.rs`) links kanidm's
+webauthn-authenticator-rs (MPL-2.0) with its caBLE and USB transports, and the
+qrcode crate (MIT OR Apache-2.0). The overlay `Cargo.lock` pins their sources,
+which are fetched from crates.io during the engine build.
 
 ## WineGDK, Wine and the WinRT modules (LGPL-2.1-or-later)
 

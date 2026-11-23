@@ -53,8 +53,12 @@ def stage():
             manifest['patches'][str(path.relative_to(ROOT))] = digest
         cli = source / 'crates/xodus-cli'
         shutil.copy2(OVERLAY / 'snapshot.rs', cli / 'src/snapshot.rs')
+        shutil.copy2(OVERLAY / 'passkey.rs', cli / 'src/passkey.rs')
+        shutil.copy2(OVERLAY / 'passkey.js', cli / 'src/passkey.js')
+        # The passkey bridge adds dependencies; this lock pins all of them.
+        shutil.copy2(OVERLAY / 'Cargo.lock', source / 'Cargo.lock')
         main = (cli / 'src/main.rs').read_text()
-        main = replace_once(main, 'mod xbox_link;', 'mod xbox_link;\nmod snapshot;')
+        main = replace_once(main, 'mod xbox_link;', 'mod xbox_link;\nmod snapshot;\nmod passkey;')
         main = replace_once(main, '    Login {', '    Capabilities,\n    Login {')
         main = replace_once(main, '    let args = CliArgs::parse();', '''    let args = CliArgs::parse();
     if matches!(args.command, SubCommand::Capabilities) {
@@ -76,15 +80,65 @@ def stage():
         (cli / 'src/main.rs').write_text(main)
         (cli / 'Cargo.toml').write_text(replace_once((cli / 'Cargo.toml').read_text(),
                                                    'default-run = "xodus-cli"', 'default-run = "blockintosh-engine"'))
+        (cli / 'Cargo.toml').write_text(replace_once((cli / 'Cargo.toml').read_text(), 'nix = "0.31.3"\n', '''nix = "0.31.3"
+serde = { version = "1", features = ["derive"] }
+webauthn-authenticator-rs = { version = "=0.6.2", features = ["usb", "cable"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+sha2 = "0.10.9"
+'''))
         with (cli / 'Cargo.toml').open('a') as stream:
             stream.write('\n[[bin]]\nname = "blockintosh-engine"\npath = "src/main.rs"\n')
         webview = cli / 'src/webview.rs'
         webview.write_text(webview.read_text().replace('Xodus login', 'Microsoft sign-in'))
+        view = webview.read_text()
+        view = replace_once(view, '    Redirect(SessionId, String),\n}', '    Redirect(SessionId, String),\n    Passkey(SessionId, String),\n}')
+        view = replace_once(view, '            Event::UserEvent(CustomEvent::IpcCallback(session_id, data)) => {', """            Event::UserEvent(CustomEvent::Passkey(session_id, script)) => {
+                // Results go only to the passkey page the request came from.
+                if state.active_session == Some(session_id)
+                    && let Some(webview) = state.active_webview.as_ref()
+                    && webview.url().is_ok_and(|url| crate::passkey::trusted_origin(&url))
+                {
+                    let _ = webview.evaluate_script(&script);
+                }
+            }
+            Event::UserEvent(CustomEvent::IpcCallback(session_id, data)) => {""")
+        view = replace_once(view, '    let proxy_load = proxy.clone();\n', '    let proxy_load = proxy.clone();\n    let proxy_passkey = proxy.clone();\n')
+        view = replace_once(view, '            .with_initialization_script("window.external = {notify: window.ipc.postMessage }")\n',
+            '            .with_initialization_script("window.external = {notify: window.ipc.postMessage }")\n'
+            '            .with_initialization_script(crate::passkey::SCRIPT)\n')
+        view = replace_once(view, '            .with_ipc_handler(move |request| {\n                let body = request.body();\n', """            .with_ipc_handler(move |request| {
+                let body = request.body();
+                if crate::passkey::is_message(body) {
+                    // wry reports the sending frame's URL from WebKit, not the page.
+                    let proxy = std::sync::Mutex::new(proxy_passkey.clone());
+                    crate::passkey::handle(&request.uri().to_string(), body, std::sync::Arc::new(move |script| {
+                        proxy.lock().unwrap().send_event(CustomEvent::Passkey(session_id, script)).ok();
+                    }));
+                    return;
+                }
+""")
+        view = replace_once(view, 'fn remove_session<T: SessionHandler>(state: &mut RuntimeState<T>, session_id: SessionId) {\n    if state.active_session == Some(session_id) {\n',
+            'fn remove_session<T: SessionHandler>(state: &mut RuntimeState<T>, session_id: SessionId) {\n    if state.active_session == Some(session_id) {\n        crate::passkey::cancel_all();\n')
+        webview.write_text(view)
+        # Microsoft can finish a hosted sign-in without a DA token (for example a
+        # rejected passkey). End the attempt cleanly instead of exchanging a
+        # blank token and panicking, which hid the cause behind a generic error.
+        login = cli / 'src/commands/login.rs'
+        login.write_text(replace_once(login.read_text(), """    ) -> Result<webview::HandlerControl<Self::Output>, Box<dyn std::error::Error>> {
+        let exchanged = self.exchange_user_token(data.clone())?;
+""", """    ) -> Result<webview::HandlerControl<Self::Output>, Box<dyn std::error::Error>> {
+        if data.da_token.is_empty() {
+            eprintln!("Microsoft finished the sign-in without a device-auth token");
+            runtime.close_session(session_id);
+            return Ok(webview::HandlerControl::Complete(None));
+        }
+        let exchanged = self.exchange_user_token(data.clone())?;
+"""))
         # A callback URL must not contain credentials, even with the right host.
         link = cli / 'src/xbox_link.rs'
         link.write_text(replace_once(link.read_text(), '    if parsed.scheme() != "https"',
                                     '    if !parsed.username().is_empty() || parsed.password().is_some()\n        || parsed.scheme() != "https"'))
-        for path in [OVERLAY / 'snapshot.rs', Path(__file__)]:
+        for path in [OVERLAY / 'snapshot.rs', OVERLAY / 'passkey.rs', OVERLAY / 'passkey.js', OVERLAY / 'Cargo.lock', Path(__file__)]:
             manifest['overlay'][str(path.relative_to(ROOT))] = hashlib.sha256(path.read_bytes()).hexdigest()
         (source / 'blockintosh-source.json').write_text(json.dumps(manifest, indent=2) + '\n')
         return source
@@ -122,6 +176,7 @@ def main():
     if not args.test: command.append('--release')
     env = dict(os.environ)
     env.setdefault('MACOSX_DEPLOYMENT_TARGET', '15.4')
+    env['CARGO_TARGET_DIR'] = str(OUTPUT / 'target')
     toolchain = ROOT / 'artifacts/release-066/toolchain'
     # Reuse this repository's isolated tools when present, without changing the
     # user's shell, Homebrew installation or signing identities.
@@ -137,7 +192,7 @@ def main():
     env['PATH'] = os.pathsep.join([str(Path(args.cargo).parent), str(cmake), env.get('PATH', '')])
     run(command, env=env)
     if args.test: return
-    shutil.copy2(source / 'target/release/blockintosh-engine', OUTPUT / 'blockintosh-engine')
+    shutil.copy2(OUTPUT / 'target/release/blockintosh-engine', OUTPUT / 'blockintosh-engine')
     run(['/usr/bin/codesign', '--force', '--sign', '-', OUTPUT / 'blockintosh-engine'])
     wrapper = OUTPUT / 'blockintosh-core'
     wrapper.write_text('#!/bin/sh\nset -eu\n' +

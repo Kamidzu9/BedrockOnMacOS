@@ -15,3 +15,13 @@ under `artifacts/unified-auth/source`. The source manifest identifies the input
 tree and overlay hashes. Build with `--ad-hoc` for a local experiment or
 `--identity '<Developer ID Application identity>'` for a consistently signed
 credential owner. An ad hoc build does not solve update-related Keychain access.
+
+`passkey.rs` and `passkey.js` add passkey sign-in to the hosted Microsoft
+window. WKWebView refuses WebAuthn for domains the app does not own, so the
+page script forwards `navigator.credentials.get` from the main frame at
+`https://login.microsoft.com` to native code. That code checks the frame URL
+WebKit reports, builds `clientDataJSON` for that origin, and uses a phone
+(caBLE/hybrid QR code over Bluetooth) or a USB FIDO2 key. Passkeys kept only in
+this Mac's iCloud Keychain are not reachable without Apple's browser
+entitlement; the same passkey on a synced iPhone works through the QR code.
+The overlay `Cargo.lock` pins the added crates.

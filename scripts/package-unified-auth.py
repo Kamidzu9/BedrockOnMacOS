@@ -73,6 +73,9 @@ def main():
                 CFBundleDisplayName='Blockintosh Unified Auth', BlockintoshReleaseChannel='development',
                 BlockintoshLocalTestCandidate=True, BlockintoshUnifiedAuth=True,
                 LSMinimumSystemVersion='15.4',
+                # The engine finds a phone for passkey sign-in over Bluetooth; macOS
+                # attributes that access to this app and requires a usage string.
+                NSBluetoothAlwaysUsageDescription='Blockintosh uses Bluetooth to find your phone when you sign in to Microsoft with a passkey saved on it.',
                 LSEnvironment={**info.get('LSEnvironment', {}), 'BOM_UNIFIED_AUTH': '1'})
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     # Ship the complete corresponding engine source without toolchain/cache data.

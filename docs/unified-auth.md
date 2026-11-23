@@ -14,6 +14,12 @@ data folder: `~/Library/Application Support/Blockintosh-UnifiedAuth-Test`.
 Your normal installation's accounts, profiles and worlds are not imported.
 The test app will therefore initially have no accounts or downloaded games.
 
+**Passkeys.** Choosing *Face, fingerprint, PIN or security key* opens a
+Blockintosh panel with a QR code. Scan it with the phone that holds the
+passkey (Bluetooth on for both devices; macOS asks once for Bluetooth access),
+or insert a USB security key and touch it. A passkey that exists only on this
+Mac cannot be used here; one synced to your iPhone can.
+
 After signing in, confirm the account is ready and that Store sign-in is
 saved. Then test a licensed download, game sign-in, online play and renewal
 through a longer session. Use **Refresh Microsoft sign-in** to reauthorize
