@@ -83,6 +83,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         (backend / 'artifacts/dll-injector').mkdir(exist_ok=True)
         injector = products / 'blockintosh-injector.exe' if production else ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
         shutil.copy2(injector, backend / 'artifacts/dll-injector/blockintosh-injector.exe')
+        shutil.copy2(injector.parent / 'gptk_dlss_quality.dll', backend / 'artifacts/dll-injector/gptk_dlss_quality.dll')
         for file in (ROOT / 'scripts').glob('*.py'):
             if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py'):
                 shutil.copy2(file, backend / 'scripts' / file.name)

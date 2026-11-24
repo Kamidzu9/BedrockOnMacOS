@@ -113,6 +113,7 @@ struct BackendStatus: Codable {
     var mullionRayTracing: Bool? = nil
     var mullionDLSS: Bool? = nil
     var gptkDLSS: Bool? = nil
+    var gptkDLSSQuality: String? = nil
     var gptkMetalFXScale: String? = nil
     var gptkMetalFXSharpness: String? = nil
     var gptk4RayTracing: Bool? = nil
@@ -295,6 +296,8 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var mullionDLSS = false
     // GPTK 4 and 3: Apple's DLSS-to-MetalFX bridge with an NVIDIA identity
     @Published private(set) var gptkDLSS = false
+    // the DLSS mode Apple's bridge renders at on GPTK; Quality leaves it to the game (launcher_gptk_dlss)
+    @Published private(set) var gptkDLSSQuality = "quality"
     // each GPTK's own DirectX Raytracing preference (GPTK 3 on, GPTK 4 off unless chosen)
     // both GPTKs: MetalFX spatial upscaling by Blockintosh's Metal helper
     @Published private(set) var gptkMetalFXScale = "off"
@@ -590,6 +593,7 @@ final class LauncherModel: ObservableObject {
             mullionRayTracing = result.mullionRayTracing ?? false
             mullionDLSS = result.mullionDLSS ?? false
             gptkDLSS = result.gptkDLSS ?? false
+            gptkDLSSQuality = result.gptkDLSSQuality ?? "quality"
             gptkMetalFXScale = result.gptkMetalFXScale ?? "off"
             gptkMetalFXSharpness = result.gptkMetalFXSharpness ?? "auto"
             gptk4RayTracing = result.gptk4RayTracing ?? false
@@ -1324,7 +1328,7 @@ final class LauncherModel: ObservableObject {
         guard canOperate, supportedRuntime else { return }
         changeArkeSetting(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
     }
-    /// lane: "fex" (FEX's Mullion and VKD3D) or "mullion" (Rosetta's Mullion)
+    /// lane: "fex" (FEX's Mullion and VKD3D), "mullion" (Rosetta's Mullion) or "gptk" (GPTK 4 and 3)
     func setDLSSQuality(_ quality: String, lane: String) {
         guard canOperate, ["ultra_performance", "performance", "balanced", "quality"].contains(quality) else { return }
         changeArkeSetting(["fex-dlss-quality", "--quality", quality, "--lane", lane], label: "Saving DLSS quality")

@@ -180,6 +180,9 @@ with native_file_picker(env) as picker_env:
     import launcher_dll_injection
     injector = launcher_dll_injection.start(Path(os.environ['WINEPREFIX']), game, wine, wine_env,
                                             emit=lambda message: print(message, flush=True))
+    # the profile's DLSS mode for GPTK's DLSS bridge, loaded as soon as the game starts
+    import launcher_gptk_dlss
+    gptk_dlss = launcher_gptk_dlss.start(wine, wine_env, emit=lambda message: print(message, flush=True))
     if (stage / 'mods/arke/arke.dll').is_file():
         import launcher_arke_shutdown
         from launcher_process import run_streamed
@@ -207,6 +210,7 @@ with native_file_picker(env) as picker_env:
     else:
         result = subprocess.run(command, cwd=stage, env=wine_env)
     launcher_dll_injection.stop(injector)
+    launcher_gptk_dlss.stop(gptk_dlss, emit=lambda message: print(message, flush=True))
     if not (stage / 'mods/arke/arke.dll').is_file():
         diagnostics.record_exit('wine', result.returncode, wine_env)
 if launcher_quit.consume(os.environ['WINEPREFIX']):

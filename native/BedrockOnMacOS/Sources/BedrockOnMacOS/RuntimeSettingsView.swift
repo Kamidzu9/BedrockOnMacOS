@@ -153,6 +153,9 @@ struct RuntimeSettingsView: View {
             .help("Enable experimental DLSS via MetalFX for GPTK on the next launch.")
         LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
         LauncherDivider()
+        dlssQualityPicker(selection: Binding(get: { model.gptkDLSSQuality }, set: { model.setDLSSQuality($0, lane: "gptk") }),
+                          enabled: model.gptkDLSS)
+        LauncherDivider()
         metalFXPicker(selection: Binding(get: { model.gptkMetalFXScale }, set: model.setGPTKMetalFXScale))
         LauncherDivider()
         sharpeningPicker(selection: Binding(get: { model.gptkMetalFXSharpness }, set: model.setGPTKMetalFXSharpness),

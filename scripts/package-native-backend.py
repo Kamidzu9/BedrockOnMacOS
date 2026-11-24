@@ -250,6 +250,7 @@ def package(destination, runtime_source, python_source):
             (ROOT / ('artifacts/gdk-diagnostic-build/xgameruntime.dll' if DIAGNOSTIC else 'artifacts/gdk-build/xgameruntime.dll'), 'artifacts/gdk-build/xgameruntime.dll'),
             (ROOT / 'artifacts/gdk-runtime/xgameruntime.dll.threading', 'artifacts/gdk-runtime/xgameruntime.dll.threading'),
             (ROOT / 'artifacts/dll-injector/blockintosh-injector.exe', 'artifacts/dll-injector/blockintosh-injector.exe'),
+            (ROOT / 'artifacts/dll-injector/gptk_dlss_quality.dll', 'artifacts/dll-injector/gptk_dlss_quality.dll'),
             *((ROOT / 'artifacts/winrt-build' / (name + '.dll'), 'artifacts/winrt-build/' + name + '.dll')
               for name in ('twinapi.appcore', 'wintypes', 'windows.ui.core.textinput', 'windows.web', 'blockintosh.pickers'))):
         target = destination / relative

@@ -26,6 +26,7 @@ import launcher_dll_injection as dll_injection
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
+import launcher_gptk_dlss as gptk_dlss
 import launcher_metalfx as gptk_metalfx
 import launcher_arke_settings as arke_settings
 import launcher_hang
@@ -513,7 +514,8 @@ def main():
     fex_metalfx_setting.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
     fex_dlss_quality = commands.add_parser('fex-dlss-quality')
     fex_dlss_quality.add_argument('--quality', choices=fex_features.QUALITIES, required=True)
-    fex_dlss_quality.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
+    # gptk: Apple's DLSS bridge on GPTK 4 and 3 (launcher_gptk_dlss)
+    fex_dlss_quality.add_argument('--lane', choices=(*fex_features.LANES, 'gptk'), default='fex')
     fex_feature = commands.add_parser('fex-feature-setting')
     fex_feature.add_argument('--feature', choices=tuple(fex_features.SETTINGS), required=True)
     fex_feature.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -623,6 +625,7 @@ def main():
                           'mullionDLSSQuality': fex_features.quality(args.profile, 'mullion'),
                           'mullionMetalFXSharpness': fex_metalfx.sharpness(args.profile, 'mullion'),
                           'gptkDLSS': gptk_metalfx.enabled(args.profile),
+                          'gptkDLSSQuality': gptk_dlss.quality(args.profile),
                           'gptkMetalFXScale': gptk_metalfx.scale(args.profile),
                           'gptkMetalFXSharpness': gptk_metalfx.sharpness(args.profile),
                           'gptk4RayTracing': gptk_metalfx.ray_tracing(args.profile, 'd3dmetal'),
@@ -796,9 +799,12 @@ def main():
                           ('automatic' if args.sharpness == 'auto' else args.sharpness + '%') +
                           '. Applies on the next ' + lane_name + ' launch.', flush=True)
             elif args.command == 'fex-dlss-quality':
-                fex_features.save_quality(args.profile, args.quality, args.lane)
+                if args.lane == 'gptk':
+                    gptk_dlss.save_quality(args.profile, args.quality)
+                else:
+                    fex_features.save_quality(args.profile, args.quality, args.lane)
                 print('DLSS quality saved for this profile: ' + args.quality + '. Applies on the next ' +
-                      ('FEX' if args.lane == 'fex' else 'Rosetta Mullion') + ' launch.', flush=True)
+                      {'fex': 'FEX', 'mullion': 'Rosetta Mullion', 'gptk': 'GPTK'}[args.lane] + ' launch.', flush=True)
             elif args.command == 'fex-feature-setting':
                 fex_features.save(args.profile, args.feature, args.enabled == 'on', args.lane)
                 print(('FEX ' if args.lane == 'fex' else 'Mullion ') + args.feature.upper() +
@@ -971,6 +977,9 @@ def main():
                         video.configure_launch(args.profile, env)
                         fex_metalfx.configure_launch(args.profile, env, selected_backend)
                         gptk_metalfx.configure_launch(args.profile, env, selected_backend)
+                        gptk_dlss.configure_launch(args.profile, env, not getattr(args, 'metalfx', False) and
+                                                   selected_backend in gptk_metalfx.BACKENDS and
+                                                   gptk_metalfx.enabled(args.profile))
                         treatment_cache.configure_launch(args.profile, env)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)
