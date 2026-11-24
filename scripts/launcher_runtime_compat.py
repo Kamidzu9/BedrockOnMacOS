@@ -68,11 +68,13 @@ def save(value):
         profiles.atomic_json(path, {**read_settings(path), SETTING: bool(value)})
 
 
-def attempt(command, env, on_staged=None):
+def attempt(command, env, on_staged=None, on_line=None):
     mismatch = None
     initialized = False
     def observe(line):
         nonlocal mismatch, initialized
+        if on_line:
+            on_line(line)
         if on_staged and 'Licensed main image staged on verified RAM disk.' in line:
             on_staged()
         match = MISMATCH.search(line)
@@ -87,13 +89,13 @@ def attempt(command, env, on_staged=None):
     return code, mismatch
 
 
-def launch(command, env, *, allow_retry, on_staged=None):
+def launch(command, env, *, allow_retry, on_staged=None, on_line=None):
     env = dict(env)
     # Keep the existing runtime DLL's environment protocol; its historical name
     # does not restrict it to Preview. Only this launcher may grant a retry.
     env.pop('BOM_GDK_PREVIEW_SERVICES', None)
     def run_attempt():
-        return attempt(command, env, on_staged) if on_staged else attempt(command, env)
+        return attempt(command, env, on_staged, on_line) if on_staged or on_line else attempt(command, env)
     code, mismatch = run_attempt()
     if mismatch:
         gdk, services, maximum = mismatch

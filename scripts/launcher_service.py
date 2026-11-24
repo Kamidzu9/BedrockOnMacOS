@@ -111,6 +111,28 @@ def install_progress(phase):
                       'completedBytes': 0, 'totalBytes': 0}), flush=True)
 
 
+def xodus_authentication_failed(line):
+    """Xodus's own words for a Microsoft Store session Microsoft no longer accepts (expired or revoked).
+
+    Xodus keeps the Store session it gets at sign-in and does not renew it. Once Microsoft refuses it, every launch
+    and download fails the same way (Xbox user authentication 400) until the player signs in again.
+    """
+    return ('not logged in:' in line or 'Failed to get exchange MS token' in line or
+            'Failed to authenticate Xbox user' in line and
+            any(status in line for status in ('Status(400', 'Status(401', 'Status(403')))
+
+
+def store_session_rejected(env, action):
+    """Forget the refused Store session Xodus used (its BOM_XODUS_PROFILE scope), so the next Play asks for Store
+    sign-in instead of failing the same way again."""
+    forgotten = accounts.store_forget(env.get('BOM_AUTH_SCOPE') or env.get('BOM_XODUS_PROFILE') or 'default')
+    return RuntimeError('Microsoft no longer accepts this profile\'s saved Microsoft Store sign-in, so ' + action +
+                        ' could not get a license. ' + ('The expired sign-in was removed: choose Play again and sign in '
+                        'with the account that owns Minecraft when Blockintosh asks. ' if forgotten else
+                        'Open Microsoft Store sign-in in Accounts or Profiles and sign in again. ') +
+                        'You do not need to reinstall Blockintosh. Worlds, settings and installed builds were kept.')
+
+
 def acquire_build(source, destination, env):
     # Check the actual destination before network/license work. Do not silently
     # redirect an inaccessible library and make installed builds disappear.
@@ -127,9 +149,7 @@ def acquire_build(source, destination, env):
         nonlocal authentication_failed, space_failed
         # Older Xodus builds can print a license error and still exit zero.
         # Keep recovery specific without copying service response bodies here.
-        if ('not logged in:' in line or 'Failed to get exchange MS token' in line or
-                'Failed to authenticate Xbox user' in line and
-                any(status in line for status in ('Status(400', 'Status(401', 'Status(403'))):
+        if xodus_authentication_failed(line):
             authentication_failed = True
         if line.startswith('not enough free disk space on '):
             space_failed = True
@@ -144,6 +164,8 @@ def acquire_build(source, destination, env):
         raise RuntimeError('Minecraft download stopped because there is not enough free space in '
                            + str(destination) + '. Free space on that volume and retry. See the download output for the required size.')
     if authentication_failed:
+        if code:
+            raise store_session_rejected(env, 'the download')
         lookup = ('Microsoft rejected the Xbox package lookup for Latest from Microsoft. '
                   'Choose a numbered version in Builds and retry. You can also refresh Store sign-in. '
                   if source in {product[0] for product in PRODUCTS.values()} else '')
@@ -999,8 +1021,15 @@ def main():
                     online_presence = presence.session(args.profile, emit=lambda message: print(message, flush=True)) if online else presence.Session()
                     try:
                         if args.command == 'play':
-                            runtime_compat.launch(command, env,
-                                allow_retry=runtime_compat.enabled(), on_staged=online_presence.start)
+                            rejected = []
+                            try:
+                                runtime_compat.launch(command, env,
+                                    allow_retry=runtime_compat.enabled(), on_staged=online_presence.start,
+                                    on_line=lambda line: rejected.append(True) if xodus_authentication_failed(line) else None)
+                            except subprocess.CalledProcessError:
+                                if rejected:
+                                    raise store_session_rejected(env, 'Minecraft') from None
+                                raise
                         else:
                             run_streamed(command, env=env, check=True)
                     finally:
