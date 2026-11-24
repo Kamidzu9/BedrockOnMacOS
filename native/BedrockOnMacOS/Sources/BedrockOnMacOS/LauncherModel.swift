@@ -284,7 +284,7 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var fexMetalFXScale = "off"
     @Published private(set) var fexRayTracing = false
     @Published private(set) var fexDLSS = false
-    // DLSS's render scale (performance, balanced, quality) and MetalFX sharpening, for FEX's lane and Rosetta's Mullion
+    // DLSS's render scale (ultra_performance, performance, balanced, quality) and MetalFX sharpening, for FEX's lane and Rosetta's Mullion
     @Published private(set) var fexDLSSQuality = "performance"
     @Published private(set) var fexMetalFXSharpness = "auto"
     @Published private(set) var mullionDLSSQuality = "performance"
@@ -1326,7 +1326,7 @@ final class LauncherModel: ObservableObject {
     }
     /// lane: "fex" (FEX's Mullion and VKD3D) or "mullion" (Rosetta's Mullion)
     func setDLSSQuality(_ quality: String, lane: String) {
-        guard canOperate, ["performance", "balanced", "quality"].contains(quality) else { return }
+        guard canOperate, ["ultra_performance", "performance", "balanced", "quality"].contains(quality) else { return }
         changeArkeSetting(["fex-dlss-quality", "--quality", quality, "--lane", lane], label: "Saving DLSS quality")
     }
     func setMetalFXSharpness(_ sharpness: String, lane: String) {

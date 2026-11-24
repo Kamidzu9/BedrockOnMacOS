@@ -191,6 +191,7 @@ struct RuntimeSettingsView: View {
                 Text("DLSS quality").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Picker("DLSS quality", selection: selection) {
+                    Text("Ultra Performance").tag("ultra_performance")
                     Text("Performance").tag("performance")
                     Text("Balanced").tag("balanced")
                     Text("Quality").tag("quality")
@@ -198,7 +199,7 @@ struct RuntimeSettingsView: View {
                 .labelsHidden().frame(width: 190)
                 .disabled(!model.canOperate || !enabled)
             }
-            LauncherNote("The resolution DLSS renders at before upscaling: Performance at half, Balanced at 58%, Quality at two thirds of the output. Used whichever mode the game asks for. Applies with DLSS on the next launch.")
+            LauncherNote("The resolution DLSS renders at before upscaling: Ultra Performance at a third, Performance at half, Balanced at 58%, Quality at two thirds of the output. Used whichever mode the game asks for. Applies with DLSS on the next launch.")
         }
     }
 

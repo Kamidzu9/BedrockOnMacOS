@@ -1,12 +1,30 @@
 """Per-profile spatial upscaling for the Mullion and VKD3D-Proton renderers (FEX, and Rosetta's Mullion)."""
 from pathlib import Path
+import subprocess
 
 import launcher_graphics as graphics
 import launcher_fex_features as features
 
 SCALES = ('off', '1.5', '1.75', '2')
+FANLESS_FEX_SCALE = '1.5'
+FANLESS_MACBOOK_AIR_MODELS = frozenset({
+    'MacBookAir10,1',
+    'Mac14,2', 'Mac14,15',
+    'Mac15,12', 'Mac15,13',
+    'Mac16,12', 'Mac16,13',
+    'Mac17,3',
+})
 ENVIRONMENT = 'BOM_FEX_METALFX_SCALE'
 SHARPNESS_ENVIRONMENT = 'BOM_FEX_METALFX_SHARPNESS'
+
+
+def fanless_macbook_air():
+    try:
+        result = subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.model'],
+                                capture_output=True, text=True, timeout=1)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and result.stdout.strip() in FANLESS_MACBOOK_AIR_MODELS
 
 
 def sharpness(identifier, lane='fex'):
@@ -46,6 +64,32 @@ def configure_launch(identifier, env, backend=None):
     env[ENVIRONMENT] = scale(identifier, lane)
     env[SHARPNESS_ENVIRONMENT] = sharpness(identifier, lane)
     features.configure_launch(identifier, env, lane)
+    if backend in features.LANES['fex']['backends'] and env[features.ENVIRONMENT['rtx']] == '1':
+        # RTX is a separate temporal upscaling workload. Replace spatial
+        # scaling with the selected temporal DLSS mode instead of stacking scalers.
+        env[ENVIRONMENT] = 'off'
+        env[features.ENVIRONMENT['dlss']] = '1'
+        quality = features.quality(identifier, lane)
+        env[features.QUALITY_ENVIRONMENT] = quality
+        if quality == 'performance':
+            # Performance is the 60-FPS-safe mode: 50% render scale and
+            # native presentation paced at 60, preserving the display cap.
+            env['BOM_METAL_VSYNC'] = '1'
+            env['BOM_METAL_MAX_FPS'] = '60'
+            env['BOM_FEX_DLSS_PERFORMANCE_TARGET'] = '60'
+        elif quality == 'ultra_performance':
+            # The fastest modes remove an unnecessary app-side frame limit.
+            env['BOM_METAL_VSYNC'] = '0'
+            env['BOM_METAL_MAX_FPS'] = '0'
+        device = 'Fanless MacBook Air' if fanless_macbook_air() else 'FEX Mac'
+        label = quality.replace('_', ' ').title()
+        print(device + ' with ray tracing: using DLSS via MetalFX at ' + label + '.',
+              flush=True)
+    elif backend in features.LANES['fex']['backends'] and fanless_macbook_air():
+        env[ENVIRONMENT] = FANLESS_FEX_SCALE
+        env[features.ENVIRONMENT['dlss']] = '0'
+        print('Fanless MacBook Air detected: using FEX MetalFX spatial upscaling at 1.5x.',
+              flush=True)
 
 
 def prepare(backend, directory, env):
@@ -91,4 +135,12 @@ def prepare(backend, directory, env):
         env['MULLION_CONFIG'] = graphics.with_mullion_shader_version(';'.join(
             f'd3d{api}.metalSpatialUpscale={enabled};d3d{api}.metalSpatialUpscaleFactor={factor}' for api in (11, 12)))
     features.prepare(backend, directory, folder, env)
+    if backend in features.LANES['fex']['backends'] and env.get(features.ENVIRONMENT['rtx']) == '1':
+        quality = env.get(features.QUALITY_ENVIRONMENT, features.DEFAULT_QUALITY)
+        if quality == 'performance':
+            env['BOM_METAL_VSYNC'] = '1'
+            env['BOM_METAL_MAX_FPS'] = '60'
+        elif quality == 'ultra_performance':
+            env['BOM_METAL_VSYNC'] = '0'
+            env['BOM_METAL_MAX_FPS'] = '0'
     print('MetalFX spatial upscaling: ' + ('off' if value == 'off' else value + 'x; automatic input resolution = output / ' + value) + '.', flush=True)
