@@ -38,11 +38,11 @@ struct RuntimeSettingsView: View {
     var body: some View {
         LauncherPanel(title: "RUNTIME") {
             HStack(spacing: 8) {
-                runtimeButton("Rosetta", detail: "Blockintosh Wine 4.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
-                runtimeButton("FEX", detail: "Blockintosh Wine 4.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                runtimeButton("Rosetta", detail: "Blockintosh Wine 5.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
+                runtimeButton("FEX", detail: "Blockintosh Wine 5.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
             }
             .padding(.bottom, 6)
-            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 4.0 · Wine 11.20 · FEX" : "Blockintosh Wine 4.0 · Wine 11.17 · Rosetta")
+            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 5.0 · Wine 11.20 · FEX" : "Blockintosh Wine 5.0 · Wine 11.17 · Rosetta")
             LauncherDetail(title: "Graphics", value: graphicsName)
             if fex {
                 if !fexInstalled {

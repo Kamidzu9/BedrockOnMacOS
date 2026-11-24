@@ -40,11 +40,11 @@ class MetalSharpTests(unittest.TestCase):
             with patch.object(metalsharp, 'ROOT', root):
                 metalsharp.require_integration(root)
                 (root / '.blockintosh-runtime.json').write_text(json.dumps({**record, 'inputScalePatchSHA256': 'stale'}))
-                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine 4.0 is missing or changed'):
+                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine ' + metalsharp.VERSION + ' is missing or changed'):
                     metalsharp.require_integration(root)
                 (root / '.blockintosh-runtime.json').write_text(json.dumps(record))
                 (root / 'lib/mullion/aarch64-windows/d3d12core.dll').write_bytes(b'stale-renderer')
-                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine 4.0 is missing or changed'):
+                with self.assertRaisesRegex(RuntimeError, 'Blockintosh Wine ' + metalsharp.VERSION + ' is missing or changed'):
                     metalsharp.require_integration(root)
 
     def test_switch_uses_independent_prefix_and_retains_rosetta_renderer(self):
