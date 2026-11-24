@@ -2,8 +2,12 @@
 
 The quit stops every Wine process of the profile's prefix with that prefix's own wineserver -k (never a global
 kill), so a hung or zombie game goes with its services. The handoff waiting on the game then finishes as usual (mod
-session, RAM disk). A marker in the prefix tells it the exit was asked for, so it reports a normal quit, and the
-options.txt files the game had at launch are restored if the kill left one empty or cut short.
+session, RAM disk). A marker in the prefix tells it the exit was asked for, so it reports a normal quit.
+
+Minecraft resets every setting when it finds options.txt missing, empty or cut short, which is what a game killed while
+writing it leaves (the quit, a crash, a forced stop). After every game exit the handoff restores the options.txt files
+the game had at launch if one was left that way (repair_options), and before a launch one already left that way is
+restored from the newest copy the launcher kept beside it (recover_options).
 """
 import os
 from pathlib import Path
@@ -69,8 +73,17 @@ def damaged(before, after):
     return old >= 10 and new < old // 2
 
 
+def _restore(path, good, damaged_copy, emit, message):
+    if damaged_copy is not None:
+        path.with_name(f'options.damaged-{time.time_ns()}.txt').write_bytes(damaged_copy)
+    temporary = path.with_name('.options-quit-restore.tmp')
+    temporary.write_bytes(good)
+    temporary.replace(path)
+    emit(message + str(path))
+
+
 def repair_options(snapshot, emit=print):
-    """Restore any options.txt the quit damaged, keeping the damaged copy beside it."""
+    """After a game exit: restore any options.txt the exit left damaged, keeping the damaged copy beside it."""
     restored = []
     for path, before in snapshot.items():
         try:
@@ -79,11 +92,31 @@ def repair_options(snapshot, emit=print):
             after = None
         if not damaged(before, after):
             continue
-        if after is not None:
-            path.with_name(f'options.damaged-{time.time_ns()}.txt').write_bytes(after)
-        temporary = path.with_name('.options-quit-restore.tmp')
-        temporary.write_bytes(before)
-        temporary.replace(path)
+        _restore(path, before, after, emit,
+                 'Restored options.txt from launch time; the game left it empty or cut short: ')
         restored.append(path)
-        emit('Restored options.txt from launch time after the quit: ' + str(path))
+    return restored
+
+
+def recover_options(prefix, emit=print):
+    """Before a launch: restore an options.txt already left empty or cut short from the newest full copy the launcher
+    kept beside it (options.before-launcher-*.txt), so the game does not reset every setting."""
+    from launcher_content import content_roots
+    restored = []
+    for root in content_roots(prefix):
+        path = root / 'minecraftpe/options.txt'
+        if not path.is_file():
+            continue  # a folder the game has not written yet
+        backups = sorted(path.parent.glob('options.before-launcher-*.txt'),
+                         key=lambda backup: int(backup.stem.rsplit('-', 1)[-1]) if backup.stem.rsplit('-', 1)[-1].isdigit() else 0)
+        try:
+            current = path.read_bytes()
+            newest = backups[-1].read_bytes() if backups else None
+        except OSError:
+            continue
+        if newest is None or not damaged(newest, current):
+            continue
+        _restore(path, newest, current, emit,
+                 'Restored options.txt from ' + backups[-1].name + ' before launch; it was empty or cut short: ')
+        restored.append(path)
     return restored
