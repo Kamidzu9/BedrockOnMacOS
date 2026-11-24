@@ -44,6 +44,32 @@ class QuitTests(unittest.TestCase):
             self.assertNotEqual(good.read_bytes(), OPTIONS)
             self.assertEqual([p.read_bytes() for p in cut.parent.glob('options.damaged-*.txt')], [b'setting_0:0\n'])
 
+    def test_launch_recovers_a_cut_short_file_from_the_newest_launcher_copy(self):
+        with tempfile.TemporaryDirectory() as root:
+            prefix = Path(root) / 'prefix'
+            folders = [prefix / 'drive_c/users/crossover/AppData/Roaming/Minecraft Bedrock/Users' / user /
+                       'games/com.mojang/minecraftpe' for user in ('123', 'Shared')]
+            for folder in folders:
+                folder.mkdir(parents=True)
+            cut, intact = (folder / 'options.txt' for folder in folders)
+            cut.write_bytes(b'setting_0:0\n')
+            (folders[0] / 'options.before-launcher-100.txt').write_bytes(OPTIONS.replace(b':5\n', b':old\n'))
+            (folders[0] / 'options.before-launcher-200.txt').write_bytes(OPTIONS)
+            intact.write_bytes(OPTIONS.replace(b':5\n', b':6\n'))  # the player's own changes stay
+            (folders[1] / 'options.before-launcher-100.txt').write_bytes(OPTIONS)
+            messages = []
+            restored = quit.recover_options(prefix, emit=messages.append)
+            self.assertEqual([path.resolve() for path in restored], [cut.resolve()])
+            self.assertEqual(cut.read_bytes(), OPTIONS)
+            self.assertEqual(intact.read_bytes(), OPTIONS.replace(b':5\n', b':6\n'))
+            self.assertEqual([p.read_bytes() for p in folders[0].glob('options.damaged-*.txt')], [b'setting_0:0\n'])
+            self.assertIn('options.before-launcher-200.txt', messages[0])
+            # nothing to compare against: a folder without launcher copies is left as it is
+            (folders[0] / 'options.before-launcher-100.txt').unlink()
+            (folders[0] / 'options.before-launcher-200.txt').unlink()
+            cut.write_bytes(b'')
+            self.assertEqual(quit.recover_options(prefix, emit=messages.append), [])
+
     def test_stop_prefix_kills_then_waits_on_that_prefix_alone(self):
         calls = []
 

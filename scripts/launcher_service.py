@@ -26,6 +26,7 @@ import launcher_dll_injection as dll_injection
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
+import launcher_gptk_dlss as gptk_dlss
 import launcher_metalfx as gptk_metalfx
 import launcher_arke_settings as arke_settings
 import launcher_hang
@@ -110,6 +111,28 @@ def install_progress(phase):
                       'completedBytes': 0, 'totalBytes': 0}), flush=True)
 
 
+def xodus_authentication_failed(line):
+    """Xodus's own words for a Microsoft Store session Microsoft no longer accepts (expired or revoked).
+
+    Xodus keeps the Store session it gets at sign-in and does not renew it. Once Microsoft refuses it, every launch
+    and download fails the same way (Xbox user authentication 400) until the player signs in again.
+    """
+    return ('not logged in:' in line or 'Failed to get exchange MS token' in line or
+            'Failed to authenticate Xbox user' in line and
+            any(status in line for status in ('Status(400', 'Status(401', 'Status(403')))
+
+
+def store_session_rejected(env, action):
+    """Forget the refused Store session Xodus used (its BOM_XODUS_PROFILE scope), so the next Play asks for Store
+    sign-in instead of failing the same way again."""
+    forgotten = accounts.store_forget(env.get('BOM_AUTH_SCOPE') or env.get('BOM_XODUS_PROFILE') or 'default')
+    return RuntimeError('Microsoft no longer accepts this profile\'s saved Microsoft Store sign-in, so ' + action +
+                        ' could not get a license. ' + ('The expired sign-in was removed: choose Play again and sign in '
+                        'with the account that owns Minecraft when Blockintosh asks. ' if forgotten else
+                        'Open Microsoft Store sign-in in Accounts or Profiles and sign in again. ') +
+                        'You do not need to reinstall Blockintosh. Worlds, settings and installed builds were kept.')
+
+
 def acquire_build(source, destination, env):
     # Check the actual destination before network/license work. Do not silently
     # redirect an inaccessible library and make installed builds disappear.
@@ -126,9 +149,7 @@ def acquire_build(source, destination, env):
         nonlocal authentication_failed, space_failed
         # Older Xodus builds can print a license error and still exit zero.
         # Keep recovery specific without copying service response bodies here.
-        if ('not logged in:' in line or 'Failed to get exchange MS token' in line or
-                'Failed to authenticate Xbox user' in line and
-                any(status in line for status in ('Status(400', 'Status(401', 'Status(403'))):
+        if xodus_authentication_failed(line):
             authentication_failed = True
         if line.startswith('not enough free disk space on '):
             space_failed = True
@@ -143,6 +164,8 @@ def acquire_build(source, destination, env):
         raise RuntimeError('Minecraft download stopped because there is not enough free space in '
                            + str(destination) + '. Free space on that volume and retry. See the download output for the required size.')
     if authentication_failed:
+        if code:
+            raise store_session_rejected(env, 'the download')
         lookup = ('Microsoft rejected the Xbox package lookup for Latest from Microsoft. '
                   'Choose a numbered version in Builds and retry. You can also refresh Store sign-in. '
                   if source in {product[0] for product in PRODUCTS.values()} else '')
@@ -513,7 +536,8 @@ def main():
     fex_metalfx_setting.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
     fex_dlss_quality = commands.add_parser('fex-dlss-quality')
     fex_dlss_quality.add_argument('--quality', choices=fex_features.QUALITIES, required=True)
-    fex_dlss_quality.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
+    # gptk: Apple's DLSS bridge on GPTK 4 and 3 (launcher_gptk_dlss)
+    fex_dlss_quality.add_argument('--lane', choices=(*fex_features.LANES, 'gptk'), default='fex')
     fex_feature = commands.add_parser('fex-feature-setting')
     fex_feature.add_argument('--feature', choices=tuple(fex_features.SETTINGS), required=True)
     fex_feature.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -623,6 +647,7 @@ def main():
                           'mullionDLSSQuality': fex_features.quality(args.profile, 'mullion'),
                           'mullionMetalFXSharpness': fex_metalfx.sharpness(args.profile, 'mullion'),
                           'gptkDLSS': gptk_metalfx.enabled(args.profile),
+                          'gptkDLSSQuality': gptk_dlss.quality(args.profile),
                           'gptkMetalFXScale': gptk_metalfx.scale(args.profile),
                           'gptkMetalFXSharpness': gptk_metalfx.sharpness(args.profile),
                           'gptk4RayTracing': gptk_metalfx.ray_tracing(args.profile, 'd3dmetal'),
@@ -796,9 +821,12 @@ def main():
                           ('automatic' if args.sharpness == 'auto' else args.sharpness + '%') +
                           '. Applies on the next ' + lane_name + ' launch.', flush=True)
             elif args.command == 'fex-dlss-quality':
-                fex_features.save_quality(args.profile, args.quality, args.lane)
+                if args.lane == 'gptk':
+                    gptk_dlss.save_quality(args.profile, args.quality)
+                else:
+                    fex_features.save_quality(args.profile, args.quality, args.lane)
                 print('DLSS quality saved for this profile: ' + args.quality + '. Applies on the next ' +
-                      ('FEX' if args.lane == 'fex' else 'Rosetta Mullion') + ' launch.', flush=True)
+                      {'fex': 'FEX', 'mullion': 'Rosetta Mullion', 'gptk': 'GPTK'}[args.lane] + ' launch.', flush=True)
             elif args.command == 'fex-feature-setting':
                 fex_features.save(args.profile, args.feature, args.enabled == 'on', args.lane)
                 print(('FEX ' if args.lane == 'fex' else 'Mullion ') + args.feature.upper() +
@@ -971,6 +999,9 @@ def main():
                         video.configure_launch(args.profile, env)
                         fex_metalfx.configure_launch(args.profile, env, selected_backend)
                         gptk_metalfx.configure_launch(args.profile, env, selected_backend)
+                        gptk_dlss.configure_launch(args.profile, env, not getattr(args, 'metalfx', False) and
+                                                   selected_backend in gptk_metalfx.BACKENDS and
+                                                   gptk_metalfx.enabled(args.profile))
                         treatment_cache.configure_launch(args.profile, env)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)
@@ -990,8 +1021,15 @@ def main():
                     online_presence = presence.session(args.profile, emit=lambda message: print(message, flush=True)) if online else presence.Session()
                     try:
                         if args.command == 'play':
-                            runtime_compat.launch(command, env,
-                                allow_retry=runtime_compat.enabled(), on_staged=online_presence.start)
+                            rejected = []
+                            try:
+                                runtime_compat.launch(command, env,
+                                    allow_retry=runtime_compat.enabled(), on_staged=online_presence.start,
+                                    on_line=lambda line: rejected.append(True) if xodus_authentication_failed(line) else None)
+                            except subprocess.CalledProcessError:
+                                if rejected:
+                                    raise store_session_rejected(env, 'Minecraft') from None
+                                raise
                         else:
                             run_streamed(command, env=env, check=True)
                     finally:

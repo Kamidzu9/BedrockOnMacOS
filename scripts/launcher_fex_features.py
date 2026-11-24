@@ -17,8 +17,9 @@ LANES = {
                 'quality': 'mullionDLSSQuality', 'sharpness': 'mullionMetalFXSharpness'},
 }
 # DLSS's render scale for every mode the game asks for, in the lane's NGX core (METALSHARP_DLSS_SCALE): Minecraft's ray
-# tracing resets its own upscaling option to Quality. Performance renders at 1/2, Balanced at 0.58, Quality at 2/3.
-QUALITIES = ('performance', 'balanced', 'quality')
+# tracing resets its own upscaling option to Quality. Ultra Performance renders at 1/3,
+# Performance at 1/2, Balanced at 0.58, Quality at 2/3.
+QUALITIES = ('ultra_performance', 'performance', 'balanced', 'quality')
 DEFAULT_QUALITY = 'performance'
 QUALITY_ENVIRONMENT = 'BOM_FEX_DLSS_QUALITY'
 SETTINGS = {'rtx': 'fexRayTracing', 'dlss': 'fexDLSS'}
@@ -60,7 +61,7 @@ def quality(identifier, lane='fex'):
 
 def save_quality(identifier, value, lane='fex'):
     if value not in QUALITIES:
-        raise ValueError('DLSS quality must be performance, balanced or quality.')
+        raise ValueError('DLSS quality must be ultra_performance, performance, balanced or quality.')
     graphics.save_settings(identifier, {setting(lane, 'quality'): value})
 
 
@@ -106,11 +107,17 @@ def prepare(backend, directory, folder, env):
     dlss = env.get(ENVIRONMENT['dlss'], '0') == '1'
     for name in ('MULLION_D3D12_RAYTRACING', 'MULLION_ENABLE_NVEXT', 'WINEMAC_CONFIG_FILE', 'DXVK_CONFIG',
                  'MVK_ENABLE_EXPERIMENTAL_RAY_TRACING', 'MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING',
-                 'METALSHARP_DLSS_SCALE'):
+                 'METALSHARP_DLSS_SCALE', 'VKD3D_SWAPCHAIN_PRESENT_WAIT', 'VKD3D_SWAPCHAIN_MIN_FRAME_LATENCY'):
         env.pop(name, None)
     if backend == 'fex-vkd3d':
         # Experimental: VKD3D follows the profile's RTX toggle (MoltenVK's experimental ray tracing).
         env['MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING'] = '1' if rtx else '0'
+        if rtx:
+            # MoltenVK's present wait is display-bound and can serialize the
+            # CPU frame with the GPU frame. Release it at GPU completion and
+            # keep one frame in flight for lower latency and better overlap.
+            env['VKD3D_SWAPCHAIN_PRESENT_WAIT'] = '0'
+            env['VKD3D_SWAPCHAIN_MIN_FRAME_LATENCY'] = '1'
     if dlss:
         # DLSS's render scale for every mode the game asks for, in the lane's NGX core (Mullion's and VKD3D's both
         # read it): the profile's DLSS quality, since Minecraft's ray tracing resets its own upscaling option to
@@ -137,7 +144,8 @@ def prepare(backend, directory, folder, env):
     if dlss or rtx:
         identity = 'dxgi.customVendorId=10de;dxgi.customDeviceId=2704;dxgi.customDeviceDesc="NVIDIA GeForce RTX 4080"'
         config_name = 'DXVK_CONFIG' if backend == 'fex-vkd3d' else 'MULLION_CONFIG'
-        env[config_name] = ';'.join(filter(None, (env.get(config_name), identity)))
+        native_present = 'dxgi.presentThroughGDI=false' if backend == 'fex-mullion' else ''
+        env[config_name] = ';'.join(filter(None, (env.get(config_name), identity, native_present)))
         config = Path(folder) / 'winemac.conf'
         config.write_text('gpu.vendorId = 10de\ngpu.deviceId = 2704\ngpu.description = "NVIDIA GeForce RTX 4080"\ngpu.driverVersion = 617.14\n')
         env['WINEMAC_CONFIG_FILE'] = str(config.resolve())

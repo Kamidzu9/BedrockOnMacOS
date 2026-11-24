@@ -38,11 +38,11 @@ struct RuntimeSettingsView: View {
     var body: some View {
         LauncherPanel(title: "RUNTIME") {
             HStack(spacing: 8) {
-                runtimeButton("Rosetta", detail: "Blockintosh Wine 4.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
-                runtimeButton("FEX", detail: "Blockintosh Wine 4.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                runtimeButton("Rosetta", detail: "Blockintosh Wine 5.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
+                runtimeButton("FEX", detail: "Blockintosh Wine 5.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
             }
             .padding(.bottom, 6)
-            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 4.0 · Wine 11.20 · FEX" : "Blockintosh Wine 4.0 · Wine 11.17 · Rosetta")
+            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 5.0 · Wine 11.20 · FEX" : "Blockintosh Wine 5.0 · Wine 11.17 · Rosetta")
             LauncherDetail(title: "Graphics", value: graphicsName)
             if fex {
                 if !fexInstalled {
@@ -153,6 +153,9 @@ struct RuntimeSettingsView: View {
             .help("Enable experimental DLSS via MetalFX for GPTK on the next launch.")
         LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
         LauncherDivider()
+        dlssQualityPicker(selection: Binding(get: { model.gptkDLSSQuality }, set: { model.setDLSSQuality($0, lane: "gptk") }),
+                          enabled: model.gptkDLSS)
+        LauncherDivider()
         metalFXPicker(selection: Binding(get: { model.gptkMetalFXScale }, set: model.setGPTKMetalFXScale))
         LauncherDivider()
         sharpeningPicker(selection: Binding(get: { model.gptkMetalFXSharpness }, set: model.setGPTKMetalFXSharpness),
@@ -191,6 +194,7 @@ struct RuntimeSettingsView: View {
                 Text("DLSS quality").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Picker("DLSS quality", selection: selection) {
+                    Text("Ultra Performance").tag("ultra_performance")
                     Text("Performance").tag("performance")
                     Text("Balanced").tag("balanced")
                     Text("Quality").tag("quality")
@@ -198,7 +202,7 @@ struct RuntimeSettingsView: View {
                 .labelsHidden().frame(width: 190)
                 .disabled(!model.canOperate || !enabled)
             }
-            LauncherNote("The resolution DLSS renders at before upscaling: Performance at half, Balanced at 58%, Quality at two thirds of the output. Used whichever mode the game asks for. Applies with DLSS on the next launch.")
+            LauncherNote("The resolution DLSS renders at before upscaling: Ultra Performance at a third, Performance at half, Balanced at 58%, Quality at two thirds of the output. Used whichever mode the game asks for. Applies with DLSS on the next launch.")
         }
     }
 

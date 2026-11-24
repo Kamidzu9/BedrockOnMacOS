@@ -98,10 +98,15 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
             raise ValueError('FEX/VKD3D requires its matched D3D12 stack.')
         engine = metalsharp.installed_root()
         pe = engine / 'lib/vkd3d-proton/x86_64-windows'
-        required = [pe / name for name in ('d3d12.dll', 'd3d12core.dll', 'dxgi.dll')]
+        dxvk = engine / 'lib/dxvk/x86_64-windows'
+        # MetalVulkan 7.0 (Blockintosh Wine 5.0) is one lane: VKD3D-Proton for D3D12, DXVK for DXGI. Older runtimes
+        # shipped VKD3D-Proton's own DXGI beside its D3D12.
+        dxgi = pe / 'dxgi.dll' if (pe / 'dxgi.dll').is_file() else dxvk / 'dxgi.dll'
+        native = {'d3d12.dll': pe / 'd3d12.dll', 'd3d12core.dll': pe / 'd3d12core.dll', 'dxgi.dll': dxgi}
+        required = list(native.values())
         # MetalSharp's loader checks both installed payloads before selecting
         # VKD3D. Check them here so it cannot silently fall back to Mullion.
-        required += [engine / 'lib/dxvk/x86_64-windows' / name for name in ('dxgi.dll', 'd3d11.dll')]
+        required += [dxvk / name for name in ('dxgi.dll', 'd3d11.dll')]
         required += [engine / 'lib/libvulkan.1.dylib', engine / 'lib/libMoltenVK.dylib',
                      engine / 'share/vulkan/icd.d/MoltenVK_icd.json']
         missing = [str(path) for path in required if not path.is_file()]
@@ -124,7 +129,7 @@ def runtime_plan(backend, root=None, *, d3d11_only=False, metal4=False, metal3_f
                 'overrides': ['d3d12,d3d12core,dxgi=b', 'd3d11,d3d10core=d'],
                 # The matched Wine 5.0 archive stamps these as Wine builtins;
                 # its loader routes them to this lane ahead of Mullion.
-                'native': {name: str(pe / name) for name in ('d3d12.dll', 'd3d12core.dll', 'dxgi.dll')},
+                'native': {name: str(path) for name, path in native.items()},
                 'missing': missing}
     if backend == 'dxmt':
         if metal4:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build the x86-64 helper that loads player-chosen DLLs into Minecraft (Add-ons → Enhancements → DLL injection)."""
+"""Build the x86-64 helper that loads DLLs into Minecraft (Add-ons → Enhancements → DLL injection), and beside it
+the GPTK DLSS quality DLL it loads for GPTK's DLSS (native/gptk_dlss_quality, launcher_gptk_dlss.py)."""
 import argparse
 from pathlib import Path
 import shutil
@@ -7,6 +8,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'native/dll_injector/blockintosh_injector.c'
+GPTK_DLSS_SOURCE = ROOT / 'native/gptk_dlss_quality/gptk_dlss_quality.c'
+GPTK_DLSS_NAME = 'gptk_dlss_quality.dll'
 OUTPUT = ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
 
 
@@ -21,6 +24,10 @@ def main():
     subprocess.run([args.compiler, '-O2', '-Wall', '-Wextra', '-Werror', '-municode', '-static',
                     str(SOURCE), '-o', str(args.output), '-s'], check=True)
     print('Built DLL injector:', args.output)
+    hook = args.output.parent / GPTK_DLSS_NAME
+    subprocess.run([args.compiler, '-O2', '-Wall', '-Wextra', '-Werror', '-shared', '-static',
+                    str(GPTK_DLSS_SOURCE), '-o', str(hook), '-s'], check=True)
+    print('Built GPTK DLSS quality DLL:', hook)
 
 
 if __name__ == '__main__':
