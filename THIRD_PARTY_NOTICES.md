@@ -22,11 +22,11 @@ to it.
 | Xodus | [xodus-gaming/xodus](https://github.com/xodus-gaming/xodus) | GPL-3.0 | Patched, built and bundled as the Store engine |
 | WineGDK | [Weather-OS/WineGDK](https://github.com/Weather-OS/WineGDK) | LGPL-2.1-or-later | Patched modules built and bundled |
 | GDK-Proton threading delegate | [Weather-OS/GDK-Proton](https://github.com/Weather-OS/GDK-Proton) | See upstream | One checksum-pinned DLL, bundled in the beta app |
-| Blockintosh Wine 4.0 | [aaf2tbz/blockintosh-wine](https://github.com/aaf2tbz/blockintosh-wine) | LGPL-2.1-or-later (Wine), see bundle notices | Bundled runtime for FEX and Rosetta |
+| Blockintosh Wine 5.0 | [aaf2tbz/blockintosh-wine](https://github.com/aaf2tbz/blockintosh-wine) | LGPL-2.1-or-later (Wine), see bundle notices | Bundled runtime for FEX and Rosetta |
 | MetalSharp Wine | [metalsharp/MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine) | Wine LGPL-2.1-or-later. Build glue AGPL-3.0. WineMetalGL LGPL-3.0 | Base of Blockintosh Wine, patched |
 | FEX | [FEX-Emu/FEX](https://github.com/FEX-Emu/FEX) | MIT | Bundled inside the runtime |
 | Mullion | [aaf2tbz/mullion](https://github.com/aaf2tbz/mullion) | LGPL-2.1-or-later | Bundled inside the runtime, patched |
-| VKD3D-Proton-MacOS | [metalsharp/VKD3D-Proton-MacOS](https://github.com/metalsharp/VKD3D-Proton-MacOS) | LGPL-2.1 | Bundled inside the runtime, patched. Test shaders in `tests/` |
+| MetalVulkan (VKD3D-Proton-MacOS) | [metalsharp/MetalVulkan](https://github.com/metalsharp/MetalVulkan) | LGPL-2.1 | Bundled inside the runtime, patched. Test shaders in `tests/` |
 | DXVK-MacOS and DXGI | Shipped with the runtime | zlib | Bundled inside the runtime |
 | MoltenVK | [KhronosGroup/MoltenVK](https://github.com/KhronosGroup/MoltenVK) | Apache-2.0 | Bundled inside the runtime |
 | DXMT | [3Shain/dxmt](https://github.com/3Shain/dxmt) | See bundle notices | Bundled in the mcSoda runtime |
@@ -149,12 +149,12 @@ this repository. The local beta app includes the checksum-verified delegate.
 Its runtime packaging and redistribution terms are separate from the LGPL
 source modules above.
 
-## Blockintosh Wine 4.0 (current runtime)
+## Blockintosh Wine 5.0 (current runtime)
 
 Both current runtime lanes use
-[aaf2tbz/blockintosh-wine v4.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0),
-based on MetalSharp Wine 8.0, with VKD3D-Proton-MacOS 6.0, Mullion alpha 4 and
-WineMetalGL 4.0.0. The Rosetta lane also includes DXVK-MacOS 3.1.1-macos.4.
+[aaf2tbz/blockintosh-wine v5.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v5.0),
+based on MetalSharp Wine 9.0, with MetalVulkan 7.0 (VKD3D-Proton-MacOS and
+DXVK-MacOS in one lane), Mullion 2a311095 and WineMetalGL 4.1.0.
 The signed bundles keep their `share/licenses` trees, including Apple's
 unmodified GPTK licenses and acknowledgements. Source and archive pins are in
 `sources.lock.json`.

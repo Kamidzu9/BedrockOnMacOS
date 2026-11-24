@@ -44,7 +44,8 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         compiled = json.loads(record.read_text())
         if compiled.get('configuration') != 'release' or compiled.get('inputs') != inputs(ROOT):
             raise RuntimeError('Production native-code provenance is stale or uses a debug configuration.')
-        for name in ('BedrockOnMacOS', 'BedrockCredentials', 'BlockintoshFilePicker', 'libBlockintoshMetal.dylib', 'blockintosh-injector.exe'):
+        for name in ('BedrockOnMacOS', 'BedrockCredentials', 'BlockintoshFilePicker', 'libBlockintoshMetal.dylib', 'blockintosh-injector.exe',
+                     'gptk_dlss_quality.dll'):
             if compiled['products'].get(name) != digest(products / name):
                 raise RuntimeError('Production native product changed: ' + name)
     output = output.resolve()

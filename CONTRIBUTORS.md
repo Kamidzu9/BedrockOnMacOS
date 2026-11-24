@@ -10,6 +10,7 @@ changed what.
 - Mason
 - Avery Felts
 - koels
+- riadkabashi (DLSS performance tuning for Mullion, VKD3D-Proton and FEX)
 
 To add yourself, include your name in this list in your pull request. Listing
 is optional. Your commits credit you either way.

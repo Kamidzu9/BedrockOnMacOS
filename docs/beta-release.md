@@ -1,5 +1,19 @@
 # Blockintosh beta release preparation
 
+## 0.6.9 beta build 83
+
+Merged PR #6 on build 82. Pins the signed Blockintosh Wine 5.0 release for FEX
+and Rosetta, based on MetalSharp Wine 9.0, with MetalVulkan 7.0 (VKD3D-Proton
+and DXVK in one lane), Mullion `2a311095`, WineMetalGL 4.1.0 and FEX `c40db97e`.
+Also FEX ray-tracing DLSS pacing with Ultra Performance, the GPTK DLSS quality
+DLL (packaged beside the injector and checked in the production product record),
+options.txt recovery after forced exits, expired Store session recovery, and the
+macOS 27 wallpaper capture fix. The FEX, Mullion and VKD3D-Proton DLSS
+performance tuning is by riadkabashi. Unified auth stays out of production builds.
+
+Owner-style notes: `docs/build83-release-notes.md` and `news/launcher.json`.
+Public release: https://github.com/multision/blockintosh-releases/releases/tag/v0.6.9-beta.83
+
 ## 0.6.8 beta build 82
 
 Pins the signed Blockintosh Wine 4.0 release for FEX and Rosetta, based on

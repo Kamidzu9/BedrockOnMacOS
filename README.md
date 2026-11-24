@@ -19,7 +19,7 @@ backend, the native helpers, the runtime patches and the project website.
 
 ## Status
 
-The current release is **0.6.8 beta, build 82**. It is a beta and the app is
+The current release is **0.6.9 beta, build 83**. It is a beta and the app is
 not notarized.
 
 Confirmed in development: singleplayer worlds, Vibrant Visuals, keyboard,
@@ -42,7 +42,7 @@ from real Xbox accounts.
 - **Worlds and add-ons.** Backups, `.mcworld` export, and import of worlds,
   packs, add-ons, templates and skin packs, including through Finder's Open
   With. FEX and Rosetta share worlds and add-ons within a profile.
-- **Runtimes.** Blockintosh Wine 4.0 for both FEX and Rosetta. Rosetta offers
+- **Runtimes.** Blockintosh Wine 5.0 for both FEX and Rosetta. Rosetta offers
   Apple's GPTK 4 and GPTK 3 (D3DMetal) and experimental Mullion. FEX uses
   VKD3D-Proton by default, with Mullion as an alternative. Experimental RTX
   ray tracing and DLSS via MetalFX depend on the renderer and content.

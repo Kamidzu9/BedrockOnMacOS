@@ -192,6 +192,7 @@ import launcher_requirements as requirements
 from threading_runtime import verify_delegate
 assert paths.PACKAGED
 assert injection.HELPER.is_file(), 'The bundled DLL-injection helper is missing'
+assert (injection.HELPER.parent / 'gptk_dlss_quality.dll').is_file(), 'The bundled GPTK DLSS quality DLL is missing'
 assert graphics.runtime_plan('d3dmetal')['available']
 assert not service.installed_games()
 assert discord.activity({'enabled': True, 'showLauncher': True, 'launcherStartedAt': 100})['details'] == 'In the launcher'
