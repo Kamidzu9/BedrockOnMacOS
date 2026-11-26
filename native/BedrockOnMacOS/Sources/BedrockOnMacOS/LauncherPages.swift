@@ -298,8 +298,13 @@ struct WallpaperSettingsView: View {
             LauncherToggle(title: "Desktop wallpaper", detail: "Show your current wallpaper, including live wallpaper apps, behind the launcher’s blur. Requires Screen Recording access.", isOn: $enabled)
             if enabled {
                 if !WallpaperAccess.granted {
-                    LauncherAction(title: "Allow wallpaper snapshots", symbol: "photo") { WallpaperAccess.requestAccess() }
-                    LauncherNote("Screen Recording access is off, so the launcher shows its default artwork. After allowing it, reopen Blockintosh if the wallpaper doesn’t appear.")
+                    if WallpaperAccess.staleAfterUpdate {
+                        LauncherAction(title: "Fix Screen Recording permission", symbol: "photo") { WallpaperAccess.requestAccess() }
+                        LauncherNote("Blockintosh updated, and macOS treats each update as a new app for Screen Recording. The switch in System Settings may still look on, but it belongs to the previous version. Fix clears that old entry and asks again. Turn Blockintosh on in System Settings, then reopen it.")
+                    } else {
+                        LauncherAction(title: "Allow wallpaper snapshots", symbol: "photo") { WallpaperAccess.requestAccess() }
+                        LauncherNote("Screen Recording access is off, so the launcher shows its default artwork. If Blockintosh already looks on in System Settings, this clears that entry and asks again. After allowing it, reopen Blockintosh if the wallpaper doesn’t appear.")
+                    }
                 }
                 LauncherNote("Only the wallpaper is captured. Snapshots stay in memory. The background only changes when your wallpaper does.")
             }

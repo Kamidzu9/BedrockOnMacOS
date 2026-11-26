@@ -62,11 +62,43 @@ enum WallpaperSnapshot {
 @MainActor enum WallpaperAccess {
     static let enabledKey = "launcherWallpaperSnapshotEnabled"
     private static let offeredKey = "launcherWallpaperSnapshotOffered"
+    /// The build that last had working Screen Recording access.
+    private static let grantedBuildKey = "launcherWallpaperGrantedBuild"
+    /// The build that last showed the "turn it back on" alert after an update.
+    private static let reofferedBuildKey = "launcherWallpaperReofferedBuild"
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
     static var granted: Bool { CGPreflightScreenCaptureAccess() }
+    private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+
+    /// Release apps are ad-hoc signed, so macOS ties a Screen Recording grant to
+    /// that exact build's code hash. After an update the switch in System
+    /// Settings still shows on, but it no longer covers the new app, and access
+    /// is denied until the old entry is removed. True when an earlier build had
+    /// access and this one doesn't.
+    static var staleAfterUpdate: Bool {
+        guard let previous = UserDefaults.standard.string(forKey: grantedBuildKey) else { return false }
+        return !granted && previous != build
+    }
+
+    private static func noteGrant() {
+        if granted { UserDefaults.standard.set(build, forKey: grantedBuildKey) }
+    }
 
     static func offerIfNeeded() {
-        guard enabled, !CGPreflightScreenCaptureAccess(), !UserDefaults.standard.bool(forKey: offeredKey) else { return }
+        noteGrant()
+        guard enabled, !granted else { return }
+        if staleAfterUpdate {
+            guard UserDefaults.standard.string(forKey: reofferedBuildKey) != build else { return }
+            UserDefaults.standard.set(build, forKey: reofferedBuildKey)
+            let alert = NSAlert()
+            alert.messageText = "Turn the wallpaper back on?"
+            alert.informativeText = "Blockintosh updated, and macOS treats each update as a new app for Screen Recording. The switch in System Settings may still look on, but it belongs to the previous version. Blockintosh can clear that old entry and ask again, then turn Blockintosh on in System Settings and reopen it."
+            alert.addButton(withTitle: "Fix permission")
+            alert.addButton(withTitle: "Not now")
+            if alert.runModal() == .alertFirstButtonReturn { requestAccess() }
+            return
+        }
+        guard !UserDefaults.standard.bool(forKey: offeredKey) else { return }
         UserDefaults.standard.set(true, forKey: offeredKey)
         let alert = NSAlert()
         alert.messageText = "Use your desktop wallpaper?"
@@ -78,10 +110,30 @@ enum WallpaperSnapshot {
     }
 
     static func requestAccess() {
-        guard !CGPreflightScreenCaptureAccess() else { return }
+        guard !CGPreflightScreenCaptureAccess() else { noteGrant(); return }
+        // Clear any entry left by an earlier build (see staleAfterUpdate), so
+        // macOS asks again instead of keeping a switch that no longer applies.
+        // This only touches Blockintosh's own Screen Recording entry.
+        resetOwnEntry()
         if !CGRequestScreenCaptureAccess(),
            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    private static func resetOwnEntry() {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", "ScreenCapture", bundleID]
+        reset.standardOutput = FileHandle.nullDevice
+        reset.standardError = FileHandle.nullDevice
+        do {
+            try reset.run()
+            reset.waitUntilExit()
+        } catch {
+            // Without the reset, the request below still opens System Settings,
+            // where the old entry can be removed by hand.
         }
     }
 }
