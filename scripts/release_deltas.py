@@ -70,9 +70,10 @@ def same_tree(a, b):
     return result.returncode == 0, (result.stdout + result.stderr).strip()
 
 
-def sign(sparkle_bin, path):
-    """sign_update's edSignature and length for a file; the private key stays in the login keychain."""
-    line = subprocess.run([str(sparkle_bin / 'sign_update'), '--account', ACCOUNT, str(path)],
+def sign(sparkle_bin, path, key_file=None):
+    """sign_update's edSignature and length for a file, with the login keychain's key or an exported key file."""
+    key = ['--ed-key-file', str(key_file)] if key_file else ['--account', ACCOUNT]
+    line = subprocess.run([str(sparkle_bin / 'sign_update'), *key, str(path)],
                           check=True, capture_output=True, text=True).stdout
     signature = re.search(r'sparkle:edSignature="([^"]+)"', line).group(1)
     length = int(re.search(r'length="(\d+)"', line).group(1))
@@ -128,6 +129,9 @@ def main():
     parser.add_argument('--stem', required=True, help='The release archive name without .zip')
     parser.add_argument('--download-url-prefix', required=True, help='The GitHub release download URL, ending in /')
     parser.add_argument('--sparkle-bin', type=Path, default=SPARKLE_BIN)
+    parser.add_argument('--ed-key-file', type=Path, help='Exported Sparkle private key (release CI) instead of the keychain')
+    parser.add_argument('--append', action='store_true',
+                        help='Keep the deltas already in deltas.xml and SHA256SUMS.txt (one old app per run)')
     args = parser.parse_args()
 
     new_app = args.new_app.resolve()
@@ -151,17 +155,20 @@ def main():
             raise SystemExit(f'{old_app} has no SUPublicEDKey, so it cannot verify a signed delta.')
         delta = args.publish / f'{args.stem}-from{old_build}.delta'
         version = build_delta(args.sparkle_bin, old_app, new_app, delta)
-        signature, length = sign(args.sparkle_bin, delta)
+        signature, length = sign(args.sparkle_bin, delta, args.ed_key_file)
         verify_signature(delta, signature, public_key)
         enclosures.append(enclosure(args.download_url_prefix + delta.name, old_build, length, signature))
         sums.append(f'{hashlib.sha256(delta.read_bytes()).hexdigest()}  {delta.name}\n')
         print(f'{delta.name}: {length} bytes, format {version}, reproduces build {new_build} from {old_build}, '
               'signature verified')
 
-    (args.publish / 'deltas.xml').write_text(deltas_block(enclosures))
+    block = args.publish / 'deltas.xml'
+    if args.append and block.is_file():
+        enclosures = [line for line in block.read_text().splitlines() if '<enclosure ' in line] + enclosures
+    block.write_text(deltas_block(enclosures))
     checksums = args.publish / 'SHA256SUMS.txt'
     kept = [line for line in (checksums.read_text().splitlines(keepends=True) if checksums.is_file() else [])
-            if not line.rstrip().endswith('.delta')]
+            if args.append or not line.rstrip().endswith('.delta')]
     checksums.write_text(''.join(kept) + ''.join(sums))
     print(args.publish / 'deltas.xml')
 

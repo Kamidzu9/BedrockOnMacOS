@@ -33,6 +33,7 @@ def main():
     parser.add_argument('--scratch', type=Path, required=True)
     parser.add_argument('--sdk', default='macosx26.5')
     parser.add_argument('--icon-cache', type=Path, default=ROOT / 'artifacts/release-066/compiled-icon-cache')
+    parser.add_argument('--compile-icons', action='store_true', help='Compile the app icon with actool instead of a cache')
     args = parser.parse_args()
     if args.output.name != 'Blockintosh.app':
         parser.error('The production app must be named Blockintosh.app')
@@ -65,7 +66,7 @@ def main():
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
     builder.assemble(args.base_app.resolve(), delivery, args.archive_directory.resolve(), args.output.resolve(),
-                     args.icon_cache.resolve(), production=True)
+                     None if args.compile_icons else args.icon_cache.resolve(), production=True)
 
 
 if __name__ == '__main__':

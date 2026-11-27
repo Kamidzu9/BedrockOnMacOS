@@ -139,8 +139,11 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         for asset in resources.iterdir():
             if asset.is_file() and asset.name != '.DS_Store':
                 shutil.copy2(asset, contents / 'Resources' / asset.name)
-        compile_icon(resources / 'blockintosh.icon', contents / 'Resources', 'blockintosh', work / 'icon.plist',
-                     env={**os.environ, 'BOM_COMPILED_ICON_CACHE': str(icon_cache.resolve())})
+        # No cache (release CI): compile the Icon Composer source with this Xcode's actool.
+        icon_env = {key: value for key, value in os.environ.items() if key != 'BOM_COMPILED_ICON_CACHE'}
+        if icon_cache:
+            icon_env['BOM_COMPILED_ICON_CACHE'] = str(icon_cache.resolve())
+        compile_icon(resources / 'blockintosh.icon', contents / 'Resources', 'blockintosh', work / 'icon.plist', env=icon_env)
         shutil.copy2(contents / 'Resources/blockintosh.icns', contents / 'Resources/BedrockOnMacOS.icns')
         shutil.copy2(ROOT / 'news/launcher.json', contents / 'Resources/launcher-news.json')
         info = plistlib.loads((base / 'Contents/Info.plist').read_bytes())
