@@ -1,5 +1,39 @@
 # Blockintosh beta release preparation
 
+## Developer ID signing and notarization (from the release after build 83)
+
+Release CI signs the app with the Developer ID identity and notarizes it. The app is still built on a
+maintainer's Mac; signing moves to CI, before the Sparkle signature and the deltas:
+
+1. Build and verify the app as before, then zip it:
+   `ditto -c -k --sequesterRsrc --keepParent Blockintosh.app Blockintosh-<version>-build<N>.zip`.
+2. Create a **draft** release on this repository (multision/BedrockOnMacOS, private) and upload the zip:
+   `gh release create v<version>-beta.<N> --draft -R multision/BedrockOnMacOS Blockintosh-<version>-build<N>.zip`.
+3. Run **Sign and notarize release** with that tag:
+   `gh workflow run sign-notarize.yml -R multision/BedrockOnMacOS -f tag=v<version>-beta.<N>`.
+   It signs every ad-hoc part (`scripts/sign_release_app.py`), submits the app to Apple, staples the ticket and
+   replaces the zip on the draft release, with `SHA256SUMS.txt` and Apple's `notary-log.json`.
+4. Download the notarized zip and unzip it with `ditto -x -k`. That app is the release app: Sparkle-sign the
+   zip, make the deltas from it (below) and publish to multision/blockintosh-releases as before.
+
+What signing changes:
+- The launcher, Sparkle, the bundled Python and its libraries, xodus-cli, the Rosetta game hosts and the file
+  picker get the Developer ID signature, hardened runtime and a secure timestamp. The Rosetta game hosts get
+  Wine's own runtime exceptions; Python gets writable executable memory (ctypes/cffi), library validation off
+  and `DYLD_*` passthrough for the Wine processes it starts. Nothing else gets an exception.
+- Blockintosh Wine (both runtimes), the FEX game hosts and Apple's GPTK files are kept exactly as they are:
+  their CDHashes do not change. Re-signing them would drop the FEX provisioning profile.
+- xodus-cli and BedrockCredentials are signed as `dev.bedrockonmacos.xodus` and
+  `dev.bedrockonmacos.credentials`. Their Keychain identity becomes identifier + team, so players answer one
+  Keychain prompt after the first signed update and none after later ones.
+- `payload-sha256.json` is refreshed for the re-signed binaries, so `verify-native-beta.py` still checks the
+  payload.
+
+The workflow uses the repository secrets `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`,
+`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, the same ones MetalSharp releases with.
+To see the plan locally without signing: `python3 scripts/sign_release_app.py Blockintosh.app --identity - --team
+TQK8H7V7RP --dry-run`.
+
 ## 0.6.9 beta build 83
 
 Merged PR #6 on build 82. Pins the signed Blockintosh Wine 5.0 release for FEX

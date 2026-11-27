@@ -1,0 +1,116 @@
+name: Sign and notarize release
+
+# The release app is built on a maintainer's Mac (it needs the local runtime, mcSoda and game-host inputs) and
+# uploaded, zipped with `ditto -c -k --keepParent`, to a draft release of this repository as
+# Blockintosh-<version>-build<N>.zip. This signs every ad-hoc part of it with the Developer ID identity
+# (scripts/sign_release_app.py keeps Blockintosh Wine and the FEX game hosts exactly as signed), notarizes it
+# with Apple, staples the ticket and replaces the zip and SHA256SUMS.txt on that draft release.
+#
+# Make the Sparkle signature and the deltas from this notarized zip afterwards (docs/beta-release.md): signing
+# changes the app, so an archive signed before this would no longer match.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag holding the built zip (e.g. v0.7.0-beta.84)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sign-notarize-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sign-notarize:
+    runs-on: macos-15
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built app
+        run: |
+          set -euo pipefail
+          mkdir -p work && cd work
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'Blockintosh-*.zip'
+          test "$(ls Blockintosh-*.zip | wc -l | tr -d ' ')" = 1
+          ZIP="$(ls Blockintosh-*.zip)"
+          ls -l "$ZIP"
+          ditto -x -k "$ZIP" app
+          rm "$ZIP"
+          test -d app/Blockintosh.app
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Import the Developer ID identity
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/blockintosh-signing.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          password="$(uuidgen)"
+          certificate="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$certificate"
+          security create-keychain -p "$password" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$password" "$KEYCHAIN"
+          security import "$certificate" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$certificate"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk -v team="($APPLE_TEAM_ID)" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
+          test -n "$identity"
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Sign
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          python3 -I scripts/sign_release_app.py work/app/Blockintosh.app \
+            --identity "$IDENTITY" --team "$APPLE_TEAM_ID" --keychain "$KEYCHAIN"
+
+      - name: Notarize
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          cd work
+          ditto -c -k --sequesterRsrc --keepParent app/Blockintosh.app submit.zip
+          xcrun notarytool submit submit.zip --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" --wait --timeout 3h --output-format json | tee result.json
+          rm submit.zip
+          id="$(plutil -extract id raw result.json)"
+          xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" notary-log.json || true
+          cat notary-log.json || true
+          test "$(plutil -extract status raw result.json)" = Accepted
+
+      - name: Staple and repackage
+        run: |
+          set -euo pipefail
+          cd work
+          # Apple's ticket service sometimes drops the connection right after acceptance.
+          for i in 1 2 3 4 5 6; do xcrun stapler staple app/Blockintosh.app && break; [ "$i" = 6 ] && exit 1; sleep 30; done
+          xcrun stapler validate app/Blockintosh.app
+          spctl -a -vv --type exec app/Blockintosh.app
+          codesign --verify --deep --strict app/Blockintosh.app
+          ditto -c -k --sequesterRsrc --keepParent app/Blockintosh.app "$ZIP"
+          shasum -a 256 "$ZIP" | tee SHA256SUMS.txt
+
+      - name: Upload the notarized app
+        run: |
+          cd work
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "$ZIP" SHA256SUMS.txt notary-log.json
+
+      - name: Remove signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/blockintosh-signing.keychain-db" || true
