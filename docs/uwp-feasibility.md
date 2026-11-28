@@ -255,14 +255,18 @@ runs it with no licence reported.
 
 ### Prototype app (2026-11-28)
 
-`artifacts/Blockintosh UWP Prototype.app` is a test build of the launcher from this branch. It is signed with the
-release Developer ID, has its own bundle identifier, doesn't update itself, and keeps its own data in
-`~/Library/Application Support/Blockintosh-UWP-Prototype`. It runs Blockintosh Wine 6.0, so it never touches the
-installed app's profiles or prefixes.
+**In 0.7.0** the experiment ships in the app: Settings → Advanced compatibility → **Windows 10 Edition (UWP) builds ·
+Experimental**. Release CI packages the DLLs from `assets/compiled-uwp` (`scripts/uwp_cache.py`, checked in PR CI like
+`assets/compiled-gdk`). `artifacts/Blockintosh UWP Prototype.app` (`scripts/build-uwp-prototype-app.py`) is a local test
+build with the experiment on by default. It is signed with the release Developer ID, has its own bundle identifier and
+doesn't update itself, and it uses the player's normal data folder like every other build. The first time any
+different build opens that data, the launcher keeps a restorable snapshot (see [transition-backups.md](transition-backups.md)).
 
-**Using it.** In Library, *Install a build* has a third edition, **WIN 10**. Choose a version from the list (release
-builds 0.13 to 1.21.51; 1.16.221.1, 1.19.83.1 and 1.20 to 1.21.51 are the interesting ones) and install it. Then
-select the build for a profile and press Play. The first launch prepares the prefix, which takes a few minutes.
+**Using it.** Turn the experiment on in Settings (the prototype has it on). In Library, *Install a build* has a third
+edition, **WIN 10**. Choose a version from the list (release builds 0.13 to 1.21.51; 1.16.221.1, 1.19.83.1 and 1.20 to
+1.21.51 are the interesting ones) and install it. Then select the build for a profile and press Play. Each profile
+gets its own Windows 10 Edition prefix (`uwp/prefixes/<profile>` in the data folder), apart from its GDK prefixes. The
+first launch prepares it, which takes a few minutes. First test (2026-11-28): a downloaded build launched.
 
 **What happens on install** (`scripts/launcher_uwp.py`):
 
@@ -306,8 +310,8 @@ names, block-map tampering and the catalogue filter. The full suite passes on Py
 for. Expect these limits:
 
 - **No Xbox sign-in and no Store licence reach the game.** How each version behaves unlicensed (trial, a purchase
-  prompt, or refusing) is part of what this test finds out. Real answers need the engine broker and AF_UNIX
-  (section 3).
+  prompt, or refusing) is part of what this test finds out. The in-game account bridge is the next step (see
+  [uwp-account-bridge.md](uwp-account-bridge.md)).
 - **Offline HTTP.** wine-uwp's `IXMLHTTPRequest2` still fails requests as offline (0003); `Windows.Web.Http` is real
   (0130).
 - **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another
@@ -320,6 +324,10 @@ for. Expect these limits:
 
 ```bash
 python3 scripts/build-uwp-overlay.py --work /tmp/uwp-overlay
+```
+
+```bash
+python3 scripts/uwp_cache.py update
 ```
 
 ```bash

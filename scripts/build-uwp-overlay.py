@@ -6,7 +6,7 @@ as artifacts/bw6/src/wine-x86_64-6.0 has it), geoffwoollams/wine-uwp at the pinn
 wine-uwp series is applied in order, without 0107 (it makes Xbox Live hosts unresolvable) and with 0038's one-line
 include port; then Blockintosh's patches remove made-up sign-in, licences and privileges and add the dxgi CoreWindow
 shim. The DLLs are built with MinGW-w64, stripped of debug information, checked so that every function they import
-from a runtime DLL they don't replace exists in that runtime DLL, and staged in artifacts/uwp-prototype.
+from a runtime DLL they don't replace exists in that runtime DLL, and staged in artifacts/uwp-build; scripts/uwp_cache.py update then stores them in assets/compiled-uwp to commit.
 See docs/uwp-feasibility.md.
 """
 import argparse
@@ -139,7 +139,7 @@ def main():
     parser.add_argument('--runtime', type=Path, default=ROOT / 'artifacts/runtime/engines/blockintosh-wine-6.0-x86_64',
                         help='the installed Blockintosh Wine 6.0 x86_64 runtime the DLLs must match')
     parser.add_argument('--work', type=Path, help='a build folder to reuse (default: a new temporary one)')
-    parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/uwp-prototype')
+    parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/uwp-build')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 8)
     args = parser.parse_args()
 

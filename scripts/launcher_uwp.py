@@ -48,7 +48,9 @@ VCLIBS = {'archive': 'https://github.com/microsoft/winget-cli/releases/download/
 MARKER = '.blockintosh-uwp.json'
 GAMES = ARTIFACTS / 'games' / EDITION
 STATE = DATA / 'uwp'
-OVERLAY = ROOT / 'artifacts/uwp-prototype'
+OVERLAY = ROOT / 'artifacts/uwp-build'
+SETTINGS = DATA / 'launcher-settings.json'
+SETTING = 'uwpExperimental'
 BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
 DEFAULT_BACKEND = 'd3dmetal-gptk3'
 UPDATE_ID = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
@@ -56,12 +58,45 @@ VERSION = re.compile(r'\d+(?:\.\d+){3}')
 USER_AGENT = 'Blockintosh'
 
 
+def available():
+    """This build carries the UWP DLLs (assets/compiled-uwp, installed by scripts/uwp_cache.py)."""
+    return (OVERLAY / 'x86_64-windows/twinapi.appcore.dll').is_file()
+
+
+def _settings():
+    try:
+        value = json.loads(SETTINGS.read_text())
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def enabled():
-    """The UWP edition exists only in prototype builds (bundle.json uwpPrototype) or with BOM_UWP_PROTOTYPE=1."""
+    """The Windows 10 Edition (UWP) builds are an experiment the player turns on in Settings (launcher-settings.json
+    uwpExperimental), and on by default in prototype builds (bundle.json uwpPrototype) or with BOM_UWP_PROTOTYPE=1."""
     if os.environ.get('BOM_UWP_PROTOTYPE') == '1':
         return True
+    if not available():
+        return False
+    setting = _settings().get(SETTING)
+    if isinstance(setting, bool):
+        return setting
     bundle = ROOT / 'bundle.json'
     return PACKAGED and bundle.is_file() and json.loads(bundle.read_text()).get('uwpPrototype') is True
+
+
+def set_enabled(value):
+    if not isinstance(value, bool):
+        raise ValueError('The Windows 10 Edition setting must be on or off.')
+    if value and not available():
+        raise RuntimeError('This Blockintosh build does not include the Windows 10 Edition (UWP) components.')
+    settings = _settings()
+    settings[SETTING] = value
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    temporary = SETTINGS.with_name('.launcher-settings.json.tmp')
+    temporary.write_text(json.dumps(settings, indent=2) + '\n')
+    os.chmod(temporary, 0o600)
+    temporary.replace(SETTINGS)
 
 
 def emit(**event):

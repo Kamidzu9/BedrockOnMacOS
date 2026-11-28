@@ -43,6 +43,7 @@ import launcher_gptk
 import launcher_display as display
 import launcher_video as video
 import launcher_uwp as uwp
+import launcher_transition as transition
 import launcher_treatment_cache as treatment_cache
 import launcher_friends
 import launcher_notifications
@@ -384,6 +385,9 @@ def main():
     parser.add_argument('--runtime', choices=(*SUPPORTED_ENGINES, LEGACY_ENGINE), default=ENGINE)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('profile-list')
+    commands.add_parser('transition-list', help='Snapshots taken when a different Blockintosh build first opened this data')
+    transition_restore = commands.add_parser('transition-restore', help='Put a transition snapshot back')
+    transition_restore.add_argument('--snapshot', required=True)
     metalsharp_install = commands.add_parser('install-metalsharp')
     metalsharp_install.add_argument('--archive', type=Path)
     for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
@@ -544,6 +548,8 @@ def main():
     fex_dlss_quality.add_argument('--quality', choices=fex_features.QUALITIES, required=True)
     # gptk: Apple's DLSS bridge on GPTK 4 and 3 (launcher_gptk_dlss)
     fex_dlss_quality.add_argument('--lane', choices=(*fex_features.LANES, 'gptk'), default='fex')
+    uwp_setting = commands.add_parser('uwp-setting', help='Windows 10 Edition (UWP) builds, an experiment')
+    uwp_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     fex_feature = commands.add_parser('fex-feature-setting')
     fex_feature.add_argument('--feature', choices=tuple(fex_features.SETTINGS), required=True)
     fex_feature.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -581,11 +587,22 @@ def main():
         if name == 'export-world':
             command.add_argument('--destination', type=Path, required=True)
     args = parser.parse_args()
+    # Before anything writes: a restorable snapshot if a different Blockintosh build last used this data.
+    try:
+        made = transition.check()
+        if made is not None:
+            print('Saved launcher state and prefix registries from the previous Blockintosh build in ' + str(made) +
+                  '. Restore them in Settings if this build misbehaves.', file=sys.stderr, flush=True)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print('Could not save the previous build\'s launcher state: ' + str(error), file=sys.stderr, flush=True)
     if getattr(args, 'metalfx_nvidia', False) and not getattr(args, 'metalfx', False):
         parser.error('--metalfx-nvidia requires --metalfx')
     if args.command == 'discord-presence':
         import launcher_discord
         launcher_discord.main()
+        return
+    if args.command == 'transition-list':
+        print(json.dumps(transition.snapshots()))
         return
     if args.command == 'profile-list':
         print(json.dumps({**profile_inventory(), 'removedProfiles': lifecycle.removed_profiles()}))
@@ -646,6 +663,7 @@ def main():
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
                           'fexMetalFXScale': fex_metalfx.scale(args.profile),
                           'fexRayTracing': fex_features.enabled(args.profile, 'rtx'),
+                          'uwpAvailable': uwp.available(), 'uwpExperimental': uwp.enabled(),
                           'fexDLSS': fex_features.enabled(args.profile, 'dlss'),
                           'fexDLSSQuality': fex_features.quality(args.profile),
                           'fexMetalFXSharpness': fex_metalfx.sharpness(args.profile),
@@ -846,6 +864,14 @@ def main():
                     fex_features.save_quality(args.profile, args.quality, args.lane)
                 print('DLSS quality saved for this profile: ' + args.quality + '. Applies on the next ' +
                       {'fex': 'FEX', 'mullion': 'Rosetta Mullion', 'gptk': 'GPTK'}[args.lane] + ' launch.', flush=True)
+            elif args.command == 'transition-restore':
+                safety = transition.restore(args.snapshot)
+                print('Restored launcher state and prefix registries from ' + args.snapshot + '. The state just before '
+                      'this restore is kept as ' + safety.name + '.', flush=True)
+            elif args.command == 'uwp-setting':
+                uwp.set_enabled(args.enabled == 'on')
+                print('Windows 10 Edition (UWP) builds ' + ('are on: choose WIN 10 under Install a build.' if args.enabled == 'on'
+                      else 'are off. Installed Windows 10 Edition builds and their saves are kept.'), flush=True)
             elif args.command == 'fex-feature-setting':
                 fex_features.save(args.profile, args.feature, args.enabled == 'on', args.lane)
                 print(('FEX ' if args.lane == 'fex' else 'Mullion ') + args.feature.upper() +

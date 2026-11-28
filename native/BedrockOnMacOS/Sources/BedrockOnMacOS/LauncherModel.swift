@@ -8,6 +8,21 @@ struct InstalledBuild: Codable, Identifiable, Hashable {
     let edition: String
     var id: String { path }
 }
+struct TransitionSnapshot: Decodable, Identifiable, Hashable {
+    struct Build: Decodable, Hashable { let version: String?; let build: String?; let signing: String? }
+    let name: String
+    let reason: String?
+    let created: Double?
+    let from: Build?
+    let files: Int
+    var id: String { name }
+    /// the build whose state this snapshot holds
+    var title: String {
+        guard let from, let version = from.version else { return "the previous build" }
+        return version + (from.build.map { " build " + $0 } ?? "")
+    }
+    var date: Date { Date(timeIntervalSince1970: created ?? 0) }
+}
 struct CatalogueBuild: Codable, Identifiable {
     let version: String
     var id: String { version }
@@ -106,6 +121,8 @@ struct BackendStatus: Codable {
     var metal3Fallback: Bool? = nil
     var fexMetalFXScale: String? = nil
     var fexRayTracing: Bool? = nil
+    var uwpAvailable: Bool? = nil
+    var uwpExperimental: Bool? = nil
     var fexDLSS: Bool? = nil
     var fexDLSSQuality: String? = nil
     var fexMetalFXSharpness: String? = nil
@@ -288,6 +305,11 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var metal3Fallback = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
     @Published private(set) var fexMetalFXScale = "off"
     @Published private(set) var fexRayTracing = false
+    /// Windows 10 Edition (UWP) builds, an experiment turned on in Settings (scripts/launcher_uwp.py)
+    @Published private(set) var uwpAvailable = false
+    @Published private(set) var uwpExperimental = false
+    /// Launcher state saved when a different Blockintosh build first opened this data (scripts/launcher_transition.py)
+    @Published private(set) var transitionSnapshots: [TransitionSnapshot] = []
     @Published private(set) var fexDLSS = false
     // DLSS's render scale (ultra_performance, performance, balanced, quality) and MetalFX sharpening, for FEX's lane and Rosetta's Mullion
     @Published private(set) var fexDLSSQuality = "performance"
@@ -588,6 +610,9 @@ final class LauncherModel: ObservableObject {
             metal3Fallback = result.metal3Fallback ?? (ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27)
             fexMetalFXScale = result.fexMetalFXScale ?? "off"
             fexRayTracing = result.fexRayTracing ?? false
+            uwpAvailable = result.uwpAvailable ?? false
+            uwpExperimental = result.uwpExperimental ?? false
+            if !uwpExperimental && !LauncherRelease.isUWPPrototype && edition == "uwp" { edition = "release" }
             fexDLSS = result.fexDLSS ?? false
             fexDLSSQuality = result.fexDLSSQuality ?? "performance"
             fexMetalFXSharpness = result.fexMetalFXSharpness ?? "auto"
@@ -1399,6 +1424,22 @@ final class LauncherModel: ObservableObject {
     func setHighDPI(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
         run(["display-setting", "--hidpi", enabled ? "on" : "off"], label: "Saving HiDPI display setting")
+    }
+    func setUWPExperimental(_ enabled: Bool) {
+        guard canOperate, uwpAvailable else { return }
+        if !enabled && edition == "uwp" { edition = "release"; catalogue = []; downloadVersion = "latest" }
+        run(["uwp-setting", "--enabled", enabled ? "on" : "off"], label: "Saving the Windows 10 Edition option")
+    }
+    func loadTransitionSnapshots() {
+        Task {
+            if let snapshots = try? await request(["transition-list"], as: [TransitionSnapshot].self) {
+                transitionSnapshots = snapshots
+            }
+        }
+    }
+    func restoreTransitionSnapshot(_ snapshot: TransitionSnapshot) {
+        guard canOperate else { return }
+        run(["transition-restore", "--snapshot", snapshot.name], label: "Restoring launcher state from before " + snapshot.title)
     }
     func setRuntimeCompatibility(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }

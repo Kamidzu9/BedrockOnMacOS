@@ -46,7 +46,7 @@ def main():
     parser.add_argument('--products', type=Path, required=True,
                         help='swift build products: BedrockOnMacOS, BedrockCredentials, BlockintoshFilePicker')
     parser.add_argument('--archive-directory', type=Path, default=ROOT / 'artifacts/wine6-release')
-    parser.add_argument('--overlay', type=Path, default=ROOT / 'artifacts/uwp-prototype')
+    parser.add_argument('--overlay', type=Path, default=ROOT / 'artifacts/uwp-build')
     parser.add_argument('--output', type=Path, default=ROOT / ('artifacts/' + NAME + '.app'))
     parser.add_argument('--identity', help='Developer ID Application identity; omit to leave the app ad hoc signed')
     parser.add_argument('--team', help='Team ID of the identity')
@@ -100,7 +100,7 @@ def main():
                             ignore=shutil.ignore_patterns('.DS_Store', '__pycache__'))
         (backend / 'assets/uwp').mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / 'assets/uwp/microsoft-root-2011.pem', backend / 'assets/uwp/microsoft-root-2011.pem')
-        shutil.copytree(overlay, backend / 'artifacts/uwp-prototype')
+        shutil.copytree(overlay, backend / 'artifacts/uwp-build')
         xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
         if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
             raise SystemExit('Rebuild Xodus with Minecraft bundle selection first.')
