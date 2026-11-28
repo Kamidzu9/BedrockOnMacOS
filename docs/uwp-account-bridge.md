@@ -63,5 +63,10 @@ Microsoft's licensing service at launch, never be inferred from sign-in. That is
    discovery (`client.discovery.minecraft-services.net`) and PlayFab. msxml3 now has a real asynchronous
    `FreeThreadedXMLHTTP60` over WinHTTP, adapted from BedrockNative/WineGDK. `tools/uwp-probes/xhr2_probe.c` reaches
    discovery (200), PlayFab and Xbox title management (200) from a UWP prefix.
+   The second live test then failed with Minecraft's "Mooshroom" error: WinHTTP couldn't decode compressed responses
+   (`inflate failed -3: incorrect header check`). patches/uwp 0005 ports BedrockNative's WinHTTP fixes: raw DEFLATE
+   under `Content-Encoding: deflate`, the compressed input position across partial reads, and consuming chunk framing
+   left after a compressed body so the next response on a reused connection doesn't start with it. WinHTTP joins the
+   UWP DLLs.
 4. WebSockets (`MessageWebSocket`) for real-time activity: still offline.
 5. Live test with a real account: sign-in, gamertag in the game, friends list, a server join, Realms.
