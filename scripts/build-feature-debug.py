@@ -93,6 +93,21 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 raise RuntimeError('Rebuild the GDK runtime from the pinned patches: scripts/build-gdk.py.')
             (backend / 'artifacts/gdk-build').mkdir(parents=True, exist_ok=True)
             shutil.copy2(gdk / 'xgameruntime.dll', backend / 'artifacts/gdk-build/xgameruntime.dll')
+        # The Windows 10 Edition (UWP) experiment: the DLLs scripts/uwp_cache.py installs (verified against patches/uwp)
+        # and the pinned Microsoft root certificate its Windows Update downloads are checked with. Release builds
+        # require them; a debug build takes them when they are there.
+        import uwp_cache
+        uwp_build = ROOT / 'artifacts/uwp-build'
+        if production or uwp_build.is_dir():
+            found = uwp_cache.build_problems(uwp_build)
+            if found:
+                raise RuntimeError('The UWP DLLs do not match patches/uwp (' + '; '.join(found) +
+                                   '): run scripts/uwp_cache.py install.')
+            if (backend / 'artifacts/uwp-build').exists():
+                shutil.rmtree(backend / 'artifacts/uwp-build')
+            shutil.copytree(uwp_build, backend / 'artifacts/uwp-build')
+            (backend / 'assets/uwp').mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / 'assets/uwp/microsoft-root-2011.pem', backend / 'assets/uwp/microsoft-root-2011.pem')
         (backend / 'artifacts/dll-injector').mkdir(exist_ok=True)
         injector = products / 'blockintosh-injector.exe' if production else ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
         shutil.copy2(injector, backend / 'artifacts/dll-injector/blockintosh-injector.exe')
