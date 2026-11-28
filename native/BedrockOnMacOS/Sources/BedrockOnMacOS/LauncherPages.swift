@@ -33,6 +33,9 @@ struct BuildsPage: View {
                                 LauncherChoice(title: "WIN 10", selected: model.edition == "uwp") { setEdition("uwp") }
                             }
                         }.disabled(!model.canOperate)
+                        if model.uwpAvailable && !model.uwpExperimental && !LauncherRelease.isUWPPrototype {
+                            LauncherNote("Windows 10 Edition (UWP) builds are an experiment: turn them on in Settings → Advanced compatibility.")
+                        }
                         versionList.disabled(!model.canOperate)
                         BuildDownloadOptions(edition: model.edition, latest: model.downloadVersion == "latest")
                         if let progress = model.buildDownload {
