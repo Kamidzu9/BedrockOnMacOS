@@ -257,6 +257,11 @@ def package(destination, runtime_source, python_source):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, target)
     shutil.copytree(ROOT / 'artifacts/BlockintoshFilePicker.app', destination / 'artifacts/BlockintoshFilePicker.app', symlinks=True)
+    # Windows 10 Edition (UWP) experiment: the DLLs scripts/uwp_cache.py installs, and the pinned Microsoft root
+    # certificate Windows Update downloads are checked with (scripts/launcher_uwp.py)
+    shutil.copytree(ROOT / 'artifacts/uwp-build', destination / 'artifacts/uwp-build')
+    (destination / 'assets/uwp').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / 'assets/uwp/microsoft-root-2011.pem', destination / 'assets/uwp/microsoft-root-2011.pem')
     for project in ('xodus', 'WineGDK'):
         for name in ('LICENSE', 'COPYING.LIB', 'COPYING'):
             source = ROOT / 'upstream' / project / name

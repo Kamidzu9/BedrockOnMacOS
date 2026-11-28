@@ -180,6 +180,11 @@ jobs:
         # Packaging takes it only if it matches WineGDK's pin and every patch in patches/gdk.
         run: python3 -B scripts/gdk_cache.py install
 
+      - name: Windows 10 Edition (UWP) DLLs
+        # Prebuilt like the GDK runtime (scripts/build-uwp-overlay.py needs Blockintosh Wine's source tree); packaging
+        # takes them only if they match every patch in patches/uwp. Players turn the experiment on in Settings.
+        run: python3 -B scripts/uwp_cache.py install
+
       - name: Build the app
         env:
           SDK: ${{ inputs.sdk || 'macosx' }}

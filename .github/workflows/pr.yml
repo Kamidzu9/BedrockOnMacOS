@@ -56,6 +56,10 @@ jobs:
         # Release CI packages assets/compiled-gdk; it must be rebuilt whenever patches/gdk or WineGDK's pin changes.
         run: python -B scripts/gdk_cache.py check
 
+      - name: UWP DLLs match their sources
+        # Release CI packages assets/compiled-uwp; it must be rebuilt whenever patches/uwp changes.
+        run: python -B scripts/uwp_cache.py check
+
   tests:
     name: Regression tests
     runs-on: macos-26

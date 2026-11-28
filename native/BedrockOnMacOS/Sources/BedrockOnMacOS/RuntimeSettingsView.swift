@@ -81,6 +81,14 @@ struct RuntimeSettingsView: View {
                     isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
                     .disabled(!model.canOperate || !model.supportedRuntime)
                 LauncherDivider()
+                LauncherToggle(title: "Windows 10 Edition (UWP) builds · Experimental", detail: model.uwpAvailable
+                    ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta, without Xbox sign-in for now."
+                    : "This Blockintosh build doesn’t include the Windows 10 Edition components.",
+                    isOn: Binding(get: { model.uwpExperimental }, set: model.setUWPExperimental))
+                    .disabled(!model.canOperate || !model.uwpAvailable)
+                LauncherDivider()
+                TransitionRestoreView()
+                LauncherDivider()
                 LauncherToggle(title: "Detailed launch logging", detail: "Record module loading in the launch log to diagnose missing or rejected components. Leave off for normal play.", isOn: $model.verboseLogging)
                     .disabled(fex)
                 LauncherDivider()
@@ -257,5 +265,40 @@ struct RuntimeSettingsView: View {
         }.buttonStyle(.plain)
             .disabled(!model.canOperate || !model.graphicsBackends.contains { $0.id == identifier && $0.available })
             .accessibilityValue(selected ? "Selected" : "Not selected")
+    }
+}
+
+
+/// Launcher state (account selection, profiles, settings, prefix registries) saved the first time a different
+/// Blockintosh build opened this data. Restoring keeps a copy of the current state first.
+struct TransitionRestoreView: View {
+    @EnvironmentObject private var model: LauncherModel
+    @State private var pending: TransitionSnapshot?
+
+    var body: some View {
+        LauncherDetails(title: "Restore from before an update") {
+            if model.transitionSnapshots.isEmpty {
+                LauncherNote("When a different Blockintosh build first opens your data, its launcher state and prefix registries are saved here. Worlds and games are never changed by an update.")
+            }
+            ForEach(model.transitionSnapshots.prefix(5)) { snapshot in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("From " + snapshot.title).font(.system(size: 11, weight: .semibold))
+                        Text(snapshot.date.formatted(date: .abbreviated, time: .shortened) + " · " + String(snapshot.files) + " files")
+                            .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                    }
+                    Spacer()
+                    Button("Restore") { pending = snapshot }.disabled(!model.canOperate)
+                }
+            }
+        }
+        .onAppear { model.loadTransitionSnapshots() }
+        .confirmationDialog("Restore launcher state from " + (pending?.title ?? "") + "?",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
+            Button("Restore") { if let pending { model.restoreTransitionSnapshot(pending) }; pending = nil }
+            Button("Cancel", role: .cancel) { pending = nil }
+        } message: {
+            Text("Account selection, profiles, settings and prefix registries go back to how that build left them. Your current state is saved first, so this can be undone. Worlds and games are not touched.")
+        }
     }
 }

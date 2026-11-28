@@ -42,6 +42,8 @@ import launcher_graphics as graphics_backend
 import launcher_gptk
 import launcher_display as display
 import launcher_video as video
+import launcher_uwp as uwp
+import launcher_transition as transition
 import launcher_treatment_cache as treatment_cache
 import launcher_friends
 import launcher_notifications
@@ -87,6 +89,8 @@ def game_running():
 
 def game_record(path):
     path = Path(path)
+    if uwp.enabled() and (record := uwp.record(path)):
+        return record
     try:
         manifest = next(p for p in (path / 'appxmanifest.xml', path / 'AppxManifest.xml') if p.is_file())
         identity = ET.parse(manifest).getroot().find('{*}Identity')
@@ -104,7 +108,9 @@ def game_record(path):
 def installed_games():
     locations = [ARTIFACTS / 'Minecraft']
     locations += list((ARTIFACTS / 'games').glob('*/*'))
-    return [record for path in locations if (record := game_record(path))]
+    games = [record for path in locations if (record := game_record(path))]
+    # Prototype: Windows 10 Edition (UWP) builds, a third edition (scripts/launcher_uwp.py)
+    return games + (uwp.installed() if uwp.enabled() else [])
 
 
 def install_progress(phase):
@@ -379,6 +385,9 @@ def main():
     parser.add_argument('--runtime', choices=(*SUPPORTED_ENGINES, LEGACY_ENGINE), default=ENGINE)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('profile-list')
+    commands.add_parser('transition-list', help='Snapshots taken when a different Blockintosh build first opened this data')
+    transition_restore = commands.add_parser('transition-restore', help='Put a transition snapshot back')
+    transition_restore.add_argument('--snapshot', required=True)
     metalsharp_install = commands.add_parser('install-metalsharp')
     metalsharp_install.add_argument('--archive', type=Path)
     for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
@@ -491,9 +500,9 @@ def main():
     delete_game = commands.add_parser('delete-build')
     delete_game.add_argument('--game-dir', type=Path, required=True)
     versions = commands.add_parser('catalogue')
-    versions.add_argument('--edition', choices=PRODUCTS, default='release')
+    versions.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
     download = commands.add_parser('download')
-    download.add_argument('--edition', choices=PRODUCTS, default='release')
+    download.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
     download.add_argument('--side-by-side', action='store_true', help='Keep existing shared builds when updating a profile')
     download.add_argument('--product-id', help='Microsoft Store product ID, including a Minecraft bundle')
@@ -539,6 +548,8 @@ def main():
     fex_dlss_quality.add_argument('--quality', choices=fex_features.QUALITIES, required=True)
     # gptk: Apple's DLSS bridge on GPTK 4 and 3 (launcher_gptk_dlss)
     fex_dlss_quality.add_argument('--lane', choices=(*fex_features.LANES, 'gptk'), default='fex')
+    uwp_setting = commands.add_parser('uwp-setting', help='Windows 10 Edition (UWP) builds, an experiment')
+    uwp_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     fex_feature = commands.add_parser('fex-feature-setting')
     fex_feature.add_argument('--feature', choices=tuple(fex_features.SETTINGS), required=True)
     fex_feature.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -576,11 +587,22 @@ def main():
         if name == 'export-world':
             command.add_argument('--destination', type=Path, required=True)
     args = parser.parse_args()
+    # Before anything writes: a restorable snapshot if a different Blockintosh build last used this data.
+    try:
+        made = transition.check()
+        if made is not None:
+            print('Saved launcher state and prefix registries from the previous Blockintosh build in ' + str(made) +
+                  '. Restore them in Settings if this build misbehaves.', file=sys.stderr, flush=True)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print('Could not save the previous build\'s launcher state: ' + str(error), file=sys.stderr, flush=True)
     if getattr(args, 'metalfx_nvidia', False) and not getattr(args, 'metalfx', False):
         parser.error('--metalfx-nvidia requires --metalfx')
     if args.command == 'discord-presence':
         import launcher_discord
         launcher_discord.main()
+        return
+    if args.command == 'transition-list':
+        print(json.dumps(transition.snapshots()))
         return
     if args.command == 'profile-list':
         print(json.dumps({**profile_inventory(), 'removedProfiles': lifecycle.removed_profiles()}))
@@ -641,6 +663,7 @@ def main():
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
                           'fexMetalFXScale': fex_metalfx.scale(args.profile),
                           'fexRayTracing': fex_features.enabled(args.profile, 'rtx'),
+                          'uwpAvailable': uwp.available(), 'uwpExperimental': uwp.enabled(),
                           'fexDLSS': fex_features.enabled(args.profile, 'dlss'),
                           'fexDLSSQuality': fex_features.quality(args.profile),
                           'fexMetalFXSharpness': fex_metalfx.sharpness(args.profile),
@@ -717,7 +740,8 @@ def main():
         payload = xbox.preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
         print(json.dumps({'available': pictures.fetch_gamerpic(folder, payload or {}, force=args.force)}))
     elif args.command == 'catalogue':
-        print(json.dumps(catalogue(args.edition)))
+        print(json.dumps([{'version': build['version']} for build in uwp.catalogue()] if args.edition == uwp.EDITION
+                         else catalogue(args.edition)))
     elif args.command == 'worlds':
         print(json.dumps(worlds(prefix)))
     else:
@@ -840,6 +864,14 @@ def main():
                     fex_features.save_quality(args.profile, args.quality, args.lane)
                 print('DLSS quality saved for this profile: ' + args.quality + '. Applies on the next ' +
                       {'fex': 'FEX', 'mullion': 'Rosetta Mullion', 'gptk': 'GPTK'}[args.lane] + ' launch.', flush=True)
+            elif args.command == 'transition-restore':
+                safety = transition.restore(args.snapshot)
+                print('Restored launcher state and prefix registries from ' + args.snapshot + '. The state just before '
+                      'this restore is kept as ' + safety.name + '.', flush=True)
+            elif args.command == 'uwp-setting':
+                uwp.set_enabled(args.enabled == 'on')
+                print('Windows 10 Edition (UWP) builds ' + ('are on: choose WIN 10 under Install a build.' if args.enabled == 'on'
+                      else 'are off. Installed Windows 10 Edition builds and their saves are kept.'), flush=True)
             elif args.command == 'fex-feature-setting':
                 fex_features.save(args.profile, args.feature, args.enabled == 'on', args.lane)
                 print(('FEX ' if args.lane == 'fex' else 'Mullion ') + args.feature.upper() +
@@ -962,6 +994,9 @@ def main():
                     if not store['available'] or not store['saved']:
                         raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
+                elif args.command == 'download' and args.edition == uwp.EDITION:
+                    # Ownership is verified with the profile's Store account before anything is downloaded.
+                    uwp.download(args.version, XODUS, env)
                 elif args.command == 'download':
                     env = download_options(env, args.edition, args.product_id, args.connections)
                     selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile), args.profile))
@@ -977,6 +1012,13 @@ def main():
                                                      operation='launch' if args.command == 'play' else args.command)
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
+                    if game_record(args.game_dir.resolve()).get('edition') == uwp.EDITION:
+                        if args.command != 'play':
+                            print('Windows 10 Edition builds set up their own prefix when they start.', flush=True)
+                            return
+                        code = uwp.play(args.game_dir, args.profile, selected_backend)
+                        print('Minecraft for Windows 10 exited (status ' + str(code) + ').', flush=True)
+                        return
                     launcher_installation.verify(args.game_dir)
                     if args.command == 'play':
                         # Configure a new Arke profile before deriving DLSS/DXR launch flags.

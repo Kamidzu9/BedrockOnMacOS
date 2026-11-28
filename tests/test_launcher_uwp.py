@@ -1,0 +1,114 @@
+"""UWP prototype (scripts/launcher_uwp.py): ownership is required, packages are checked, nothing unsafe is unpacked."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import launcher_uwp as uwp
+
+
+def block_map(files):
+    entries = []
+    for name, data in files.items():
+        blocks = ''.join('<Block Hash="%s"/>' % base64.b64encode(hashlib.sha256(data[i:i + 65536]).digest()).decode()
+                         for i in range(0, len(data), 65536))
+        entries.append('<File Name="%s" Size="%d" LfhSize="30">%s</File>' % (name.replace('/', '\\'), len(data), blocks))
+    return ('<BlockMap xmlns="http://schemas.microsoft.com/appx/2010/blockmap" HashMethod="http://www.w3.org/2001/04/xmlenc#sha256">'
+            + ''.join(entries) + '</BlockMap>')
+
+
+class UWPTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.folder, ignore_errors=True))
+
+    def test_catalogue_keeps_only_well_formed_release_builds(self):
+        payload = [['1.19.83.1', '383FA522-5568-48D1-94FA-DD44B31F02B3', 0], ['1.20.0.20', 'aaaaaaaa-5568-48d1-94fa-dd44b31f02b3', 2],
+                   ['../1.0', '383fa522-5568-48d1-94fa-dd44b31f02b3', 0], ['1.16.221.1', 'not-an-id', 0],
+                   ['1.16.221.1', 'bc9ded47-a0be-4bcd-a008-2f1c247a22ef', 0]]
+        response = unittest.mock.MagicMock()
+        response.__enter__.return_value = response
+        with patch.object(uwp, 'STATE', self.folder), patch.object(uwp, 'fetch', return_value=response), \
+                patch('json.load', return_value=payload):
+            builds = uwp.catalogue()
+        self.assertEqual(builds, [{'version': '1.19.83.1', 'updateId': '383fa522-5568-48d1-94fa-dd44b31f02b3'},
+                                  {'version': '1.16.221.1', 'updateId': 'bc9ded47-a0be-4bcd-a008-2f1c247a22ef'}])
+
+    def test_package_names_are_decoded_and_traversal_is_refused(self):
+        self.assertEqual(uwp.package_name('data/gui/edit%400.5x.png'), 'data/gui/edit@0.5x.png')
+        for name in ('../escape', '/absolute', 'a/%2E%2E/b', 'back\\slash'):
+            with self.assertRaises(RuntimeError, msg=name):
+                uwp.package_name(name)
+
+    def test_block_map_detects_a_changed_file(self):
+        files = {'Minecraft.Windows.exe': os.urandom(70000), 'data/a.txt': b'hello'}
+        for name, data in files.items():
+            (self.folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.folder / name).write_bytes(data)
+        (self.folder / 'AppxBlockMap.xml').write_text(block_map(files))
+        self.assertEqual(uwp.verify_block_map(self.folder), 2)
+        (self.folder / 'data/a.txt').write_bytes(b'hellO')
+        with self.assertRaises(RuntimeError):
+            uwp.verify_block_map(self.folder)
+
+    def fake_xodus(self, body):
+        script = self.folder / ('xodus-%d' % len(list(self.folder.glob('xodus-*'))))
+        script.write_text('#!/bin/sh\n' + body)
+        script.chmod(0o755)
+        return script
+
+    def test_ownership_requires_an_issued_licence_and_deletes_its_keys(self):
+        state = self.folder / 'state'
+        state.mkdir()
+        granted = self.fake_xodus('mkdir -p "$3" && printf k > "$3/key.cik"\n')
+        refused = self.fake_xodus('echo "licensing: entitlement not found" >&2; exit 1\n')
+        with patch.object(uwp, 'STATE', state):
+            uwp.verify_ownership(granted, os.environ.copy())
+            self.assertEqual(list(state.iterdir()), [])  # the licence's keys are gone
+            with self.assertRaisesRegex(RuntimeError, 'did not issue'):
+                uwp.verify_ownership(refused, os.environ.copy())
+        empty = self.fake_xodus('exit 0\n')  # success without a licence is not ownership
+        with patch.object(uwp, 'STATE', state), self.assertRaises(RuntimeError):
+            uwp.verify_ownership(empty, os.environ.copy())
+
+    def test_download_checks_ownership_before_windows_update(self):
+        calls = []
+        with patch.object(uwp, 'STATE', self.folder / 'state'), patch.object(uwp, 'GAMES', self.folder / 'games'), \
+                patch.object(uwp, 'catalogue', return_value=[{'version': '1.19.83.1', 'updateId': '383fa522-5568-48d1-94fa-dd44b31f02b3'}]), \
+                patch.object(uwp, 'verify_ownership', side_effect=RuntimeError('not owned')), \
+                patch.object(uwp, 'resolve', side_effect=lambda *a: calls.append(a)), patch('builtins.print'):
+            with self.assertRaisesRegex(RuntimeError, 'not owned'):
+                uwp.download('1.19.83.1', 'xodus', {})
+        self.assertEqual(calls, [])
+
+    def test_unpack_rejects_unsafe_members(self):
+        archive = self.folder / 'bad.appx'
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr('../outside.txt', b'x')
+        with self.assertRaises(RuntimeError):
+            uwp.unpack(archive, self.folder / 'out')
+        self.assertFalse((self.folder / 'outside.txt').exists())
+
+    def test_record_needs_marker_and_executable(self):
+        game = self.folder / 'build-1.19.83.1'
+        game.mkdir()
+        self.assertIsNone(uwp.record(game))
+        (game / uwp.MARKER).write_text(json.dumps({'version': '1.19.83.1', 'packageVersion': '1.19.8301.0'}))
+        self.assertIsNone(uwp.record(game))
+        (game / 'Minecraft.Windows.exe').write_bytes(b'MZ')
+        self.assertEqual(uwp.record(game)['edition'], 'uwp')
+
+    def test_pinned_microsoft_root(self):
+        self.assertIsNotNone(uwp.microsoft_context())
+
+
+if __name__ == '__main__':
+    unittest.main()
