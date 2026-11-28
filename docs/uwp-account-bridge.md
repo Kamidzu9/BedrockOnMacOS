@@ -74,5 +74,12 @@ Microsoft's licensing service at launch, never be inferred from sign-in. That is
    `NetworkInformation.GetConnectionProfiles` (`E_NOTIMPL`) and `Windows.System.Power.PowerManager` (not
    registered). patches/uwp 0006 lists the internet connection profile and adds a PowerManager that reports the power
    state from `GetSystemPowerStatus`. `tools/uwp-probes/xal_startup_probe.c` checks both in a UWP prefix.
+   Sign In then reached the broker and got the player's account and token, but the game answered "Drowned".
+   patches/uwp 0007 returns results as Windows does: no `ResponseError` on success, and the
+   `UserSettingsRestrictions`, `UserEnforcementRestrictions` and `UserTitleRestrictions` claims. With it, Sign In
+   works: the broker answered every token request, and Xbox Live (profile, people hub, presence, achievements, privacy,
+   stats, session directory), Realms and PlayFab all answered 200. `WINEDEBUG=trace+webauth` shows which results,
+   responses, accounts and property keys the game reads, never a token, signature or claim value. The string map no
+   longer logs inserted values.
 4. WebSockets (`MessageWebSocket`) for real-time activity: still offline.
 5. Live test with a real account: sign-in, gamertag in the game, friends list, a server join, Realms.
