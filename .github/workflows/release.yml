@@ -92,8 +92,8 @@ jobs:
           set -euo pipefail
           # The newest installed Xcode. The app icon is prebuilt (assets/compiled-icon-cache) because it needs
           # Xcode 27's actool.
-          ls -d /Applications/Xcode*.app
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          find /Applications -maxdepth 1 -name 'Xcode*.app'
+          sudo xcode-select -s "$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
           xcodebuild -version
           xcodebuild -showsdks | grep -i macos
           xcrun --sdk "$SDK" --show-sdk-path

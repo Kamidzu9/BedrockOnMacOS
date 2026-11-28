@@ -67,6 +67,11 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(list(existing.parent.iterdir()), [existing])
 
     def setUp(self):
+        # These tests assume a macOS that allows every renderer (GPTK 4 needs 27); tests of other versions patch it
+        # again themselves. Without this the default renderer depends on the Mac running the tests.
+        mac_ver = patch('platform.mac_ver', return_value=('27.0.1', (), 'arm64'))
+        mac_ver.start()
+        self.addCleanup(mac_ver.stop)
         integrity = patch.object(service.launcher_installation, 'verify')
         integrity.start(); self.addCleanup(integrity.stop)
         requirements = patch.object(service, 'require_rosetta')
