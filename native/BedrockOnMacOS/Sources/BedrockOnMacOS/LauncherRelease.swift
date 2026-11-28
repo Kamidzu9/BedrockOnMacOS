@@ -5,6 +5,8 @@ enum LauncherRelease {
         Bundle.main.object(forInfoDictionaryKey: "BlockintoshUnifiedAuth") as? Bool == true ||
         ProcessInfo.processInfo.environment["BOM_UNIFIED_AUTH"] == "1"
     }
+    /// Prototype builds offer Minecraft for Windows 10 (UWP) builds as a third edition (scripts/launcher_uwp.py)
+    static var isUWPPrototype: Bool { Bundle.main.object(forInfoDictionaryKey: "BlockintoshUWPPrototype") as? Bool ?? false }
     static var isFeatureDebug: Bool { Bundle.main.object(forInfoDictionaryKey: "BlockintoshFeatureDebugBuild") as? Bool ?? false }
     static var isDiagnostic: Bool { Bundle.main.object(forInfoDictionaryKey: "BlockintoshDiagnosticBuild") as? Bool ?? false }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.7" }

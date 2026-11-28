@@ -42,6 +42,7 @@ import launcher_graphics as graphics_backend
 import launcher_gptk
 import launcher_display as display
 import launcher_video as video
+import launcher_uwp as uwp
 import launcher_treatment_cache as treatment_cache
 import launcher_friends
 import launcher_notifications
@@ -87,6 +88,8 @@ def game_running():
 
 def game_record(path):
     path = Path(path)
+    if uwp.enabled() and (record := uwp.record(path)):
+        return record
     try:
         manifest = next(p for p in (path / 'appxmanifest.xml', path / 'AppxManifest.xml') if p.is_file())
         identity = ET.parse(manifest).getroot().find('{*}Identity')
@@ -104,7 +107,9 @@ def game_record(path):
 def installed_games():
     locations = [ARTIFACTS / 'Minecraft']
     locations += list((ARTIFACTS / 'games').glob('*/*'))
-    return [record for path in locations if (record := game_record(path))]
+    games = [record for path in locations if (record := game_record(path))]
+    # Prototype: Windows 10 Edition (UWP) builds, a third edition (scripts/launcher_uwp.py)
+    return games + (uwp.installed() if uwp.enabled() else [])
 
 
 def install_progress(phase):
@@ -491,9 +496,9 @@ def main():
     delete_game = commands.add_parser('delete-build')
     delete_game.add_argument('--game-dir', type=Path, required=True)
     versions = commands.add_parser('catalogue')
-    versions.add_argument('--edition', choices=PRODUCTS, default='release')
+    versions.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
     download = commands.add_parser('download')
-    download.add_argument('--edition', choices=PRODUCTS, default='release')
+    download.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
     download.add_argument('--side-by-side', action='store_true', help='Keep existing shared builds when updating a profile')
     download.add_argument('--product-id', help='Microsoft Store product ID, including a Minecraft bundle')
@@ -717,7 +722,8 @@ def main():
         payload = xbox.preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
         print(json.dumps({'available': pictures.fetch_gamerpic(folder, payload or {}, force=args.force)}))
     elif args.command == 'catalogue':
-        print(json.dumps(catalogue(args.edition)))
+        print(json.dumps([{'version': build['version']} for build in uwp.catalogue()] if args.edition == uwp.EDITION
+                         else catalogue(args.edition)))
     elif args.command == 'worlds':
         print(json.dumps(worlds(prefix)))
     else:
@@ -962,6 +968,9 @@ def main():
                     if not store['available'] or not store['saved']:
                         raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
+                elif args.command == 'download' and args.edition == uwp.EDITION:
+                    # Ownership is verified with the profile's Store account before anything is downloaded.
+                    uwp.download(args.version, XODUS, env)
                 elif args.command == 'download':
                     env = download_options(env, args.edition, args.product_id, args.connections)
                     selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile), args.profile))
@@ -977,6 +986,13 @@ def main():
                                                      operation='launch' if args.command == 'play' else args.command)
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
+                    if game_record(args.game_dir.resolve()).get('edition') == uwp.EDITION:
+                        if args.command != 'play':
+                            print('Windows 10 Edition builds set up their own prefix when they start.', flush=True)
+                            return
+                        code = uwp.play(args.game_dir, args.profile, selected_backend)
+                        print('Minecraft for Windows 10 exited (status ' + str(code) + ').', flush=True)
+                        return
                     launcher_installation.verify(args.game_dir)
                     if args.command == 'play':
                         # Configure a new Arke profile before deriving DLSS/DXR launch flags.

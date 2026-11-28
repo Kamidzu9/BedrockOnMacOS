@@ -1,0 +1,301 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 10:23:51 -0500
+Subject: [PATCH 1/2] twinapi.appcore, gamingtcui: no made-up Xbox sign-in,
+ Store licence or gaming privileges
+
+The token broker answers as Windows does with no Xbox account signed in (silent requests need user interaction,
+interactive ones end as cancelled) and never produces a token, signature, user ID or gamertag; nothing logs token
+contents. CurrentApp, StoreContext and StoreLicense report no licence, and CheckGamingPrivilege grants nothing,
+until Blockintosh's engine answers for the signed-in account.
+---
+ dlls/gamingtcui/gamingtcui_main.c  |  14 ++--
+ dlls/twinapi.appcore/auth_probe.c  | 108 +++++++++++++----------------
+ dlls/twinapi.appcore/current_app.c |   6 +-
+ dlls/twinapi.appcore/store.c       |  16 +++--
+ 4 files changed, 67 insertions(+), 77 deletions(-)
+
+diff --git a/dlls/gamingtcui/gamingtcui_main.c b/dlls/gamingtcui/gamingtcui_main.c
+index ffee8433..19ffb1aa 100644
+--- a/dlls/gamingtcui/gamingtcui_main.c
++++ b/dlls/gamingtcui/gamingtcui_main.c
+@@ -28,15 +28,15 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(gamingtcui);
+ 
+-/* The offline Xbox user has every privilege (multiplayer, content and so on): what needs a
+- * connection then fails as offline, the way it does for a signed-in player without one. */
++/* Blockintosh: no Xbox account is signed in, so no gaming privilege is granted. Real answers come from the
++ * signed-in account's Xbox token claims once Blockintosh's engine brokers them. */
+ HRESULT WINAPI CheckGamingPrivilegeSilently(UINT32 privilege_id, HSTRING scope, HSTRING policy, BOOL *has_privilege)
+ {
+-    FIXME("privilege_id %u, scope %s, policy %s, has_privilege %p: granted.\n", privilege_id,
++    FIXME("privilege_id %u, scope %s, policy %s, has_privilege %p: not granted.\n", privilege_id,
+             debugstr_hstring(scope), debugstr_hstring(policy), has_privilege);
+ 
+     if (!has_privilege) return E_POINTER;
+-    *has_privilege = TRUE;
++    *has_privilege = FALSE;
+     return S_OK;
+ }
+ 
+@@ -49,12 +49,12 @@ HRESULT WINAPI CheckGamingPrivilegeSilentlyForUser(IInspectable *user, UINT32 pr
+ HRESULT WINAPI CheckGamingPrivilegeWithUI(UINT32 privilege_id, HSTRING scope, HSTRING policy, HSTRING friendly_message,
+         GameUICompletionRoutine completion_routine, void *context)
+ {
+-    FIXME("privilege_id %u, scope %s, policy %s, friendly_message %s, completion_routine %p, context %p: granted.\n",
++    FIXME("privilege_id %u, scope %s, policy %s, friendly_message %s, completion_routine %p, context %p: not granted.\n",
+             privilege_id, debugstr_hstring(scope), debugstr_hstring(policy), debugstr_hstring(friendly_message),
+             completion_routine, context);
+ 
+     if (completion_routine)
+-        completion_routine(S_OK, context);
++        completion_routine(S_OK, context); /* the UI closed; CheckGamingPrivilegeSilently still says no */
+     return S_OK;
+ }
+ 
+@@ -92,7 +92,7 @@ HRESULT WINAPI ShowProfileCardUI(HSTRING target_user_xuid, GameUICompletionRouti
+             target_user_xuid, completion_routine, context);
+ 
+     if (completion_routine)
+-        completion_routine(S_OK, context);
++        completion_routine(S_OK, context); /* the UI closed; CheckGamingPrivilegeSilently still says no */
+ 
+     return S_OK;
+ }
+diff --git a/dlls/twinapi.appcore/auth_probe.c b/dlls/twinapi.appcore/auth_probe.c
+index fbf5ae71..edbab6f4 100644
+--- a/dlls/twinapi.appcore/auth_probe.c
++++ b/dlls/twinapi.appcore/auth_probe.c
+@@ -1,6 +1,5 @@
+ /* Generic probing factories for classes we do not implement yet: log IIDs and slot calls. */
+ #include "private.h"
+-#include "xbox_identity.h"
+ extern HRESULT single_vector_create( void *item, const GUID *view_iid, const GUID *iterable_iid, void **out );
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(twinapi);
+@@ -150,79 +149,66 @@ struct tresp;
+ static HRESULT create_response(HSTRING token, void *account, void *error, void **out);
+ static HRESULT WINAPI tresp_get_Properties(struct tresp *p, void **v);
+ 
+-/* ---- WebTokenRequestResult: offline "success" for the local OS user (see xbox_identity.c) ---- */
+-struct tresult { const void *const *lpVtbl; void *responses; };
++/* ---- WebTokenRequestResult ----
++ * Blockintosh: no made-up Xbox sign-in. Until Blockintosh's engine brokers real Xbox tokens for the game, every token
++ * request ends the way it does on Windows with no Xbox account signed in: a silent request needs user interaction and
++ * an interactive one ends as if the player closed the sign-in window. No token, signature, user ID or gamertag is
++ * produced, and nothing here logs request or response contents. */
++#define WEB_TOKEN_STATUS_USER_CANCEL              1
++#define WEB_TOKEN_STATUS_USER_INTERACTION_REQUIRED 3
++struct terror { const void *const *lpVtbl; void *props; };
++static HRESULT WINAPI terr_QI(struct terror *p, REFIID iid, void **out) { *out = p; return S_OK; }
++static ULONG WINAPI terr_AddRef(struct terror *p) { return 2; }
++static ULONG WINAPI terr_Release(struct terror *p) { return 1; }
++static HRESULT WINAPI terr_GetIids(struct terror *p, ULONG *c, IID **i) { return E_NOTIMPL; }
++static HRESULT WINAPI terr_GetRuntimeClassName(struct terror *p, HSTRING *n) { return E_NOTIMPL; }
++static HRESULT WINAPI terr_GetTrustLevel(struct terror *p, TrustLevel *l) { *l = BaseTrust; return S_OK; }
++/* HRESULT_FROM_WIN32(ERROR_NO_SUCH_LOGON_SESSION) */
++static HRESULT WINAPI terr_get_ErrorCode(struct terror *p, UINT32 *v) { *v = 0x80070520; return S_OK; }
++static HRESULT WINAPI terr_get_ErrorMessage(struct terror *p, HSTRING *v)
++{
++    static const WCHAR message[] = L"No Xbox account is signed in.";
++    return WindowsCreateString(message, ARRAY_SIZE(message) - 1, v);
++}
++extern HRESULT string_map_create( void **out );
++static HRESULT WINAPI terr_get_Properties(struct terror *p, void **v)
++{
++    if (!p->props) { HRESULT hr = string_map_create(&p->props); if (FAILED(hr)) return hr; }
++    IUnknown_AddRef((IUnknown *)p->props);
++    *v = p->props;
++    return S_OK;
++}
++static const void *const terr_vtbl[] = { terr_QI, terr_AddRef, terr_Release, terr_GetIids, terr_GetRuntimeClassName,
++    terr_GetTrustLevel, terr_get_ErrorCode, terr_get_ErrorMessage, terr_get_Properties };
++
++struct tresult { const void *const *lpVtbl; void *responses; INT32 status; struct terror error; };
+ static HRESULT WINAPI tres_QI(struct tresult *p, REFIID iid, void **out) { TRACE("result iid %s\n", debugstr_guid(iid)); *out = p; return S_OK; }
+ static ULONG WINAPI tres_AddRef(struct tresult *p) { return 2; }
+ static ULONG WINAPI tres_Release(struct tresult *p) { return 1; }
+ static HRESULT WINAPI tres_GetIids(struct tresult *p, ULONG *c, IID **i) { return E_NOTIMPL; }
+ static HRESULT WINAPI tres_GetRuntimeClassName(struct tresult *p, HSTRING *n) { return E_NOTIMPL; }
+ static HRESULT WINAPI tres_GetTrustLevel(struct tresult *p, TrustLevel *l) { *l = BaseTrust; return S_OK; }
+-static HRESULT WINAPI tres_get_ResponseData(struct tresult *p, void **v) { *v = p->responses; return S_OK; }
+-static HRESULT WINAPI tres_get_ResponseError(struct tresult *p, void **v) { *v = NULL; return S_OK; }
+-static HRESULT WINAPI tres_get_ResponseStatus(struct tresult *p, INT32 *v) { *v = 0; /* Success */ return S_OK; }
++static HRESULT WINAPI tres_get_ResponseData(struct tresult *p, void **v) { IUnknown_AddRef((IUnknown *)p->responses); *v = p->responses; return S_OK; }
++static HRESULT WINAPI tres_get_ResponseError(struct tresult *p, void **v) { *v = &p->error; return S_OK; }
++static HRESULT WINAPI tres_get_ResponseStatus(struct tresult *p, INT32 *v) { *v = p->status; return S_OK; }
+ static HRESULT WINAPI tres_InvalidateCacheAsync(struct tresult *p, void **op) { return completed_ptr_operation(NULL, op); }
+ static const void *const tres_vtbl[] = { tres_QI, tres_AddRef, tres_Release, tres_GetIids, tres_GetRuntimeClassName,
+     tres_GetTrustLevel, tres_get_ResponseData, tres_get_ResponseError, tres_get_ResponseStatus, tres_InvalidateCacheAsync };
+ 
+-static void map_put(void *map, const WCHAR *key, const WCHAR *value)
++static HRESULT create_signed_out_result(BOOL interactive, void **out)
+ {
+-    IMap_HSTRING_HSTRING *m = map;
+-    HSTRING k, v;
+-    boolean replaced;
+-    WindowsCreateString(key, wcslen(key), &k);
+-    WindowsCreateString(value, wcslen(value), &v);
+-    IMap_HSTRING_HSTRING_Insert(m, k, v, &replaced);
+-    WindowsDeleteString(k);
+-    WindowsDeleteString(v);
+-}
+-
+-static HRESULT create_success_result(struct treq *request, void **out)
+-{
+-    const struct xbox_identity *id = get_xbox_identity();
++    /* IVectorView<WebTokenResponse> and IIterable<WebTokenResponse>, empty */
++    static const GUID view = {0x199e065c,0x8195,0x55da,{0x9c,0x10,0x8a,0xea,0xf9,0xac,0x10,0x62}};
++    static const GUID iterable = {0x7e5bb7ec,0xbbd7,0x5575,{0x9a,0x61,0xf5,0x81,0x5f,0xa2,0x2a,0x0e}};
+     struct tresult *res;
+-    void *account, *response, *props = NULL, *vec;
+-    WCHAR token[160];
+-    HSTRING user, token_str;
+     HRESULT hr;
+ 
+-    swprintf(token, ARRAY_SIZE(token), L"XBL3.0 x=%s;b2ZmbGluZS10b2tlbg", id->user_id);
+-    WindowsCreateString(id->email, wcslen(id->email), &user);
+-    WindowsCreateString(token, wcslen(token), &token_str);
+-    hr = create_account(request ? request->provider : NULL, user, 1, &account);
+-    if (SUCCEEDED(hr)) hr = create_response(token_str, account, NULL, &response);
+-    WindowsDeleteString(user);
+-    WindowsDeleteString(token_str);
+-    if (FAILED(hr)) return hr;
+-
+-    if (SUCCEEDED(tresp_get_Properties((struct tresp *)response, &props)))
+-    {
+-        map_put(props, L"Environment", L"prod");
+-        map_put(props, L"Gamertag", id->gamertag);
+-        map_put(props, L"Restrictions", L"");
+-        map_put(props, L"Privileges", L"");
+-        map_put(props, L"XboxUserId", id->user_id);
+-        map_put(props, L"UniqueModernGamertag", id->gamertag);
+-        map_put(props, L"ModernGamertag", id->gamertag);
+-        map_put(props, L"Sandbox", L"RETAIL");
+-        map_put(props, L"AgeGroup", L"Adult");
+-        map_put(props, L"ModernGamertagSuffix", L"");
+-        /* Xbox Live services ask for a token and signature for each request; an empty
+-         * signature reads as "could not get token and signature" and is retried for ever.
+-         * A placeholder lets the request itself go ahead and fail as offline, which apps
+-         * handle the way they would on a PC without a connection. */
+-        map_put(props, L"Signature", L"AAAAAQHZ4ozDAAAAb2ZmbGluZS1zaWduYXR1cmU=");
+-    }
+-    {
+-        /* IVectorView<WebTokenResponse> and IIterable<WebTokenResponse> */
+-        static const GUID view = {0x199e065c,0x8195,0x55da,{0x9c,0x10,0x8a,0xea,0xf9,0xac,0x10,0x62}};
+-        static const GUID iterable = {0x7e5bb7ec,0xbbd7,0x5575,{0x9a,0x61,0xf5,0x81,0x5f,0xa2,0x2a,0x0e}};
+-        if (FAILED(hr = single_vector_create(response, &view, &iterable, &vec))) return hr;
+-    }
+     if (!(res = calloc(1, sizeof(*res)))) return E_OUTOFMEMORY;
++    if (FAILED(hr = single_vector_create(NULL, &view, &iterable, &res->responses))) { free(res); return hr; }
+     res->lpVtbl = tres_vtbl;
+-    res->responses = vec;
+-    FIXME("WebTokenRequestResult: success for gamertag %s\n", debugstr_w(id->gamertag));
++    res->status = interactive ? WEB_TOKEN_STATUS_USER_CANCEL : WEB_TOKEN_STATUS_USER_INTERACTION_REQUIRED;
++    res->error.lpVtbl = terr_vtbl;
++    WARN("Xbox sign-in is not available in this build: %s.\n", interactive ? "user cancel" : "user interaction required");
+     *out = res;
+     return S_OK;
+ }
+@@ -256,7 +242,7 @@ static HRESULT create_response(HSTRING token, void *account, void *error, void *
+     if (!p) return E_OUTOFMEMORY;
+     p->lpVtbl = tresp_vtbl; p->account = account; p->error = error;
+     if (token) WindowsDuplicateString(token, &p->token);
+-    FIXME("WebTokenResponse token %s account %p\n", debugstr_hstring(token), account);
++    TRACE("WebTokenResponse account %p\n", account);
+     *out = p;
+     return S_OK;
+ }
+@@ -313,13 +299,13 @@ static HRESULT make_probe(const WCHAR *cls, void **out)
+       if (!wcscmp(o->cls, L"WebAuthenticationCoreManager") && (n == 10 || n == 11 || n == 12 || n == 13)) \
+       { void *obj = NULL; HRESULT hr; \
+         FIXME("[Manager] iface %s slot %d (find account/provider)\n", debugstr_guid(&o->iid), n); \
+-        if (n == 10) { HSTRING em; const WCHAR *e = get_xbox_identity()->email; WindowsCreateString(e, wcslen(e), &em); hr = create_account(a, em, 1, &obj); WindowsDeleteString(em); if (FAILED(hr)) return hr; return completed_ptr_operation(obj, (void **)c); } \
++        if (n == 10) return completed_ptr_operation(NULL, (void **)c); /* FindAccountAsync: no Xbox account */ \
+         hr = create_provider((HSTRING)a, (HSTRING)a, &obj); if (FAILED(hr)) return hr; \
+         return completed_ptr_operation(obj, (void **)(n == 11 ? b : c)); } \
+       if (!wcscmp(o->cls, L"WebAuthenticationCoreManager")) \
+       { FIXME("[Manager] iface %s slot %d\n", debugstr_guid(&o->iid), n); \
+         if (n == 6 || n == 8 || n == 7 || n == 9) \
+-        { void *result = NULL; HRESULT hr = create_success_result((struct treq *)a, &result); \
++        { void *result = NULL; HRESULT hr = create_signed_out_result(n == 8 || n == 9, &result); \
+           if (FAILED(hr)) return hr; \
+           return completed_ptr_operation(result, (n == 6 || n == 8) ? (void **)b : (void **)c); } } \
+       if (n == 6 && IsEqualGUID(&o->iid, &IID_IWebAccountProviderFactory_local)) \
+diff --git a/dlls/twinapi.appcore/current_app.c b/dlls/twinapi.appcore/current_app.c
+index 84cfb6d0..b3b212e5 100644
+--- a/dlls/twinapi.appcore/current_app.c
++++ b/dlls/twinapi.appcore/current_app.c
+@@ -99,11 +99,13 @@ static HRESULT WINAPI license_get_ProductLicenses( void *iface, void **value )
+     *value = &empty_view;
+     return S_OK;
+ }
+-static HRESULT WINAPI license_get_IsActive( void *iface, boolean *value ) { *value = TRUE; return S_OK; }
++/* Blockintosh: no Store licence is reported until Blockintosh's engine answers for the signed-in account; a licence
++ * is never assumed. */
++static HRESULT WINAPI license_get_IsActive( void *iface, boolean *value ) { *value = FALSE; return S_OK; }
+ static HRESULT WINAPI license_get_IsTrial( void *iface, boolean *value ) { *value = FALSE; return S_OK; }
+ static HRESULT WINAPI license_get_ExpirationDate( void *iface, DateTime *value )
+ {
+-    value->UniversalTime = 0x7fffffffffffffffLL; /* a full licence does not expire */
++    value->UniversalTime = 0; /* Blockintosh: no licence, so no expiry to report */
+     return S_OK;
+ }
+ static HRESULT WINAPI license_add_LicenseChanged( void *iface, void *handler, EventRegistrationToken *token )
+diff --git a/dlls/twinapi.appcore/store.c b/dlls/twinapi.appcore/store.c
+index 6adb0f7d..e138a7c9 100644
+--- a/dlls/twinapi.appcore/store.c
++++ b/dlls/twinapi.appcore/store.c
+@@ -197,7 +197,7 @@ static HRESULT WINAPI pr_Keywords(void *o, void **v) { return empty_vec(&iid_str
+ static HRESULT WINAPI pr_Images(void *o, void **v) { return empty_vec(&iid_images_view, &iid_images_iterable, v); }
+ static HRESULT WINAPI pr_Videos(void *o, void **v) { return empty_vec(&iid_videos_view, &iid_videos_iterable, v); }
+ static HRESULT WINAPI pr_Skus(void *o, void **v) { return empty_vec(&iid_skus_view, &iid_skus_iterable, v); }
+-static HRESULT WINAPI pr_IsInUserCollection(void *o, boolean *v) { *v = TRUE; return S_OK; }
++static HRESULT WINAPI pr_IsInUserCollection(void *o, boolean *v) { *v = FALSE; return S_OK; } /* Blockintosh: not known */
+ static HRESULT WINAPI pr_Price(void *o, void **v) { FIXME("StoreProduct::Price -> NULL\n"); *v = NULL; return S_OK; }
+ static HRESULT WINAPI pr_Json(void *o, HSTRING *v) { return str_out(L"{}", v); }
+ static HRESULT WINAPI pr_LinkUri(void *o, void **v) { *v = NULL; return S_OK; }
+@@ -209,8 +209,10 @@ const void *const product_vtbl[] = { BASE, pr_StoreId, pr_Language, pr_Title, pr
+ 
+ /* StoreLicense: 6 SkuStoreId, 7 IsActive, 8 ExpirationDate, 9 ExtendedJsonData, 10 InAppOfferToken */
+ static HRESULT WINAPI lic_SkuStoreId(void *o, HSTRING *v) { return str_out(prod(o)->store_id, v); }
+-static HRESULT WINAPI lic_IsActive(void *o, boolean *v) { *v = TRUE; return S_OK; }
+-static HRESULT WINAPI lic_Expiration(void *o, INT64 *v) { *v = 0x7fffffffffffffffLL; return S_OK; }
++/* Blockintosh: no Store licence is reported until Blockintosh's engine answers for the signed-in account; a licence
++ * is never assumed. */
++static HRESULT WINAPI lic_IsActive(void *o, boolean *v) { *v = FALSE; return S_OK; }
++static HRESULT WINAPI lic_Expiration(void *o, INT64 *v) { *v = 0; return S_OK; }
+ static HRESULT WINAPI lic_Json(void *o, HSTRING *v) { return str_out(L"{}", v); }
+ static HRESULT WINAPI lic_Token(void *o, HSTRING *v) { return str_out(prod(o)->product_id, v); }
+ const void *const license_obj_vtbl[] = { BASE, lic_SkuStoreId, lic_IsActive, lic_Expiration, lic_Json, lic_Token };
+@@ -218,9 +220,8 @@ const void *const license_obj_vtbl[] = { BASE, lic_SkuStoreId, lic_IsActive, lic
+ /* ---------------- StoreAppLicense ---------------- */
+ static struct obj app_license_obj;
+ static HRESULT WINAPI al_SkuStoreId(void *o, HSTRING *v) { return str_out(store_app_id(), v); }
+-static HRESULT WINAPI al_True(void *o, boolean *v) { *v = TRUE; return S_OK; }
+ static HRESULT WINAPI al_False(void *o, boolean *v) { *v = FALSE; return S_OK; }
+-static HRESULT WINAPI al_Expiration(void *o, INT64 *v) { *v = 0x7fffffffffffffffLL; return S_OK; }
++static HRESULT WINAPI al_Expiration(void *o, INT64 *v) { *v = 0; return S_OK; }
+ static HRESULT WINAPI al_Json(void *o, HSTRING *v) { return str_out(L"{}", v); }
+ static HRESULT WINAPI al_AddOns(void *o, void **v)
+ {
+@@ -243,7 +244,8 @@ static HRESULT WINAPI al_AddOns(void *o, void **v)
+ }
+ static HRESULT WINAPI al_TimeRemaining(void *o, INT64 *v) { *v = 0; return S_OK; }
+ static HRESULT WINAPI al_TrialId(void *o, HSTRING *v) { return str_out(L"", v); }
+-const void *const app_license_vtbl[] = { BASE, al_SkuStoreId, al_True, al_False, al_Expiration, al_Json, al_AddOns,
++/* Blockintosh: IsActive and IsTrial are both FALSE: no licence (see current_app.c) */
++const void *const app_license_vtbl[] = { BASE, al_SkuStoreId, al_False, al_False, al_Expiration, al_Json, al_AddOns,
+     al_TimeRemaining, al_False, al_TrialId };
+ 
+ /* ---------------- StoreProductQueryResult: 6 Products, 7 HasMoreResults, 8 ExtendedError, 9 GetMoreResultsAsync ---------------- */
+@@ -295,7 +297,7 @@ static HRESULT WINAPI sc_AddChanged(void *o, void *h, EventRegistrationToken *t)
+ static HRESULT WINAPI sc_RemoveChanged(void *o, EventRegistrationToken t) { return S_OK; }
+ static HRESULT WINAPI sc_EmptyStringAsync(void *o, void *a, void *b, void **op)
+ { HSTRING s; WindowsCreateString(L"", 0, &s); FIXME("StoreContext purchase/collection id -> empty\n"); return completed_ptr_operation(s, op); }
+-static HRESULT WINAPI sc_AppLicense(void *o, void **op) { FIXME("StoreContext::GetAppLicenseAsync -> licensed\n"); return completed_ptr_operation(&app_license_obj, op); }
++static HRESULT WINAPI sc_AppLicense(void *o, void **op) { FIXME("StoreContext::GetAppLicenseAsync -> no licence\n"); return completed_ptr_operation(&app_license_obj, op); }
+ static HRESULT WINAPI sc_AppProduct(void *o, void **op) { return completed_ptr_operation(&product_result_obj, op); }
+ static HRESULT WINAPI sc_Products2(void *o, void *kinds, void *ids, void **op) { FIXME("StoreContext::GetStoreProductsAsync\n"); return completed_ptr_operation(&query_result_obj, op); }
+ static HRESULT WINAPI sc_Query1(void *o, void *kinds, void **op) { FIXME("StoreContext::query(kinds)\n"); return completed_ptr_operation(&query_result_obj, op); }

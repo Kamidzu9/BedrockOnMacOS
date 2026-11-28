@@ -21,6 +21,8 @@ to it.
 | BedrockOnLinux | [Wyze3306/BedrockOnLinux](https://github.com/Wyze3306/BedrockOnLinux) | MIT | Code adapted into the Python backend. Patches used for Xodus and WineGDK |
 | Xodus | [xodus-gaming/xodus](https://github.com/xodus-gaming/xodus) | GPL-3.0 | Patched, built and bundled as the Store engine |
 | WineGDK | [Weather-OS/WineGDK](https://github.com/Weather-OS/WineGDK) | LGPL-2.1-or-later | Patched modules built and bundled |
+| wine-uwp | [geoffwoollams/wine-uwp](https://github.com/geoffwoollams/wine-uwp) | LGPL-2.1-or-later | UWP prototype only: its Wine patches, with `patches/uwp`, built into WinRT and kernel DLLs bundled in the prototype app |
+| mc-w10-versiondb | [MCMrARM/mc-w10-versiondb](https://github.com/MCMrARM/mc-w10-versiondb) | See upstream | UWP prototype only: the list of Windows Update IDs per build, read at run time, not bundled |
 | GDK-Proton threading delegate | [Weather-OS/GDK-Proton](https://github.com/Weather-OS/GDK-Proton) | See upstream | One checksum-pinned DLL, bundled in the beta app |
 | Blockintosh Wine 6.0 | [aaf2tbz/blockintosh-wine](https://github.com/aaf2tbz/blockintosh-wine) | LGPL-2.1-or-later (Wine), see bundle notices | Bundled runtime for FEX and Rosetta |
 | MetalSharp Wine | [metalsharp/MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine) | Wine LGPL-2.1-or-later. Build glue AGPL-3.0. WineMetalGL LGPL-3.0 | Base of Blockintosh Wine, patched |
@@ -139,6 +141,17 @@ is modified.
 
 Wine and CrossOver msync keep their LGPL-2.1-or-later terms.
 [licenses/Wine-LGPL-2.1.txt](licenses/Wine-LGPL-2.1.txt) is included.
+
+## wine-uwp and the UWP prototype (LGPL-2.1-or-later)
+
+The UWP prototype app (`scripts/build-uwp-prototype-app.py`) bundles DLLs built by `scripts/build-uwp-overlay.py`
+from Blockintosh Wine 6.0's x86_64 Wine source, geoffwoollams/wine-uwp's Wine patches at commit `8ffa810`
+(tag `11.22-uwp6`, without 0107) and the Blockintosh changes in `patches/uwp`. They are LGPL-2.1-or-later Wine
+derivatives; the build script names every input, so the corresponding source can be rebuilt. wine-uwp's DXVK patches
+are not used. The Windows Update request format follows what UWP version launchers such as MCMrARM's
+mc-w10-version-launcher (GPL-3.0) send; no code from it is included. `assets/uwp/microsoft-root-2011.pem` is
+Microsoft's public root certificate, pinned by its SHA-256 fingerprint. Game packages and Microsoft's VC++ framework
+package are downloaded on the player's Mac at run time and are never bundled or redistributed.
 
 ## GDK-Proton threading delegate
 

@@ -249,17 +249,85 @@ Done in this spike (scratch only; no Blockintosh install, prefix or release was 
 - CoreWindow swapchains on all Rosetta and FEX lanes, as in section 2;
 - AF_UNIX from Wine on both runtimes: unsupported, as in section 3.
 
-**Not done: Minecraft UWP to a rendered menu.** It needs a Minecraft UWP package, and none is on this Mac; the only
-`appxmanifest.xml` files found belong to GDK installs. Getting one means a download, which needs the user's go-ahead
-and the account-bound download path above, which doesn't exist yet. The game must also never see a forged licence,
-even in a dev build, so the first run should use the engine's fail-closed licence: no licence, so trial or
-unlicensed. That is enough to see a menu. Exact first-run steps, once a package is available:
+**Not done in the spike: Minecraft UWP to a rendered menu.** No UWP package was on this Mac, and the game must never
+see a forged licence, even in a dev build. The prototype app below fills both gaps: it downloads a build you own and
+runs it with no licence reported.
 
-1. Install the x86_64 overlay built from the patched tree into a scratch prefix with native overrides (Rosetta
-   first: no ARM64EC questions), and the core DLLs from a dev build of blockintosh-wine with the core patches.
-2. Add the dxgi shim to twinapi.appcore. Set up the unpacked package with its framework packages.
-3. Launch with the GPTK 3 environment from `runtime_plan()` and `WINEDEBUG=-all,err+twinapi`, then Mullion D3D11
-   on FEX.
+### Prototype app (2026-11-28)
+
+`artifacts/Blockintosh UWP Prototype.app` is a test build of the launcher from this branch. It is signed with the
+release Developer ID, has its own bundle identifier, doesn't update itself, and keeps its own data in
+`~/Library/Application Support/Blockintosh-UWP-Prototype`. It runs Blockintosh Wine 6.0, so it never touches the
+installed app's profiles or prefixes.
+
+**Using it.** In Library, *Install a build* has a third edition, **WIN 10**. Choose a version from the list (release
+builds 0.13 to 1.21.51; 1.16.221.1, 1.19.83.1 and 1.20 to 1.21.51 are the interesting ones) and install it. Then
+select the build for a profile and press Play. The first launch prepares the prefix, which takes a few minutes.
+
+**What happens on install** (`scripts/launcher_uwp.py`):
+
+1. **Ownership first.** Xodus asks Microsoft's licensing service for the profile's Store account's Minecraft for
+   Windows licence (`xodus-cli license`, content `7792d9ce-…`). If Microsoft doesn't issue one, the install stops
+   before anything is downloaded. The licence's content keys go to a private temporary folder and are deleted at once.
+2. **Windows Update.** The build's update ID comes from MCMrARM's mc-w10-versiondb (metadata only). FE3's
+   `GetExtendedUpdateInfo2` returns the package URL and its SHA-1 digest over HTTPS, pinned to Microsoft Root
+   Certificate Authority 2011 (`assets/uwp`). macOS and Python don't trust that root by default. Release builds
+   resolve without a user token, as UWP version launchers have always fetched them.
+3. **Checks.** The download must match FE3's digest, be `Microsoft.MinecraftUWP` for x64, and every file must match
+   the package's `AppxBlockMap.xml`, block by block. Microsoft's file is not modified. File names are percent-decoded,
+   and unsafe names are refused.
+4. **Framework.** Microsoft's `Microsoft.VCLibs.140.00` x64 package (14.0.33519.0) is read once from Microsoft's
+   winget dependency archive with HTTP range requests, checked against its pinned SHA-256, and its DLLs are put beside
+   the game.
+
+**What happens on Play.** Rosetta with D3DMetal (GPTK 3 by default; GPTK 4 beta 3 if the profile chose it). A
+per-profile prefix gets the UWP DLLs, which load ahead of Blockintosh Wine's own because they are linked into
+D3DMetal's DLL folder for the launch (`$D3DMETAL_RUNTIME_DIR/wine`, which the 6.0 loader searches first), so nothing
+in Wine, the app or the prefix is replaced. The DLLs are built by `scripts/build-uwp-overlay.py`: wine-uwp
+`11.22-uwp6` without 0107, with the 0038 port, plus `patches/uwp`:
+
+- `0001`: no made-up Xbox sign-in, Store licence or privileges. Token requests end as on Windows with no Xbox
+  account (silent: user interaction required; interactive: cancelled), with no token, signature, XUID or gamertag,
+  and nothing logs token contents. `CurrentApp`, `StoreContext` and `StoreLicense` report no licence (IsActive and
+  IsTrial both false). `CheckGamingPrivilege` grants nothing.
+- `0002`: the dxgi CoreWindow shim from section 2, installed just before the game gets its CoreWindow
+  (`BOM_UWP_DXGI_SHIM=0` turns it off).
+
+The build checks that every function the 30 DLLs import from a runtime DLL they don't replace exists there.
+
+**Checked without a game** (on the packaged app, both GPTK lanes): our kernel32 and twinapi.appcore load (an export
+only our build has; `CurrentApp` activates), `CurrentApp.LicenseInformation` reports no licence, and D3D11 and D3D12
+CoreWindow swapchains present 60 frames. The catalogue and FE3 lookups work (128 release builds; 1.19.83.1 resolves
+to `tlu.dl.delivery.mp.microsoft.com`). The VCLibs fetch matches its hash. `tests/test_launcher_uwp.py` covers the
+ownership gate (refused, or exit 0 without a licence, stops the install before Windows Update is contacted), unsafe
+names, block-map tampering and the catalogue filter. The full suite passes on Python 3.13.
+
+**Not checked yet:** a real download and launch. Those need your Store account and a click, and are what the app is
+for. Expect these limits:
+
+- **No Xbox sign-in and no Store licence reach the game.** How each version behaves unlicensed (trial, a purchase
+  prompt, or refusing) is part of what this test finds out. Real answers need the engine broker and AF_UNIX
+  (section 3).
+- **Offline HTTP.** wine-uwp's `IXMLHTTPRequest2` still fails requests as offline (0003); `Windows.Web.Http` is real
+  (0130).
+- **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another
+  route (ARM64X builds compile; see section 1).
+- **Plain Wine window.** The game runs under `bin/wine`, not the native game host, so expect Wine's window, cursor
+  and fullscreen behaviour.
+- `IDXGISwapChain1::GetCoreWindow` is still unimplemented. Logs: `BOM_UWP_WINEDEBUG` (default `-all,err+twinapi`).
+
+**Rebuilding:**
+
+```bash
+python3 scripts/build-uwp-overlay.py --work /tmp/uwp-overlay
+```
+
+```bash
+python3 scripts/build-uwp-prototype-app.py --products <swift build products> --identity "Developer ID Application: …" --team TQK8H7V7RP
+```
+
+The products come from `xcrun swift build --build-system native -c release` with a full Xcode (`DEVELOPER_DIR`); the
+Command Line Tools' macOS 27 SDK lacks SwiftUI's macro plugin.
 
 ## 5. Effort
 

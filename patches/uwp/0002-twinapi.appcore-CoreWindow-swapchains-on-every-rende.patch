@@ -1,0 +1,191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 10:23:51 -0500
+Subject: [PATCH 2/2] twinapi.appcore: CoreWindow swapchains on every renderer
+
+Before the app gets its CoreWindow, point the dxgi factory's CreateSwapChainForCoreWindow at a function that takes
+the CoreWindow's HWND and calls the same factory's CreateSwapChainForHwnd. No Blockintosh renderer implements
+CoreWindow swapchains (D3DMetal, Mullion, DXVK, VKD3D-Proton and Wine's dxgi return E_NOTIMPL).
+---
+ dlls/twinapi.appcore/Makefile.in        |   3 +-
+ dlls/twinapi.appcore/core_gen.c         |   1 +
+ dlls/twinapi.appcore/dxgi_core_window.c | 126 ++++++++++++++++++++++++
+ dlls/twinapi.appcore/private.h          |   3 +
+ 4 files changed, 132 insertions(+), 1 deletion(-)
+ create mode 100644 dlls/twinapi.appcore/dxgi_core_window.c
+
+diff --git a/dlls/twinapi.appcore/Makefile.in b/dlls/twinapi.appcore/Makefile.in
+index a1ba7f3d..694720fe 100644
+--- a/dlls/twinapi.appcore/Makefile.in
++++ b/dlls/twinapi.appcore/Makefile.in
+@@ -1,6 +1,6 @@
+ EXTRADEFS = -D_CONTRACT_GEN
+ MODULE    = twinapi.appcore.dll
+-IMPORTS   = combase advapi32 user32 gdi32
++IMPORTS   = combase advapi32 user32 gdi32 dxguid uuid
+ 
+ SOURCES = \
+ 	advertising_manager.c \
+@@ -17,6 +17,7 @@ SOURCES = \
+ 	core_input_gen.c \
+ 	current_app.c \
+ 	data_transfer.c \
++	dxgi_core_window.c \
+ 	diagnostics_settings.c \
+ 	display_information.c \
+ 	display_request.c \
+diff --git a/dlls/twinapi.appcore/core_gen.c b/dlls/twinapi.appcore/core_gen.c
+index b020e56f..93af455e 100644
+--- a/dlls/twinapi.appcore/core_gen.c
++++ b/dlls/twinapi.appcore/core_gen.c
+@@ -1974,6 +1974,7 @@ static HRESULT WINAPI core_app_Run(ICoreApplication *iface, __x_ABI_CWindows_CAp
+     if (SUCCEEDED(hr = IFrameworkView_Initialize(fview, &view->ICoreApplicationView_iface)))
+     {
+         TRACE("SetWindow\n");
++        install_dxgi_core_window_shim();
+         if (SUCCEEDED(hr = IFrameworkView_SetWindow(fview, &view->window->ICoreWindow_iface)))
+         {
+             WindowsCreateString(L"", 0, &entry);
+diff --git a/dlls/twinapi.appcore/dxgi_core_window.c b/dlls/twinapi.appcore/dxgi_core_window.c
+new file mode 100644
+index 00000000..6a485c60
+--- /dev/null
++++ b/dlls/twinapi.appcore/dxgi_core_window.c
+@@ -0,0 +1,126 @@
++/*
++ * Blockintosh: CoreWindow swapchains on every renderer
++ *
++ * A UWP app hands dxgi its CoreWindow instead of an HWND. None of Blockintosh's renderers (Apple's D3DMetal in GPTK 3
++ * and 4, Mullion, DXVK, VKD3D-Proton, Wine's own dxgi) implements IDXGIFactory2::CreateSwapChainForCoreWindow; they
++ * return E_NOTIMPL. Our CoreWindow is an ordinary Win32 window behind ICoreWindowInterop, so before the app gets its
++ * window this points the dxgi factory's CreateSwapChainForCoreWindow (vtable slot 16) at a function that asks the
++ * CoreWindow for its HWND and calls the same factory's CreateSwapChainForHwnd (slot 15). All factories of one dxgi
++ * share their vtables, so patching them once covers factories the app makes later or reaches through a device.
++ * Apple's files are not modified; only a function pointer in this process changes. BOM_UWP_DXGI_SHIM=0 turns it off.
++ * See docs/uwp-feasibility.md, section 2, for the measurements behind this.
++ *
++ * This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General
++ * Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option)
++ * any later version.
++ */
++
++#define COBJMACROS
++#include "private.h"
++#include "dxgi1_6.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(twinapi);
++
++static const GUID IID_ICoreWindowInterop_shim = {0x45d64a29, 0xa63e, 0x4cb6, {0xb4, 0x98, 0x57, 0x81, 0xd2, 0x98, 0xcb, 0x4f}};
++
++typedef HRESULT (STDMETHODCALLTYPE *for_hwnd_fn)(IDXGIFactory2 *, IUnknown *, HWND, const DXGI_SWAP_CHAIN_DESC1 *,
++        const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *, IDXGIOutput *, IDXGISwapChain1 **);
++
++#define CREATE_FOR_HWND_SLOT 15
++#define CREATE_FOR_CORE_WINDOW_SLOT 16
++#define MAX_VTABLES 8
++
++static struct { void **vtbl; for_hwnd_fn for_hwnd; } shimmed[MAX_VTABLES];
++static LONG shimmed_count;
++
++static HRESULT STDMETHODCALLTYPE for_core_window(IDXGIFactory2 *iface, IUnknown *device, IUnknown *window,
++        const DXGI_SWAP_CHAIN_DESC1 *desc, IDXGIOutput *output, IDXGISwapChain1 **swapchain)
++{
++    void **vtbl = *(void ***)iface, *interop;
++    HWND hwnd = NULL;
++    HRESULT hr;
++    LONG i;
++
++    if (!window || !desc || !swapchain) return DXGI_ERROR_INVALID_CALL;
++    if (FAILED(hr = IUnknown_QueryInterface(window, &IID_ICoreWindowInterop_shim, &interop)))
++    {
++        WARN("window %p has no ICoreWindowInterop, hr %#lx.\n", window, hr);
++        return DXGI_ERROR_INVALID_CALL;
++    }
++    /* ICoreWindowInterop derives from IUnknown: get_WindowHandle is slot 3 */
++    hr = ((HRESULT (WINAPI *)(void *, HWND *))(*(void ***)interop)[3])(interop, &hwnd);
++    IUnknown_Release((IUnknown *)interop);
++    if (FAILED(hr) || !hwnd) return DXGI_ERROR_INVALID_CALL;
++
++    for (i = 0; i < shimmed_count; i++)
++    {
++        if (shimmed[i].vtbl != vtbl) continue;
++        TRACE("CoreWindow %p -> HWND %p.\n", window, hwnd);
++        return shimmed[i].for_hwnd(iface, device, hwnd, desc, NULL, output, swapchain);
++    }
++    return DXGI_ERROR_INVALID_CALL;
++}
++
++static void shim_vtable(IUnknown *object)
++{
++    void **vtbl = *(void ***)object;
++    DWORD old;
++    LONG i;
++
++    for (i = 0; i < shimmed_count; i++) if (shimmed[i].vtbl == vtbl) return;
++    if (shimmed_count == MAX_VTABLES) return;
++    if (vtbl[CREATE_FOR_CORE_WINDOW_SLOT] == (void *)for_core_window) return;
++    if (!VirtualProtect(&vtbl[CREATE_FOR_CORE_WINDOW_SLOT], sizeof(void *), PAGE_READWRITE, &old))
++    {
++        WARN("could not unprotect the dxgi factory vtable %p: %lu.\n", vtbl, GetLastError());
++        return;
++    }
++    shimmed[shimmed_count].vtbl = vtbl;
++    shimmed[shimmed_count].for_hwnd = (for_hwnd_fn)vtbl[CREATE_FOR_HWND_SLOT];
++    shimmed_count++;
++    vtbl[CREATE_FOR_CORE_WINDOW_SLOT] = (void *)for_core_window;
++    VirtualProtect(&vtbl[CREATE_FOR_CORE_WINDOW_SLOT], sizeof(void *), old, &old);
++    FlushInstructionCache(GetCurrentProcess(), NULL, 0);
++}
++
++static BOOL CALLBACK install(INIT_ONCE *once, void *param, void **context)
++{
++    static const IID *const iids[] = { &IID_IDXGIFactory2, &IID_IDXGIFactory3, &IID_IDXGIFactory4,
++                                       &IID_IDXGIFactory5, &IID_IDXGIFactory6, &IID_IDXGIFactory7 };
++    HRESULT (WINAPI *create)(UINT, REFIID, void **);
++    IDXGIFactory2 *factory;
++    WCHAR setting[8];
++    HMODULE dxgi;
++    unsigned int i;
++    HRESULT hr;
++
++    if (GetEnvironmentVariableW(L"BOM_UWP_DXGI_SHIM", setting, ARRAY_SIZE(setting)) && !wcscmp(setting, L"0"))
++        return TRUE;
++    /* the renderer's dxgi, as the lane selected it; it stays loaded for the app */
++    if (!(dxgi = LoadLibraryW(L"dxgi.dll")) || !(create = (void *)GetProcAddress(dxgi, "CreateDXGIFactory2")))
++    {
++        WARN("no dxgi CreateDXGIFactory2: CoreWindow swapchains are left as the renderer ships them.\n");
++        return TRUE;
++    }
++    if (FAILED(hr = create(0, &IID_IDXGIFactory2, (void **)&factory)))
++    {
++        WARN("CreateDXGIFactory2 failed, hr %#lx.\n", hr);
++        return TRUE;
++    }
++    for (i = 0; i < ARRAY_SIZE(iids); i++)
++    {
++        IUnknown *object;
++        if (FAILED(IDXGIFactory2_QueryInterface(factory, iids[i], (void **)&object))) continue;
++        shim_vtable(object);
++        IUnknown_Release(object);
++    }
++    IDXGIFactory2_Release(factory);
++    TRACE("CoreWindow swapchain shim on %ld dxgi factory vtable(s).\n", shimmed_count);
++    return TRUE;
++}
++
++void install_dxgi_core_window_shim(void)
++{
++    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
++    InitOnceExecuteOnce(&once, install, NULL, NULL);
++}
+diff --git a/dlls/twinapi.appcore/private.h b/dlls/twinapi.appcore/private.h
+index d8a5b1e0..3ae7e7b1 100644
+--- a/dlls/twinapi.appcore/private.h
++++ b/dlls/twinapi.appcore/private.h
+@@ -146,3 +146,6 @@ extern BOOL manifest_property(const char *element, WCHAR *out, UINT32 out_len);
+ extern BOOL manifest_app_visual(const char *attribute, WCHAR *out, UINT32 out_len);
+ extern void app_display_name(WCHAR *out, UINT32 out_len);
+ extern void core_window_set_icons( HWND hwnd );   /* app_icon.c */
++
++/* Blockintosh: dxgi_core_window.c */
++extern void install_dxgi_core_window_shim(void);
