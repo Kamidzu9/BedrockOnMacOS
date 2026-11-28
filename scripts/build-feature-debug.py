@@ -89,9 +89,14 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
             if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py'):
                 shutil.copy2(file, backend / 'scripts' / file.name)
         for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
+            (backend / name).unlink(missing_ok=True)
             shutil.copy2(ROOT / name, backend / name)
+        def replace(source, target):
+            # A file the base app shipped read-only (licenses/Sparkle-MIT.txt in build 83) can be replaced, not written.
+            Path(target).unlink(missing_ok=True)
+            return shutil.copy2(source, target)
         for name in ('docs', 'licenses', 'news', 'patches'):
-            shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True,
+            shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True, copy_function=replace,
                             ignore=shutil.ignore_patterns('.DS_Store', '__pycache__'))
         xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
         if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
