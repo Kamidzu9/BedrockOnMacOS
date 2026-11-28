@@ -161,6 +161,13 @@ jobs:
           rm -rf work/scratch work/wine upstream/xodus/target/release/{build,deps,incremental}
           df -h "$GITHUB_WORKSPACE"
 
+      - name: Check it runs on the minimum macOS
+        run: |
+          set -euo pipefail
+          minimum="$(plutil -extract minimumMacOS raw release.json)"
+          test "$(plutil -extract LSMinimumSystemVersion raw work/build/Blockintosh.app/Contents/Info.plist)" = "$minimum"
+          python3 -B scripts/check_minimum_macos.py work/build/Blockintosh.app
+
       - name: Import the Developer ID identity
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
