@@ -7,13 +7,19 @@ commit of this repository. Nothing is built on a maintainer's Mac any more.
 
 1. Set the new version and build in `release.json`, and write the notes in `news/launcher.json`. Its title must be
    `Blockintosh <version> <Channel> · Build <N>`. Merge to `main`.
-2. Run the workflow without publishing first:
-   `gh workflow run release.yml -R multision/BedrockOnMacOS`.
-   Everything lands on the private draft release `staged-v<version>-<channel>.<N>` of this repository: the zip,
-   the deltas, `SHA256SUMS.txt`, the new `appcast.xml`, the release text and Apple's notary log. Try that build.
-3. Publish: `gh workflow run release.yml -R multision/BedrockOnMacOS -f publish=true`. This creates the release on
-   multision/blockintosh-releases (a prerelease unless the channel is `release`), downloads it back to check the
-   checksums, and only then pushes the appcast item and notes to its `main`, which is when players get the update.
+2. Optional, to try the build first: run the workflow by hand,
+   `gh workflow run release.yml -R multision/BedrockOnMacOS`. Everything lands on the private draft release
+   `staged-v<version>-<channel>.<N>` of this repository: the zip, the deltas, `SHA256SUMS.txt`, the new
+   `appcast.xml`, the release text and Apple's notary log. Nothing is public.
+3. Publish by pushing the tag on that `main` commit: `git tag v<version>-<channel>.<N> && git push origin
+   v<version>-<channel>.<N>`. The run creates the release on multision/blockintosh-releases (a prerelease unless
+   the channel is `release`), downloads it back to check the checksums, and only then pushes the appcast item and
+   notes to its `main`, which is when players get the update.
+
+Only that tag publishes (`scripts/check_release_trigger.py`). A tag that does not match `release.json`, or that is
+on a commit not on `main`, fails before anything is built, and a version already on multision/blockintosh-releases
+is refused. Pushing to a branch or merging starts nothing. A manual run with `-f publish=true` also publishes, but
+only from `main`.
 
 What one run does, in order:
 - Refuses a version that is already released.

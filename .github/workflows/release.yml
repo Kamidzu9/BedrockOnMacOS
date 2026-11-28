@@ -3,11 +3,15 @@ name: Release
 # Builds Blockintosh.app from this commit, signs it with the Developer ID identity, notarizes and staples it,
 # Sparkle-signs the zip, makes deltas from the latest published releases and writes the appcast item.
 #
-# publish: false (default) stages everything on a draft release of this private repository; nothing is public.
-# publish: true creates the release on multision/blockintosh-releases and pushes the appcast, so players get it.
+# Pushing the tag release.json makes (v<version>-<channel>.<build>, on a commit of main) publishes: it creates the
+# release on multision/blockintosh-releases and pushes the appcast, so players get it.
+# Running it by hand stages everything on a private draft of this repository instead (nothing is public), or
+# publishes with publish: true from main.
 #
 # release.json names the version and build; news/launcher.json is the release notes.
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       publish:
@@ -39,6 +43,16 @@ jobs:
       BOM_RUST_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Publish or stage
+        env:
+          PUBLISH_INPUT: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_release_trigger.py --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" \
+            --sha "$GITHUB_SHA" --publish-input "$PUBLISH_INPUT" | tee -a "$GITHUB_ENV"
 
       - name: Release identity
         run: |
@@ -62,7 +76,6 @@ jobs:
           HAS_NOTARY: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD != '' }}
           HAS_WINE: ${{ secrets.BLOCKINTOSH_WINE_TOKEN != '' || secrets.RELEASES_TOKEN != '' }}
           HAS_RELEASES: ${{ secrets.RELEASES_TOKEN != '' }}
-          PUBLISH: ${{ inputs.publish }}
         run: |
           missing=()
           [ "$HAS_SPARKLE" = true ] || missing+=(SPARKLE_ED_PRIVATE_KEY)
@@ -261,7 +274,7 @@ jobs:
           git -C work/releases diff -- updates/appcast.xml | head -40
 
       - name: Stage on a private draft
-        if: ${{ !inputs.publish }}
+        if: env.PUBLISH != 'true'
         run: |
           set -euo pipefail
           draft="staged-$TAG"
@@ -272,7 +285,7 @@ jobs:
           echo "Staged on the draft release $draft of $GITHUB_REPOSITORY; nothing was published." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish
-        if: ${{ inputs.publish }}
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
