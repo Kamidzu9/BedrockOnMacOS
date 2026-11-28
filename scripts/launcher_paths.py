@@ -17,7 +17,7 @@ ARTIFACTS = DATA if USER_STORAGE else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
 DIAGNOSTIC = (json.loads((ROOT / 'bundle.json').read_text()).get('diagnosticBuild', False)
               if PACKAGED else os.environ.get('BOM_BUILD_FLAVOR') == 'diagnostic')
-ENGINE_VERSION = 'mcsoda-2e65fdd4d801-freeze3' if DIAGNOSTIC else 'blockintosh-wine-5.0-x86_64'
+ENGINE_VERSION = 'mcsoda-2e65fdd4d801-freeze3' if DIAGNOSTIC else 'blockintosh-wine-6.0-x86_64'
 ENGINE_LOCK = 'mcsoda_diagnostic' if DIAGNOSTIC else 'mcsoda_community'
 
 # Storage/CLI IDs. LEGACY_ENGINE is the former name of ENGINE; it is still
