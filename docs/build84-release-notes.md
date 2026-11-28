@@ -1,10 +1,12 @@
 # Blockintosh 0.7.0 Beta · Build 84
 
-0.7.0-beta build 84: one Microsoft sign-in for the Store and Xbox, passkey sign-in, experimental Xbox achievements, and Blockintosh is now signed and notarized by Apple.
+0.7.0-beta build 84: one Microsoft sign-in for the Store and Xbox, passkey sign-in, experimental Xbox achievements, Blockintosh Wine 6.0, and Blockintosh is now signed and notarized by Apple.
 
 ## What's new since build 83?
 
 - Blockintosh is now signed with a Developer ID and notarized by Apple. macOS opens it like any other downloaded app: no "unidentified developer" warning and no trip to Privacy & Security to allow it. Every release is now built, signed and published automatically from the public source.
+
+- Blockintosh Wine 6.0 for both FEX and Rosetta, now on Wine 11.22. Starting the game no longer freezes for a moment while Wine starts its programs, FEX gets fixes for rare crashes and hangs, and DLSS on FEX's VKD3D renderer is built into the runtime. The runtime and game hosts are notarized by Apple too.
 
 - One Microsoft sign-in now covers both the Microsoft Store (your Minecraft license and downloads) and Xbox (online play, friends, Realms). No more separate Store and Xbox sign-ins or device codes.
 

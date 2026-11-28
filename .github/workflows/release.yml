@@ -160,6 +160,26 @@ jobs:
       - name: Build Xodus
         run: python3 scripts/build-xodus.py
 
+      - name: Build unified sign-in
+        # BlockintoshAuth (the account vault) and blockintosh-engine (the Store engine and its Microsoft sign-in
+        # window). Built ad hoc here: the Sign step gives them Developer ID and their fixed Keychain identifiers.
+        # The engine's package decryption uses OpenSSL, linked in statically: build-static-openssl.py builds the
+        # pinned, checksum-verified release for minimumMacOS (Homebrew has no bottles that old), and
+        # build-unified-auth.py uses it and refuses an engine that links anything outside the system.
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          set -euo pipefail
+          python3 -B scripts/build-static-openssl.py
+          python3 -B scripts/build-unified-auth.py --stage-only
+          python3 -B scripts/build-unified-auth.py --build-staged --ad-hoc
+          cat artifacts/unified-auth/unified-auth-build.json
+
+      - name: GDK runtime
+        # Prebuilt like the app icon: Blockintosh Wine releases leave out the Wine tools build-gdk.py needs.
+        # Packaging takes it only if it matches WineGDK's pin and every patch in patches/gdk.
+        run: python3 -B scripts/gdk_cache.py install
+
       - name: Build the app
         env:
           SDK: ${{ inputs.sdk || 'macosx' }}
@@ -171,7 +191,8 @@ jobs:
             --sdk "$SDK" --icon-cache assets/compiled-icon-cache
           cat work/build/Blockintosh.validation.json
           # Free the build caches before signing and deltas.
-          rm -rf work/scratch work/wine upstream/xodus/target/release/{build,deps,incremental}
+          rm -rf work/scratch work/wine upstream/xodus/target/release/{build,deps,incremental} \
+            artifacts/unified-auth/target
           df -h "$GITHUB_WORKSPACE"
 
       - name: Check it runs on the minimum macOS

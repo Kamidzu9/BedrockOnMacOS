@@ -167,6 +167,18 @@ sha2 = "0.10.9"
         raise
 
 
+def require_system_links(binary):
+    """Players' Macs have only the system's libraries: OpenSSL (via eappx) must be linked in statically.
+
+    A dynamic Homebrew or toolchain library would load on the build Mac and fail everywhere else."""
+    output = subprocess.run(['otool', '-L', str(binary)], capture_output=True, text=True, check=True).stdout
+    foreign = [line.split(' (')[0].strip() for line in output.splitlines()[1:]
+               if line.strip() and not line.strip().startswith(('/System/Library/', '/usr/lib/'))]
+    if foreign:
+        raise SystemExit('blockintosh-engine links libraries players do not have: ' + ', '.join(foreign) +
+                         '. Build with OPENSSL_STATIC=1 and OPENSSL_DIR set to an OpenSSL built for macOS ' + MINIMUM_MACOS + '.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stage-only', action='store_true')
@@ -208,14 +220,18 @@ def main():
         if protoc.is_file():
             env.setdefault('PROTOC', str(protoc))
             break
-    openssl = toolchain / 'openssl/openssl@3/3.6.2'
-    if openssl.is_dir():
-        env.setdefault('OPENSSL_DIR', str(openssl)); env.setdefault('OPENSSL_STATIC', '1')
+    # A static OpenSSL for minimumMacOS (scripts/build-static-openssl.py), else the release toolchain's.
+    static = json.loads((ROOT / 'sources.lock.json').read_text()).get('openssl_static', {}).get('version')
+    for openssl in ((ROOT / 'artifacts/openssl-static' / static) if static else None, toolchain / 'openssl/openssl@3/3.6.2'):
+        if openssl and (openssl / 'lib/libcrypto.a').is_file():
+            env.setdefault('OPENSSL_DIR', str(openssl)); env.setdefault('OPENSSL_STATIC', '1')
+            break
     cmake = toolchain / 'cmake/cmake-4.1.2-macos-universal/CMake.app/Contents/bin'
     env['PATH'] = os.pathsep.join([str(Path(args.cargo).parent), str(cmake), env.get('PATH', '')])
     run(command, env=env)
     if args.test: return
     shutil.copy2(OUTPUT / 'target/release/blockintosh-engine', OUTPUT / 'blockintosh-engine')
+    require_system_links(OUTPUT / 'blockintosh-engine')
     run(['/usr/bin/codesign', '--force', '--sign', '-', OUTPUT / 'blockintosh-engine'])
     wrapper = OUTPUT / 'blockintosh-core'
     wrapper.write_text('#!/bin/sh\nset -eu\n' +

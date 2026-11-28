@@ -22,7 +22,7 @@ to it.
 | Xodus | [xodus-gaming/xodus](https://github.com/xodus-gaming/xodus) | GPL-3.0 | Patched, built and bundled as the Store engine |
 | WineGDK | [Weather-OS/WineGDK](https://github.com/Weather-OS/WineGDK) | LGPL-2.1-or-later | Patched modules built and bundled |
 | GDK-Proton threading delegate | [Weather-OS/GDK-Proton](https://github.com/Weather-OS/GDK-Proton) | See upstream | One checksum-pinned DLL, bundled in the beta app |
-| Blockintosh Wine 5.0 | [aaf2tbz/blockintosh-wine](https://github.com/aaf2tbz/blockintosh-wine) | LGPL-2.1-or-later (Wine), see bundle notices | Bundled runtime for FEX and Rosetta |
+| Blockintosh Wine 6.0 | [aaf2tbz/blockintosh-wine](https://github.com/aaf2tbz/blockintosh-wine) | LGPL-2.1-or-later (Wine), see bundle notices | Bundled runtime for FEX and Rosetta |
 | MetalSharp Wine | [metalsharp/MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine) | Wine LGPL-2.1-or-later. Build glue AGPL-3.0. WineMetalGL LGPL-3.0 | Base of Blockintosh Wine, patched |
 | FEX | [FEX-Emu/FEX](https://github.com/FEX-Emu/FEX) | MIT | Bundled inside the runtime |
 | Mullion | [aaf2tbz/mullion](https://github.com/aaf2tbz/mullion) | LGPL-2.1-or-later | Bundled inside the runtime, patched |
@@ -37,6 +37,7 @@ to it.
 | Sparkle 2.9.6 | [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle) | MIT, plus the external licenses in its LICENSE | Framework bundled for app updates |
 | Python 3.13 | [python.org](https://www.python.org) via Homebrew | PSF-2.0 | Private interpreter bundled for the backend |
 | OpenSSL 3.6.2 | [openssl.org](https://www.openssl.org) via Homebrew | Apache-2.0 | Bundled with the private Python |
+| OpenSSL 3.5.9 | [openssl/openssl](https://github.com/openssl/openssl) | Apache-2.0 | Linked statically into blockintosh-engine (package decryption) |
 | XZ Utils 5.8.4 (liblzma) | [tukaani.org](https://tukaani.org/xz/) via Homebrew | 0BSD and public domain | Bundled with the private Python |
 | SQLite 3.54.1 | [sqlite.org](https://www.sqlite.org) via Homebrew | Public domain | Bundled with the private Python |
 | libffi | [libffi/libffi](https://github.com/libffi/libffi) via Homebrew | MIT | Bundled with the private Python |
@@ -149,15 +150,15 @@ this repository. The local beta app includes the checksum-verified delegate.
 Its runtime packaging and redistribution terms are separate from the LGPL
 source modules above.
 
-## Blockintosh Wine 5.0 (current runtime)
+## Blockintosh Wine 6.0 (current runtime)
 
 Both current runtime lanes use
-[aaf2tbz/blockintosh-wine v5.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v5.0),
-based on MetalSharp Wine 9.0, with MetalVulkan 7.0 (VKD3D-Proton-MacOS and
-DXVK-MacOS in one lane), Mullion 2a311095 and WineMetalGL 4.1.0.
-The signed bundles keep their `share/licenses` trees, including Apple's
-unmodified GPTK licenses and acknowledgements. Source and archive pins are in
-`sources.lock.json`.
+[aaf2tbz/blockintosh-wine v6.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v6.0),
+based on MetalSharp Wine 11.0 (Wine 11.22), with MetalVulkan 7.0 (VKD3D-Proton-MacOS
+and DXVK-MacOS in one lane), Mullion e2c7adc1, WineMetalGL c5c1a35d and, on FEX,
+FEX 2b0ddfd8. The bundles are Developer ID signed and notarized and keep their
+`share/licenses` trees, including Apple's unmodified GPTK licenses and
+acknowledgements. Source and archive pins are in `sources.lock.json`.
 
 MetalSharp's own build glue and documentation are AGPL-3.0. WineMetalGL is
 LGPL-3.0. Apple's Metal Shader Converter is unmodified and keeps its original
@@ -167,6 +168,12 @@ signature, license and acknowledgements in `share/licenses/metal-shaderconverter
 
 These notes cover runtimes used by earlier builds. They stay here because
 those builds and their sources are still published.
+
+### Blockintosh Wine 5.0 (0.6.9 build 83)
+
+[aaf2tbz/blockintosh-wine v5.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v5.0),
+based on MetalSharp Wine 9.0, with MetalVulkan 7.0, Mullion 2a311095 and
+WineMetalGL 4.1.0, for both lanes.
 
 ### MetalSharp Wine 5.0 (0.6.6 build 68, FEX)
 

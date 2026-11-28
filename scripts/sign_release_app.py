@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Developer ID sign a packaged Blockintosh.app for notarization.
 
-Packaging leaves the launcher, Sparkle, the bundled Python, xodus-cli, the Rosetta game hosts and the file
-picker ad-hoc signed. This signs each of them with the Developer ID identity, hardened runtime and a secure
+Packaging leaves the launcher, Sparkle, the bundled Python, the unified sign-in programs (BlockintoshAuth and
+blockintosh-engine), the Rosetta game hosts and the file picker ad-hoc signed. This signs each of them with the Developer ID identity, hardened runtime and a secure
 timestamp, inside out, and then the app itself.
 
 Code that is already signed for distribution is kept exactly as it is: Blockintosh Wine (both runtimes) and the
@@ -26,7 +26,10 @@ MACHO_MAGIC = {bytes.fromhex(m) for m in ('feedface', 'feedfacf', 'cefaedfe', 'c
 BUNDLE_SUFFIXES = ('.app', '.framework', '.xpc', '.bundle', '.appex')
 
 # Fixed Keychain identities (identifier + team): changing one makes macOS ask for Keychain access again.
-KEYCHAIN_CLIENTS = {'xodus-cli': 'dev.bedrockonmacos.xodus', 'BedrockCredentials': 'dev.bedrockonmacos.credentials'}
+# BlockintoshAuth owns the 0.7.0+ account vault; blockintosh-engine keeps its name, which is also where WebKit
+# keeps the sign-in window's data (launcher_profile_lifecycle.SIGN_IN_WEB_DATA).
+KEYCHAIN_CLIENTS = {'xodus-cli': 'dev.bedrockonmacos.xodus', 'BedrockCredentials': 'dev.bedrockonmacos.credentials',
+                    'BlockintoshAuth': 'dev.blockintosh.auth', 'blockintosh-engine': 'blockintosh-engine'}
 
 # Wine's loader exceptions, as Blockintosh Wine x86_64 carries them: the Rosetta game hosts are Wine preloaders.
 WINE = ['com.apple.security.cs.allow-jit', 'com.apple.security.cs.allow-unsigned-executable-memory',

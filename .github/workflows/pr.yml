@@ -52,6 +52,10 @@ jobs:
           print('Release metadata OK:', tag)
           PY
 
+      - name: GDK runtime matches its sources
+        # Release CI packages assets/compiled-gdk; it must be rebuilt whenever patches/gdk or WineGDK's pin changes.
+        run: python -B scripts/gdk_cache.py check
+
   tests:
     name: Regression tests
     runs-on: macos-26
