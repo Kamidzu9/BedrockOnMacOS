@@ -62,7 +62,7 @@ def main():
     # available as an unnoticed fallback inside this candidate.
     (backend / 'upstream/xodus/target/release/xodus-cli').unlink(missing_ok=True)
     manifest = json.loads((backend / 'bundle.json').read_text())
-    manifest.update(unifiedAuth=True, unifiedAuthProtocol=1, minimumMacOS='15.4')
+    manifest.update(unifiedAuth=True, unifiedAuthTest=True, unifiedAuthProtocol=1)
     (backend / 'bundle.json').write_text(json.dumps(manifest, indent=2) + '\n')
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     for key in list(info):
@@ -72,7 +72,6 @@ def main():
     info.update(CFBundleIdentifier='dev.blockintosh.unified-auth-test', CFBundleName='Blockintosh Unified Auth',
                 CFBundleDisplayName='Blockintosh Unified Auth', BlockintoshReleaseChannel='development',
                 BlockintoshLocalTestCandidate=True, BlockintoshUnifiedAuth=True,
-                LSMinimumSystemVersion='15.4',
                 # The engine finds a phone for passkey sign-in over Bluetooth; macOS
                 # attributes that access to this app and requires a usage string.
                 NSBluetoothAlwaysUsageDescription='Blockintosh uses Bluetooth to find your phone when you sign in to Microsoft with a passkey saved on it.',

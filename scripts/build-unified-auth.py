@@ -13,6 +13,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'artifacts/unified-auth'
 OVERLAY = ROOT / 'native/BlockintoshCore'
+# Same floor as the launcher (release.json), so unified sign-in reaches every supported Mac.
+MINIMUM_MACOS = json.loads((ROOT / 'release.json').read_text())['minimumMacOS']
+PRODUCTS = ('BlockintoshAuth', 'blockintosh-engine', 'blockintosh-core')
 
 
 def run(command, **kwargs):
@@ -55,11 +58,27 @@ def stage():
         shutil.copy2(OVERLAY / 'snapshot.rs', cli / 'src/snapshot.rs')
         shutil.copy2(OVERLAY / 'passkey.rs', cli / 'src/passkey.rs')
         shutil.copy2(OVERLAY / 'passkey.js', cli / 'src/passkey.js')
+        # Windows-title Xbox tokens (Minecraft for Windows), minted from the Store sign-in.
+        shutil.copy2(OVERLAY / 'xbox_title.rs', cli / 'src/commands/xbox_title.rs')
+        commands = cli / 'src/commands.rs'
+        commands.write_text(replace_once(commands.read_text(), 'pub mod xbox_identity;', 'pub mod xbox_identity;\npub mod xbox_title;'))
         # The passkey bridge adds dependencies; this lock pins all of them.
         shutil.copy2(OVERLAY / 'Cargo.lock', source / 'Cargo.lock')
         main = (cli / 'src/main.rs').read_text()
         main = replace_once(main, 'mod xbox_link;', 'mod xbox_link;\nmod snapshot;\nmod passkey;')
         main = replace_once(main, '    Login {', '    Capabilities,\n    Login {')
+        main = replace_once(main, '    XboxIdentity,\n', '''    XboxIdentity,
+    #[command(about = "Windows-title Xbox tokens for the Blockintosh broker (private output)")]
+    XboxTitle {
+        #[arg(long = "relying-party", required = true)]
+        relying_parties: Vec<String>,
+    },
+''')
+        main = replace_once(main, '        SubCommand::XboxIdentity => commands::xbox_identity::run(&client, &tokens).await,',
+                            '''        SubCommand::XboxIdentity => commands::xbox_identity::run(&client, &tokens).await,
+        SubCommand::XboxTitle { relying_parties } => {
+            commands::xbox_title::run(&client, &tokens, relying_parties).await
+        }''')
         main = replace_once(main, '    let args = CliArgs::parse();', '''    let args = CliArgs::parse();
     if matches!(args.command, SubCommand::Capabilities) {
         println!("{}", serde_json::json!({"protocol": 1, "credentialTransport": "private-snapshot-v1", "sharedSession": true}));
@@ -138,7 +157,8 @@ sha2 = "0.10.9"
         link = cli / 'src/xbox_link.rs'
         link.write_text(replace_once(link.read_text(), '    if parsed.scheme() != "https"',
                                     '    if !parsed.username().is_empty() || parsed.password().is_some()\n        || parsed.scheme() != "https"'))
-        for path in [OVERLAY / 'snapshot.rs', OVERLAY / 'passkey.rs', OVERLAY / 'passkey.js', OVERLAY / 'Cargo.lock', Path(__file__)]:
+        for path in [OVERLAY / 'snapshot.rs', OVERLAY / 'passkey.rs', OVERLAY / 'passkey.js', OVERLAY / 'xbox_title.rs',
+                     OVERLAY / 'Cargo.lock', Path(__file__)]:
             manifest['overlay'][str(path.relative_to(ROOT))] = hashlib.sha256(path.read_bytes()).hexdigest()
         (source / 'blockintosh-source.json').write_text(json.dumps(manifest, indent=2) + '\n')
         return source
@@ -167,7 +187,7 @@ def main():
         parser.error('Provide --identity for the credential owner, or --ad-hoc for a local experiment.')
     if not args.cargo:
         parser.error('Rust/Cargo is required to build the internal Store engine.')
-    run(['xcrun', 'swiftc', '-module-cache-path', OUTPUT / 'module-cache', '-target', 'arm64-apple-macos15.4',
+    run(['xcrun', 'swiftc', '-module-cache-path', OUTPUT / 'module-cache', '-target', 'arm64-apple-macos' + MINIMUM_MACOS,
          ROOT / 'native/BlockintoshAuth/main.swift', '-o', OUTPUT / 'BlockintoshAuth'])
     run(['/usr/bin/codesign', '--force', '--sign', '-' if args.ad_hoc else args.identity,
          '--identifier', 'dev.blockintosh.auth', OUTPUT / 'BlockintoshAuth'])
@@ -175,7 +195,7 @@ def main():
                '-p', 'xodus-cli', '--bin', 'blockintosh-engine']
     if not args.test: command.append('--release')
     env = dict(os.environ)
-    env.setdefault('MACOSX_DEPLOYMENT_TARGET', '15.4')
+    env['MACOSX_DEPLOYMENT_TARGET'] = MINIMUM_MACOS
     env['CARGO_TARGET_DIR'] = str(OUTPUT / 'target')
     toolchain = ROOT / 'artifacts/release-066/toolchain'
     # Reuse this repository's isolated tools when present, without changing the
@@ -183,8 +203,11 @@ def main():
     if Path(args.cargo) == local_cargo:
         env.setdefault('CARGO_HOME', str(toolchain / 'cargo'))
         env.setdefault('RUSTUP_HOME', str(toolchain / 'rustup'))
-    protoc = toolchain / 'protoc/bin/protoc'
-    if protoc.is_file(): env.setdefault('PROTOC', str(protoc))
+    # The release toolchain's protoc, else one kept beside the build (artifacts/unified-auth/toolchain).
+    for protoc in (toolchain / 'protoc/bin/protoc', OUTPUT / 'toolchain/protoc/bin/protoc'):
+        if protoc.is_file():
+            env.setdefault('PROTOC', str(protoc))
+            break
     openssl = toolchain / 'openssl/openssl@3/3.6.2'
     if openssl.is_dir():
         env.setdefault('OPENSSL_DIR', str(openssl)); env.setdefault('OPENSSL_STATIC', '1')
@@ -201,6 +224,12 @@ def main():
         'if [ ! -x "$core_python" ]; then core_python=' + shlex.quote(sys.executable) + '; fi\n' +
         'exec "$core_python" -B "$core_root/scripts/launcher_auth.py" "$@"\n')
     wrapper.chmod(0o755)
+    # Production packaging (build-beta-app.py) accepts these binaries only when
+    # this record matches them and the staged source still matches the overlay.
+    record = {'minimumMacOS': MINIMUM_MACOS, 'adHoc': bool(args.ad_hoc),
+              'sourceManifestSHA256': hashlib.sha256((source / 'blockintosh-source.json').read_bytes()).hexdigest(),
+              'products': {name: hashlib.sha256((OUTPUT / name).read_bytes()).hexdigest() for name in PRODUCTS}}
+    (OUTPUT / 'unified-auth-build.json').write_text(json.dumps(record, indent=2) + '\n')
     print('Experimental core built. Run with BOM_UNIFIED_AUTH=1; live account validation is still required.')
 
 

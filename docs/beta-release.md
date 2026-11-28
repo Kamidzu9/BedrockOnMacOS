@@ -57,6 +57,27 @@ with `generate_keys --account blockintosh-releases -x`); `RELEASES_TOKEN`, a cla
 can read aaf2tbz/blockintosh-wine and push to multision/blockintosh-releases. A separate `BLOCKINTOSH_WINE_TOKEN`
 is used for the Wine download when set.
 
+## 0.7.0 beta build 84 (in preparation)
+
+Unified Microsoft sign-in with passkeys becomes the only sign-in (see
+`docs/unified-auth.md`). Existing accounts are asked to sign in once more;
+profiles, worlds and the data folder are unchanged. Also ships the Screen
+Recording repair for the launcher wallpaper after app updates (`3cd346d`).
+Build `scripts/build-unified-auth.py` before `build-beta-app.py`.
+
+Candidate built 2026-11-27 into `artifacts/release-0700/Blockintosh.app` (2.7 GB) with
+`build-beta-app.py --sdk macosx26.5` (Command Line Tools; Xcode is not installed on the build
+Mac) from a writable clone of build 83's release app (its files are read-only, which made the
+license copy fail) and build 83's verified Blockintosh Wine 5.0 zips. Also ships the GDK runtime
+rebuilt from `patches/gdk` 0001–0007 (`build-gdk.py` now writes `gdk-build.json`, which production
+packaging checks), Windows-title Xbox sign-in by default, and draft notes in
+`docs/build84-release-notes.md` / `news/launcher.json`.
+
+`verify-native-beta.py` passed signatures, payload hashes, links, game hosts, bootstrap and the new
+unified sign-in checks. Its optional fresh-prefix setup at the extreme relocated path failed with
+exit 53 (`could not load kernel32.dll`), the same known limit recorded for build 82; setup from the
+candidate's normal path passed. Not yet signed for Sparkle, delta-built or published.
+
 ## 0.6.9 beta build 83
 
 Merged PR #6 on build 82. Pins the signed Blockintosh Wine 5.0 release for FEX

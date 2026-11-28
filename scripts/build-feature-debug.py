@@ -22,6 +22,7 @@ from build_runtime import install_runtime_app
 import launcher_metalsharp
 
 ROOT = Path(__file__).resolve().parents[1]
+UNIFIED_AUTH_PRODUCTS = ('BlockintoshAuth', 'blockintosh-engine', 'blockintosh-core')
 
 
 def digest(path):
@@ -45,7 +46,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         if compiled.get('configuration') != 'release' or compiled.get('inputs') != inputs(ROOT):
             raise RuntimeError('Production native-code provenance is stale or uses a debug configuration.')
         for name in ('BedrockOnMacOS', 'BedrockCredentials', 'BlockintoshFilePicker', 'libBlockintoshMetal.dylib', 'blockintosh-injector.exe',
-                     'gptk_dlss_quality.dll'):
+                     'gptk_dlss_quality.dll', *UNIFIED_AUTH_PRODUCTS):
             if compiled['products'].get(name) != digest(products / name):
                 raise RuntimeError('Production native product changed: ' + name)
     output = output.resolve()
@@ -81,6 +82,17 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         shutil.copy2(products / 'BlockintoshFilePicker', picker / 'Contents/MacOS/BlockintoshFilePicker')
         run(['/usr/bin/codesign', '--force', '--sign', '-', picker])
         shutil.copy2(products / 'libBlockintoshMetal.dylib', backend / 'artifacts/libBlockintoshMetal.dylib')
+        if production:
+            # The GDK runtime (XGameEvent recording, Windows-title sessions) is
+            # built from this checkout's pinned patches, not reused from the base.
+            gdk = ROOT / 'artifacts/gdk-build'
+            record = json.loads((gdk / 'gdk-build.json').read_text()) if (gdk / 'gdk-build.json').is_file() else {}
+            if (record.get('wineGDK') != lock['WineGDK']['commit']
+                    or record.get('localPatches') != lock.get('local_gdk_patches', {})
+                    or record.get('sha256') != digest(gdk / 'xgameruntime.dll')):
+                raise RuntimeError('Rebuild the GDK runtime from the pinned patches: scripts/build-gdk.py.')
+            (backend / 'artifacts/gdk-build').mkdir(parents=True, exist_ok=True)
+            shutil.copy2(gdk / 'xgameruntime.dll', backend / 'artifacts/gdk-build/xgameruntime.dll')
         (backend / 'artifacts/dll-injector').mkdir(exist_ok=True)
         injector = products / 'blockintosh-injector.exe' if production else ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
         shutil.copy2(injector, backend / 'artifacts/dll-injector/blockintosh-injector.exe')
@@ -98,10 +110,25 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         for name in ('docs', 'licenses', 'news', 'patches'):
             shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True, copy_function=replace,
                             ignore=shutil.ignore_patterns('.DS_Store', '__pycache__'))
-        xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
-        if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
-            raise RuntimeError('Rebuild Xodus with Minecraft bundle selection first.')
-        shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
+        if production:
+            # 0.7.0+: one Microsoft sign-in for Store and Xbox. The old Xodus
+            # CLI must not stay behind as an unnoticed fallback credential owner.
+            unified = backend / 'artifacts/unified-auth'
+            unified.mkdir(parents=True, exist_ok=True)
+            for name in UNIFIED_AUTH_PRODUCTS:
+                shutil.copy2(products / name, unified / name)
+            (backend / 'upstream/xodus/target/release/xodus-cli').unlink(missing_ok=True)
+            # GPL-3.0: ship the complete corresponding engine source, without build output.
+            corresponding = backend / 'sources/blockintosh-core'
+            if corresponding.exists():
+                shutil.rmtree(corresponding)
+            shutil.copytree(ROOT / 'artifacts/unified-auth/source', corresponding,
+                            ignore=shutil.ignore_patterns('target', '.git', '.DS_Store'))
+        else:
+            xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
+            if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
+                raise RuntimeError('Rebuild Xodus with Minecraft bundle selection first.')
+            shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
         report = {'version': release['version'], 'build': release['build'],
                   'configuration': 'release (-O)' if production else 'debug (-g -Onone -D DEBUG)', 'runtimes': {}}
         for arch, suffix in (('arm64', ''), ('x86_64', '_x86_64')):
@@ -166,7 +193,10 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                     del info[key]
             info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher', CFBundleName='Blockintosh',
                         CFBundleDisplayName='Blockintosh', BlockintoshReleaseChannel=release['channel'],
-                        BlockintoshCanonicalAppName='Blockintosh.app')
+                        BlockintoshCanonicalAppName='Blockintosh.app', BlockintoshUnifiedAuth=True,
+                        # The engine finds a phone for passkey sign-in over Bluetooth;
+                        # macOS attributes that access to this app and needs a usage string.
+                        NSBluetoothAlwaysUsageDescription='Blockintosh uses Bluetooth to find your phone when you sign in to Microsoft with a passkey saved on it.')
             from build_updater import configure_updater
             configure_updater(info, ROOT / 'artifacts/sparkle/public-key.txt',
                               'https://raw.githubusercontent.com/multision/blockintosh-releases/main/updates/appcast.xml')
@@ -181,7 +211,9 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
             for key in list(manifest):
                 if any(word in key.lower() for word in ('debug', 'diagnostic', 'localtest')):
                     del manifest[key]
-            manifest.update(channel=release['channel'], arkeAutomaticSettings=True, arkeShutdownCleanup=True)
+            manifest.pop('unifiedAuthTest', None)
+            manifest.update(channel=release['channel'], arkeAutomaticSettings=True, arkeShutdownCleanup=True,
+                            unifiedAuth=True, unifiedAuthProtocol=1)
             proxy = ROOT / 'artifacts/arke-bridge'
             bridge = json.loads((proxy / 'arke-bridge-debug.json').read_text())
             pins = {p.relative_to(ROOT).as_posix(): digest(p) for p in (ROOT / 'native/arke_bridge').glob('*') if p.is_file()}

@@ -35,6 +35,7 @@ import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_accounts as accounts
+import launcher_game_events as game_events
 import launcher_profile_lifecycle as lifecycle
 import launcher_pictures as pictures
 import launcher_graphics as graphics_backend
@@ -560,6 +561,8 @@ def main():
     commands.add_parser('discord-presence', help='Launcher-owned local Discord IPC worker')
     presence_setting = commands.add_parser('presence-setting')
     presence_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
+    achievements_setting = commands.add_parser('achievements-setting')
+    achievements_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     graphics = commands.add_parser('graphics')
     graphics.add_argument('--edition', choices=PRODUCTS, default='release')
     graphics.add_argument('--vsync', choices=('on', 'off'), required=True)
@@ -657,7 +660,8 @@ def main():
                                                        if treatment_cache.backup_root(args.profile).is_dir() else None),
                           'graphicsBackends': graphics_backend.available_backends(),
                           'runtimeCompatibilityRetry': runtime_compat.enabled(),
-                          'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
+                          'xboxPresence': presence.enabled(args.profile),
+                          'xboxAchievements': game_events.achievements_enabled(args.profile), 'prefix': str(prefix),
                           'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
                           'removedProfiles': lifecycle.removed_profiles(),
                           'selectedProfile': args.profile, 'contentPath': content_path,
@@ -873,6 +877,9 @@ def main():
             elif args.command in ('runtime-compatibility', 'preview-compatibility'):
                 runtime_compat.save(args.enabled == 'on')
                 print('Gaming Services compatibility retry ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for all profiles and both editions.', flush=True)
+            elif args.command == 'achievements-setting':
+                game_events.save_achievements(args.profile, args.enabled == 'on')
+                print('Xbox achievements ' + ('turned on' if args.enabled == 'on' else 'turned off') + ' for this profile.', flush=True)
             elif args.command == 'presence-setting':
                 presence.save(args.profile, args.enabled == 'on')
                 print('Xbox presence ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile.', flush=True)
@@ -988,6 +995,9 @@ def main():
                     if args.command in ('setup', 'repair'):
                         command.append('--setup-only')
                     online = False
+                    events = game_events.Session()
+                    renewal = None
+                    uploader = None
                     if args.command == 'play':
                         env['BOM_METAL3_FALLBACK'] = '1' if graphics_backend.metal3_fallback(args.profile) else '0'
                         if arke['changes']:
@@ -1014,6 +1024,16 @@ def main():
                         if not args.no_game_mode and engine in (ENGINE, metalsharp.ENGINE):
                             command.append('--game-mode')
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
+                        # Opt-in (BOM_GAME_EVENTS=record): keep what the game reports to Xbox Live.
+                        # Xbox achievements (opt-in per profile): record what the game reports
+                        # and send exactly that, for a Minecraft for Windows sign-in only.
+                        achievements = online and game_events.achievements_enabled(args.profile)
+                        events = game_events.prepare(env, accounts.resolve(args.profile) if online else None,
+                                                     enabled=achievements)
+                        renewal = xbox.title_renewal(args.profile, env) if online else None
+                        uploader = xbox.event_uploader(args.profile, env, events) if achievements else None
+                        if online and not achievements:
+                            print('Xbox achievements: off for this profile (Accounts > Xbox achievements).', flush=True)
                         import launcher_overlay
                         launcher_overlay.configure_launch(args.profile, env)
                         if online:
@@ -1034,6 +1054,11 @@ def main():
                             run_streamed(command, env=env, check=True)
                     finally:
                         online_presence.stop()
+                        if renewal is not None:
+                            renewal.stop()
+                        if uploader is not None:
+                            uploader.stop()
+                        game_events.finish(events, emit=lambda line: print(line, flush=True))
                         if online:
                             xbox.clear_registry(prefix, engine)
             if args.command in arke_settings.CUSTOMIZATION_COMMANDS:

@@ -83,6 +83,8 @@ struct SavedXboxAccount: Codable, Identifiable {
     let prepared: Bool
     let store: StoreStatus
     var avatarPath: String? = nil
+    /// Saved before unified sign-in (0.7.0); needs one more Microsoft sign-in.
+    var needsSignIn: Bool? = nil
     var name: String { gamertag ?? "Microsoft account" }
 }
 struct XboxEvent: Decodable {
@@ -122,6 +124,7 @@ struct BackendStatus: Codable {
     var treatmentCacheBackupsPath: String? = nil
     let runtimeCompatibilityRetry: Bool
     let xboxPresence: Bool
+    var xboxAchievements: Bool? = nil
     let xodusAvailable: Bool
     let profiles: [GameProfile]
     let removedProfiles: [RemovedProfile]
@@ -200,6 +203,7 @@ final class LauncherModel: ObservableObject {
     @Published var workspace: String
     @Published private(set) var runtimeCompatibilityRetry = false
     @Published private(set) var xboxPresence = true
+    @Published private(set) var xboxAchievements = false
     @Published private(set) var friends: [XboxFriend] = []
     @Published private(set) var totalFriends = 0
     @Published private(set) var xboxPresenceState: String?
@@ -604,6 +608,7 @@ final class LauncherModel: ObservableObject {
             graphicsBackends = result.graphicsBackends
             runtimeCompatibilityRetry = result.runtimeCompatibilityRetry
             xboxPresence = result.xboxPresence
+            xboxAchievements = result.xboxAchievements ?? false
             if selectedPath.isEmpty && !directLaunch { selectedPath = installed.first?.path ?? "" }
             loadSelectedVideoSettings()
             status = running ? "Minecraft is running" : installed.isEmpty ? "Install Minecraft to begin" : "Ready to play"
@@ -994,6 +999,8 @@ final class LauncherModel: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // Xbox achievement unlocks become a card over the game, not log noise.
+        let text = AchievementToaster.shared.consume(text)
         log += text
         if log.count > 120_000 { log = String(log.suffix(100_000)) }
         if text.contains("Licensed main image staged on verified RAM disk") { status = "Minecraft is running"; running = true }
@@ -1396,6 +1403,11 @@ final class LauncherModel: ObservableObject {
     func setRuntimeCompatibility(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
         run(["runtime-compatibility", "--enabled", enabled ? "on" : "off"], label: "Saving app-wide compatibility option")
+    }
+    func setXboxAchievements(_ enabled: Bool) {
+        guard canOperate, supportedRuntime else { return }
+        xboxAchievements = enabled
+        run(["achievements-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Xbox achievements option")
     }
     func setXboxPresence(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
