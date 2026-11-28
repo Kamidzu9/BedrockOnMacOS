@@ -1,20 +1,37 @@
 # Blockintosh beta release preparation
 
-## Developer ID signing and notarization (from the release after build 83)
+## Releasing (from the release after build 83)
 
-Release CI signs the app with the Developer ID identity and notarizes it. The app is still built on a
-maintainer's Mac; signing moves to CI, before the Sparkle signature and the deltas:
+The **Release** workflow (`.github/workflows/release.yml`) builds, signs, notarizes and publishes a release from a
+commit of this repository. Nothing is built on a maintainer's Mac any more.
 
-1. Build and verify the app as before, then zip it:
-   `ditto -c -k --sequesterRsrc --keepParent Blockintosh.app Blockintosh-<version>-build<N>.zip`.
-2. Create a **draft** release on this repository (multision/BedrockOnMacOS, private) and upload the zip:
-   `gh release create v<version>-beta.<N> --draft -R multision/BedrockOnMacOS Blockintosh-<version>-build<N>.zip`.
-3. Run **Sign and notarize release** with that tag:
-   `gh workflow run sign-notarize.yml -R multision/BedrockOnMacOS -f tag=v<version>-beta.<N>`.
-   It signs every ad-hoc part (`scripts/sign_release_app.py`), submits the app to Apple, staples the ticket and
-   replaces the zip on the draft release, with `SHA256SUMS.txt` and Apple's `notary-log.json`.
-4. Download the notarized zip and unzip it with `ditto -x -k`. That app is the release app: Sparkle-sign the
-   zip, make the deltas from it (below) and publish to multision/blockintosh-releases as before.
+1. Set the new version and build in `release.json`, and write the notes in `news/launcher.json`. Its title must be
+   `Blockintosh <version> <Channel> · Build <N>`. Merge to `main`.
+2. Run the workflow without publishing first:
+   `gh workflow run release.yml -R multision/BedrockOnMacOS`.
+   Everything lands on the private draft release `staged-v<version>-<channel>.<N>` of this repository: the zip,
+   the deltas, `SHA256SUMS.txt`, the new `appcast.xml`, the release text and Apple's notary log. Try that build.
+3. Publish: `gh workflow run release.yml -R multision/BedrockOnMacOS -f publish=true`. This creates the release on
+   multision/blockintosh-releases (a prerelease unless the channel is `release`), downloads it back to check the
+   checksums, and only then pushes the appcast item and notes to its `main`, which is when players get the update.
+
+What one run does, in order:
+- Refuses a version that is already released.
+- Downloads the latest published release (from the public appcast, checksum-verified): its packaged Python and
+  backend infrastructure are the base app, and its Arke import proxy is reused if its recorded source digests still
+  match `native/arke_bridge` (the proxy is built against the third-party Arke 0.1.0 DLL, which is not in the repo).
+- Downloads the pinned Blockintosh Wine zips (`sources.lock.json`) from aaf2tbz/blockintosh-wine.
+- Builds Xodus from the pinned sources and five patches, then the app (`build-beta-app.py`): fresh Swift products,
+  frame pacing, the DLL injector and GPTK DLSS DLL (MinGW), the staged Wine runtimes and game hosts.
+- Checks that every binary loads on `minimumMacOS` (GPTK on its own backend minimum).
+- Signs with Developer ID (`scripts/sign_release_app.py`), notarizes, staples and checks Gatekeeper.
+- Sparkle-signs the zip and makes a delta from each of the latest published releases (four by default), each
+  checked to rebuild the new app exactly and to verify with that app's `SUPublicEDKey`.
+- Writes the appcast item, `updates/<stem>.html` and `.json` and the release text (`scripts/release_publish.py`).
+
+The app icon needs Xcode 27's actool, which GitHub's runners do not have yet, so it is packaged from
+`assets/compiled-icon-cache`. When `blockintosh.icon` changes, run `python3 scripts/build-icon-cache.py` on a Mac
+with Xcode 27 and commit the result; packaging refuses a cache that does not match the source.
 
 What signing changes:
 - The launcher, Sparkle, the bundled Python and its libraries, xodus-cli, the Rosetta game hosts and the file
@@ -26,13 +43,13 @@ What signing changes:
 - xodus-cli and BedrockCredentials are signed as `dev.bedrockonmacos.xodus` and
   `dev.bedrockonmacos.credentials`. Their Keychain identity becomes identifier + team, so players answer one
   Keychain prompt after the first signed update and none after later ones.
-- `payload-sha256.json` is refreshed for the re-signed binaries, so `verify-native-beta.py` still checks the
-  payload.
+- `payload-sha256.json` is refreshed for the re-signed binaries.
 
-The workflow uses the repository secrets `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`,
-`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, the same ones MetalSharp releases with.
-To see the plan locally without signing: `python3 scripts/sign_release_app.py Blockintosh.app --identity - --team
-TQK8H7V7RP --dry-run`.
+Repository secrets: `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` (the same as MetalSharp's); `SPARKLE_ED_PRIVATE_KEY` (exported
+with `generate_keys --account blockintosh-releases -x`); `RELEASES_TOKEN`, a classic token with `repo` scope that
+can read aaf2tbz/blockintosh-wine and push to multision/blockintosh-releases. A separate `BLOCKINTOSH_WINE_TOKEN`
+is used for the Wine download when set.
 
 ## 0.6.9 beta build 83
 
