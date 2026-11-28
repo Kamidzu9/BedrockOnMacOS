@@ -541,8 +541,37 @@ def play(game, profile, backend=None, preauth=None, licensed=False):
     environment.pop('BLOCKINTOSH_STORE_LICENCE', None)
     if licensed:
         environment['BLOCKINTOSH_STORE_LICENCE'] = 'verified'   # read by twinapi.appcore (patches/uwp 0009)
+    runner = hosted(wine, environment, profile)
     print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if preauth else 'offline: no Xbox account for this profile') +
           (', with the Store licence verified for this account' if licensed else ', with no Store licence') + ').',
           flush=True)
-    return run_streamed([str(wine), str(game / build['executable'])], env=environment, cwd=str(game))
+    import launcher_quit
+    launcher_quit.consume(prefix)   # forget an earlier quit request
+    code = run_streamed([str(runner), str(game / build['executable'])], env=environment, cwd=str(game))
+    if launcher_quit.consume(prefix):
+        print('Minecraft quit with the quit shortcut; its Wine session was stopped.', flush=True)
+        return 0
+    return code
+
+
+def hosted(wine, environment, profile):
+    """The program that runs the game: the native Windows 10 Edition host (its own Dock app with Game Mode, as GDK
+    builds have), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up + Y), or plain Wine when the
+    host isn't built (a source checkout without scripts/build-game-host.py)."""
+    import launcher_game_host
+    import launcher_overlay
+    import launcher_video
+    try:
+        host = launcher_game_host.executable(wine, launcher_game_host.UWP_BUNDLE)
+    except RuntimeError as error:
+        print('Running under plain Wine: ' + str(error).split('\n')[0], flush=True)
+        return wine
+    environment['BOM_GAME_HOST_EXEC'] = str(host)
+    environment['BOM_WINE_EXEC'] = str(wine)   # the quit shortcut stops the prefix with this Wine's wineserver
+    launcher_game_host.prepare_session(wine, environment)
+    launcher_overlay.configure_launch(profile, environment)
+    if launcher_video.HELPER.is_file():
+        environment['DYLD_INSERT_LIBRARIES'] = str(launcher_video.HELPER)
+    print('Native Minecraft for Windows 10 game host: Game Mode support declared; Cmd+Opt+Q quits.', flush=True)
+    return host

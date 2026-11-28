@@ -323,8 +323,12 @@ for. Expect these limits:
   WebSockets (`MessageWebSocket`, patches/uwp 0008).
 - **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another
   route (ARM64X builds compile; see section 1).
-- **Plain Wine window.** The game runs under `bin/wine`, not the native game host, so expect Wine's window, cursor
-  and fullscreen behaviour.
+- **Its own game host.** The game runs in `MinecraftUWPGameHost.app` ("Minecraft for Windows 10"), the native host the
+  other editions have (Dock identity, Game Mode), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up +
+  Y). Release builds compile it while the app is assembled (`build-game-host.py --uwp-only`), since the Wine archive
+  ships only the GDK hosts; a source checkout without it runs the game under plain `bin/wine`.
+- **0.16.1.0:** the mouse doesn't respond, and the game stops after about a minute with `c0000409` (fail-fast), with or
+  without the host. 0.14.2.1 and 1.x builds run.
 - `IDXGISwapChain1::GetCoreWindow` is still unimplemented. Logs: `BOM_UWP_WINEDEBUG` (default `-all,err+twinapi`).
 
 **Rebuilding:**

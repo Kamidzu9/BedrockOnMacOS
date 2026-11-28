@@ -1,0 +1,9 @@
+{
+  "sourceSHA256": "2e5b91ff60be027052d484f92df539c68b94684d84eabdc5ce22627880bffffc",
+  "compiledWith": "Xcode 27.1",
+  "sha256": {
+    "bedrockcontainer.icns": "e6ba9775d94ee1135cee264be33294e1353169088579ed3a82e2abcecf033ba2",
+    "Assets.car": "49108f42dfb4d2e7563101deed34963d9e04f5342440280a65e07e2c0706cfe2",
+    "app-icon-info.plist": "7446a561ce5695a93f1875a5b84214f7cc5f964d36d7d02b08d027cf7f499b70"
+  }
+}

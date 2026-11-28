@@ -14,6 +14,7 @@ ENGINE = engine_root(ENGINE_ID)
 RUNTIME = ENGINE / 'lib/wine/x86_64-unix/ntdll.so'
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 RESOURCES = ROOT / 'native/MinecraftGameHost/Resources'
+UWP_BUNDLE_NAME = 'MinecraftUWPGameHost.app'
 
 
 # A FEX host for a MetalSharp Wine signed with the cross-architecture entitlement (Blockintosh Wine): that
@@ -47,7 +48,8 @@ def sign_fex_host(bundle):
         os.unlink(handle.name)
 
 
-def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, relative=False, architecture='x86_64'):
+def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, relative=False, architecture='x86_64',
+                 icon_env=None):
     fex_signed = architecture == 'arm64' and all(FEX_SIGNING.values())
     if fex_signed:
         identifier = FEX_SIGNING['BUNDLE_ID']
@@ -71,7 +73,7 @@ def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, 
     (resources / 'WineRuntime.plist').write_bytes(plistlib.dumps({
         'wine': wine_path, 'ntdll': runtime_path, 'sha256': digest, 'architecture': architecture}))
     icon_info = resources / 'app-icon-info.plist'
-    compile_icon(RESOURCES / (icon_name + '.icon'), resources, icon_name, icon_info)
+    compile_icon(RESOURCES / (icon_name + '.icon'), resources, icon_name, icon_info, env=icon_env)
     compiled_icon = resources / (icon_name + '.icns')
     if not compiled_icon.is_file() or not (resources / 'Assets.car').is_file() or not icon_info.is_file():
         raise RuntimeError('Icon Composer compilation did not produce the required game container icon assets.')
@@ -108,6 +110,8 @@ def main():
     parser.add_argument('--output-root', type=Path, default=ROOT / 'artifacts')
     parser.add_argument('--relative-runtime', action='store_true')
     parser.add_argument('--architecture', choices=('x86_64', 'arm64'), default='x86_64')
+    parser.add_argument('--uwp-only', action='store_true',
+                        help='build only the Windows 10 Edition host (release assembly, whose Wine archive has the others)')
     args = parser.parse_args()
     args.engine_root = args.engine_root.resolve()
     args.output_root = args.output_root.resolve()
@@ -117,6 +121,12 @@ def main():
     digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
     suffix = 'FEX' if args.architecture == 'arm64' else ''
     identity = '.fex' if suffix else ''
+    if args.architecture == 'x86_64':
+        # Windows 10 Edition runs on Rosetta only; its own app, so the Dock and Game Mode show that edition.
+        build_bundle(args.output_root / UWP_BUNDLE_NAME, 'Minecraft for Windows 10', 'dev.bedrockonmacos.minecraft.uwp',
+                     'bedrockcontainer', digest, engine=args.engine_root, relative=args.relative_runtime)
+    if args.uwp_only:
+        return
     build_bundle(args.output_root / ('Minecraft' + suffix + 'GameHost.app'), 'Minecraft Bedrock', 'dev.bedrockonmacos.minecraft' + identity,
                  'bedrockcontainer', digest, engine=args.engine_root, relative=args.relative_runtime, architecture=args.architecture)
     build_bundle(args.output_root / ('MinecraftPreview' + suffix + 'GameHost.app'), 'Minecraft Bedrock Preview',

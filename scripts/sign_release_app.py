@@ -42,7 +42,7 @@ PYTHON = ['com.apple.security.cs.allow-unsigned-executable-memory', 'com.apple.s
 
 def entitlements_for(relative):
     """Hardened-runtime exceptions by path inside the app; everything else gets none."""
-    if re.search(r'/artifacts/Minecraft(Preview)?GameHost\.app$', relative):
+    if re.search(r'/artifacts/Minecraft(Preview|UWP)?GameHost\.app$', relative):
         return WINE
     if re.search(r'/Python\.framework/Versions/[^/]+/(bin/python3[.0-9]*|Resources/Python\.app)$', relative):
         return PYTHON

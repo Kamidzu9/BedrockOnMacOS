@@ -231,7 +231,7 @@ try:
 finally:
     requirements.platform.mac_ver = original_version
 # Use the same Python preflight as Play, in addition to the native --verify probe.
-for bundle in (game_host.BUNDLE, game_host.PREVIEW_BUNDLE):
+for bundle in (game_host.BUNDLE, game_host.PREVIEW_BUNDLE, game_host.UWP_BUNDLE):
     game_host.executable(paths.engine_root(paths.ENGINE) / 'bin/wine', bundle)
 metalsharp.require_integration(paths.engine_root(paths.ENGINE), 'x86_64')
 metalsharp.require_integration(paths.engine_root('metalsharp-fex'), 'arm64')
@@ -253,7 +253,7 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
         run(['/usr/bin/xcrun', 'clang', '-arch', 'x86_64', ROOT / 'tests/runtime_load_probe.c', '-o', probe])
         renderer = backend / 'runtime/wine/share/metalsharp/runtime/d3dmetal-gptk4-beta3/external/D3DMetal.framework/Versions/A/D3DMetal'
         print(run([probe, renderer], env=env).stdout, end='', flush=True)
-        for host in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app'):
+        for host in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app', 'MinecraftUWPGameHost.app'):
             print(run([backend / 'artifacts' / host / 'Contents/MacOS/MinecraftGameHost', '--verify'], env=env).stdout, end='', flush=True)
         # Exercise saved pacing through native bootstrap as well as x64 Wine.
         # Direct Wine probes alone missed the ARM Xodus/Python dyld failure.
