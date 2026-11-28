@@ -134,6 +134,15 @@ class UWPTests(unittest.TestCase):
     def test_pinned_microsoft_root(self):
         self.assertIsNotNone(uwp.microsoft_context())
 
+    def test_launcher_has_art_for_builds_without_their_own(self):
+        # Windows 10 Edition builds have no hbui menu art; the launcher finds them by the marker and shows its own.
+        sources = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS'
+        art = sources / 'Resources/windows10-edition-art.png'
+        self.assertTrue(art.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+        swift = (sources / 'LauncherImages.swift').read_text()
+        self.assertIn('"' + art.name + '"', swift)
+        self.assertIn('"' + uwp.MARKER + '"', swift)
+
 
 if __name__ == '__main__':
     unittest.main()
