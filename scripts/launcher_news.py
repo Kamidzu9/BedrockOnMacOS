@@ -129,6 +129,16 @@ def uwp_article(version):
                                                          'win' not in a['title'].lower(), a.get('created_at', ''))))
 
 
+def no_changelog(key):
+    """The card for a Windows 10 Edition version Mojang published no changelog for (0.14.2, 1.0.0 and others)."""
+    text = ('Mojang didn\'t publish release notes for Minecraft for Windows 10 ' + key + ' on its changelog site. '
+            'Its changelogs start with later versions.')
+    return {'id': 'uwp-no-changelog-' + key, 'title': 'Minecraft for Windows 10 ' + key, 'summary': text,
+            'publishedAt': '', 'source': 'Blockintosh',
+            'sourceUrl': f'{BASE}/hc/en-us/search?' + urllib.parse.urlencode({'query': key}),
+            'blocks': [{'kind': 'paragraph', 'text': text}]}
+
+
 def latest(edition='release', force=False, cache_dir=None, version=None):
     if edition not in SECTIONS and edition != 'uwp':
         raise RuntimeError('Invalid news edition.')
@@ -152,8 +162,7 @@ def latest(edition='release', force=False, cache_dir=None, version=None):
         try:
             article = uwp_article(version) if edition == 'uwp' else minecraft_article(edition)
         except LookupError:
-            article = None
-            message = 'Mojang has no changelog for Minecraft for Windows 10 ' + version_key(version) + '.'
+            article = no_changelog(version_key(version))
         except (OSError, ValueError, KeyError, TypeError):
             article = saved['article'] if saved else None
             stale = saved is not None

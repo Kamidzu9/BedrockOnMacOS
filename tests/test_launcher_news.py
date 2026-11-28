@@ -103,8 +103,9 @@ class NewsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(news, 'fetch_json', return_value=[]):
                 result = news.latest('uwp', cache_dir=directory, version='0.14.2.1')
-            self.assertIsNone(result['minecraft'])
-            self.assertIn('0.14.2', result['message'])
+            self.assertEqual(result['minecraft']['title'], 'Minecraft for Windows 10 0.14.2')
+            self.assertTrue(result['minecraft']['sourceUrl'].startswith(news.BASE + '/'))
+            self.assertIsNone(result['message'])
             self.assertFalse(result['stale'])
             self.assertTrue(result['launcher'])
             with patch.object(news, 'uwp_article', return_value={'id': 'v', 'blocks': [{'kind': 'paragraph', 'text': 'x'}]}):
