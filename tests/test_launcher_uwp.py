@@ -105,6 +105,22 @@ class UWPTests(unittest.TestCase):
         self.assertIsNone(uwp.record(game))
         (game / 'Minecraft.Windows.exe').write_bytes(b'MZ')
         self.assertEqual(uwp.record(game)['edition'], 'uwp')
+        self.assertEqual(uwp.record(game)['executable'], 'Minecraft.Windows.exe')
+
+    def test_old_builds_use_the_executable_their_manifest_names(self):
+        manifest = ('<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"><Applications>'
+                    '<Application Id="App" Executable="%s"/></Applications></Package>')
+        game = self.folder / 'build-0.16.1.0'
+        game.mkdir()
+        (game / uwp.MARKER).write_text(json.dumps({'version': '0.16.1.0', 'packageVersion': '0.1601.0.0'}))
+        (game / 'AppxManifest.xml').write_text(manifest % 'Minecraft.Win10.DX11.exe')
+        self.assertIsNone(uwp.record(game))   # named, but not there
+        (game / 'Minecraft.Win10.DX11.exe').write_bytes(b'MZ')
+        self.assertEqual(uwp.record(game)['executable'], 'Minecraft.Win10.DX11.exe')
+        # never a path out of the build folder, nor anything but an .exe
+        for name in ('../Minecraft.Win10.DX11.exe', 'sub\\Minecraft.exe', 'run.bat'):
+            (game / 'AppxManifest.xml').write_text(manifest % name)
+            self.assertIsNone(uwp.executable(game), name)
 
     def test_profile_prefixes_are_named_safely_and_listed_for_sign_out(self):
         with patch.object(uwp, 'STATE', self.folder):

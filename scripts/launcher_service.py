@@ -452,7 +452,8 @@ def main():
     watch.add_argument('--account', required=True)
     watch.add_argument('--edition', choices=('release', 'preview'), default='release')
     news = commands.add_parser('news')
-    news.add_argument('--edition', choices=('release', 'preview'), default='release')
+    news.add_argument('--edition', choices=('release', 'preview', 'uwp'), default='release')
+    news.add_argument('--version', help='for --edition uwp: the build whose changelog to show')
     news.add_argument('--force', action='store_true')
     mods = commands.add_parser('mods-search')
     mods.add_argument('--query', default='')
@@ -695,7 +696,7 @@ def main():
         print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves),
                           'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves)}))
     elif args.command == 'news':
-        print(json.dumps(launcher_news.latest(args.edition, force=args.force)))
+        print(json.dumps(launcher_news.latest(args.edition, force=args.force, version=args.version)))
     elif args.command == 'mods-search':
         print(json.dumps(launcher_mods.search(args.query, args.type, args.sort, args.page)))
     elif args.command == 'mods-files':

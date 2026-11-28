@@ -334,14 +334,32 @@ def add_frameworks(folder):
                 shutil.copy2(dll, folder / dll.name)
 
 
+def executable(folder):
+    """The game's executable, as the package manifest names it: Minecraft.Windows.exe since 1.x, and
+    Minecraft.Win10.DX11.exe in the 0.x Windows 10 Edition Beta builds. Only a plain .exe in the build folder."""
+    folder = Path(folder)
+    try:
+        manifest = next((folder / n for n in ('AppxManifest.xml', 'appxmanifest.xml') if (folder / n).is_file()), None)
+        applications = ET.parse(manifest).getroot().iterfind('.//{*}Application') if manifest else ()
+        names = [a.attrib.get('Executable', '') for a in applications]
+    except (OSError, ET.ParseError):
+        names = []
+    for name in names + ['Minecraft.Windows.exe']:
+        if (name and Path(name).name == name and name.lower().endswith('.exe') and not name.startswith('.')
+                and (folder / name).is_file()):
+            return name
+    return None
+
+
 def record(path):
     path = Path(path)
     try:
         marker = json.loads((path / MARKER).read_text())
-        if not (path / 'Minecraft.Windows.exe').is_file():
+        name = executable(path)
+        if name is None:
             return None
         return {'path': str(path), 'version': marker['version'], 'packageVersion': marker['packageVersion'],
-                'edition': EDITION}
+                'edition': EDITION, 'executable': name}
     except (OSError, ValueError, KeyError):
         return None
 
@@ -508,4 +526,4 @@ def play(game, profile, backend=None, preauth=None):
     print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if preauth else 'offline: no Xbox account for this profile') +
           '). The game sees no Store licence.', flush=True)
-    return run_streamed([str(wine), str(game / 'Minecraft.Windows.exe')], env=environment, cwd=str(game))
+    return run_streamed([str(wine), str(game / build['executable'])], env=environment, cwd=str(game))

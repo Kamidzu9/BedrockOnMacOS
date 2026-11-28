@@ -36,6 +36,9 @@ struct DashboardNews: View {
     @State private var loadedEdition: String?
     @State private var launcherArticle: NewsArticle?
     private var edition: String { model.selectedBuild?.edition ?? "release" }
+    private var version: String? { edition == "uwp" ? model.selectedBuild?.version : nil }
+    /* Which changelog is showing: one per edition, and one per Windows 10 Edition version. */
+    private var newsKey: String { version.map { edition + ":" + $0 } ?? edition }
 
     var body: some View {
         DashboardFrame {
@@ -44,7 +47,7 @@ struct DashboardNews: View {
                 card(article: news?.launcher ?? launcherArticle, minecraft: false)
             }
         }
-        .task(id: "\(edition):\(retry)") {
+        .task(id: "\(newsKey):\(retry)") {
             let local = Bundle.main.url(forResource: "launcher-news", withExtension: "json")
                 ?? URL(fileURLWithPath: model.workspace).appendingPathComponent("news/launcher.json")
             if let data = try? Data(contentsOf: local) { launcherArticle = try? JSONDecoder().decode(NewsArticle.self, from: data) }
@@ -56,12 +59,13 @@ struct DashboardNews: View {
     }
 
     private func load() async {
-        if loadedEdition != edition { news = nil }
+        let key = newsKey
+        if loadedEdition != key { news = nil }
         loading = true; message = nil
         do {
-            let response = try await model.news(edition: edition, force: retry > 0)
+            let response = try await model.news(edition: edition, version: version, force: retry > 0)
             try Task.checkCancellation()
-            news = response; loadedEdition = edition; message = response.message; loading = false
+            news = response; loadedEdition = key; message = response.message; loading = false
         } catch {
             guard !Task.isCancelled else { return }
             message = "Could not load news. Try again."; loading = false
@@ -96,7 +100,7 @@ struct DashboardNews: View {
             }.frame(height: 116).clipped().accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 5) {
-                    Text(minecraft ? edition.uppercased() : "LAUNCHER")
+                    Text(minecraft ? (edition == "uwp" ? "WINDOWS 10" : edition.uppercased()) : "LAUNCHER")
                         .font(.system(size: 7, weight: .heavy)).tracking(1.1)
                         .foregroundStyle(.black).padding(.horizontal, 8).padding(.vertical, 3)
                         .background(LauncherTheme.badgeFill, in: Capsule())
