@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 18:51:14 -0500
+Subject: [PATCH] ws2_32: getnameinfo writes only the name, as on Windows
+
+macOS's getnameinfo fills the whole buffer it is given, where Windows writes only the name and its terminator.
+Callers pass the largest length they expect rather than their buffer's size: Minecraft for Windows 10 0.16's RakNet
+passes 65, an IPv6 address's longest, for a smaller stack buffer. Turning its own address (::1) into text then ran
+past the buffer, and the game stopped a few seconds in with a stack-cookie fail-fast (c0000409). getnameinfo now has
+the names made in buffers of its own and copies back only the strings.
+---
+ dlls/ws2_32/protocol.c | 26 ++++++++++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/ws2_32/protocol.c b/dlls/ws2_32/protocol.c
+index cd1712c..b88c3bf 100644
+--- a/dlls/ws2_32/protocol.c
++++ b/dlls/ws2_32/protocol.c
+@@ -745,15 +745,37 @@ void WINAPI FreeAddrInfoExW( ADDRINFOEXW *ai )
+ /***********************************************************************
+  *      getnameinfo   (ws2_32.@)
+  */
++/* A name and its terminator, no more: length is at most the caller's buffer, which the name was made to fit. */
++static void copy_name( char *destination, const char *name, DWORD length )
++{
++    size_t size;
++
++    if (!destination || !length) return;
++    size = strnlen( name, length - 1 );
++    memcpy( destination, name, size );
++    destination[size] = 0;
++}
++
+ int WINAPI getnameinfo( const SOCKADDR *addr, socklen_t addr_len, char *host,
+                            DWORD host_len, char *serv, DWORD serv_len, int flags )
+ {
+-    struct getnameinfo_params params = { addr, addr_len, host, host_len, serv, serv_len, flags };
++    /* Windows writes only the name and its terminator. macOS's getnameinfo fills the whole buffer it is given, and
++     * callers pass the largest length they expect rather than their buffer's size (RakNet passes 65, an IPv6 address's
++     * longest, for a smaller stack buffer), so the names are made here and only the strings copied back. */
++    char host_buffer[1025 /* NI_MAXHOST */], serv_buffer[32 /* NI_MAXSERV */];
++    struct getnameinfo_params params = { addr, addr_len, host ? host_buffer : NULL,
++                                         host ? min( host_len, sizeof(host_buffer) ) : 0,
++                                         serv ? serv_buffer : NULL, serv ? min( serv_len, sizeof(serv_buffer) ) : 0,
++                                         flags };
++    int ret;
+ 
+     TRACE( "addr %s, addr_len %d, host %p, host_len %lu, serv %p, serv_len %lu, flags %#x\n",
+            debugstr_sockaddr(addr), addr_len, host, host_len, serv, serv_len, flags );
+ 
+-    return WS_CALL( getnameinfo, &params );
++    if ((ret = WS_CALL( getnameinfo, &params ))) return ret;
++    copy_name( host, host_buffer, params.host_len );
++    copy_name( serv, serv_buffer, params.serv_len );
++    return 0;
+ }
+ 
+ 

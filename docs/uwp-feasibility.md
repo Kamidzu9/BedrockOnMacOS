@@ -326,7 +326,7 @@ for. Expect these limits:
 
   | Option | 1.x | 0.14.2.1 | 0.16.1.0 |
   |---|---|---|---|
-  | Rosetta · GPTK 4 (`d3dmetal`) | works | runs | runs (no mouse; stops after about a minute) |
+  | Rosetta · GPTK 4 (`d3dmetal`) | works | runs | runs (menus ignore the mouse position) |
   | Rosetta · GPTK 3 (`d3dmetal-gptk3`) | works | runs | as above |
   | Rosetta · Mullion (`dxmt`) | fails | fails | fails |
   | FEX · VKD3D-Proton, FEX · Mullion | not possible | not possible | not possible |
@@ -341,8 +341,19 @@ for. Expect these limits:
   other editions have (Dock identity, Game Mode), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up +
   Y). Release builds compile it while the app is assembled (`build-game-host.py --uwp-only`), since the Wine archive
   ships only the GDK hosts; a source checkout without it runs the game under plain `bin/wine`.
-- **0.16.1.0:** the mouse doesn't respond, and the game stops after about a minute with `c0000409` (fail-fast), with or
-  without the host. 0.14.2.1 and 1.x builds run.
+- **0.16.1.0 runs, but its menus ignore the mouse position.**
+  - **Fixed crash (patches/uwp 0011):** it used to stop a few seconds in with a stack-cookie fail-fast (`c0000409`). RakNet passes `getnameinfo` 65 bytes for a smaller buffer, and macOS's `getnameinfo` fills the whole buffer where Windows writes only the name.
+  - **Mouse, still open:** clicks register, keys work, but hover and click positions don't reach its menus. 0.14.2.1's mouse works.
+  - **Ruled out:** every input reaches 0.16's handlers, with the right values:
+    - pointer moved, pressed and released on the `SwapChainPanel`'s `CoreIndependentInputSource`, and their `CurrentPoint.Position`, read on every event;
+    - raw `MouseDevice.MouseMoved` (`WM_INPUT`);
+    - `PointerEntered`, once implemented.
+  - **Also ruled out:**
+    - delivering the input source's events on the thread pumping its dispatcher, as Windows does (0.16 pumps it on its own input thread with `ProcessUntilQuit`);
+    - the swapchain (created 1×1, then `ResizeBuffers` to 1920×1080);
+    - DPI and scale (96, 100%);
+    - the pointer device (Mouse).
+  - **What's left:** the game's own handler, a C++/CX delegate at RVA `0x494F90` of `Minecraft.Win10.DX11.exe` 0.16.1.0, and what it does with the position.
 - `IDXGISwapChain1::GetCoreWindow` is still unimplemented. Logs: `BOM_UWP_WINEDEBUG` (default `-all,err+twinapi`).
 
 **Rebuilding:**
