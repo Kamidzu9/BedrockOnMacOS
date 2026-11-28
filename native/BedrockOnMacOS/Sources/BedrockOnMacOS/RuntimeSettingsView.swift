@@ -7,6 +7,11 @@ struct RuntimeSettingsView: View {
     // Rosetta's Mullion: the x86_64 runtime's matched Mullion (backend "dxmt", its former DXMT name)
     private var rosettaMullion: Bool { !fex && model.graphicsBackend == "dxmt" }
     private var gptk: Bool { !fex && ["d3dmetal", "d3dmetal-gptk3"].contains(model.graphicsBackend) }
+    /* A Windows 10 Edition (UWP) build: it runs on Rosetta with GPTK 4 or GPTK 3 only. FEX's Wine can't load its
+     * Windows components (they're x86_64 builds for the Rosetta Wine), and Mullion's DLL search doesn't reach them, so
+     * both stay off; the renderer settings and GDK options below don't apply to its launches either. */
+    private var uwpSelected: Bool { model.selectedBuild?.edition == "uwp" }
+    private let uwpNote = "Windows 10 Edition builds run on Rosetta with GPTK 4 or GPTK 3. FEX and Mullion can’t load their Windows components yet, so with either selected this build starts on GPTK 3. The renderer settings and GDK options here apply to GDK builds."
     private let vkd3dRTXReason = "Experimental on VKD3D: ray-traced worlds through MoltenVK's ray tracing. Use an RTX resource pack and turn on ray tracing in Minecraft's video settings. Applies on the next launch."
     private let vkd3dDLSSReason = "Experimental on VKD3D: DLSS runs on MetalFX's temporal scaler, rendering at half resolution (Performance) for ray tracing's sake. Select DLSS in-game. Applies on the next launch."
     private let mullionRTXDetail = "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch."
@@ -40,8 +45,10 @@ struct RuntimeSettingsView: View {
             HStack(spacing: 8) {
                 runtimeButton("Rosetta", detail: "Blockintosh Wine 6.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
                 runtimeButton("FEX", detail: "Blockintosh Wine 6.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                    .disabled(uwpSelected)
             }
             .padding(.bottom, 6)
+            if uwpSelected { LauncherNote(uwpNote) }
             LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 6.0 · Wine 11.22 · FEX" : "Blockintosh Wine 6.0 · Wine 11.22 · Rosetta")
             LauncherDetail(title: "Graphics", value: graphicsName)
             if fex {
@@ -54,12 +61,12 @@ struct RuntimeSettingsView: View {
                 HStack(spacing: 8) {
                     rendererButton("VKD3D-Proton", identifier: "fex-vkd3d")
                     rendererButton("Mullion", identifier: "fex-mullion")
-                }
+                }.disabled(uwpSelected)
             } else {
                 HStack(spacing: 8) {
                     rendererButton("GPTK 4", identifier: "d3dmetal")
                     rendererButton("GPTK 3", identifier: "d3dmetal-gptk3")
-                    rendererButton("Mullion", identifier: "dxmt")
+                    rendererButton("Mullion", identifier: "dxmt").disabled(uwpSelected)
                 }
             }
             LauncherNote(graphicsNote)
@@ -75,11 +82,12 @@ struct RuntimeSettingsView: View {
                 }
                 LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
             }
+            .disabled(uwpSelected)
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
                 LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
                     isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
-                    .disabled(!model.canOperate || !model.supportedRuntime)
+                    .disabled(!model.canOperate || !model.supportedRuntime || uwpSelected)
                 LauncherDivider()
                 LauncherToggle(title: "Windows 10 Edition (UWP) builds · Experimental", detail: model.uwpAvailable
                     ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta and sign in with the profile’s Xbox account."
@@ -90,11 +98,13 @@ struct RuntimeSettingsView: View {
                 TransitionRestoreView()
                 LauncherDivider()
                 LauncherToggle(title: "Detailed launch logging", detail: "Record module loading in the launch log to diagnose missing or rejected components. Leave off for normal play.", isOn: $model.verboseLogging)
-                    .disabled(fex)
+                    .disabled(fex || uwpSelected)
                 LauncherDivider()
                 LauncherToggle(title: "Input latency tracing", detail: "Record input age and frame timing in the launch log. No keys, text or click positions are saved. Applies on the next launch.", isOn: $model.latencyTrace)
+                    .disabled(uwpSelected)
                 LauncherDivider()
                 LauncherToggle(title: "Use three frame buffers", detail: "Restore the previous buffering. Can raise uncapped FPS but adds a queued frame of delay. Applies on the next launch.", isOn: $model.tripleBuffering)
+                    .disabled(uwpSelected)
                 LauncherNote("Every launch writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
             }
         }

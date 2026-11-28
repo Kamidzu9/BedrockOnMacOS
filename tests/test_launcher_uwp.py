@@ -115,16 +115,17 @@ class UWPTests(unittest.TestCase):
         with patch.object(launcher_game_host, 'executable', return_value=Path('/host/MinecraftGameHost')) as executable, \
                 patch.object(launcher_game_host, 'prepare_session') as session, \
                 patch.object(launcher_overlay, 'configure_launch') as overlay, patch('builtins.print'):
-            self.assertEqual(uwp.hosted(Path('/wine/bin/wine'), env, 'default'), Path('/host/MinecraftGameHost'))
+            self.assertEqual(uwp.hosted(Path('/wine/bin/wine'), env, 'default', Path('/games/build')), Path('/host/MinecraftGameHost'))
         self.assertEqual(executable.call_args[0][1], launcher_game_host.UWP_BUNDLE)
-        self.assertEqual((env['BOM_GAME_HOST_EXEC'], env['BOM_WINE_EXEC']), ('/host/MinecraftGameHost', '/wine/bin/wine'))
+        self.assertEqual((env['BOM_GAME_HOST_EXEC'], env['BOM_WINE_EXEC'], env['BOM_GAME_DIR']),
+                         ('/host/MinecraftGameHost', '/wine/bin/wine', '/games/build'))
         session.assert_called_once()
         overlay.assert_called_once_with('default', env)
         # no host built: plain Wine, nothing hosted
         env = {}
         with patch.object(launcher_game_host, 'executable', side_effect=RuntimeError('missing\nrebuild')), \
                 patch('builtins.print'):
-            self.assertEqual(uwp.hosted('wine', env, 'default'), 'wine')
+            self.assertEqual(uwp.hosted('wine', env, 'default', Path('/games/build')), 'wine')
         self.assertNotIn('BOM_GAME_HOST_EXEC', env)
         # the quit shortcut's marker makes it a normal exit
         build = {'version': '0.16.1.0', 'executable': 'Minecraft.Win10.DX11.exe'}

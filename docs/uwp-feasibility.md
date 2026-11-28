@@ -321,8 +321,22 @@ for. Expect these limits:
   to install them; Minecraft for Windows 10 is native C++.
 - **HTTP is real** (`IXMLHTTPRequest2`, patches/uwp 0004, and `Windows.Web.Http`, wine-uwp 0130), and so are WinRT
   WebSockets (`MessageWebSocket`, patches/uwp 0008).
-- **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another
-  route (ARM64X builds compile; see section 1).
+- **Rosetta with D3DMetal only.** Tested 2026-11-28 with the launcher's five graphics options (0.14.2.1 and 0.16.1.0 for
+  45 s each; 1.21.51.1 in the earlier live tests):
+
+  | Option | 1.x | 0.14.2.1 | 0.16.1.0 |
+  |---|---|---|---|
+  | Rosetta · GPTK 4 (`d3dmetal`) | works | runs | runs (no mouse; stops after about a minute) |
+  | Rosetta · GPTK 3 (`d3dmetal-gptk3`) | works | runs | as above |
+  | Rosetta · Mullion (`dxmt`) | fails | fails | fails |
+  | FEX · VKD3D-Proton, FEX · Mullion | not possible | not possible | not possible |
+
+  Mullion fails fast at start: its DLL search (`WINEDLLPATH_PREPEND`, `DXMT_RUNTIME_DIR`) never puts the UWP DLLs ahead
+  of Wine's own, so Wine's `windows.devices.enumeration` and the rest load instead. Only D3DMetal's slot
+  (`$D3DMETAL_RUNTIME_DIR/wine` with the d3dmetal backend active) is searched first. FEX's Wine ships only
+  `aarch64-windows` and `i386-windows` builtins, so the x86_64 UWP DLLs can't load at all; that needs ARM64X builds of
+  the patches (they compile; see section 1). The launcher disables FEX, Mullion and the renderer settings while a
+  Windows 10 Edition build is selected, and a launch with either selected uses GPTK 3 and says so.
 - **Its own game host.** The game runs in `MinecraftUWPGameHost.app` ("Minecraft for Windows 10"), the native host the
   other editions have (Dock identity, Game Mode), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up +
   Y). Release builds compile it while the app is assembled (`build-game-host.py --uwp-only`), since the Wine archive

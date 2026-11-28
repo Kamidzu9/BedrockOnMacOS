@@ -530,7 +530,12 @@ def play(game, profile, backend=None, preauth=None, licensed=False):
     build = record(game)
     if build is None:
         raise RuntimeError('Select an installed Windows 10 Edition build.')
-    backend = backend if backend in BACKENDS else DEFAULT_BACKEND
+    if backend not in BACKENDS:
+        # FEX's Wine can't load the x86_64 UWP DLLs and Mullion's DLL search doesn't reach them (docs/uwp-feasibility.md)
+        if backend:
+            print('Windows 10 Edition runs on Rosetta with GPTK 4 or GPTK 3; using GPTK 3 instead of ' + backend + '.',
+                  flush=True)
+        backend = DEFAULT_BACKEND
     prefix = prepare_prefix(profile, backend)
     environment = launch_environment(backend, prefix)
     wine = engine_root(ENGINE) / 'bin/wine'
@@ -541,7 +546,7 @@ def play(game, profile, backend=None, preauth=None, licensed=False):
     environment.pop('BLOCKINTOSH_STORE_LICENCE', None)
     if licensed:
         environment['BLOCKINTOSH_STORE_LICENCE'] = 'verified'   # read by twinapi.appcore (patches/uwp 0009)
-    runner = hosted(wine, environment, profile)
+    runner = hosted(wine, environment, profile, game)
     print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if preauth else 'offline: no Xbox account for this profile') +
           (', with the Store licence verified for this account' if licensed else ', with no Store licence') + ').',
@@ -555,7 +560,7 @@ def play(game, profile, backend=None, preauth=None, licensed=False):
     return code
 
 
-def hosted(wine, environment, profile):
+def hosted(wine, environment, profile, game):
     """The program that runs the game: the native Windows 10 Edition host (its own Dock app with Game Mode, as GDK
     builds have), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up + Y), or plain Wine when the
     host isn't built (a source checkout without scripts/build-game-host.py)."""
@@ -569,6 +574,7 @@ def hosted(wine, environment, profile):
         return wine
     environment['BOM_GAME_HOST_EXEC'] = str(host)
     environment['BOM_WINE_EXEC'] = str(wine)   # the quit shortcut stops the prefix with this Wine's wineserver
+    environment['BOM_GAME_DIR'] = str(game)    # libBlockintoshMetal's overlay and quit shortcuts start only for a game
     launcher_game_host.prepare_session(wine, environment)
     launcher_overlay.configure_launch(profile, environment)
     if launcher_video.HELPER.is_file():
