@@ -77,6 +77,10 @@ jobs:
           SDK: ${{ inputs.sdk || 'macosx' }}
         run: |
           set -euo pipefail
+          # The newest installed Xcode. The app icon is prebuilt (assets/compiled-icon-cache) because it needs
+          # Xcode 27's actool.
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           xcodebuild -version
           xcodebuild -showsdks | grep -i macos
           xcrun --sdk "$SDK" --show-sdk-path
@@ -151,7 +155,7 @@ jobs:
           swift package resolve --package-path native/BedrockOnMacOS
           python3 -B scripts/build-beta-app.py --base-app "work/previous/base-$BASE_BUILD/Blockintosh.app" \
             --archive-directory work/wine --output work/build/Blockintosh.app --scratch work/scratch \
-            --sdk "$SDK" --compile-icons
+            --sdk "$SDK" --icon-cache assets/compiled-icon-cache
           cat work/build/Blockintosh.validation.json
           # Free the build caches before signing and deltas.
           rm -rf work/scratch work/wine upstream/xodus/target/release/{build,deps,incremental}
