@@ -82,7 +82,7 @@ struct RuntimeSettingsView: View {
                     .disabled(!model.canOperate || !model.supportedRuntime)
                 LauncherDivider()
                 LauncherToggle(title: "Windows 10 Edition (UWP) builds · Experimental", detail: model.uwpAvailable
-                    ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta, without Xbox sign-in for now."
+                    ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta and sign in with the profile’s Xbox account."
                     : "This Blockintosh build doesn’t include the Windows 10 Edition components.",
                     isOn: Binding(get: { model.uwpExperimental }, set: model.setUWPExperimental))
                     .disabled(!model.canOperate || !model.uwpAvailable)

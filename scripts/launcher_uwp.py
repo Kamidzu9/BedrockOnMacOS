@@ -437,7 +437,8 @@ def launch_environment(backend, prefix):
     environment.update(plan['environment'])
     environment.update(WINEPREFIX=str(prefix), D3DMETAL_RUNTIME_DIR=str(folder),
                        WINEDLLPATH_PREPEND=str(folder / 'wine'),
-                       WINEDLLOVERRIDES=';'.join(plan['overrides'] + ['winemenubuilder.exe=d']),
+                       # Minecraft for Windows 10 is native C++: no Wine Mono or Gecko (whose installers would prompt), as for GDK.
+                       WINEDLLOVERRIDES=';'.join(plan['overrides'] + ['winemenubuilder.exe=d', 'mscoree,mshtml=d']),
                        WINEDEBUG=os.environ.get('BOM_UWP_WINEDEBUG', '-all,err+twinapi'))
     return environment
 
@@ -450,14 +451,20 @@ def register(wine, environment):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def play(game, profile, backend=None):
-    from launcher_process import run_streamed
-    game = Path(game).resolve()
-    build = record(game)
-    if build is None:
-        raise RuntimeError('Select an installed Windows 10 Edition build.')
+def prefix_for(profile):
+    return STATE / 'prefixes' / re.sub(r'[^A-Za-z0-9._-]', '_', profile)
+
+
+def prefixes():
+    """Every Windows 10 Edition prefix, for scrubbing sign-in leftovers (launcher_xbox.sign_out)."""
+    folder = STATE / 'prefixes'
+    return sorted(path for path in folder.iterdir() if (path / 'system.reg').is_file()) if folder.is_dir() else []
+
+
+def prepare_prefix(profile, backend=None):
+    """The profile's Windows 10 Edition prefix, created or brought up to date with these UWP DLLs."""
     backend = backend if backend in BACKENDS else DEFAULT_BACKEND
-    prefix = STATE / 'prefixes' / re.sub(r'[^A-Za-z0-9._-]', '_', profile)
+    prefix = prefix_for(profile)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     environment = launch_environment(backend, prefix)
     wine = engine_root(ENGINE) / 'bin/wine'
@@ -469,6 +476,36 @@ def play(game, profile, backend=None):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         register(wine, environment)
         stamp.write_text(overlay_id)
-    print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + '). This prototype has no Xbox '
-          'sign-in, and the game sees no Store licence.', flush=True)
+    return prefix
+
+
+def install_gdk_runtime(prefix):
+    """WineGDK's xgameruntime and the Xbox threading delegate, as GDK launches install them. twinapi.appcore signs
+    the account in through them (patches/uwp 0003, docs/uwp-account-bridge.md)."""
+    from prefix_setup import install_dll
+    from threading_runtime import verify_delegate
+    system = prefix / 'drive_c/windows/system32'
+    install_dll(ROOT / 'artifacts/gdk-build/xgameruntime.dll', system / 'xgameruntime.dll')
+    install_dll(verify_delegate(), system / 'xgameruntime.dll.threading')
+
+
+def play(game, profile, backend=None, preauth=None):
+    """Run a Windows 10 Edition build. preauth is the Windows-title sign-in (WINEGDK_PREAUTH_DEVICE) that
+    launcher_xbox.prepare_launch made for the profile's account; without it the game stays signed out."""
+    from launcher_process import run_streamed
+    game = Path(game).resolve()
+    build = record(game)
+    if build is None:
+        raise RuntimeError('Select an installed Windows 10 Edition build.')
+    backend = backend if backend in BACKENDS else DEFAULT_BACKEND
+    prefix = prepare_prefix(profile, backend)
+    environment = launch_environment(backend, prefix)
+    wine = engine_root(ENGINE) / 'bin/wine'
+    if preauth:
+        install_gdk_runtime(prefix)
+        environment['WINEGDK_PREAUTH_DEVICE'] = preauth
+        environment['WINEDLLOVERRIDES'] += ';xgameruntime=n,b'
+    print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + ', ' +
+          ('signed in to Xbox' if preauth else 'offline: no Xbox account for this profile') +
+          '). The game sees no Store licence.', flush=True)
     return run_streamed([str(wine), str(game / 'Minecraft.Windows.exe')], env=environment, cwd=str(game))

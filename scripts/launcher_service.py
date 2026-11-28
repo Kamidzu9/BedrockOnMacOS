@@ -1016,7 +1016,19 @@ def main():
                         if args.command != 'play':
                             print('Windows 10 Edition builds set up their own prefix when they start.', flush=True)
                             return
-                        code = uwp.play(args.game_dir, args.profile, selected_backend)
+                        # The profile's Xbox account, as GDK launches sign in: the Windows-title session in a
+                        # pre-auth file, renewed while the game runs, scrubbed from the prefix afterwards.
+                        uwp_prefix = uwp.prepare_prefix(args.profile, selected_backend)
+                        env, online = xbox.prepare_launch(args.profile, uwp_prefix, ENGINE, env)
+                        renewal = xbox.title_renewal(args.profile, env) if online else None
+                        try:
+                            code = uwp.play(args.game_dir, args.profile, selected_backend,
+                                            preauth=env.get('WINEGDK_PREAUTH_DEVICE') if online else None)
+                        finally:
+                            if renewal is not None:
+                                renewal.stop()
+                            if online:
+                                xbox.clear_registry(uwp_prefix, ENGINE)
                         print('Minecraft for Windows 10 exited (status ' + str(code) + ').', flush=True)
                         return
                     launcher_installation.verify(args.game_dir)

@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 
 from launcher_profiles import DATA, ROOT, atomic_json, find_profile
-from launcher_paths import engine_root
+from launcher_paths import ENGINE, engine_root
 from offline_registry import reg_delete, reg_dword, reg_sz, update_prefix_registry
 import xbox_preauth as preauth
 from threading_runtime import verify_delegate
@@ -279,6 +279,9 @@ def sign_out(identifier):
     for record in accounts.profiles():
         for engine, path in record['prefixes'].items():
             clear_registry(Path(path), engine)
+    import launcher_uwp
+    for path in launcher_uwp.prefixes():
+        clear_registry(path, ENGINE)
     accounts.save(accounts.state())  # Adopt legacy references before changing metadata.
     preauth.DATA = account_folder(identifier)
     preauth._purge_account_preauth()

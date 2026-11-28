@@ -1,8 +1,9 @@
 # Windows 10 Edition (UWP): in-game account bridge — plan
 
-Status: design, 2026-11-28. The Windows 10 Edition experiment (see [uwp-feasibility.md](uwp-feasibility.md)) runs
-without Xbox sign-in: its token broker answers "no Xbox account signed in" and nothing is made up. This is how the
-game gets the player's real Xbox account.
+Status, 2026-11-28: steps 1 and 2 are built (patches/uwp 0003, `launcher_uwp.play`), not yet tried with a real
+account. Before them, the Windows 10 Edition experiment (see [uwp-feasibility.md](uwp-feasibility.md)) ran without
+Xbox sign-in: its token broker answered "no Xbox account signed in" and made nothing up. That is still the answer for
+offline profiles and for any failure. This is how the game gets the player's real Xbox account.
 
 ## Route: the GDK sign-in Blockintosh already ships
 
@@ -45,8 +46,17 @@ Microsoft's licensing service at launch, never be inferred from sign-in. That is
 
 ## Steps
 
-1. Launcher plumbing for UWP launches: pre-auth file, xgameruntime in the UWP prefix, renewal thread.
-2. twinapi.appcore broker over `IXUserImpl`, with tests in a scratch prefix (probe program: a `WebTokenRequest` for
-   `https://xboxlive.com` returns a token and signature for the linked account).
+1. **Done:** launcher plumbing. UWP Play runs `launcher_xbox.prepare_launch` on the profile's UWP prefix, as GDK Play
+   does: a linked profile gets the Windows-title pre-auth file (and, for the session only, the refresh token in the
+   prefix registry, scrubbed afterwards and on sign-out), WineGDK's `xgameruntime.dll` and the threading delegate in
+   the prefix, and `WindowsTitleRenewal` while the game runs. Offline profiles get none of it.
+2. **Done:** the broker (`dlls/twinapi.appcore/xbox_bridge.c`, patches/uwp 0003). It signs in silently once through
+   `IXUserBase` (`QueryApiImpl`, `{01acd177-…}`), answers each token request with
+   `XUserGetTokenAndSignatureUtf16Async` (URL, method, `RequestHeaders`, `RequestBody`, `ForceRefresh`), and fills the
+   response's claims (XboxUserId, gamertags, AgeGroup, Privileges from `XUserCheckPrivilege`). `FindAccountAsync`
+   returns the signed-in account, and gamingtcui's privilege checks ask the same account through the exported
+   `BlockintoshCheckXboxPrivilege`. `tools/uwp-probes/token_broker_probe.c` checks it: with no session the request
+   ends signed out, and with an invalid one xgameruntime refuses (`0x80070002`) and it ends signed out too, with no
+   crash or hang.
 3. Real `IXMLHTTPRequest2`, then WebSockets.
-4. Live test: sign-in, friends list, a server join, Realms.
+4. Live test with a real account: sign-in, gamertag in the game, friends list, a server join, Realms.

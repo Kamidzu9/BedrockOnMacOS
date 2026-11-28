@@ -309,9 +309,12 @@ names, block-map tampering and the catalogue filter. The full suite passes on Py
 **Not checked yet:** a real download and launch. Those need your Store account and a click, and are what the app is
 for. Expect these limits:
 
-- **No Xbox sign-in and no Store licence reach the game.** How each version behaves unlicensed (trial, a purchase
-  prompt, or refusing) is part of what this test finds out. The in-game account bridge is the next step (see
-  [uwp-account-bridge.md](uwp-account-bridge.md)).
+- **Xbox sign-in comes from the profile's account** through the GDK runtime
+  ([uwp-account-bridge.md](uwp-account-bridge.md)); offline profiles stay signed out. **No Store licence reaches the
+  game.** How each version behaves unlicensed (trial, a purchase prompt, or refusing) is part of what testing finds
+  out.
+- **No Wine Mono or Gecko.** UWP prefixes disable `mscoree` and `mshtml`, as GDK prefixes do, so Wine doesn't prompt
+  to install them; Minecraft for Windows 10 is native C++.
 - **Offline HTTP.** wine-uwp's `IXMLHTTPRequest2` still fails requests as offline (0003); `Windows.Web.Http` is real
   (0130).
 - **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another

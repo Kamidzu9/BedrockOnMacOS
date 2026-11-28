@@ -106,6 +106,31 @@ class UWPTests(unittest.TestCase):
         (game / 'Minecraft.Windows.exe').write_bytes(b'MZ')
         self.assertEqual(uwp.record(game)['edition'], 'uwp')
 
+    def test_profile_prefixes_are_named_safely_and_listed_for_sign_out(self):
+        with patch.object(uwp, 'STATE', self.folder):
+            self.assertEqual(uwp.prefix_for('../x y').name, '.._x_y')
+            self.assertEqual(uwp.prefix_for('../x y').parent, self.folder / 'prefixes')
+            ready = uwp.prefix_for('ready')
+            ready.mkdir(parents=True)
+            (ready / 'system.reg').write_text('WINE REGISTRY Version 2\n')
+            uwp.prefix_for('empty').mkdir()
+            self.assertEqual(uwp.prefixes(), [ready])
+
+    def test_experiment_setting_keeps_other_settings(self):
+        settings = self.folder / 'launcher-settings.json'
+        settings.write_text(json.dumps({'runtimeCompatibilityRetry': True}))
+        with patch.object(uwp, 'SETTINGS', settings), patch.object(uwp, 'available', return_value=True), \
+                patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('BOM_UWP_PROTOTYPE', None)
+            uwp.set_enabled(True)
+            self.assertTrue(uwp.enabled())
+            uwp.set_enabled(False)
+            self.assertFalse(uwp.enabled())
+            self.assertTrue(json.loads(settings.read_text())['runtimeCompatibilityRetry'])
+        with patch.object(uwp, 'SETTINGS', settings), patch.object(uwp, 'available', return_value=False), \
+                self.assertRaises(RuntimeError):
+            uwp.set_enabled(True)
+
     def test_pinned_microsoft_root(self):
         self.assertIsNotNone(uwp.microsoft_context())
 
