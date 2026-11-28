@@ -1,7 +1,7 @@
 # Runtime selection
 
-Current builds use **Blockintosh Wine 2.0 / MetalSharp Wine 6.0** for both
-Rosetta (Wine 11.17) and FEX (Wine 11.20). Storage/CLI IDs stay `mcsoda-x64`
+Current builds use **Blockintosh Wine 6.0 / MetalSharp Wine 11.0** for both
+Rosetta and FEX (Wine 11.22 on both). Storage/CLI IDs stay `mcsoda-x64`
 and `metalsharp-fex`, so existing profile prefixes and shortcuts retain their
 identity. Wine prefix preparation detects the changed core and updates it
 before restoring the profile’s paths and settings.
