@@ -14,6 +14,8 @@ import launcher_profiles as profiles
 import launcher_service as service
 import launcher_xbox as xbox
 
+FORGET_LEGACY = lifecycle.forget_legacy_sign_ins
+
 
 class ResetTests(unittest.TestCase):
     def setUp(self):
@@ -29,6 +31,13 @@ class ResetTests(unittest.TestCase):
         self.sign_out = scope.start(); self.addCleanup(scope.stop)
         scope = patch.object(accounts, 'store_forget', return_value=True)
         self.store_forget = scope.start(); self.addCleanup(scope.stop)
+        # Never touch this Mac's real ~/Library or Keychain from a test.
+        self.library = Path(temporary.name) / 'Library'
+        real = lifecycle.clear_sign_in_web_data
+        scope = patch.object(lifecycle, 'clear_sign_in_web_data', side_effect=lambda: real(self.library))
+        self.web = scope.start(); self.addCleanup(scope.stop)
+        scope = patch.object(lifecycle, 'forget_legacy_sign_ins', return_value=0)
+        self.legacy = scope.start(); self.addCleanup(scope.stop)
 
         self.profile = profiles.create_profile('Adventure')
         self.world = (Path(self.profile['prefixes']['mcsoda-x64'])
@@ -99,6 +108,50 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(len(preserved), 1)
         self.assertEqual(preserved[0].read_bytes(), b'world metadata')
         self.assertEqual(self.backup.read_bytes(), b'world backup')
+
+    def test_reset_signs_the_sign_in_window_out_of_microsoft(self):
+        for relative in ('WebKit/blockintosh-engine/WebsiteData/Default/cookie', 'HTTPStorages/blockintosh-engine.binarycookies',
+                         'Caches/blockintosh-engine/cache', 'HTTPStorages/xodus-cli.binarycookies', 'WebKit/xodus-cli/x'):
+            (self.library / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.library / relative).write_text('session')
+        # Other apps' and browsers' web data is left alone.
+        safari = self.library / 'WebKit/com.apple.Safari/x'
+        safari.parent.mkdir(parents=True); safari.write_text('keep')
+        elsewhere = Path(tempfile.mkdtemp()); self.addCleanup(lambda: __import__('shutil').rmtree(elsewhere))
+        (elsewhere / 'keep').write_text('keep')
+        (self.library / 'Caches/xodus-cli').symlink_to(elsewhere)
+
+        summary = lifecycle.reset_launcher()
+
+        self.assertEqual(summary['signInWebData'], 6)
+        self.assertEqual(summary['signInWebDataKept'], 0)
+        for name in ('blockintosh-engine', 'xodus-cli'):
+            self.assertEqual(list(self.library.rglob(name + '*')), [], name)
+        self.assertEqual(safari.read_text(), 'keep')
+        self.assertEqual((elsewhere / 'keep').read_text(), 'keep')  # A link is removed, not followed.
+
+    def test_reset_deletes_pre_070_keychain_sign_ins(self):
+        self.legacy.return_value = 1
+        summary = lifecycle.reset_launcher()
+        self.legacy.assert_called_once_with([self.account], sorted({'default', self.profile['id'], self.account}))
+        self.assertEqual(summary['legacySignInsKept'], 1)
+
+    def test_legacy_sign_ins_go_through_the_old_keychain_helper(self):
+        with tempfile.TemporaryDirectory() as folder:
+            helper = Path(folder) / 'BedrockCredentials'
+            log = Path(folder) / 'requests'
+            helper.write_text('#!/bin/sh\ncat >> "%s"; echo >> "%s"; echo "{}"\n' % (log, log))
+            helper.chmod(0o755)
+            with patch.dict('os.environ', {'BOM_CREDENTIAL_HELPER': str(helper)}), \
+                 patch('launcher_auth.enabled', return_value=True), \
+                 patch.object(xbox, 'credential_account', side_effect=lambda i: i + '@0123456789abcdef'):
+                failed = FORGET_LEGACY([self.account], ['default'])
+            self.assertEqual(failed, 0)
+            sent = [json.loads(line) for line in log.read_text().splitlines() if line]
+            self.assertEqual(sent, [{'action': 'delete', 'account': self.account + '@0123456789abcdef'},
+                                    {'action': 'store-delete', 'account': 'default'}])
+            with patch('launcher_auth.enabled', return_value=False):
+                self.assertEqual(FORGET_LEGACY([self.account], ['default']), 0)
 
     def test_reset_refuses_symlinked_launcher_state(self):
         self.data.mkdir(parents=True, exist_ok=True)

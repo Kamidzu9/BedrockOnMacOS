@@ -1,7 +1,7 @@
 {
   "id": "blockintosh-0.7.0-beta-build84",
   "title": "Blockintosh 0.7.0 Beta · Build 84",
-  "summary": "0.7.0-beta build 84: one Microsoft sign-in for the Store and Xbox, passkey sign-in, experimental Xbox achievements, and a wallpaper permission fix after updates.",
+  "summary": "0.7.0-beta build 84: one Microsoft sign-in for the Store and Xbox, passkey sign-in, experimental Xbox achievements, and Blockintosh is now signed and notarized by Apple.",
   "publishedAt": "2026-11-27T23:33:12Z",
   "source": "Blockintosh",
   "sourceUrl": null,
@@ -9,6 +9,10 @@
     {
       "kind": "heading",
       "text": "What's new since build 83?"
+    },
+    {
+      "kind": "bullet",
+      "text": "Blockintosh is now signed with a Developer ID and notarized by Apple. macOS opens it like any other downloaded app: no \"unidentified developer\" warning and no trip to Privacy & Security to allow it. Every release is now built, signed and published automatically from the public source."
     },
     {
       "kind": "bullet",
@@ -43,6 +47,10 @@
       "text": "Long sessions keep their Minecraft for Windows sign-in: Blockintosh renews it in the background while you play."
     },
     {
+      "kind": "bullet",
+      "text": "Reset launcher now signs you out completely: it removes every saved Microsoft account, including sign-ins saved before 0.7.0, and clears the cookies of Blockintosh's own Microsoft sign-in window. Your web browsers aren't touched, and your worlds, add-ons and backups are kept."
+    },
+    {
       "kind": "heading",
       "text": "requirements & beta notes"
     },
@@ -52,7 +60,7 @@
     },
     {
       "kind": "paragraph",
-      "text": "Still a beta, still not notarized. macOS may ask for Keychain access again after this update. If sign-in gives you trouble, let us know in Discord with your launch log. Back up important worlds before changing builds, runtimes or client mods."
+      "text": "Still a beta. macOS may ask for Keychain access once after this update; signed updates after it shouldn't ask again. If sign-in gives you trouble, let us know in Discord with your launch log. Back up important worlds before changing builds, runtimes or client mods."
     }
   ]
 }

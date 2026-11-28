@@ -798,6 +798,15 @@ def main():
                       + (', '.join(summary['accounts']) or 'none')
                       + '. Microsoft Store credentials cleared for '
                       + str(len(summary['storeScopes'])) + ' account namespaces.', flush=True)
+                print('Microsoft sign-in window signed out (Blockintosh\'s own web data; your browsers are untouched).'
+                      if not summary['signInWebDataKept'] else
+                      'Some of the Microsoft sign-in window\'s web data could not be removed: delete '
+                      '~/Library/WebKit/blockintosh-engine and ~/Library/HTTPStorages/blockintosh-engine.binarycookies.',
+                      flush=True)
+                if summary['legacySignInsKept']:
+                    print(str(summary['legacySignInsKept']) + ' sign-ins saved by Blockintosh before 0.7.0 could not be '
+                          'removed from the Keychain. Delete "BedrockOnMacOS Xbox" and "Xodus Service" items in '
+                          'Keychain Access to remove them.', flush=True)
                 print('Runtime state cleared from ' + str(summary['prefixes'])
                       + ' Wine prefixes. Worlds, add-ons and archived backups kept for: '
                       + ', '.join(summary['profiles']), flush=True)

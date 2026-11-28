@@ -1555,7 +1555,7 @@ final class LauncherModel: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "Reset Blockintosh settings?"
-        alert.informativeText = "Launcher preferences, saved Xbox accounts, saved Microsoft Store sign-in and the prepared Wine runtime are erased, and setup starts again from the beginning. Your worlds, add-ons and world backups are kept."
+        alert.informativeText = "Launcher preferences, every saved Microsoft account (including sign-ins saved before 0.7.0), the Microsoft sign-in window's cookies and the prepared Wine runtime are erased, and setup starts again from the beginning. Your web browsers aren't touched. Your worlds, add-ons and world backups are kept."
         alert.addButton(withTitle: "Reset launcher")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }

@@ -1,10 +1,10 @@
 # Blockintosh 0.7.0 Beta · Build 84
 
-DRAFT, not published. Edit freely before shipping; `news/launcher.json` carries the same text.
-
-0.7.0-beta build 84: one Microsoft sign-in for the Store and Xbox, passkey sign-in, experimental Xbox achievements, and a wallpaper permission fix after updates.
+0.7.0-beta build 84: one Microsoft sign-in for the Store and Xbox, passkey sign-in, experimental Xbox achievements, and Blockintosh is now signed and notarized by Apple.
 
 ## What's new since build 83?
+
+- Blockintosh is now signed with a Developer ID and notarized by Apple. macOS opens it like any other downloaded app: no "unidentified developer" warning and no trip to Privacy & Security to allow it. Every release is now built, signed and published automatically from the public source.
 
 - One Microsoft sign-in now covers both the Microsoft Store (your Minecraft license and downloads) and Xbox (online play, friends, Realms). No more separate Store and Xbox sign-ins or device codes.
 
@@ -22,8 +22,10 @@ DRAFT, not published. Edit freely before shipping; `news/launcher.json` carries 
 
 - Long sessions keep their Minecraft for Windows sign-in: Blockintosh renews it in the background while you play.
 
+- Reset launcher now signs you out completely: it removes every saved Microsoft account, including sign-ins saved before 0.7.0, and clears the cookies of Blockintosh's own Microsoft sign-in window. Your web browsers aren't touched, and your worlds, add-ons and backups are kept.
+
 ## requirements & beta notes
 
 Requirements haven't changed. Apple silicon and macOS 15+ are required for the launcher and FEX. GPTK 4 needs macOS 27+, GPTK 3 needs macOS 15.4+, and Mullion supports macOS 15+. Rosetta gameplay needs Rosetta installed. You need your own Minecraft for Windows license; Minecraft isn't included.
 
-Still a beta, still not notarized. macOS may ask for Keychain access again after this update. If sign-in gives you trouble, let us know in Discord with your launch log. Back up important worlds before changing builds, runtimes or client mods.
+Still a beta. macOS may ask for Keychain access once after this update; signed updates after it shouldn't ask again. If sign-in gives you trouble, let us know in Discord with your launch log. Back up important worlds before changing builds, runtimes or client mods.
