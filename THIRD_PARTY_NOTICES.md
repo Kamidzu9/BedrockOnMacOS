@@ -148,7 +148,8 @@ The UWP prototype app (`scripts/build-uwp-prototype-app.py`) bundles DLLs built 
 from Blockintosh Wine 6.0's x86_64 Wine source, geoffwoollams/wine-uwp's Wine patches at commit `8ffa810`
 (tag `11.22-uwp6`, without 0107) and the Blockintosh changes in `patches/uwp`. They are LGPL-2.1-or-later Wine
 derivatives; the build script names every input, so the corresponding source can be rebuilt. wine-uwp's DXVK patches
-are not used. The Windows Update request format follows what UWP version launchers such as MCMrARM's
+are not used. msxml3's `IXMLHTTPRequest2` transport (patches/uwp 0004) is adapted from BedrockNative/WineGDK's
+`dlls/msxml6/httprequest2.c` (LGPL-2.1-or-later). The Windows Update request format follows what UWP version launchers such as MCMrARM's
 mc-w10-version-launcher (GPL-3.0) send; no code from it is included. `assets/uwp/microsoft-root-2011.pem` is
 Microsoft's public root certificate, pinned by its SHA-256 fingerprint. Game packages and Microsoft's VC++ framework
 package are downloaded on the player's Mac at run time and are never bundled or redistributed.

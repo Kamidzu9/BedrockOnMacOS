@@ -315,8 +315,8 @@ for. Expect these limits:
   out.
 - **No Wine Mono or Gecko.** UWP prefixes disable `mscoree` and `mshtml`, as GDK prefixes do, so Wine doesn't prompt
   to install them; Minecraft for Windows 10 is native C++.
-- **Offline HTTP.** wine-uwp's `IXMLHTTPRequest2` still fails requests as offline (0003); `Windows.Web.Http` is real
-  (0130).
+- **HTTP is real** (`IXMLHTTPRequest2`, patches/uwp 0004, and `Windows.Web.Http`, wine-uwp 0130); WinRT WebSockets are
+  still offline.
 - **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another
   route (ARM64X builds compile; see section 1).
 - **Plain Wine window.** The game runs under `bin/wine`, not the native game host, so expect Wine's window, cursor

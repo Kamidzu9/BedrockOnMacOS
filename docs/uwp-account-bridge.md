@@ -1,7 +1,7 @@
 # Windows 10 Edition (UWP): in-game account bridge — plan
 
-Status, 2026-11-28: steps 1 and 2 are built (patches/uwp 0003, `launcher_uwp.play`), not yet tried with a real
-account. Before them, the Windows 10 Edition experiment (see [uwp-feasibility.md](uwp-feasibility.md)) ran without
+Status, 2026-11-28: steps 1 to 3 are built (patches/uwp 0003 and 0004, `launcher_uwp.play`). The first live test (before
+step 3) reached the menu, but Sign In stopped at the game's first web request. Before them, the Windows 10 Edition experiment (see [uwp-feasibility.md](uwp-feasibility.md)) ran without
 Xbox sign-in: its token broker answered "no Xbox account signed in" and made nothing up. That is still the answer for
 offline profiles and for any failure. This is how the game gets the player's real Xbox account.
 
@@ -58,5 +58,10 @@ Microsoft's licensing service at launch, never be inferred from sign-in. That is
    `BlockintoshCheckXboxPrivilege`. `tools/uwp-probes/token_broker_probe.c` checks it: with no session the request
    ends signed out, and with an invalid one xgameruntime refuses (`0x80070002`) and it ends signed out too, with no
    crash or hang.
-3. Real `IXMLHTTPRequest2`, then WebSockets.
-4. Live test with a real account: sign-in, gamertag in the game, friends list, a server join, Realms.
+3. **Done:** real HTTP (patches/uwp 0004). The first live test showed the game's Sign In stopping before it asked for a
+   token: wine-uwp's `IXMLHTTPRequest2` failed every request as offline, and the game's first step is Minecraft's service
+   discovery (`client.discovery.minecraft-services.net`) and PlayFab. msxml3 now has a real asynchronous
+   `FreeThreadedXMLHTTP60` over WinHTTP, adapted from BedrockNative/WineGDK. `tools/uwp-probes/xhr2_probe.c` reaches
+   discovery (200), PlayFab and Xbox title management (200) from a UWP prefix.
+4. WebSockets (`MessageWebSocket`) for real-time activity: still offline.
+5. Live test with a real account: sign-in, gamertag in the game, friends list, a server join, Realms.
