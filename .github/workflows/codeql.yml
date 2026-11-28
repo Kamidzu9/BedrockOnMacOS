@@ -1,0 +1,76 @@
+name: CodeQL
+
+# Code scanning for main: after each push to main and weekly. Not run on pull requests.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+            runner: ubuntu-latest
+          - language: python
+            build-mode: none
+            runner: ubuntu-latest
+          - language: swift
+            build-mode: manual
+            runner: macos-26
+          - language: c-cpp
+            build-mode: manual
+            runner: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build Swift (launcher, credentials helper, file picker, auth tool)
+        if: matrix.language == 'swift'
+        run: |
+          swift build --package-path native/BedrockOnMacOS -c release
+          xcrun swiftc -O native/BlockintoshAuth/main.swift -o "$RUNNER_TEMP/blockintosh-auth"
+
+      - name: Build C, C++ and Objective-C
+        # The Metal helper (Objective-C), the Windows modules (MinGW), the game host and the Metal compatibility
+        # layer. The Arke bridge is left out: it builds against the third-party Arke DLL, which is not in the repo.
+        if: matrix.language == 'c-cpp'
+        run: |
+          set -euo pipefail
+          brew install mingw-w64
+          out="$RUNNER_TEMP/native"
+          mkdir -p "$out"
+          python3 scripts/build-metal-frame-pacing.py --output "$out/libBlockintoshMetal.dylib"
+          python3 scripts/build-dll-injector.py --output "$out/blockintosh-injector.exe"
+          xcrun clang -arch arm64 -c native/MinecraftGameHost/main.c -DBOM_NTDLL_PATH='"ntdll.so"' \
+            -DBOM_NTDLL_SHA256='"0"' -o "$out/game-host.o"
+          for source in native/MetalSharpCompatibility/*.mm; do
+            xcrun clang++ -std=c++17 -fobjc-arc -fblocks -c "$source" -o "$out/$(basename "$source").o"
+          done
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

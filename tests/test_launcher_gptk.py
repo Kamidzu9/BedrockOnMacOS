@@ -40,6 +40,11 @@ class StableGPTKTests(unittest.TestCase):
                 gptk.native_minimum_versions(invalid)
 
     def setUp(self):
+        # These tests assume a macOS that allows every renderer (GPTK 4 needs 27); tests of other versions patch it
+        # again themselves. Without this the default renderer depends on the Mac running the tests.
+        mac_ver = patch('platform.mac_ver', return_value=('27.0.1', (), 'arm64'))
+        mac_ver.start()
+        self.addCleanup(mac_ver.stop)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

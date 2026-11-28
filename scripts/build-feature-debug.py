@@ -89,9 +89,14 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
             if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py'):
                 shutil.copy2(file, backend / 'scripts' / file.name)
         for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
+            (backend / name).unlink(missing_ok=True)
             shutil.copy2(ROOT / name, backend / name)
+        def replace(source, target):
+            # A file the base app shipped read-only (licenses/Sparkle-MIT.txt in build 83) can be replaced, not written.
+            Path(target).unlink(missing_ok=True)
+            return shutil.copy2(source, target)
         for name in ('docs', 'licenses', 'news', 'patches'):
-            shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True,
+            shutil.copytree(ROOT / name, backend / name, dirs_exist_ok=True, copy_function=replace,
                             ignore=shutil.ignore_patterns('.DS_Store', '__pycache__'))
         xodus = ROOT / 'upstream/xodus/target/release/xodus-cli'
         if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
@@ -139,8 +144,11 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         for asset in resources.iterdir():
             if asset.is_file() and asset.name != '.DS_Store':
                 shutil.copy2(asset, contents / 'Resources' / asset.name)
-        compile_icon(resources / 'blockintosh.icon', contents / 'Resources', 'blockintosh', work / 'icon.plist',
-                     env={**os.environ, 'BOM_COMPILED_ICON_CACHE': str(icon_cache.resolve())})
+        # No cache (release CI): compile the Icon Composer source with this Xcode's actool.
+        icon_env = {key: value for key, value in os.environ.items() if key != 'BOM_COMPILED_ICON_CACHE'}
+        if icon_cache:
+            icon_env['BOM_COMPILED_ICON_CACHE'] = str(icon_cache.resolve())
+        compile_icon(resources / 'blockintosh.icon', contents / 'Resources', 'blockintosh', work / 'icon.plist', env=icon_env)
         shutil.copy2(contents / 'Resources/blockintosh.icns', contents / 'Resources/BedrockOnMacOS.icns')
         shutil.copy2(ROOT / 'news/launcher.json', contents / 'Resources/launcher-news.json')
         info = plistlib.loads((base / 'Contents/Info.plist').read_bytes())
