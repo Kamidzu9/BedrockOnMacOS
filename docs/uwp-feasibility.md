@@ -310,13 +310,17 @@ names, block-map tampering and the catalogue filter. The full suite passes on Py
 for. Expect these limits:
 
 - **Xbox sign-in comes from the profile's account** through the GDK runtime
-  ([uwp-account-bridge.md](uwp-account-bridge.md)); offline profiles stay signed out. **No Store licence reaches the
-  game.** How each version behaves unlicensed (trial, a purchase prompt, or refusing) is part of what testing finds
-  out.
+  ([uwp-account-bridge.md](uwp-account-bridge.md)); offline profiles stay signed out.
+- **A Store licence only when Microsoft issues one now.** At each launch the launcher asks Microsoft's licensing
+  service for the profile's Store account's Minecraft for Windows licence (the check the download makes). Only if it
+  is issued does the game see an active licence (`BLOCKINTOSH_STORE_LICENCE=verified`, patches/uwp 0009); otherwise
+  it sees none, as before. 1.x builds run either way; the 0.x builds (0.13 to 0.16) quit without one.
+- **0.x builds are XAML apps.** They need wine-uwp's `windows.ui.xaml` (now in the overlay) and draw into a
+  `SwapChainPanel` through a composition swap chain, which patches/uwp 0010 presents on the core window.
 - **No Wine Mono or Gecko.** UWP prefixes disable `mscoree` and `mshtml`, as GDK prefixes do, so Wine doesn't prompt
   to install them; Minecraft for Windows 10 is native C++.
-- **HTTP is real** (`IXMLHTTPRequest2`, patches/uwp 0004, and `Windows.Web.Http`, wine-uwp 0130); WinRT WebSockets are
-  still offline.
+- **HTTP is real** (`IXMLHTTPRequest2`, patches/uwp 0004, and `Windows.Web.Http`, wine-uwp 0130), and so are WinRT
+  WebSockets (`MessageWebSocket`, patches/uwp 0008).
 - **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another
   route (ARM64X builds compile; see section 1).
 - **Plain Wine window.** The game runs under `bin/wine`, not the native game host, so expect Wine's window, cursor

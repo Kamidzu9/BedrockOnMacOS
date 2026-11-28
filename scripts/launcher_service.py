@@ -1021,10 +1021,13 @@ def main():
                         # pre-auth file, renewed while the game runs, scrubbed from the prefix afterwards.
                         uwp_prefix = uwp.prepare_prefix(args.profile, selected_backend)
                         env, online = xbox.prepare_launch(args.profile, uwp_prefix, ENGINE, env)
+                        # A Store licence only when Microsoft issues one to the profile's Store account now.
+                        licensed = uwp.launch_licence(XODUS, env)
                         renewal = xbox.title_renewal(args.profile, env) if online else None
                         try:
                             code = uwp.play(args.game_dir, args.profile, selected_backend,
-                                            preauth=env.get('WINEGDK_PREAUTH_DEVICE') if online else None)
+                                            preauth=env.get('WINEGDK_PREAUTH_DEVICE') if online else None,
+                                            licensed=licensed)
                         finally:
                             if renewal is not None:
                                 renewal.stop()

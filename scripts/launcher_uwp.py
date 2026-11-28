@@ -8,8 +8,10 @@ checked against the package's own AppxBlockMap.xml.
 
 Builds run on Rosetta with D3DMetal (GPTK 3 or 4). Blockintosh Wine 6.0's own DLLs are used, plus the WinRT and
 kernel DLLs built from wine-uwp with Blockintosh's patches (patches/uwp, scripts/build-uwp-overlay.py), loaded ahead of
-the runtime's own through D3DMetal's DLL directory, so nothing in Wine or the prefix is replaced. This prototype has no
-Xbox sign-in and reports no Store licence to the game: nothing is made up. See docs/uwp-feasibility.md.
+the runtime's own through D3DMetal's DLL directory, so nothing in Wine or the prefix is replaced. The game signs in with
+the profile's real Xbox account, and sees a Store licence only when Microsoft's licensing service issues one to the
+profile's Store account just before the launch: nothing is made up. See docs/uwp-feasibility.md and
+docs/uwp-account-bridge.md.
 """
 import base64
 import hashlib
@@ -507,9 +509,22 @@ def install_gdk_runtime(prefix):
     install_dll(verify_delegate(), system / 'xgameruntime.dll.threading')
 
 
-def play(game, profile, backend=None, preauth=None):
+def launch_licence(xodus, env):
+    """Whether Microsoft's licensing service issues the profile's Store account a Minecraft for Windows licence right
+    now (verify_ownership). The game is told it is licensed only then; any failure (an offline profile, an account
+    that doesn't own the game, no network) leaves it unlicensed, as before, and the launch goes on."""
+    try:
+        verify_ownership(xodus, env)
+        return True
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        print('No Store licence for this launch: ' + str(error).split(' (')[0] + '.', flush=True)
+        return False
+
+
+def play(game, profile, backend=None, preauth=None, licensed=False):
     """Run a Windows 10 Edition build. preauth is the Windows-title sign-in (WINEGDK_PREAUTH_DEVICE) that
-    launcher_xbox.prepare_launch made for the profile's account; without it the game stays signed out."""
+    launcher_xbox.prepare_launch made for the profile's account; without it the game stays signed out. licensed is
+    launch_licence's answer for this launch; the 0.x builds quit without a licence."""
     from launcher_process import run_streamed
     game = Path(game).resolve()
     build = record(game)
@@ -523,7 +538,11 @@ def play(game, profile, backend=None, preauth=None):
         install_gdk_runtime(prefix)
         environment['WINEGDK_PREAUTH_DEVICE'] = preauth
         environment['WINEDLLOVERRIDES'] += ';xgameruntime=n,b'
+    environment.pop('BLOCKINTOSH_STORE_LICENCE', None)
+    if licensed:
+        environment['BLOCKINTOSH_STORE_LICENCE'] = 'verified'   # read by twinapi.appcore (patches/uwp 0009)
     print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if preauth else 'offline: no Xbox account for this profile') +
-          '). The game sees no Store licence.', flush=True)
+          (', with the Store licence verified for this account' if licensed else ', with no Store licence') + ').',
+          flush=True)
     return run_streamed([str(wine), str(game / build['executable'])], env=environment, cwd=str(game))

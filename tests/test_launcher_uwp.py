@@ -89,6 +89,26 @@ class UWPTests(unittest.TestCase):
                 uwp.download('1.19.83.1', 'xodus', {})
         self.assertEqual(calls, [])
 
+    def test_licence_reaches_the_game_only_when_microsoft_issues_it_now(self):
+        with patch('builtins.print'):
+            with patch.object(uwp, 'verify_ownership', return_value=None):
+                self.assertTrue(uwp.launch_licence('xodus', {}))
+            for error in (RuntimeError('Microsoft did not issue a licence (401)'), OSError('no xodus'),
+                          __import__('subprocess').TimeoutExpired('xodus', 180)):
+                with patch.object(uwp, 'verify_ownership', side_effect=error):
+                    self.assertFalse(uwp.launch_licence('xodus', {}))
+        game = self.folder / 'build-0.16.1.0'
+        build = {'version': '0.16.1.0', 'executable': 'Minecraft.Win10.DX11.exe'}
+        for licensed in (True, False):
+            seen = {}
+            # a value inherited from the launcher's own environment never reaches the game
+            with patch.object(uwp, 'record', return_value=build), patch.object(uwp, 'prepare_prefix', return_value=self.folder), \
+                    patch.object(uwp, 'launch_environment', return_value={'WINEDLLOVERRIDES': '', 'BLOCKINTOSH_STORE_LICENCE': 'verified'}), \
+                    patch('launcher_process.run_streamed', side_effect=lambda command, env, cwd: seen.update(env) or 0), \
+                    patch('builtins.print'):
+                uwp.play(game, 'default', licensed=licensed)
+            self.assertEqual(seen.get('BLOCKINTOSH_STORE_LICENCE'), 'verified' if licensed else None)
+
     def test_unpack_rejects_unsafe_members(self):
         archive = self.folder / 'bad.appx'
         with zipfile.ZipFile(archive, 'w') as z:

@@ -31,7 +31,7 @@ MODULES = ('actxprxy', 'apisetschema', 'combase', 'coremessaging', 'cryptowinrt'
            'windows.devices.enumeration', 'windows.gaming.input', 'windows.gaming.ui.gamebar', 'windows.globalization',
            'windows.graphics', 'windows.media.devices', 'windows.media.playback.mediaplayer', 'windows.networking',
            'windows.networking.connectivity', 'windows.networking.hostname', 'windows.storage.applicationdata',
-           'windows.ui', 'windows.ui.core.textinput', 'windows.web', 'winhttp', 'wintypes', 'wpnapps', 'ws2_32')
+           'windows.ui', 'windows.ui.core.textinput', 'windows.ui.xaml', 'windows.web', 'winhttp', 'wintypes', 'wpnapps', 'ws2_32')
 CONFIGURE = ['--build=x86_64-apple-darwin', '--host=x86_64-apple-darwin', '--enable-archs=x86_64', '--disable-tests',
              '--disable-winemenubuilder', '--with-mingw'] + ['--without-' + name for name in (
              'alsa', 'capi', 'dbus', 'gphoto', 'inotify', 'krb5', 'netapi', 'oss', 'pulse', 'sane', 'udev', 'usb', 'v4l2',

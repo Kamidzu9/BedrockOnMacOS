@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 16:57:30 -0500
+Subject: [PATCH] twinapi.appcore: a Store licence the launcher verified for
+ this launch
+
+The 0.x Windows 10 Edition builds read CurrentApp.LicenseInformation as they start and quit when it isn't active, so
+they never opened a window. CurrentApp and StoreContext now report an active, non-trial licence that doesn't expire
+only when BLOCKINTOSH_STORE_LICENCE=verified, which Blockintosh's launcher sets after Microsoft's licensing service
+issued the player's Store account a licence for the game just before the launch. Otherwise there is still no
+licence. The LicenseInformation trace no longer says 'licensed' when it isn't.
+---
+ dlls/twinapi.appcore/current_app.c | 24 +++++++++++++++++++-----
+ dlls/twinapi.appcore/store.c       | 11 +++++++----
+ 2 files changed, 26 insertions(+), 9 deletions(-)
+
+diff --git a/dlls/twinapi.appcore/current_app.c b/dlls/twinapi.appcore/current_app.c
+index b3b212e..acefebe 100644
+--- a/dlls/twinapi.appcore/current_app.c
++++ b/dlls/twinapi.appcore/current_app.c
+@@ -99,13 +99,27 @@ static HRESULT WINAPI license_get_ProductLicenses( void *iface, void **value )
+     *value = &empty_view;
+     return S_OK;
+ }
+-/* Blockintosh: no Store licence is reported until Blockintosh's engine answers for the signed-in account; a licence
+- * is never assumed. */
+-static HRESULT WINAPI license_get_IsActive( void *iface, boolean *value ) { *value = FALSE; return S_OK; }
++/* Blockintosh: the app is licensed only when Blockintosh verified, just before this launch, that Microsoft's licensing
++ * service issues the player's Store account a licence for the game (BLOCKINTOSH_STORE_LICENCE=verified, set by the
++ * launcher after that check). Otherwise there is no licence: one is never assumed. */
++BOOL store_licence_verified(void)
++{
++    WCHAR value[16];
++    DWORD length = GetEnvironmentVariableW( L"BLOCKINTOSH_STORE_LICENCE", value, ARRAY_SIZE(value) );
++    return length && length < ARRAY_SIZE(value) && !wcscmp( value, L"verified" );
++}
++/* DateTime.MaxValue: a full licence never expires */
++#define LICENCE_NEVER_EXPIRES 2650467743999999999LL
++static HRESULT WINAPI license_get_IsActive( void *iface, boolean *value )
++{
++    *value = store_licence_verified();
++    TRACE( "iface %p -> %s.\n", iface, *value ? "active (verified for this account)" : "no licence" );
++    return S_OK;
++}
+ static HRESULT WINAPI license_get_IsTrial( void *iface, boolean *value ) { *value = FALSE; return S_OK; }
+ static HRESULT WINAPI license_get_ExpirationDate( void *iface, DateTime *value )
+ {
+-    value->UniversalTime = 0; /* Blockintosh: no licence, so no expiry to report */
++    value->UniversalTime = store_licence_verified() ? LICENCE_NEVER_EXPIRES : 0;
+     return S_OK;
+ }
+ static HRESULT WINAPI license_add_LicenseChanged( void *iface, void *handler, EventRegistrationToken *token )
+@@ -156,7 +170,7 @@ static HRESULT WINAPI statics_GetRuntimeClassName( void *iface, HSTRING *name )
+ 
+ static HRESULT WINAPI current_app_get_LicenseInformation( void *iface, void **value )
+ {
+-    TRACE( "iface %p -> licensed, not a trial.\n", iface );
++    TRACE( "iface %p -> %s.\n", iface, store_licence_verified() ? "verified licence" : "no licence" );
+     *value = &license_information;
+     return S_OK;
+ }
+diff --git a/dlls/twinapi.appcore/store.c b/dlls/twinapi.appcore/store.c
+index e138a7c..f1ad97f 100644
+--- a/dlls/twinapi.appcore/store.c
++++ b/dlls/twinapi.appcore/store.c
+@@ -197,7 +197,9 @@ static HRESULT WINAPI pr_Keywords(void *o, void **v) { return empty_vec(&iid_str
+ static HRESULT WINAPI pr_Images(void *o, void **v) { return empty_vec(&iid_images_view, &iid_images_iterable, v); }
+ static HRESULT WINAPI pr_Videos(void *o, void **v) { return empty_vec(&iid_videos_view, &iid_videos_iterable, v); }
+ static HRESULT WINAPI pr_Skus(void *o, void **v) { return empty_vec(&iid_skus_view, &iid_skus_iterable, v); }
+-static HRESULT WINAPI pr_IsInUserCollection(void *o, boolean *v) { *v = FALSE; return S_OK; } /* Blockintosh: not known */
++extern BOOL store_licence_verified(void);   /* current_app.c */
++/* the app itself is in the player's collection when the launcher verified their licence; add-ons are not known */
++static HRESULT WINAPI pr_IsInUserCollection(void *o, boolean *v) { *v = FALSE; return S_OK; }
+ static HRESULT WINAPI pr_Price(void *o, void **v) { FIXME("StoreProduct::Price -> NULL\n"); *v = NULL; return S_OK; }
+ static HRESULT WINAPI pr_Json(void *o, HSTRING *v) { return str_out(L"{}", v); }
+ static HRESULT WINAPI pr_LinkUri(void *o, void **v) { *v = NULL; return S_OK; }
+@@ -221,7 +223,8 @@ const void *const license_obj_vtbl[] = { BASE, lic_SkuStoreId, lic_IsActive, lic
+ static struct obj app_license_obj;
+ static HRESULT WINAPI al_SkuStoreId(void *o, HSTRING *v) { return str_out(store_app_id(), v); }
+ static HRESULT WINAPI al_False(void *o, boolean *v) { *v = FALSE; return S_OK; }
+-static HRESULT WINAPI al_Expiration(void *o, INT64 *v) { *v = 0; return S_OK; }
++static HRESULT WINAPI al_IsActive(void *o, boolean *v) { *v = store_licence_verified(); return S_OK; }
++static HRESULT WINAPI al_Expiration(void *o, INT64 *v) { *v = store_licence_verified() ? 2650467743999999999LL : 0; return S_OK; }
+ static HRESULT WINAPI al_Json(void *o, HSTRING *v) { return str_out(L"{}", v); }
+ static HRESULT WINAPI al_AddOns(void *o, void **v)
+ {
+@@ -244,8 +247,8 @@ static HRESULT WINAPI al_AddOns(void *o, void **v)
+ }
+ static HRESULT WINAPI al_TimeRemaining(void *o, INT64 *v) { *v = 0; return S_OK; }
+ static HRESULT WINAPI al_TrialId(void *o, HSTRING *v) { return str_out(L"", v); }
+-/* Blockintosh: IsActive and IsTrial are both FALSE: no licence (see current_app.c) */
+-const void *const app_license_vtbl[] = { BASE, al_SkuStoreId, al_False, al_False, al_Expiration, al_Json, al_AddOns,
++/* Blockintosh: IsActive only for a licence the launcher verified (see current_app.c); never a trial */
++const void *const app_license_vtbl[] = { BASE, al_SkuStoreId, al_IsActive, al_False, al_Expiration, al_Json, al_AddOns,
+     al_TimeRemaining, al_False, al_TrialId };
+ 
+ /* ---------------- StoreProductQueryResult: 6 Products, 7 HasMoreResults, 8 ExtendedError, 9 GetMoreResultsAsync ---------------- */
