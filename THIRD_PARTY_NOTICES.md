@@ -155,7 +155,7 @@ source modules above.
 Both current runtime lanes use
 [aaf2tbz/blockintosh-wine v6.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v6.0),
 based on MetalSharp Wine 11.0 (Wine 11.22), with MetalVulkan 7.0 (VKD3D-Proton-MacOS
-and DXVK-MacOS in one lane), Mullion e2c7adc1, WineMetalGL c5c1a35d and, on FEX,
+and DXVK-MacOS in one lane), Mullion e2c7adc1, WineMetalGL 4.1.0 (c5c1a35d) and, on FEX,
 FEX 2b0ddfd8. The bundles are Developer ID signed and notarized and keep their
 `share/licenses` trees, including Apple's unmodified GPTK licenses and
 acknowledgements. Source and archive pins are in `sources.lock.json`.
