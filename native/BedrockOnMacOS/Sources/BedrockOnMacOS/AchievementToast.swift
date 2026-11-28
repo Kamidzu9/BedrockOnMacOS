@@ -74,6 +74,8 @@ final class AchievementToaster {
         panel.contentView = NSHostingView(rootView: AchievementCard(unlock: unlock))
         panel.alphaValue = 0
         panel.orderFrontRegardless()
+        // macOS's own Glass sound, loaded from the system rather than bundled (nothing to license).
+        NSSound(named: "Glass")?.play()
         self.panel = panel
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.3

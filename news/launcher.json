@@ -28,7 +28,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Xbox achievements, experimental and off by default. Turn on \"Xbox achievements (experimental)\" in Accounts and Blockintosh sends the game's own Xbox Live events for your account, the way Minecraft for Windows does, and Xbox grants the achievements from them. Blockintosh never makes up or changes events, so the game's own rules for cheats and add-ons still apply. When Xbox grants one, an \"Achievement unlocked\" card pops up over the game. Minecraft hands its events over in batches, often when you quit, so the card can show up a bit after you did the thing. Running a third-party launcher is still a gray area under Xbox's terms, so it's your call."
+      "text": "Xbox achievements, experimental and off by default. Turn on \"Xbox achievements (experimental)\" in Accounts and Blockintosh sends the game's own Xbox Live events for your account, the way Minecraft for Windows does, and Xbox grants the achievements from them. Blockintosh never makes up or changes events, so the game's own rules for cheats and add-ons still apply. When Xbox grants one, an \"Achievement unlocked\" card pops up over the game with a chime. Minecraft hands its events over in batches, often when you quit, so the card can show up a bit after you did the thing. Running a third-party launcher is still a gray area under Xbox's terms, so it's your call."
     },
     {
       "kind": "bullet",
