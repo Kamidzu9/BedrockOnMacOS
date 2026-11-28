@@ -47,7 +47,8 @@ names = (("BedrockOnLinux", "WineGDK") if args.gdk_only else
 for name in names:
     spec = lock[name]
     target = ROOT / "upstream" / name
-    if not target.exists():
+    fresh = not target.exists()
+    if fresh:
         target.parent.mkdir(parents=True, exist_ok=True)
         clone = ["git", "clone", "--no-checkout", "--depth", "1"]
         if name == "WineGDK":
@@ -55,7 +56,8 @@ for name in names:
         subprocess.run([*clone, spec["url"], str(target)], check=True)
     current = git(target, "rev-parse", "HEAD").stdout.strip()
     if current != spec["commit"]:
-        if git(target, "status", "--porcelain").stdout.strip():
+        # A --no-checkout clone has no work tree yet, so status lists every file as deleted.
+        if not fresh and git(target, "status", "--porcelain").stdout.strip():
             raise SystemExit(f"{target} has changes; refusing to replace them.")
         git(target, "fetch", "--depth", "1", "origin", spec["commit"])
         git(target, "checkout", "--detach", spec["commit"])
