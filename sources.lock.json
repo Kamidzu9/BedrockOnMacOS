@@ -213,7 +213,9 @@
     "0002-preview-runtime-version-range.patch": "35389f80b16b61eb56988589e1d18e8c3c530d10f28f714da60db48d550c9295",
     "0003-host-refreshed-microsoft-sign-in.patch": "9c198f5359d00b5c2572eedc52c2babb4f99df0f792a156795fed4da9fed4da0",
     "0004-bedrock-xsapi-initialization.patch": "b3024a0575b4e6cb690a1649c1d227b224d764c908e07089d9dc0ad28a20ba19",
-    "0005-missing-server-certificate.patch": "6b2f20c19ac33a1f2c9d4d62e02dcc3a64614fbb65e07827b313afb86d435472"
+    "0005-missing-server-certificate.patch": "6b2f20c19ac33a1f2c9d4d62e02dcc3a64614fbb65e07827b313afb86d435472",
+    "0006-xgameevent-record-title-events.patch": "f9bbd472e7d76509d15da7683987a7ca71bd92f3d29d8328f904ec62e82ad837",
+    "0007-windows-title-session.patch": "30ad11ffe5ec7d3399d401d9cf11abd3c598ca20544414c43313a3d04df224ad"
   },
   "launcher_python": {
     "archive": "python-3.13.16-arm64-sequoia.tar.gz",
@@ -476,5 +478,10 @@
       "sha256": "dee930c3bb822b599fa3d167a31ff1ef1797a12981f558da730a7123d77e5b22",
       "checksumSource": "https://api.github.com/repos/LiteLDev/bedrock-runtime-data/releases/tags/v26.60.5-client.12"
     }
+  },
+  "openssl_static": {
+    "version": "3.5.9",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
+    "sha256": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
   }
 }

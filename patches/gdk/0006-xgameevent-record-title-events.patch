@@ -1,0 +1,285 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: record the title's XGameEventWrite calls
+
+Serve {bbfbdcc7-bfe7-409b-a5ca-edf054960b4d} (XGameEvent; vtable slot 3 is
+XGameEventWrite). Minecraft's achievements are event based, and with the class
+missing XSAPI dropped every event. Record each call, exactly as the title made
+it, as one JSON line in the launcher's private BOM_GAME_EVENT_LOG file; nothing
+is uploaded from here. Interface layout per BedrockOnLinux patch 0017 (MIT).
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameEvent.c b/dlls/xgameruntime/GDKComponent/System/XGameEvent.c
+new file mode 100644
+index 0000000..9fc9a04
+--- /dev/null
++++ b/dlls/xgameruntime/GDKComponent/System/XGameEvent.c
+@@ -0,0 +1,224 @@
++/*
++ * XGameEvent: the runtime class XGameEventWrite() resolves to.
++ *
++ * Copyright 2026 Blockintosh contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * Minecraft's Xbox achievements are event based: the title reports gameplay
++ * through XGameEventWrite and Xbox Live grades achievements from those
++ * reports; the client never unlocks one itself. With no class behind
++ * {bbfbdcc7-bfe7-409b-a5ca-edf054960b4d}, QueryApiImpl answered E_NOTIMPL and
++ * XSAPI's EventsService dropped every event.
++ *
++ * The class id is also the interface id, and the write is vtable slot 3:
++ *
++ *   XGameEventWrite( user, serviceConfigId, playSessionId, eventName,
++ *                    dimensionsJson, measurementsJson )   -- UTF-8 strings
++ *
++ * (layout as BedrockOnLinux's patch 0017 documents it from the GDK static
++ * library Minecraft links). On Windows, Gaming Services uploads the events.
++ * Here the runtime only records them: when the launcher names a file in
++ * BOM_GAME_EVENT_LOG, each call is appended to it as one JSON line, with the
++ * title's two property bags kept as the exact strings it passed. Nothing is
++ * added, changed, merged or repeated, and nothing leaves this process;
++ * whether and how a session's events reach Xbox Live is the launcher's
++ * decision. Without the variable the write is accepted and dropped.
++ */
++
++#include "../../private.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
++
++/* Bound one record; a title's property bags are a few hundred bytes. */
++#define GAME_EVENT_FIELD_LIMIT 65536
++
++static LONG game_event_ref = 1;
++static LONG game_event_dropped;
++static CRITICAL_SECTION game_event_cs;
++static CRITICAL_SECTION_DEBUG game_event_cs_debug =
++{
++    0, 0, &game_event_cs,
++    { &game_event_cs_debug.ProcessLocksList, &game_event_cs_debug.ProcessLocksList },
++      0, 0, { (DWORD_PTR)(__FILE__ ": game_event_cs") }
++};
++static CRITICAL_SECTION game_event_cs = { &game_event_cs_debug, -1, 0, 0, 0, 0 };
++
++static HRESULT WINAPI game_event_QueryInterface( void *iface, REFIID iid, void **out )
++{
++    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
++    if (!out) return E_POINTER;
++    *out = iface;
++    InterlockedIncrement( &game_event_ref );
++    return S_OK;
++}
++
++static ULONG WINAPI game_event_AddRef( void *iface )
++{
++    return InterlockedIncrement( &game_event_ref );
++}
++
++static ULONG WINAPI game_event_Release( void *iface )
++{
++    return InterlockedDecrement( &game_event_ref );
++}
++
++/* Writes `text` as a JSON string, quotes included; returns its length. With
++ * dst NULL only measures. Bytes >= 0x80 pass through, so UTF-8 stays UTF-8
++ * and the reader recovers the title's exact string. */
++static size_t json_string( char *dst, const char *text )
++{
++    static const char hex[] = "0123456789abcdef";
++    const unsigned char *p;
++    size_t n = 0;
++
++    if (dst) dst[n] = '"';
++    n++;
++    for (p = (const unsigned char *)(text ? text : ""); *p; p++)
++    {
++        if (*p == '"' || *p == '\\')
++        {
++            if (dst) { dst[n] = '\\'; dst[n + 1] = *p; }
++            n += 2;
++        }
++        else if (*p < 0x20)
++        {
++            if (dst)
++            {
++                memcpy( dst + n, "\\u00", 4 );
++                dst[n + 4] = hex[*p >> 4];
++                dst[n + 5] = hex[*p & 15];
++            }
++            n += 6;
++        }
++        else
++        {
++            if (dst) dst[n] = *p;
++            n++;
++        }
++    }
++    if (dst) dst[n] = '"';
++    return n + 1;
++}
++
++static size_t game_event_format( char *dst, const char *time, UINT64 xuid, const char *scid,
++                                  const char *session, const char *name,
++                                  const char *dimensions, const char *measurements )
++{
++    char number[32];
++    size_t n = 0;
++
++#define PUT(s) do { size_t l_ = strlen( s ); if (dst) memcpy( dst + n, s, l_ ); n += l_; } while (0)
++#define STR(s) do { n += json_string( dst ? dst + n : NULL, s ); } while (0)
++    PUT( "{\"version\":1,\"time\":" ); STR( time );
++    sprintf( number, ",\"xuid\":\"%I64u\"", xuid );
++    PUT( number );
++    PUT( ",\"scid\":" ); STR( scid );
++    PUT( ",\"playSessionId\":" ); STR( session );
++    PUT( ",\"name\":" ); STR( name );
++    PUT( ",\"dimensions\":" ); STR( dimensions );
++    PUT( ",\"measurements\":" ); STR( measurements );
++    PUT( "}\n" );
++#undef STR
++#undef PUT
++    return n;
++}
++
++static BOOL field_fits( const char *text )
++{
++    return !text || strnlen( text, GAME_EVENT_FIELD_LIMIT + 1 ) <= GAME_EVENT_FIELD_LIMIT;
++}
++
++static void game_event_record( UINT64 xuid, const char *scid, const char *session, const char *name,
++                               const char *dimensions, const char *measurements )
++{
++    WCHAR path[MAX_PATH];
++    SYSTEMTIME now;
++    char time[32];
++    HANDLE file;
++    DWORD written, length;
++    size_t size;
++    char *line;
++
++    length = GetEnvironmentVariableW( L"BOM_GAME_EVENT_LOG", path, ARRAY_SIZE(path) );
++    if (!length || length >= ARRAY_SIZE(path)) return;
++
++    if (!field_fits( scid ) || !field_fits( session ) || !field_fits( name ) ||
++        !field_fits( dimensions ) || !field_fits( measurements ))
++    {
++        WARN( "event %s exceeds the record limit; not recorded (%ld so far)\n", debugstr_a( name ),
++              InterlockedIncrement( &game_event_dropped ) );
++        return;
++    }
++
++    GetSystemTime( &now );
++    sprintf( time, "%04u-%02u-%02uT%02u:%02u:%02u.%03uZ", now.wYear, now.wMonth, now.wDay,
++             now.wHour, now.wMinute, now.wSecond, now.wMilliseconds );
++
++    size = game_event_format( NULL, time, xuid, scid, session, name, dimensions, measurements );
++    if (!(line = malloc( size ))) return;
++    game_event_format( line, time, xuid, scid, session, name, dimensions, measurements );
++
++    /* One writer at a time keeps lines whole; the reader consumes only complete lines. */
++    EnterCriticalSection( &game_event_cs );
++    file = CreateFileW( path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++                        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
++    if (file != INVALID_HANDLE_VALUE)
++    {
++        if (!WriteFile( file, line, size, &written, NULL ) || written != size)
++            WARN( "short write of an event record (%lu)\n", GetLastError() );
++        CloseHandle( file );
++    }
++    /* OPEN_EXISTING: the launcher creates the file (private, mode 0600) for this
++     * session; if it is gone, the session no longer wants events recorded. */
++    else WARN( "event log unavailable (%lu)\n", GetLastError() );
++    LeaveCriticalSection( &game_event_cs );
++    free( line );
++}
++
++/* vtable[3]: XGameEventWrite( user, scid, playSessionId, eventName, dimensions, measurements ) */
++static HRESULT WINAPI game_event_Write( void *iface, XUserHandle user, const char *scid,
++                                        const char *play_session, const char *event_name,
++                                        const char *dimensions, const char *measurements )
++{
++    UINT64 xuid = 0;
++
++    /* Names only: property bags can describe the player's world. */
++    TRACE( "user %p, event %s\n", user, debugstr_a( event_name ) );
++
++    if (!user || !scid || !*scid || !event_name || !*event_name) return E_INVALIDARG;
++    if (FAILED( IXUserImpl_XUserGetId( x_user_impl, user, &xuid ) )) xuid = 0;
++
++    game_event_record( xuid, scid, play_session, event_name, dimensions, measurements );
++    return S_OK;
++}
++
++static const void *game_event_vtable[4] =
++{
++    game_event_QueryInterface,
++    game_event_AddRef,
++    game_event_Release,
++    game_event_Write,
++};
++
++static struct { const void **vtbl; } game_event_instance = { game_event_vtable };
++
++void *x_game_event_get( void )
++{
++    TRACE( "returning the game event implementation %p\n", &game_event_instance );
++    return &game_event_instance;
++}
+diff --git a/dlls/xgameruntime/Makefile.in b/dlls/xgameruntime/Makefile.in
+index 6613fcf..360fbdb 100644
+--- a/dlls/xgameruntime/Makefile.in
++++ b/dlls/xgameruntime/Makefile.in
+@@ -23,4 +23,5 @@ SOURCES = \
+ 	GDKComponent/System/User/XUser.c \
+ 	GDKComponent/System/User/DeviceAuth.c \
+ 	GDKComponent/System/XStore.c \
++	GDKComponent/System/XGameEvent.c \
+ 	GDKComponent/System/XServiceBroker.c
+diff --git a/dlls/xgameruntime/main.c b/dlls/xgameruntime/main.c
+index b250352..398a89d 100644
+--- a/dlls/xgameruntime/main.c
++++ b/dlls/xgameruntime/main.c
+@@ -408,6 +408,17 @@ HRESULT WINAPI QueryApiImpl( const GUID *runtimeClassId, REFIID interfaceId, voi
+         if (store) { *out = store; return S_OK; }
+     }
+ 
++    /* {bbfbdcc7-bfe7-409b-a5ca-edf054960b4d} XGameEvent: what XGameEventWrite
++     * queries, and the only road from the title to its event-based
++     * achievements and stats. The class id is also the interface id. */
++    if ( IsEqualGUID( runtimeClassId, &CLSID_XGameEventImpl ) )
++    {
++        extern void *x_game_event_get(void);
++        if (!out) return E_POINTER;
++        *out = x_game_event_get();
++        return S_OK;
++    }
++
+     /* {af406016} composite service broker */
+     if ( runtimeClassId->Data1 == 0xaf406016 )
+     {
+diff --git a/dlls/xgameruntime/private.h b/dlls/xgameruntime/private.h
+index b275294..1ebe745 100644
+--- a/dlls/xgameruntime/private.h
++++ b/dlls/xgameruntime/private.h
+@@ -59,6 +59,9 @@ extern IXGameRuntimeFeatureImpl *x_game_runtime_feature_impl;
+ extern IXNetworkingImpl *x_networking_impl;
+ extern IXUserImpl *x_user_impl;
+ 
++// bbfbdcc7-bfe7-409b-a5ca-edf054960b4d
++DEFINE_GUID(CLSID_XGameEventImpl, 0xbbfbdcc7, 0xbfe7, 0x409b, 0xa5, 0xca, 0xed, 0xf0, 0x54, 0x96, 0x0b, 0x4d);
++
+ typedef struct _INITIALIZE_OPTIONS
+ {
+     int unused;

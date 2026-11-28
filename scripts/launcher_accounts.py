@@ -220,13 +220,30 @@ def store_forget(scope):
         return False
 
 
+def needs_unified_sign_in(account):
+    """Accounts saved before 0.7.0 hold Xodus/Xbox Keychain items the unified
+    broker deliberately never reads. They keep their profiles, worlds and
+    gamertag, and show as signed out until the player signs in once more."""
+    import launcher_auth
+    return launcher_auth.enabled() and account.get('authProvider') != 'blockintosh-v1'
+
+
 def status(profile):
     value = state(); identifier = resolve(profile)
     stores = {a['storeScope']: store_status(a['storeScope']) for a in value['accounts']}
     scope = store_scope(profile)
     if scope not in stores: stores[scope] = store_status(scope)
     empty = {'linked': False, 'prepared': False, 'gamertag': None}
-    return {'accounts': [{**a, 'store': stores[a['storeScope']]} for a in accounts()],
+    listed = []
+    for account in accounts():
+        entry = {**account, 'store': stores[account['storeScope']], 'needsSignIn': False}
+        if needs_unified_sign_in(account):
+            entry.update(linked=False, prepared=False, needsSignIn=True)
+        listed.append(entry)
+    xbox = metadata(identifier) if identifier else empty
+    if identifier and needs_unified_sign_in(find_account(identifier)):
+        xbox = {**xbox, 'linked': False, 'prepared': False}
+    return {'accounts': listed,
             'selectedAccount': value['selected'], 'profileAccount': selection(profile),
-            'effectiveAccount': identifier, 'xbox': metadata(identifier) if identifier else empty,
+            'effectiveAccount': identifier, 'xbox': xbox,
             'store': stores[scope]}

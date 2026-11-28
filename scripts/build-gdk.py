@@ -80,6 +80,14 @@ run([compiler, "-O2", ROOT / "tests/gdk_store_probe.c",
 run([compiler, "-O2", "-D__WINESRC__", "-I", module,
      "-I", work / "include", "-I", headers, ROOT / "tests/gdk_threading_probe.c",
      "-o", work / "gdk_threading_probe.exe"])
+# Production packaging ships this runtime only when this record matches the
+# current pinned patch set (build-feature-debug.py).
+if not args.diagnostic:
+    lock = json.loads((ROOT / "sources.lock.json").read_text())
+    (work / "gdk-build.json").write_text(json.dumps({
+        "wineGDK": lock["WineGDK"]["commit"],
+        "localPatches": lock.get("local_gdk_patches", {}),
+        "sha256": hashlib.sha256((work / "xgameruntime.dll").read_bytes()).hexdigest()}, indent=2) + "\n")
 print(work / "xgameruntime.dll")
 run([compiler, "-O2", "-D__WINESRC__", "-D__WINE_USE_MSVCRT",
      "-I", generated, "-I", work / "include", "-I", module,

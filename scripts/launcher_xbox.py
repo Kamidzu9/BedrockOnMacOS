@@ -322,6 +322,45 @@ def add_account(emit):
         emit({'type': 'ready', 'message': 'Xbox account saved and selected globally.'})
 
 
+def event_uploader(profile, env, session):
+    """Send this session's recorded events, or None (with the reason in the log)."""
+    import launcher_auth
+    import launcher_xbox_events as uploads
+    path = env.get('WINEGDK_PREAUTH_DEVICE', '')
+    identifier = accounts.resolve(profile)
+    windows = (identifier and path.startswith('Z:') and launcher_auth.windows_title_enabled() and
+               launcher_auth.windows_title_session(preauth._load_online_preauth(Path(path[2:].replace('\\', '/')))))
+    if not session.active or not windows:
+        print('Xbox achievements: not sending this launch (needs the Minecraft for Windows sign-in).', flush=True)
+        return None
+    uploads.mark_eligible(session.path)
+    print('Xbox achievements: on. The game\'s own Xbox events are sent for this account.', flush=True)
+    local = Path(path[2:].replace('\\', '/'))
+    def auth():
+        # The renewed Minecraft for Windows token for http://xboxlive.com, read fresh each time.
+        current = preauth._load_online_preauth(local)
+        return current['xbl_uhs'], current['xbl_token']
+    xuid = preauth._load_online_preauth(local).get('xbl_xuid')
+    emit = lambda line: print(line, flush=True)
+    unlocks = uploads.UnlockWatcher(xuid, auth, account_folder(identifier) / 'achievement-icons', emit=emit) if xuid else None
+    return uploads.Uploader(session.path, lambda: launcher_auth.event_tickets(identifier), emit=emit,
+                            dry_run=os.environ.get('BOM_XBOX_EVENTS_DRY_RUN') == '1', unlocks=unlocks).start()
+
+
+def title_renewal(profile, env):
+    """Renew a running Windows-title session's tokens, or None when it isn't one."""
+    import launcher_auth
+    path = env.get('WINEGDK_PREAUTH_DEVICE', '')
+    identifier = accounts.resolve(profile)
+    if not identifier or not path.startswith('Z:') or not launcher_auth.windows_title_enabled():
+        return None
+    local = Path(path[2:].replace('\\', '/'))
+    if not launcher_auth.windows_title_session(preauth._load_online_preauth(local)):
+        return None
+    return launcher_auth.WindowsTitleRenewal(identifier, local,
+        emit=lambda message: print(message, flush=True)).start()
+
+
 def prepare_launch(profile, prefix, engine, env):
     env = dict(env)
     env.pop('WINEGDK_PREAUTH_DEVICE', None)
@@ -339,6 +378,21 @@ def prepare_launch(profile, prefix, engine, env):
         raise RuntimeError('Xbox credentials are missing. Remove and add the account again in Accounts.')
     refresh, payload = prepare_tokens(identifier, refresh,
         emit=lambda event: print(event.get('message', ''), flush=True))
+    import launcher_auth
+    if launcher_auth.windows_title_enabled():
+        # The game is Minecraft for Windows; its Xbox tokens vouch for that title.
+        print('Preparing Minecraft for Windows Xbox sign-in…', flush=True)
+        current = preauth._load_online_preauth(payload)
+        try:
+            windows = launcher_auth.windows_title_preauth(current, launcher_auth.windows_title_tokens(identifier))
+            if not preauth._store_online_preauth(payload, windows, expected_epoch=current.get('_account_epoch')):
+                raise RuntimeError('the credentials changed while they were prepared')
+            print('Xbox sign-in: Minecraft for Windows title.', flush=True)
+        except RuntimeError as error:
+            # Play on the whole Android-title set this launch, never a mix.
+            # A session without the Windows title is never used for events.
+            print('Xbox sign-in: Minecraft for Windows tokens unavailable (' + str(error).rstrip('.') +
+                  '); using the previous sign-in for this launch.', flush=True)
     if not stop_prefix(prefix, engine):
         raise RuntimeError('Prepare the selected runtime before launching with Xbox sign-in.')
     changes = [reg_sz(GDK_KEY, 'RefreshToken', refresh),

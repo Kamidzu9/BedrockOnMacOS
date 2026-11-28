@@ -1,4 +1,48 @@
-# Unified Microsoft sign-in experiment
+# Unified Microsoft sign-in
+
+**Ships in 0.7.0 (build 84) for everyone.** One Microsoft sign-in per account
+covers Store licensing and Xbox play, with passkeys (phone QR/Bluetooth or USB
+security key). The old Xodus Store sign-in and Xbox device-code flow are gone
+from production builds; `build-beta-app.py` refuses to package without the
+unified binaries, and `verify-native-beta.py` fails if `xodus-cli` is still
+bundled.
+
+- **Data stays put.** Production uses the normal `~/Library/Application
+  Support/BedrockOnMacOS` folder. Only the isolated test app (`unifiedAuthTest`
+  in its `bundle.json`) and source runs with `BOM_UNIFIED_AUTH=1` use
+  `Blockintosh-UnifiedAuth-Test`.
+- **Existing accounts sign in once more.** Accounts saved before 0.7.0 keep
+  their gamertag, profiles and worlds, but show **SIGN IN AGAIN FOR 0.7.0**:
+  the new vault (`dev.blockintosh.accounts.v1`) deliberately never reads the
+  old Xodus or `BedrockOnMacOS Xbox` Keychain items. Signing in replaces the
+  entry and moves its profile bindings to the new one. Old Keychain items are
+  left in place, not deleted.
+- **Xbox title.** The game's Xbox tokens are minted for Minecraft for Windows (MSA app
+  `0000000040159362`, title 896928775), the title it actually is, from the same Store sign-in
+  via the Live token broker, so no extra browser step. The Android-client Xbox refresh token
+  from the shared session is still kept for the Microsoft account itself. See
+  `docs/achievements.md`.
+- **One Store device per Mac.** Microsoft limits how many devices can use an account's Store
+  games ("Device group is full"). Every sign-in used to register a new device. Now a re-sign-in
+  keeps the account's device, and otherwise every account uses this Mac's device, kept in its
+  own Keychain item (`dev.blockintosh.store-device.v1`, `device@<data-root hash>`, this Mac only)
+  that survives account removal; it is saved after each sign-in and successful Store operation.
+  A new device is still registered on the first 0.7.0 sign-in (the old Xodus device isn't read),
+  for a different data folder, or after the Keychain item is gone. Xodus's device registration
+  has no name field, so the device's name on Microsoft's page can't be chosen.
+- **macOS floor.** The vault and engine are built for `release.json`'s
+  `minimumMacOS` (15.0), not 15.4 as in the experiment.
+- **Build order.** `build-unified-auth.py --stage-only` (once per overlay
+  change), then `--build-staged --ad-hoc` (or `--identity`), then
+  `build-beta-app.py`. The build writes `artifacts/unified-auth/unified-auth-build.json`;
+  production packaging checks it against the binaries and the staged source.
+
+Still open before calling it proven: a licensed download, server join,
+long-session renewal and account switching on a production build. Release
+builds are ad hoc signed, so the Keychain may still ask again after an update
+until the vault is signed with a stable Developer ID.
+
+## Test app (historical)
 
 The test app is `artifacts/Blockintosh Unified Auth.app`. Open it and complete
 Microsoft sign-in during setup, or choose **Accounts → Add Account**.

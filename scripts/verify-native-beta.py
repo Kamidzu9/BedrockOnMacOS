@@ -135,8 +135,26 @@ def verify(app, game=None):
         backend = moved / 'Contents/Resources/backend'
         minimum = plistlib.loads((moved / 'Contents/Info.plist').read_bytes())['LSMinimumSystemVersion']
         release = json.loads((backend / 'release.json').read_text())
-        assert json.loads((backend / 'bundle.json').read_text())['engine'] == ENGINE_VERSION
+        manifest = json.loads((backend / 'bundle.json').read_text())
+        info = plistlib.loads((moved / 'Contents/Info.plist').read_bytes())
+        assert manifest['engine'] == ENGINE_VERSION
         assert minimum == release['minimumMacOS']
+        # 0.7.0+: one Microsoft sign-in for Store and Xbox, in the normal data folder,
+        # with no old Xodus CLI left behind as a fallback credential owner.
+        assert manifest.get('unifiedAuth') is True and manifest.get('unifiedAuthProtocol') == 1
+        assert 'unifiedAuthTest' not in manifest
+        assert info.get('BlockintoshUnifiedAuth') is True and info.get('NSBluetoothAlwaysUsageDescription')
+        unified = backend / 'artifacts/unified-auth'
+        for name in ('BlockintoshAuth', 'blockintosh-engine', 'blockintosh-core'):
+            if not os.access(unified / name, os.X_OK):
+                raise RuntimeError('Unified sign-in binary missing: ' + name)
+        run(['/usr/bin/codesign', '--verify', '--strict', unified / 'BlockintoshAuth'])
+        if 'Identifier=dev.blockintosh.auth' not in run(['/usr/bin/codesign', '-dv', unified / 'BlockintoshAuth']).stderr:
+            raise RuntimeError('The account vault lost its dev.blockintosh.auth signing identifier.')
+        if (backend / 'upstream/xodus/target/release/xodus-cli').exists():
+            raise RuntimeError('The old Xodus CLI is still bundled beside unified sign-in.')
+        if not (backend / 'sources/blockintosh-core/blockintosh-source.json').is_file():
+            raise RuntimeError('The Store engine corresponding source is missing.')
         python = backend / 'python/Python.framework/Versions/Current/bin/python3'
         env = dict(os.environ, PATH=str(python.parent) + ':/usr/bin:/bin:/usr/sbin:/sbin',
                    BOM_DATA_DIR=str(scratch / 'player-data'),
@@ -251,7 +269,8 @@ options.parent.mkdir(parents=True)
 options.write_text('gfx_vsync:1\\ngfx_max_framerate:60\\n')
 env = dict(os.environ, **{video.ENVIRONMENT: json.dumps({'release': {'vsync': True, 'fps': 0}})})
 video.prepare(prefix, 'release', 'd3dmetal', env)
-subprocess.run([str(backend / 'upstream/xodus/target/release/xodus-cli'), '--help'], env=env, stdout=subprocess.DEVNULL, check=True, timeout=30)
+capabilities = subprocess.run([str(backend / 'artifacts/unified-auth/blockintosh-core'), 'capabilities'], env=env, capture_output=True, text=True, check=True, timeout=30)
+assert json.loads(capabilities.stdout)['credentialTransport'] == 'private-snapshot-v1'
 subprocess.run([sys.executable, '-B', '-c', 'pass'], env=env, check=True, timeout=30)
 assert str(video.HELPER) not in env.get('DYLD_INSERT_LIBRARIES', '')
 with native_file_picker(env) as picker_env:
@@ -259,18 +278,26 @@ with native_file_picker(env) as picker_env:
     assert str(video.HELPER) in child['DYLD_INSERT_LIBRARIES']
     subprocess.run([str(backend / 'artifacts/MinecraftGameHost.app/Contents/MacOS/MinecraftGameHost'), '--verify'], env=child, check=True, timeout=30)
     assert str(video.HELPER) not in picker_env.get('DYLD_INSERT_LIBRARIES', '')
-print('Saved-pacing ARM Xodus/Python bootstrap, clean native picker and x64 host loading verified')
+print('Saved-pacing ARM unified sign-in engine/Python bootstrap, clean native picker and x64 host loading verified')
 '''
         print(run([python, '-B', '-c', handoff_probe, backend / 'scripts', scratch / 'handoff-prefix'],
                   env=env).stdout, end='', flush=True)
+        # The launcher exports BOM_UNIFIED_AUTH=1; a production app must still use the normal data folder.
+        folder_env = {k: v for k, v in env.items() if k != 'BOM_DATA_DIR'}
+        folder_env['BOM_UNIFIED_AUTH'] = '1'
+        data = run([python, '-B', '-c', 'import sys;sys.path.insert(0,sys.argv[1]);import launcher_paths as p;print(p.DATA.name)',
+                    backend / 'scripts'], env=folder_env).stdout.strip()
+        if data != 'BedrockOnMacOS':
+            raise RuntimeError('Unified sign-in moved player data to ' + data)
+        print('Unified sign-in engine, vault signature and normal data folder verified', flush=True)
         if game:
-            installed = json.loads(run([backend / 'upstream/xodus/target/release/xodus-cli',
+            installed = json.loads(run([backend / 'artifacts/unified-auth/blockintosh-core',
                                         'verify-install', Path(game).resolve()], env=env, timeout=60).stdout)
             assert installed['checkedFiles'] > 0 and installed['incompleteFiles'] == []
             incomplete = scratch / 'incomplete-game'
             incomplete.mkdir()
             shutil.copy2(Path(game) / '.xodus-streaming.msixvc', incomplete / '.xodus-streaming.msixvc')
-            rejected = subprocess.run([str(backend / 'upstream/xodus/target/release/xodus-cli'),
+            rejected = subprocess.run([str(backend / 'artifacts/unified-auth/blockintosh-core'),
                                        'verify-install', str(incomplete)], env=env,
                                       capture_output=True, text=True, timeout=60)
             assert rejected.returncode != 0

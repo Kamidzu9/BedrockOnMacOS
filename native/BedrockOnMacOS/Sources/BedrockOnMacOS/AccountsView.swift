@@ -37,6 +37,9 @@ struct AccountsPage: View {
                             LauncherDivider()
                             LauncherToggle(title: "Show me online", detail: "Share Minecraft presence on the next launch. Offline play keeps presence off.",
                                            isOn: Binding(get: { model.xboxPresence }, set: model.setXboxPresence)).disabled(!model.canOperate)
+                            LauncherToggle(title: "Xbox achievements (experimental)",
+                                           detail: "Sends the game's own Xbox Live events for this account, as Minecraft for Windows does, so Xbox can grant achievements. Blockintosh never creates or changes events. Third-party clients are a gray area under Xbox's terms; off by default.",
+                                           isOn: Binding(get: { model.xboxAchievements }, set: model.setXboxAchievements)).disabled(!model.canOperate || !LauncherRelease.isUnifiedAuth)
                             if !model.xboxMessage.isEmpty { LauncherNote(model.xboxMessage) }
                             LauncherDetails(title: "Account details") {
                                 LauncherDetail(title: "Global selection", value: model.globalAccount?.name ?? "Offline")
@@ -65,10 +68,19 @@ struct AccountsPage: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).accessibilityLabel("Actions for " + account.name)
             }
             Text(account.name).font(.system(size: 18, weight: .bold)).lineLimit(1)
-            Text(account.linked ? (account.prepared ? "READY FOR ONLINE PLAY" : "SAVED · REFRESHES ON PLAY") : "SIGN-IN NEEDED").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+            Text(account.needsSignIn == true ? "SIGN IN AGAIN FOR 0.7.0"
+                 : account.linked ? (account.prepared ? "READY FOR ONLINE PLAY" : "SAVED · REFRESHES ON PLAY") : "SIGN-IN NEEDED").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+            if account.needsSignIn == true {
+                LauncherNote("Blockintosh now uses one Microsoft sign-in for Xbox and the Store. Sign in once more; your profiles and worlds stay as they are.")
+            }
             HStack {
-                Button(account.id == model.globalAccountID ? "SELECTED" : "SELECT ACCOUNT") { model.selectAccount(account.id) }
-                    .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                if account.needsSignIn == true {
+                    Button("SIGN IN AGAIN") { model.signInXbox(account: account.id) }
+                        .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                } else {
+                    Button(account.id == model.globalAccountID ? "SELECTED" : "SELECT ACCOUNT") { model.selectAccount(account.id) }
+                        .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                }
                 Spacer(minLength: 0)
             }.padding(.top, 8)
             Rectangle().fill(LauncherTheme.text.opacity(0.07)).frame(height: 1).padding(.vertical, 3)

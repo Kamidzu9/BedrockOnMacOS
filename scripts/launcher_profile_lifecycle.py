@@ -389,7 +389,8 @@ def reset_launcher():
 
     Every saved Xbox identity is signed out (Keychain entry, pre-auth cache and
     the refresh tokens left in each prefix), the saved Microsoft Store
-    credentials are deleted per namespace, each Wine prefix is reduced to its
+    credentials are deleted per namespace (pre-0.7.0 Keychain items too), the
+    Microsoft sign-in window's cookies are cleared, each Wine prefix is reduced to its
     Minecraft worlds, add-ons and skins, and everything else in the launcher's
     Application Support directory is deleted except the profile identities, the
     archives in backups and the downloaded runtimes.
@@ -408,6 +409,8 @@ def reset_launcher():
         xbox.sign_out(account['id'])
         signed_out.append(account['id'])
     cleared = sorted(scope for scope in scopes if accounts.store_forget(scope))
+    legacy_kept = forget_legacy_sign_ins(signed_out, sorted(scopes))
+    web_data, web_kept = clear_sign_in_web_data()
     prefixes = 0
     for record in records:
         stop_profile(record)  # Stop Wine and scrub prefix refresh tokens first.
@@ -424,4 +427,66 @@ def reset_launcher():
         if entry.name not in RESET_KEEP:
             remove_local(entry)
     return {'accounts': signed_out, 'storeScopes': cleared, 'prefixes': prefixes,
-            'profiles': [record['name'] for record in records]}
+            'profiles': [record['name'] for record in records],
+            'signInWebData': web_data, 'signInWebDataKept': web_kept, 'legacySignInsKept': legacy_kept}
+
+
+# Blockintosh signs in to Microsoft in its own WebKit window (the engine's webview), never in
+# the default browser. WebKit keeps that window's cookies and site data under the signing-in
+# executable's name: blockintosh-engine from 0.7.0, xodus-cli before. Browsers are untouched.
+SIGN_IN_WEB_DATA = ('blockintosh-engine', 'xodus-cli')
+
+
+def sign_in_web_data_paths(library):
+    for name in SIGN_IN_WEB_DATA:
+        yield library / 'WebKit' / name
+        yield library / 'HTTPStorages' / name
+        yield library / 'HTTPStorages' / (name + '.binarycookies')
+        yield library / 'Caches' / name
+
+
+def clear_sign_in_web_data(library=None):
+    """Sign the sign-in window out of Microsoft; returns (removed, kept) path counts."""
+    library = Path(library) if library is not None else Path.home() / 'Library'
+    removed = kept = 0
+    for path in sign_in_web_data_paths(library):
+        try:
+            if path.is_symlink() or path.is_file():
+                path.unlink()  # A link itself, never what it points to.
+            elif path.is_dir():
+                shutil.rmtree(path)
+            else:
+                continue
+            removed += 1
+        except OSError:
+            kept += 1
+    return removed, kept
+
+
+def forget_legacy_sign_ins(account_ids, scopes):
+    """Delete pre-0.7.0 Keychain sign-ins, which unified sign-out doesn't read.
+
+    Before 0.7.0, Xbox refresh tokens and Store credentials lived in BedrockCredentials'
+    Keychain items; sign-out and store_forget already delete those when unified sign-in is
+    off. Returns how many could not be deleted (Keychain access refused or helper missing).
+    """
+    import launcher_auth
+    if not launcher_auth.enabled():
+        return 0
+    import subprocess
+    import launcher_xbox as xbox
+    helper = Path(os.environ.get('BOM_CREDENTIAL_HELPER',
+                                 profiles.ROOT / 'artifacts/BedrockOnMacOS.app/Contents/MacOS/BedrockCredentials'))
+    requests = [{'action': 'delete', 'account': xbox.credential_account(identifier)} for identifier in account_ids]
+    requests += [{'action': 'store-delete', 'account': scope} for scope in scopes]
+    if not helper.is_file():
+        return len(requests)
+    failed = 0
+    for request in requests:
+        try:
+            result = subprocess.run([str(helper)], input=json.dumps(request), capture_output=True,
+                                    text=True, timeout=90)
+            failed += result.returncode != 0
+        except (OSError, subprocess.TimeoutExpired):
+            failed += 1
+    return failed

@@ -7,12 +7,19 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from sign_release_app import PYTHON, WINE, entitlements_for, rewrite_inventory
+from sign_release_app import KEYCHAIN_CLIENTS, PYTHON, WINE, entitlements_for, rewrite_inventory
 
 BACKEND = '/Blockintosh.app/Contents/Resources/backend'
 
 
 class EntitlementTests(unittest.TestCase):
+    def test_sign_in_programs_keep_fixed_identities(self):
+        # The account vault's Keychain items trust identifier + team; verify-native-beta checks this one.
+        self.assertEqual(KEYCHAIN_CLIENTS['BlockintoshAuth'], 'dev.blockintosh.auth')
+        self.assertEqual(KEYCHAIN_CLIENTS['blockintosh-engine'], 'blockintosh-engine')
+        self.assertEqual(entitlements_for(BACKEND + '/artifacts/unified-auth/blockintosh-engine'), [])
+        self.assertEqual(entitlements_for(BACKEND + '/artifacts/unified-auth/BlockintoshAuth'), [])
+
     def test_rosetta_game_hosts_get_wine_exceptions(self):
         for name in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app'):
             self.assertEqual(entitlements_for(BACKEND + '/artifacts/' + name), WINE)

@@ -22,14 +22,14 @@ def main():
     files = sorted((ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS').glob('*.swift'))
     inputs = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     command = ['xcrun', 'swiftc', '-parse-as-library', '-swift-version', '5', '-O', '-module-name', 'BedrockOnMacOS',
-               '-target', 'arm64-apple-macos15.4', '-sdk', sdk, '-module-cache-path', str(output / 'swift-cache'),
+               '-target', 'arm64-apple-macos' + json.loads((ROOT / 'release.json').read_text())['minimumMacOS'], '-sdk', sdk, '-module-cache-path', str(output / 'swift-cache'),
                '-F', str(frameworks), '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
                *map(str, files), '-o', str(output / 'BedrockOnMacOS')]
     subprocess.run(command, check=True)
     subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', '--identifier', 'dev.blockintosh.unified-auth-test',
                     str(output / 'BedrockOnMacOS')], check=True)
     (output / 'launcher-build.json').write_text(json.dumps({'inputs': inputs, 'sdk': sdk,
-        'minimumMacOS': '15.4', 'sha256': hashlib.sha256((output / 'BedrockOnMacOS').read_bytes()).hexdigest()}, indent=2) + '\n')
+        'minimumMacOS': json.loads((ROOT / 'release.json').read_text())['minimumMacOS'], 'sha256': hashlib.sha256((output / 'BedrockOnMacOS').read_bytes()).hexdigest()}, indent=2) + '\n')
 
 
 if __name__ == '__main__': main()

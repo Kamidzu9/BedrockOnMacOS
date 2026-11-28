@@ -5,6 +5,7 @@ Only BlockintoshAuth touches the new Keychain service. Legacy credentials are
 left in place until an account is deliberately reauthorized in this mode.
 """
 import base64
+import collections
 import hashlib
 import json
 import os
@@ -22,6 +23,28 @@ from launcher_paths import PACKAGED_UNIFIED_AUTH
 LIMIT = 1048576
 STORE_KEYS = {'dev_license', 'device-tokens', 'user-tokens', 'user-DA'}
 REDIRECT = 'https://login.live.com/oauth20_desktop.srf'
+DEVICE_KEYS = ('dev_license', 'device-tokens')
+# Store refusals the engine reports on stderr, shown as what the player can do.
+STORE_FAILURES = (
+    ('Device group is full', "Microsoft's limit of devices for Store games is reached on this account. "
+     'Remove a device you no longer use in your Microsoft account (account.microsoft.com/devices), then press Play again.'),
+    ('not entitled to this content', 'Microsoft found no Minecraft for Windows license this account can use here. '
+     'Check that this account owns Minecraft for Windows, then press Play again.'),
+)
+# Anything shaped like a token, ticket or key never reaches a log.
+_SECRET = re.compile(r'(?:XBL3\.0 x=|Bearer )[^\s"]+'
+                     r'|(?<![A-Za-z0-9_])(?:t|access_token|refresh_token|code|token)=[^\s;"&]{16,}'
+                     r'|eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)*'
+                     r'|[A-Za-z0-9+=_.-]{80,}')
+
+
+def redact(line):
+    return _SECRET.sub('[redacted]', line)
+
+
+def store_failure(lines):
+    text = '\n'.join(lines)
+    return next((message for marker, message in STORE_FAILURES if marker in text), None)
 
 
 def enabled():
@@ -45,8 +68,12 @@ def account_key(scope):
     return valid_id(scope) + '@' + hashlib.sha256(str(DATA).encode()).hexdigest()[:16]
 
 
-def vault(action, scope, value=None):
-    request = {'action': action, 'account': account_key(scope)}
+def device_key():
+    return 'device@' + hashlib.sha256(str(DATA).encode()).hexdigest()[:16]
+
+
+def vault(action, scope, value=None, *, device=False):
+    request = {'action': action, 'account': device_key() if device else account_key(scope)}
     if value is not None:
         request['value'] = value
     raw = json.dumps(request).encode()
@@ -85,7 +112,7 @@ def checked_vault(value):
             or not isinstance(value.get('xuid'), str) or not re.fullmatch(r'[0-9]{1,20}', value['xuid'])
             or not isinstance(value.get('xboxRefresh'), str) or not 0 < len(value['xboxRefresh']) < 32768
             or '\0' in value['xboxRefresh']):
-        raise RuntimeError('This account needs unified Microsoft sign-in in Accounts.')
+        raise RuntimeError('Sign in again in Accounts. Blockintosh now uses one Microsoft sign-in for Xbox and the Store.')
     return value
 
 
@@ -123,7 +150,7 @@ def run_engine(arguments, store, *, link_fd=None, capture=False, timeout=None, e
     descriptors = (input_r, output_w) + (() if link_fd is None else (link_fd,))
     try:
         process = subprocess.Popen([str(engine or engine_path()), *arguments], env=env, pass_fds=descriptors,
-                                   stdout=subprocess.PIPE if capture else None, stderr=subprocess.DEVNULL)
+                                   stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE)
     except OSError:
         os.close(input_w); os.close(output_r)
         raise RuntimeError('The unified Microsoft engine could not start.') from None
@@ -142,12 +169,28 @@ def run_engine(arguments, store, *, link_fd=None, capture=False, timeout=None, e
         try:
             with process.stdout: output['stdout'] = process.stdout.read(65537)
         except OSError: errors.append(True)
+    tail = collections.deque(maxlen=200)
+    def read_stderr():
+        # Sign-in (capture) stays quiet; a game run keeps its output in the
+        # launch log, as the old Store engine did, with secrets redacted.
+        try:
+            with process.stderr:
+                for raw_line in process.stderr:
+                    line = redact(raw_line[:8192].decode('utf-8', 'replace').rstrip('\n'))
+                    tail.append(line)
+                    if not capture:
+                        print(line, file=sys.stderr, flush=True)
+        except (OSError, ValueError): pass
     threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=receive, daemon=True)]
     if capture: threads.append(threading.Thread(target=read_stdout, daemon=True))
-    for thread in threads: thread.start()
+    # Wine processes the game leaves running (wineserver) can hold stderr open
+    # after the engine exits, so this reader never decides the outcome.
+    diagnostics = threading.Thread(target=read_stderr, daemon=True)
+    for thread in (*threads, diagnostics): thread.start()
     try:
         result = process.wait(timeout=timeout)
         for thread in threads: thread.join(timeout=5)
+        diagnostics.join(timeout=1)
         if any(t.is_alive() for t in threads) or errors:
             raise RuntimeError('The private credential exchange did not finish.')
         snapshot = output.get('store', b'')
@@ -156,7 +199,8 @@ def run_engine(arguments, store, *, link_fd=None, capture=False, timeout=None, e
             raise RuntimeError('The engine returned an oversized response.')
         # On a failed operation do not decode/publish arbitrary output or secrets.
         if result:
-            raise RuntimeError('The Microsoft Store operation could not complete. Retry unified sign-in if needed.')
+            raise RuntimeError(store_failure(tail) or
+                               'The Microsoft Store operation could not complete. Retry unified sign-in if needed.')
         try: updated = json.loads(snapshot)
         except (ValueError, TypeError): raise RuntimeError('The engine did not return a valid credential snapshot.') from None
         if not valid_store(updated): raise RuntimeError('The engine returned invalid Store credentials.')
@@ -174,7 +218,48 @@ def pkce_pair():
     return verifier, encoded(hashlib.sha256(verifier.encode()).digest()), encoded(os.urandom(32))
 
 
-def sign_in_store():
+def device_seed(replace=None):
+    """Reuse a Store device this data folder already registered.
+
+    Each new device takes one of the account's limited Store device slots, so
+    a re-sign-in keeps the account's own device; otherwise every account
+    uses this Mac's device (its own Keychain item, kept when accounts are
+    removed), as one Windows PC is one device for all of its users. Only
+    device credentials are copied, never a user's tokens.
+    """
+    import launcher_accounts as accounts
+    def usable(store):
+        seed = {key: store[key] for key in DEVICE_KEYS if isinstance(store, dict) and key in store}
+        return seed if set(seed) == set(DEVICE_KEYS) and valid_store(seed) else None
+    entries = accounts.state()['accounts']
+    candidates = [a for a in entries if replace is not None and a['id'] == replace]
+    sources = [lambda a=a: checked_vault(vault('read', a['storeScope']).get('value'))['store'] for a in candidates]
+    sources.append(lambda: (vault('read', None, device=True).get('value') or {}).get('store'))
+    sources += [lambda a=a: checked_vault(vault('read', a['storeScope']).get('value'))['store']
+                for a in entries if a not in candidates and a.get('authProvider') == 'blockintosh-v1']
+    for source in sources:
+        try:
+            seed = usable(source())
+        except (RuntimeError, KeyError, TypeError, AttributeError):
+            continue
+        if seed:
+            return seed
+    return {}
+
+
+def save_device(store):
+    """Keep this Mac's Store device for later sign-ins; never fails a sign-in."""
+    seed = {key: store[key] for key in DEVICE_KEYS if isinstance(store, dict) and key in store}
+    if set(seed) != set(DEVICE_KEYS) or not valid_store(seed):
+        return False
+    try:
+        vault('write', None, {'version': 1, 'store': seed}, device=True)
+        return True
+    except RuntimeError:
+        return False
+
+
+def sign_in_store(seed=None):
     verifier, challenge, state = pkce_pair()
     read_fd, write_fd = os.pipe()
     result = {}; errors = []
@@ -186,7 +271,7 @@ def sign_in_store():
     reader.start()
     try:
         store, _ = run_engine(['login', '--xbox-link-fd', str(write_fd), '--xbox-code-challenge', challenge,
-                               '--xbox-state', state], {}, link_fd=write_fd, capture=True, timeout=900)
+                               '--xbox-state', state], seed or {}, link_fd=write_fd, capture=True, timeout=900)
     finally:
         os.close(write_fd)
         reader.join(timeout=5)
@@ -215,11 +300,15 @@ def store_identity(store):
     return store, xuid
 
 
-def publish_account(identifier, xuid):
+def publish_account(identifier, xuid, replace=None):
     """Publish the new verified scope and redirect existing bindings atomically."""
     import launcher_accounts as accounts
     value = accounts.state()
     existing = next((a for a in accounts.accounts() if a.get('xuid') == xuid), None)
+    if existing is None and replace is not None and accounts.metadata(replace).get('xuid') is None:
+        # An entry saved before 0.7.0 whose Xbox record never stored a XUID:
+        # the player chose to sign this entry in again, so it takes its place.
+        existing = next((a for a in value['accounts'] if a['id'] == replace), None)
     if existing:
         old = existing['id']; old_scope = existing['storeScope']
         value['accounts'] = [a for a in value['accounts'] if a['id'] != old]
@@ -281,10 +370,11 @@ def add_account(emit, *, replace=None):
     vault_written = False
     try:
         emit({'type': 'progress', 'message': 'Opening Microsoft sign-in for Store and Xbox…'})
-        store, code, verifier, interactive = sign_in_store()
+        store, code, verifier, interactive = sign_in_store(device_seed(replace))
         emit({'type': 'progress', 'message': 'Verifying the Microsoft Store account…'})
         store, store_xuid = store_identity(store)
-        if replace is not None and accounts.metadata(replace).get('xuid') != store_xuid:
+        saved_xuid = accounts.metadata(replace).get('xuid') if replace is not None else None
+        if saved_xuid is not None and saved_xuid != store_xuid:
             raise RuntimeError('Use the Microsoft account already saved in this account entry.')
         response = xbox.post_form(xbox.TOKEN, {'client_id': xbox.CLIENT, 'scope': xbox.SCOPE,
                     'grant_type': 'authorization_code', 'code': code, 'redirect_uri': REDIRECT, 'code_verifier': verifier})
@@ -300,8 +390,9 @@ def add_account(emit, *, replace=None):
         value = checked_vault({'version': 1, 'store': store, 'xboxRefresh': refresh, 'xuid': store_xuid})
         vault_written = True
         vault('write', identifier, value)
-        existing = publish_account(identifier, store_xuid)
+        existing = publish_account(identifier, store_xuid, replace)
         committed = True
+        save_device(store)
         # Legacy entries are intentionally retained for rollback; the new path
         # never reads them. Broker-owned replaced entries can be deleted safely.
         if existing and existing.get('authProvider') == 'blockintosh-v1':
@@ -327,6 +418,179 @@ def add_account(emit, *, replace=None):
             finally:
                 discard_cache(identifier)
         marker.unlink(missing_ok=True)
+
+
+# Minecraft for Windows (MicrosoftGame.Config: MSAAppId 0000000040159362,
+# TitleId 35760C07). The game sends its Xbox Live events under this title, so
+# its tokens should vouch for this title too, not the Android client.
+WINDOWS_TITLE_ID = 896928775
+WINDOWS_CLIENT_ID = '0000000040159362'
+WINDOWS_TITLE_RELYING_PARTIES = {
+    'xbl': 'http://xboxlive.com',
+    'sisu': 'https://b980a380.minecraft.playfabapi.com/',
+    'mp': 'https://multiplayer.minecraft.net/',
+    'realms': 'https://pocket.realms.minecraft.net/',
+    'lic': 'http://licensing.xboxlive.com',
+}
+
+
+def windows_title_enabled(environ=None):
+    """On with unified sign-in (0.7.0); BOM_XBOX_TITLE=android keeps the old title."""
+    return enabled() and (os.environ if environ is None else environ).get('BOM_XBOX_TITLE') != 'android'
+
+
+def windows_title_session(payload):
+    return isinstance(payload, dict) and payload.get('xbox_title') == 'windows-' + str(WINDOWS_TITLE_ID)
+
+
+class WindowsTitleRenewal:
+    """Keep a running game's Windows-title tokens fresh in its pre-auth file.
+
+    Multiplayer tokens last about four hours. The runtime (GDK patch 0007)
+    rereads the file when a cached token runs out instead of minting an
+    Android-title one, so the launcher renews it every half hour. A failed
+    renewal leaves the current tokens in place and is reported once.
+    """
+    INTERVAL = 1800
+
+    def __init__(self, identifier, path, emit=print, renew=None):
+        self.identifier, self.path, self.emit = identifier, Path(path), emit
+        self._renew = renew or self.renew_once
+        self._stop = threading.Event()
+        self._thread = None
+        self._reported = False
+
+    def renew_once(self):
+        import xbox_preauth as preauth
+        current = preauth._load_online_preauth(self.path)
+        if not windows_title_session(current):
+            return False
+        updated = windows_title_preauth(current, windows_title_tokens(self.identifier))
+        return preauth._store_online_preauth(self.path, updated, expected_epoch=current.get('_account_epoch'))
+
+    def _run(self):
+        while not self._stop.wait(self.INTERVAL):
+            try:
+                if not self._renew() and not self._reported:
+                    self._reported = True
+                    self.emit('Minecraft for Windows Xbox tokens could not be renewed; the game keeps its current ones.')
+            except Exception:
+                if not self._reported:
+                    self._reported = True
+                    self.emit('Minecraft for Windows Xbox tokens could not be renewed; the game keeps its current ones.')
+
+    def start(self):
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name='xbox-title-renewal', daemon=True)
+            self._thread.start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+
+def windows_title_tokens(identifier, relying_parties=None):
+    """Mint Windows-title Xbox tokens from the account's Store sign-in.
+
+    The engine asks the Live token broker for the Store device and a silent
+    user ticket for Minecraft for Windows, authorizes with SISU as a Win32
+    device and mints one XSTS token per relying party. Refreshed Store
+    credentials go back to the vault. The result holds secrets; never log it.
+    """
+    import launcher_accounts as accounts
+    scope = accounts.find_account(identifier)['storeScope']
+    account = checked_vault(vault('read', scope).get('value'))
+    arguments = ['xbox-title'] + [part for rp in (relying_parties or WINDOWS_TITLE_RELYING_PARTIES.values())
+                                  for part in ('--relying-party', rp)]
+    store, raw = run_engine(arguments, account['store'], capture=True, timeout=180)
+    account['store'] = store
+    vault('write', scope, checked_vault(account))
+    try:
+        result = json.loads(raw)
+        if (result.get('protocol') != 1 or result.get('titleId') != WINDOWS_TITLE_ID
+                or result.get('clientId') != WINDOWS_CLIENT_ID or result.get('deviceType') != 'Win32'):
+            raise ValueError
+        title = result['secretTitleToken']['DisplayClaims']['xti']['tid']
+        if title != str(WINDOWS_TITLE_ID):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError('Xbox Live did not issue Minecraft for Windows sign-in tokens.') from None
+    return result
+
+
+def event_tickets(identifier):
+    """The Minecraft for Windows tickets the event collector takes: (uhs, token, expiry epoch)."""
+    import launcher_xbox_events as events
+    import xbox_preauth as preauth
+    result = windows_title_tokens(identifier, [events.DEVICE_RELYING_PARTY, events.USER_RELYING_PARTY])
+    tickets = {}
+    for name, rp in (('device', events.DEVICE_RELYING_PARTY), ('user', events.USER_RELYING_PARTY)):
+        token, expiry, claims = _token_fields(result['secretXsts'].get(rp))
+        if not claims.get('uhs'):
+            raise RuntimeError('Xbox Live did not issue an event ticket.')
+        stamp = preauth._parse_xbox_expiry(expiry)
+        if stamp.tzinfo is None:
+            import datetime
+            stamp = stamp.replace(tzinfo=datetime.timezone.utc)
+        tickets[name] = (claims['uhs'], token, stamp.timestamp())
+    return tickets
+
+
+def _token_fields(token):
+    if not isinstance(token, dict) or not isinstance(token.get('Token'), str) or not token['Token']:
+        raise RuntimeError('Xbox Live refused a Minecraft for Windows token. Try Play again.')
+    claims = ((token.get('DisplayClaims') or {}).get('xui') or [{}])[0]
+    return token['Token'], token.get('NotAfter', ''), claims
+
+
+def windows_title_preauth(payload, result):
+    """Replace a WineGDK pre-auth payload's Android-title Xbox fields.
+
+    Keeps the Microsoft account fields; swaps the device key, device, user and
+    every service token for the Windows-title ones, bound to the key the
+    runtime will sign with. Refuses rather than mixing two Xbox users.
+    """
+    import xbox_preauth as preauth
+    key = result['secretProofKey']
+    d = base64.b64decode(key['d'], validate=True)
+    point = base64.b64decode(key['publicSec1'], validate=True)
+    if len(d) != 32 or len(point) != 65 or point[0] != 4 or key.get('curve') != 'P-256':
+        raise RuntimeError('The Minecraft for Windows device key is invalid.')
+    device_id = result.get('deviceId')
+    if not isinstance(device_id, str) or not re.fullmatch(r'\{[0-9A-F-]{36}\}', device_id):
+        raise RuntimeError('The Minecraft for Windows device id is invalid.')
+    xsts = result['secretXsts']
+    updated = dict(payload)
+    token, expiry, claims = _token_fields(xsts[WINDOWS_TITLE_RELYING_PARTIES['xbl']])
+    if not payload.get('xbl_xuid') or claims.get('xid') != payload.get('xbl_xuid'):
+        raise RuntimeError('Minecraft for Windows signed in a different Xbox account. No tokens were changed.')
+    updated.update({
+        'device_id': device_id,
+        'ecc_private_blob_b64': base64.b64encode(
+            (0x32534345).to_bytes(4, 'little') + (32).to_bytes(4, 'little') + point[1:33] + point[33:] + d).decode(),
+        'xbl_token': token, 'xbl_token_expiry': expiry, 'xbl_uhs': claims.get('uhs'),
+        'xbl_gamertag': claims.get('gtg', payload.get('xbl_gamertag')),
+        'xbl_age_group': claims.get('agg', payload.get('xbl_age_group')),
+        # The title-bound token serves the achievements service too, now that
+        # its title matches the game's Windows achievement set.
+        'achievements_token': token, 'achievements_uhs': claims.get('uhs'), 'achievements_expiry': expiry,
+        'xbox_title': 'windows-' + str(WINDOWS_TITLE_ID),
+    })
+    updated.update(preauth._xbl_gamertag_claims(claims))
+    present, privileges = preauth._xbl_privilege_claim(claims)
+    if present:
+        updated['xbl_privileges'] = privileges
+    for name in ('device', 'user'):
+        value, when, _ = _token_fields(result['secret' + name.capitalize() + 'Token'])
+        updated[name + '_token'], updated[name + '_token_expiry'] = value, when
+    for prefix in ('sisu', 'mp', 'realms', 'lic'):
+        rp = WINDOWS_TITLE_RELYING_PARTIES[prefix]
+        value, when, service = _token_fields(xsts[rp])
+        updated.update({prefix + '_rp': rp, prefix + '_token': value, prefix + '_uhs': service.get('uhs'),
+                        prefix + '_expiry': when})
+    return updated
 
 
 def xbox_credential(action, identifier, value=None):
@@ -361,6 +625,7 @@ def core_main():
         updated, _ = run_engine(arguments, account['store'])
         account['store'] = updated
         vault('write', scope, checked_vault(account))
+        save_device(updated)
         return 0
     except (RuntimeError, KeyboardInterrupt) as error:
         print(str(error) if isinstance(error, RuntimeError) else 'Microsoft operation cancelled.', file=sys.stderr)

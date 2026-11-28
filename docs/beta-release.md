@@ -27,8 +27,12 @@ What one run does, in order:
   backend infrastructure are the base app, and its Arke import proxy is reused if its recorded source digests still
   match `native/arke_bridge` (the proxy is built against the third-party Arke 0.1.0 DLL, which is not in the repo).
 - Downloads the pinned Blockintosh Wine zips (`sources.lock.json`) from aaf2tbz/blockintosh-wine.
-- Builds Xodus from the pinned sources and five patches, then the app (`build-beta-app.py`): fresh Swift products,
-  frame pacing, the DLL injector and GPTK DLSS DLL (MinGW), the staged Wine runtimes and game hosts.
+- Builds Xodus from the pinned sources and five patches, then unified sign-in (`build-unified-auth.py`:
+  BlockintoshAuth and blockintosh-engine, with OpenSSL linked in statically: `build-static-openssl.py` builds
+  the release pinned as `openssl_static` for `minimumMacOS`; the build refuses an engine that links anything
+  outside the system), installs the prebuilt GDK runtime
+  (`scripts/gdk_cache.py install`), then the app (`build-beta-app.py`): fresh Swift products, frame pacing, the
+  DLL injector and GPTK DLSS DLL (MinGW), the staged Wine runtimes and game hosts.
 - Checks that every binary loads on `minimumMacOS` (GPTK on its own backend minimum).
 - Signs with Developer ID (`scripts/sign_release_app.py`), notarizes, staples and checks Gatekeeper.
 - Sparkle-signs the zip and makes a delta from each of the latest published releases (four by default), each
@@ -39,15 +43,22 @@ The app icon needs Xcode 27's actool, which GitHub's runners do not have yet, so
 `assets/compiled-icon-cache`. When `blockintosh.icon` changes, run `python3 scripts/build-icon-cache.py` on a Mac
 with Xcode 27 and commit the result; packaging refuses a cache that does not match the source.
 
+The GDK runtime (`xgameruntime.dll`) is prebuilt the same way, in `assets/compiled-gdk`: `build-gdk.py` needs
+Wine's widl, winebuild and Windows headers, which Blockintosh Wine releases leave out. When `patches/gdk` or the
+WineGDK pin changes, run `scripts/build-gdk.py` on a Mac, then `scripts/gdk_cache.py update`, and commit it. The
+pull request checks fail while the cache is stale, and packaging refuses it.
+
 What signing changes:
-- The launcher, Sparkle, the bundled Python and its libraries, xodus-cli, the Rosetta game hosts and the file
-  picker get the Developer ID signature, hardened runtime and a secure timestamp. The Rosetta game hosts get
-  Wine's own runtime exceptions; Python gets writable executable memory (ctypes/cffi), library validation off
+- The launcher, Sparkle, the bundled Python and its libraries, the unified sign-in programs (BlockintoshAuth and
+  blockintosh-engine) and the file picker get the Developer ID signature, hardened runtime and a secure
+  timestamp. Python gets writable executable memory (ctypes/cffi), library validation off
   and `DYLD_*` passthrough for the Wine processes it starts. Nothing else gets an exception.
-- Blockintosh Wine (both runtimes), the FEX game hosts and Apple's GPTK files are kept exactly as they are:
-  their CDHashes do not change. Re-signing them would drop the FEX provisioning profile.
-- xodus-cli and BedrockCredentials are signed as `dev.bedrockonmacos.xodus` and
-  `dev.bedrockonmacos.credentials`. Their Keychain identity becomes identifier + team, so players answer one
+- Blockintosh Wine (both runtimes), its game hosts and Apple's GPTK files are kept exactly as they are: their
+  CDHashes do not change. Re-signing them would drop the FEX provisioning profile. From Blockintosh Wine 6.0 the
+  Rosetta game hosts are notarized too; with an older runtime they were re-signed here with Wine's own runtime
+  exceptions.
+- BlockintoshAuth (the 0.7.0 account vault) and BedrockCredentials (sign-ins saved before 0.7.0) are signed as
+  `dev.blockintosh.auth` and `dev.bedrockonmacos.credentials`. Their Keychain identity becomes identifier + team, so players answer one
   Keychain prompt after the first signed update and none after later ones.
 - `payload-sha256.json` is refreshed for the re-signed binaries.
 
@@ -56,6 +67,35 @@ Repository secrets: `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWOR
 with `generate_keys --account blockintosh-releases -x`); `RELEASES_TOKEN`, a classic token with `repo` scope that
 can read aaf2tbz/blockintosh-wine and push to multision/blockintosh-releases. A separate `BLOCKINTOSH_WINE_TOKEN`
 is used for the Wine download when set.
+
+## 0.7.0 beta build 84 (in preparation)
+
+Unified Microsoft sign-in with passkeys becomes the only sign-in (see
+`docs/unified-auth.md`). Existing accounts are asked to sign in once more;
+profiles, worlds and the data folder are unchanged. Also ships the Screen
+Recording repair for the launcher wallpaper after app updates (`3cd346d`).
+Build `scripts/build-unified-auth.py` before `build-beta-app.py`.
+
+Candidate built 2026-11-27 into `artifacts/release-0700/Blockintosh.app` (2.7 GB) with
+`build-beta-app.py --sdk macosx26.5` (Command Line Tools; Xcode is not installed on the build
+Mac) from a writable clone of build 83's release app (its files are read-only, which made the
+license copy fail) and build 83's verified Blockintosh Wine 5.0 zips. Also ships the GDK runtime
+rebuilt from `patches/gdk` 0001–0007 (`build-gdk.py` now writes `gdk-build.json`, which production
+packaging checks), Windows-title Xbox sign-in by default, and draft notes in
+`docs/build84-release-notes.md` / `news/launcher.json`.
+
+`verify-native-beta.py` passed signatures, payload hashes, links, game hosts, bootstrap and the new
+unified sign-in checks. Its optional fresh-prefix setup at the extreme relocated path failed with
+exit 53 (`could not load kernel32.dll`), the same known limit recorded for build 82; setup from the
+candidate's normal path passed. Not yet signed for Sparkle, delta-built or published.
+
+Candidate r7 (2026-11-28, `artifacts/release-0700-r7`) moves both lanes to Blockintosh Wine 6.0 (MetalSharp
+Wine 11.0, Wine 11.22; notarized runtimes and game hosts) and was packaged from the committed GDK cache.
+`verify-native-beta.py` passed in full, including the fresh-prefix setup at the relocated path. Launched on FEX
+(Mullion) and Rosetta (GPTK 4) with Windows-title Xbox sign-in; each stopped cleanly through the quit-shortcut
+path. A dry run of `sign_release_app.py` keeps both Wine runtimes and all four game hosts as notarized and signs
+BlockintoshAuth, blockintosh-engine, BedrockCredentials, Sparkle and the app. The Release workflow now builds
+unified sign-in (with a pinned static OpenSSL) and installs the GDK cache; it has not run yet.
 
 ## 0.6.9 beta build 83
 
