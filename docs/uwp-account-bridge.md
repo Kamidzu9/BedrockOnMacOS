@@ -68,5 +68,11 @@ Microsoft's licensing service at launch, never be inferred from sign-in. That is
    under `Content-Encoding: deflate`, the compressed input position across partial reads, and consuming chunk framing
    left after a compressed body so the next response on a reused connection doesn't start with it. WinHTTP joins the
    UWP DLLs.
+   With that fixed the game came up online as a guest (PlayFab, Marketplace, persona), but Sign In still never asked
+   the broker for a token: no `WebAuthenticationCoreManager` activation at all. The game's Xbox Live library
+   (`xsapi.dll`, XAL) reads device facts as it starts, and two of them failed:
+   `NetworkInformation.GetConnectionProfiles` (`E_NOTIMPL`) and `Windows.System.Power.PowerManager` (not
+   registered). patches/uwp 0006 lists the internet connection profile and adds a PowerManager that reports the power
+   state from `GetSystemPowerStatus`. `tools/uwp-probes/xal_startup_probe.c` checks both in a UWP prefix.
 4. WebSockets (`MessageWebSocket`) for real-time activity: still offline.
 5. Live test with a real account: sign-in, gamertag in the game, friends list, a server join, Realms.
