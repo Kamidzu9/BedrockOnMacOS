@@ -41,6 +41,7 @@ SHIPPING = Path('Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe')
 STATE = DATA / 'dungeons'
 LOCATIONS = STATE / 'locations.json'
 GDK_DLL = ROOT / 'artifacts/gdk-build/xgameruntime.dll'
+DUNGEONS_COMPAT = ROOT / 'artifacts/dll-injector/dungeons_version.dll'
 # Renderers: Dungeons is D3D11 (Unreal Engine 4); Dungeons II is D3D12 (its Agility SDK ships beside it).
 ROSETTA_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
 FEX_BACKENDS = {'dungeons': ('fex-mullion',), 'dungeons2': ('fex-vkd3d', 'fex-mullion')}
@@ -287,6 +288,8 @@ def environment(game, backend, prefix):
         # Dungeons renders with D3D11, which the Bedrock lanes turn off (Minecraft is D3D12 only)
         overrides = [item for item in overrides if not item.startswith('d3d11')]
     overrides += ['winemenubuilder.exe=d', 'mscoree,mshtml=d', 'xgameruntime=n,b']
+    if game == 'dungeons':
+        overrides.append('version=n,b')   # the launch folder's version.dll (mirror)
     wine = wine_for(backend)
     if is_fex(backend):
         env.update(WINEMSYNC='1', FEX_TSOENABLED='1',
@@ -368,7 +371,7 @@ def mirror(game, record, plan=None):
             (target / entry.name).symlink_to(entry)
     binaries = destination / SHIPPING.parent
     replaced = []
-    if record.get('gdk'):
+    if record.get('gdk') and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':   # diagnostic: the game's own runtime
         # Leave the game's own xgameruntime out, so Windows' DLL search reaches the prefix's (install_gdk_runtime).
         # A copy beside the game too would load as a second runtime: the Gaming Runtime library also loads it from
         # system32 by its full path, and two runtimes don't share their state.
@@ -377,6 +380,15 @@ def mirror(game, record, plan=None):
             if local.is_symlink() or local.exists():
                 local.unlink()
         replaced.append('xgameruntime.dll')
+    if game == 'dungeons' and DUNGEONS_COMPAT.is_file():
+        # Minecraft Dungeons' Microsoft sign-in loops on what Wine's macOS Keychain credential listing adds; this
+        # version.dll stand-in forwards to Wine's and, in the game only, skips that listing, as CodeWeavers' CrossOver
+        # fix does (native/dungeons_compat)
+        local = binaries / 'version.dll'
+        if local.is_symlink() or local.exists():
+            local.unlink()
+        local.symlink_to(DUNGEONS_COMPAT)
+        replaced.append('version.dll')
     if plan and plan.get('native'):
         import launcher_graphics as graphics
         for name in plan['native']:
@@ -532,7 +544,7 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     env, plan = environment(game, backend, prefix)
     prepare_prefix(game, profile, backend, env)
     online = False
-    if record['gdk']:
+    if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
         install_gdk_runtime(prefix)
         register_gdk_classes(wine_for(backend), env)
         # the profile's Xbox account, as Windows 10 Edition signs in (a Windows-title session in a pre-auth file)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the x86-64 helper that loads DLLs into Minecraft (Add-ons → Enhancements → DLL injection), and beside it
-the GPTK DLSS quality DLL it loads for GPTK's DLSS (native/gptk_dlss_quality, launcher_gptk_dlss.py)."""
+the GPTK DLSS quality DLL it loads for GPTK's DLSS (native/gptk_dlss_quality, launcher_gptk_dlss.py), and Minecraft
+Dungeons' compatibility DLL (native/dungeons_compat, launcher_dungeons.py)."""
 import argparse
 from pathlib import Path
 import shutil
@@ -10,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'native/dll_injector/blockintosh_injector.c'
 GPTK_DLSS_SOURCE = ROOT / 'native/gptk_dlss_quality/gptk_dlss_quality.c'
 GPTK_DLSS_NAME = 'gptk_dlss_quality.dll'
+# Minecraft Dungeons' version.dll stand-in (native/dungeons_compat, launcher_dungeons.py)
+DUNGEONS_SOURCE = ROOT / 'native/dungeons_compat/dungeons_version.c'
+DUNGEONS_NAME = 'dungeons_version.dll'
 OUTPUT = ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
 
 
@@ -28,6 +32,10 @@ def main():
     subprocess.run([args.compiler, '-O2', '-Wall', '-Wextra', '-Werror', '-shared', '-static',
                     str(GPTK_DLSS_SOURCE), '-o', str(hook), '-s'], check=True)
     print('Built GPTK DLSS quality DLL:', hook)
+    dungeons = args.output.parent / DUNGEONS_NAME
+    subprocess.run([args.compiler, '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-shared', '-static',
+                    str(DUNGEONS_SOURCE), str(DUNGEONS_SOURCE.with_suffix('.def')), '-o', str(dungeons), '-s'], check=True)
+    print('Built Minecraft Dungeons compatibility DLL:', dungeons)
 
 
 if __name__ == '__main__':

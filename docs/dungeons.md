@@ -52,7 +52,14 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
   libraries, else the game's own (Dungeons 1672970, Dungeons II 1912410). Steam keeps its sign-in in Blockintosh's
   prefix for the game; Blockintosh never handles it. Steam closes when the game does.
 - **Dungeons 1 (Steam).** Not GDK. Its executable is protected and checks ownership through the Steam client, which
-  the launch starts as above. A Microsoft Store or Xbox PC (GDK) installation would go through WineGDK like Dungeons II.
+  the launch starts as above. Its Microsoft sign-in (XAL, in Unreal's CEF browser) returned to Microsoft's
+  `oauth20_desktop.srf` page forever: `CredEnumerateW` adds what Wine's macOS Keychain credential listing returns to the
+  registry-backed credentials, and the game then started over. CodeWeavers' CrossOver fix makes that listing return 0
+  by patching `advapi32.dll` on disk. Blockintosh does the same in memory, in the game only: the launch folder's
+  `version.dll` (`native/dungeons_compat`) forwards to Wine's, and when loaded into `Dungeons-Win64-Shipping.exe`
+  finds that internal function by CrossOver's pattern (once in Blockintosh Wine 6.0's `advapi32`) and makes it
+  return 0. The runtime stays as signed, and Steam and other programs are unaffected. A Microsoft Store or Xbox PC
+  (GDK) installation would go through WineGDK like Dungeons II.
 - **Game hosts.** `MinecraftDungeons{,2}{,FEX}GameHost.app` are built by `scripts/build-game-host.py --dungeons` once
   `dungeonscontainer.icon` and `dungeons2container.icon` are in `assets/compiled-icon-cache`. Compiling them needs
   `scripts/build-icon-cache.py --icon dungeonscontainer --icon dungeons2container` on a Mac with Xcode 27. Until then
