@@ -11,11 +11,13 @@ _MANIFEST = json.loads((ROOT / 'bundle.json').read_text()) if PACKAGED else {}
 PACKAGED_UNIFIED_AUTH = _MANIFEST.get('unifiedAuth') is True
 # Production apps (0.7.0+) use unified sign-in with the player's normal data
 # folder. Only the isolated test candidate and source checkouts that opt in
-# with BOM_UNIFIED_AUTH=1 keep their accounts and games apart. A packaged app's
-# folder comes from its manifest alone: the launcher exports BOM_UNIFIED_AUTH
-# to its backend, which must not move a production install's data.
+# with BOM_UNIFIED_AUTH=1 keep their accounts and games apart, unless the
+# Development app asks for the normal folder as production uses it
+# (BOM_UNIFIED_AUTH_DATA=shared). A packaged app's folder comes from its
+# manifest alone: the launcher exports BOM_UNIFIED_AUTH to its backend, which
+# must not move a production install's data.
 _ISOLATED = (_MANIFEST.get('unifiedAuthTest') is True if PACKAGED
-             else os.environ.get('BOM_UNIFIED_AUTH') == '1')
+             else os.environ.get('BOM_UNIFIED_AUTH') == '1' and os.environ.get('BOM_UNIFIED_AUTH_DATA') != 'shared')
 _data_name = 'Blockintosh-UnifiedAuth-Test' if _ISOLATED else 'BedrockOnMacOS'
 DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support' / _data_name)).expanduser().resolve()
 # An explicit data location isolates development launches too. Keep their

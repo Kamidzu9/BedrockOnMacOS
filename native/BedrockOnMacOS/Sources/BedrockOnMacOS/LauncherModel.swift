@@ -503,6 +503,7 @@ final class LauncherModel: ObservableObject {
         task.currentDirectoryURL = URL(fileURLWithPath: workspace)
         var env = ProcessInfo.processInfo.environment
         if LauncherRelease.isUnifiedAuth { env["BOM_UNIFIED_AUTH"] = "1" }
+        if LauncherRelease.unifiedAuthSharesData { env["BOM_UNIFIED_AUTH_DATA"] = "shared" }
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["BOM_CREDENTIAL_HELPER"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/BedrockCredentials").path
         if LauncherRelease.isPackaged {

@@ -30,6 +30,8 @@ parser.add_argument('--python-source', type=Path, default=ROOT / 'artifacts/laun
 parser.add_argument('--sdk', default='macosx', help='Selected Xcode SDK name, or an installed SDK path')
 parser.add_argument('--compiled-icon-cache', type=Path, help='Reuse source-matched, checksum-pinned compiled artwork')
 parser.add_argument('--build-scratch', type=Path, help='Use a separate Swift build cache for this candidate')
+parser.add_argument('--legacy-auth', action='store_true',
+                    help='Development app with the pre-0.7.0 separate Store and Xbox sign-in instead of unified sign-in')
 parser.add_argument('--fex-only', action='store_true',
                     help='Development app with only the FEX (MetalSharp Wine) runtime: no Rosetta engine or GPTK')
 args = parser.parse_args()
@@ -185,6 +187,23 @@ subprocess.run([sys.executable, str(ROOT / 'scripts/build-dll-injector.py')], en
 if args.development:
     info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.development',
                 CFBundleName='Blockintosh Development', CFBundleDisplayName='Blockintosh Development')
+    # Unified sign-in on the player's normal data folder, as production apps (0.7.0+) use it, when this checkout has
+    # built its programs (scripts/build-unified-auth.py). Without them, or with --legacy-auth, the separate
+    # Store and Xbox sign-in. Xbox achievements need it: they're sent with Minecraft for Windows tokens.
+    unified_products = all((ROOT / 'artifacts/unified-auth' / name).is_file()
+                           for name in ('BlockintoshAuth', 'blockintosh-engine', 'blockintosh-core'))
+    if unified_products and not args.legacy_auth:
+        # its sign-in helper (blockintosh-engine) can look for a phone holding a passkey over Bluetooth; macOS ends any
+        # process that touches Bluetooth for an app without this description, as production apps carry it
+        info.update(BlockintoshUnifiedAuth=True, BlockintoshUnifiedAuthSharedData=True,
+                    NSBluetoothAlwaysUsageDescription='Blockintosh uses Bluetooth to find your phone when you sign in to '
+                                                      'Microsoft with a passkey saved on it.')
+        # build-unified-auth.py leaves the engine ad-hoc for release signing to sign; here, its fixed identifier with
+        # this Mac's identity, as release signing gives it (sign_release_app.KEYCHAIN_CLIENTS), so its sign-in data
+        # and Keychain trust don't change with every build
+        from build_signing import identity as signing_identity
+        subprocess.run(['/usr/bin/codesign', '--force', '--sign', signing_identity(), '--identifier', 'blockintosh-engine',
+                        str(ROOT / 'artifacts/unified-auth/blockintosh-engine')], check=True, capture_output=True)
     if args.metalfx_nvidia_test:
         info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.metalfx-test',
                     CFBundleName='Blockintosh MetalFX Test', CFBundleDisplayName='Blockintosh MetalFX Test',
