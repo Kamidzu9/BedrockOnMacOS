@@ -116,7 +116,7 @@ class UWPTests(unittest.TestCase):
         exe = Path('/games/build/Minecraft.Win10.DX11.exe')
         env = {}
         with patch.object(launcher_game_host, 'executable', return_value=Path('/host/MinecraftGameHost')) as executable, \
-                patch.object(launcher_game_host, 'prepare_session'), \
+                patch.object(uwp, 'fex_host_signed', return_value=True), patch.object(launcher_game_host, 'prepare_session'), \
                 patch.object(launcher_metalsharp, 'installed_root', return_value=Path('/runtime')), \
                 patch.object(launcher_overlay, 'configure_launch'), patch('builtins.print'):
             command = uwp.hosted(wine, env, 'default', exe.parent, exe, 'fex-mullion')
@@ -132,6 +132,19 @@ class UWPTests(unittest.TestCase):
                 patch.object(launcher_overlay, 'configure_launch'), patch('builtins.print'):
             self.assertEqual(uwp.hosted(wine, env, 'default', exe.parent, exe, 'fex-mullion'), [str(wine), str(exe)])
         self.assertNotIn('BOM_GAME_HOST_NTDLL', env)
+        # an ad-hoc host (a local build this Mac's Developer ID can't sign with Wine's profile): Wine runs the game
+        env = {}
+        with tempfile.TemporaryDirectory() as folder:
+            host = Path(folder) / 'MinecraftUWPFEXGameHost.app/Contents/MacOS/MinecraftGameHost'
+            host.parent.mkdir(parents=True)
+            self.assertFalse(uwp.fex_host_signed(host))
+            with patch.object(launcher_game_host, 'executable', return_value=host), \
+                    patch.object(launcher_metalsharp, 'installed_root', return_value=Path('/runtime')), \
+                    patch.object(launcher_overlay, 'configure_launch'), patch('builtins.print'):
+                self.assertEqual(uwp.hosted(wine, env, 'default', exe.parent, exe, 'fex-mullion'), [str(wine), str(exe)])
+            self.assertNotIn('BOM_GAME_HOST_EXEC', env)
+            (host.parent.parent / 'embedded.provisionprofile').write_bytes(b'profile')
+            self.assertTrue(uwp.fex_host_signed(host))
 
     def test_fex_launch_uses_the_profile_metalfx_with_ray_tracing_and_dlss_off(self):
         import launcher_fex_metalfx as metalfx, launcher_fex_features as features, launcher_graphics as graphics

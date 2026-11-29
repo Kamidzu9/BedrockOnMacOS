@@ -60,6 +60,14 @@ What signing changes:
 - BlockintoshAuth (the 0.7.0 account vault) and BedrockCredentials (sign-ins saved before 0.7.0) are signed as
   `dev.blockintosh.auth` and `dev.bedrockonmacos.credentials`. Their Keychain identity becomes identifier + team, so players answer one
   Keychain prompt after the first signed update and none after later ones.
+- The FEX Windows 10 Edition host (`MinecraftUWPFEXGameHost.app`) isn't in the Wine archive. It is signed with
+  the arm64 Blockintosh Wine's provisioning profile and that Wine's App ID. macOS accepts the profile's
+  cross-architecture entitlement only from a certificate the profile lists, not from any certificate of the same
+  team, so `MACOS_CERTIFICATE_P12` must be that certificate: the one Blockintosh Wine is signed with.
+  `sign_release_app.py` refuses any other.
+
+  A Mac with another Developer ID certificate of the team builds the host ad-hoc for release signing. Until it is
+  re-signed, the launcher runs Windows 10 Edition on FEX under Wine directly.
 - `payload-sha256.json` is refreshed for the re-signed binaries.
 
 Repository secrets: `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`, `APPLE_ID`,

@@ -816,6 +816,13 @@ def play(game, profile, backend=None, preauth=None, licensed=False, metal_hud=Fa
     return code
 
 
+def fex_host_signed(host):
+    """True when the FEX host carries Blockintosh Wine's provisioning profile. FEX's Wine runs arm64 code only with the
+    cross-architecture entitlement that profile grants; a local build whose Developer ID the profile doesn't list
+    leaves the host ad-hoc for release signing (build-game-host.py), and macOS would kill it."""
+    return (Path(host).parent.parent / 'embedded.provisionprofile').is_file()
+
+
 def hosted(wine, environment, profile, game, executable_path, backend=DEFAULT_BACKEND):
     """The command that runs the game: the lane's native Windows 10 Edition host (its own Dock app with Game Mode, as
     GDK builds have) as the game's own process, with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up +
@@ -834,6 +841,8 @@ def hosted(wine, environment, profile, game, executable_path, backend=DEFAULT_BA
     try:
         host = launcher_game_host.executable(installed_runtime(lane) / 'bin/wine', launcher_game_host.UWP_FEX_BUNDLE
                                              if lane == 'fex' else launcher_game_host.UWP_BUNDLE)
+        if lane == 'fex' and not fex_host_signed(host):
+            raise RuntimeError('the FEX Windows 10 Edition host is not signed with Blockintosh Wine\'s profile yet')
     except RuntimeError as error:
         print('Running under Blockintosh Wine directly: ' + str(error).split('\n')[0], flush=True)
         launcher_overlay.configure_launch(profile, environment)

@@ -23,7 +23,7 @@ UWP_FEX_BUNDLE_NAME = 'MinecraftUWPFEXGameHost.app'
 # BOM_FEX_HOST_SIGN_IDENTITY, BOM_FEX_HOST_PROFILE (the Wine's provisioning profile) and
 # BOM_FEX_HOST_BUNDLE_ID (its App ID's bundle ID) to sign arm64 hosts like the Wine's loaders.
 FEX_SIGNING = {key: os.environ.get('BOM_FEX_HOST_' + key) for key in ('SIGN_IDENTITY', 'PROFILE', 'BUNDLE_ID')}
-# Set when this Mac has a Developer ID identity the runtime's profile doesn't list (see derive_fex_signing).
+# Set when this Mac's Developer ID identity isn't one the runtime's profile lists (see derive_fex_signing).
 UNCOVERED_IDENTITY = []
 
 
@@ -158,19 +158,13 @@ def main():
         # FEX: pinned to this runtime's ntdll; a launch points it at the identical ntdll of the linked runtime copy
         # that holds the ARM64X UWP DLLs (BOM_GAME_HOST_NTDLL, launcher_uwp.fex_runtime). Signed like Wine's FEX hosts.
         derive_fex_signing(args.engine_root)
-        bundle = args.output_root / UWP_FEX_BUNDLE_NAME
         if UNCOVERED_IDENTITY:
-            # That Wine runs arm64 hosts only when they're signed with its profile, and this Mac's identity can't be:
-            # without the host, launcher_uwp runs the game under Wine directly. (With no identity at all the host is
-            # built ad-hoc for release signing, sign_release_app.py, to sign with the profile.)
-            if bundle.exists():
-                shutil.rmtree(bundle)
-            print('Skipped ' + UWP_FEX_BUNDLE_NAME + ': it can only be signed with an identity that Blockintosh Wine\'s '
-                  'provisioning profile lists. Windows 10 Edition on FEX runs under Wine directly.', flush=True)
-        else:
-            build_bundle(bundle, 'Minecraft for Windows 10', 'dev.bedrockonmacos.minecraft.uwp.fex',
-                         'bedrockcontainer', digest, engine=args.engine_root, relative=args.relative_runtime,
-                         architecture='arm64')
+            # Built ad-hoc, as when this Mac has no identity at all: release signing (sign_release_app.py, with a
+            # certificate the profile lists) signs it with the profile. Until then launcher_uwp runs Wine directly.
+            print('Building ' + UWP_FEX_BUNDLE_NAME + ' ad-hoc; release signing gives it the Wine profile.', flush=True)
+        build_bundle(args.output_root / UWP_FEX_BUNDLE_NAME, 'Minecraft for Windows 10', 'dev.bedrockonmacos.minecraft.uwp.fex',
+                     'bedrockcontainer', digest, engine=args.engine_root, relative=args.relative_runtime,
+                     architecture='arm64')
     if args.uwp_only:
         return
     build_bundle(args.output_root / ('Minecraft' + suffix + 'GameHost.app'), 'Minecraft Bedrock', 'dev.bedrockonmacos.minecraft' + identity,
