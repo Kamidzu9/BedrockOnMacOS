@@ -587,6 +587,8 @@ def main():
     dungeons_locate = commands.add_parser('dungeons-locate')
     dungeons_locate.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_locate.add_argument('--folder', type=Path, required=True)
+    dungeons_steam = commands.add_parser('dungeons-steam', help='The Steam folder for Steam editions')
+    dungeons_steam.add_argument('--folder', type=Path, required=True)
     dungeons_forget = commands.add_parser('dungeons-forget')
     dungeons_forget.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_play = commands.add_parser('dungeons-play')
@@ -764,6 +766,8 @@ def main():
         print(json.dumps(dungeons.status()))
     elif args.command == 'dungeons-locate':
         print(json.dumps(dungeons.locate(args.game, args.folder)))
+    elif args.command == 'dungeons-steam':
+        print(json.dumps(dungeons.locate_steam(args.folder)))
     elif args.command == 'dungeons-forget':
         dungeons.forget(args.game)
         print(json.dumps(dungeons.status()))

@@ -22,21 +22,30 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
 
 ## Status (0.7.0 b84, November 2026)
 
-- **Dungeons II (Steam, GDK).** It starts on both lanes, reads its identity, renders through D3DMetal and VKD3D-Proton,
-  and calls XThreading, XGameRuntimeFeature, XSystem and XUser. It then asks for GDK API classes WineGDK doesn't
-  implement and shuts down:
-  - `{8ca467f7-22e8-4096-8456-bb8aa13f79d8}`, the one it stops after;
-  - `{95fd18d2-74dd-4d7c-aa1b-0b51827665d6}`, interface `{026b010c-06c3-4cdd-bbcb-43f229db1cff}`;
-  - `{0651aae2-4012-4077-bf84-8b9097090e2c}`.
+- **Dungeons II (Steam, GDK).** WineGDK lacked three runtime classes Unreal's GDK layer asks for at startup.
+  `patches/gdk/0008` adds them:
+  - XError `{8ca467f7}`, the one the game quit after;
+  - XGameProtocol `{95fd18d2}`/`{026b010c}`;
+  - XPersistentLocalStorage `{f4faf4d4}`/`{d29411df}`/`{41a4e10c}`, a real folder in the prefix.
 
-  These need identifying (for example by tracing the static GDK library's callers in the executable) and implementing
-  in WineGDK (`patches/gdk`). If one of them is the Store licence (XStore), it must answer with a real licence, as
-  Windows 10 Edition does: Microsoft's licensing service issues it to the profile's account through Xodus. It is
-  never assumed. WineGDK's XUser also signs in with Minecraft for Windows' MSA client ID (`0000000048183522`).
-  Dungeons II has its own (`00000000497C1B94`).
+  Their layouts follow Dungeons2_linux_fix (multision). With them, the game signs in with the profile's Xbox account
+  (XUserAdd succeeds), creates its window and renderer, and continues. `{0651aae2-4012-4077-bf84-8b9097090e2c}` is
+  still unidentified and unanswered; the game goes on without it.
+
+  The launch folder leaves the game's own `xgameruntime.dll` out, so only the prefix's WineGDK copy loads. The Gaming
+  Runtime library also loads it from system32 by full path, and a copy beside the game had made two runtimes. PlayFab
+  signs in with the Steam session (Dungeons2_linux_fix notes it), so the Steam client runs for this edition.
+  WineGDK's XUser signs in with Minecraft for Windows' MSA client ID (`0000000048183522`); Dungeons II's own is
+  `00000000497C1B94`.
+- **Steam editions.** The launch runs the installation's own Steam client in the game's prefix first, waits for it to
+  sign in, and gives the game its app ID (`SteamAppId`, as Steam and Proton set it). The game attaches to that client
+  instead of relaunching through Steam, outside Blockintosh's runtime. Steam is found by going up from the game: its
+  Steam library's folder, else the Steam in the Wine prefix (bottle) the library is in. If it isn't found, PLAY asks
+  for the Steam folder (LOCATE STEAM). The app ID comes from the library's `appmanifest_*.acf`, else one of that Steam's
+  libraries, else the game's own (Dungeons 1672970, Dungeons II 1912410). Steam keeps its sign-in in Blockintosh's
+  prefix for the game; Blockintosh never handles it. Steam closes when the game does.
 - **Dungeons 1 (Steam).** Not GDK. Its executable is protected and checks ownership through the Steam client, which
-  must be running in the same Wine prefix. Blockintosh doesn't provide or replace Steam. A Microsoft Store or Xbox PC
-  (GDK) installation would go through WineGDK like Dungeons II.
+  the launch starts as above. A Microsoft Store or Xbox PC (GDK) installation would go through WineGDK like Dungeons II.
 - **Game hosts.** `MinecraftDungeons{,2}{,FEX}GameHost.app` are built by `scripts/build-game-host.py --dungeons` once
   `dungeonscontainer.icon` and `dungeons2container.icon` are in `assets/compiled-icon-cache`. Compiling them needs
   `scripts/build-icon-cache.py --icon dungeonscontainer --icon dungeons2container` on a Mac with Xcode 27. Until then

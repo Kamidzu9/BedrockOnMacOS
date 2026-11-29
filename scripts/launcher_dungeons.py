@@ -5,8 +5,8 @@ shared onto the Mac. Blockintosh never changes that folder. Each launch runs fro
 folder (mirror): links to the game's files, with the files Blockintosh supplies beside the executable instead of the
 game's own:
 
-- for GDK builds (a MicrosoftGame.config, as Dungeons II's Steam and Xbox builds have), WineGDK's xgameruntime, which
-  Windows' DLL search would otherwise take from the game's folder first;
+- for GDK builds (a MicrosoftGame.config, as Dungeons II's Steam and Xbox builds have), no xgameruntime: Windows' DLL
+  search would otherwise take the game's own before WineGDK's, which is in the prefix's system32;
 - for FEX with VKD3D-Proton, the renderer's D3D12 and DXGI DLLs (launcher_graphics.stage_native).
 
 The games run on the same Blockintosh Wine runtimes and renderers as Bedrock: Rosetta with GPTK 4, GPTK 3 or Mullion,
@@ -14,8 +14,9 @@ or FEX with Mullion or VKD3D-Proton. Each game and lane has its own prefix. Unre
 bootstrap; Blockintosh runs the game itself (Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe). A GDK build signs
 in with the profile's Xbox account the way Windows 10 Edition does (launcher_xbox.prepare_launch).
 
-Nothing here gets around a store's ownership check. A Steam build checks ownership through the Steam client, which must
-be running; Blockintosh doesn't provide or replace it.
+Nothing here gets around a store's ownership check. A Steam build checks ownership through the Steam client: the launch
+runs the installation's own Steam (from its Steam library, or the Wine prefix it is installed in) in the game's prefix
+first (start_steam), and Steam decides.
 """
 import json
 import os
@@ -27,10 +28,15 @@ import xml.etree.ElementTree as ET
 
 from launcher_paths import DATA, ENGINE, ROOT, RUNTIME_ROOT, engine_root
 
+# steamAppId: each game's own Steam app, for an installation outside a Steam library (a copy) whose Steam client the
+# player located
 GAMES = {
-    'dungeons': {'name': 'Minecraft Dungeons', 'identities': ('Microsoft.Lovika',), 'd3d12': False},
-    'dungeons2': {'name': 'Minecraft Dungeons II', 'identities': ('Microsoft.MinecraftDungeons2',), 'd3d12': True},
+    'dungeons': {'name': 'Minecraft Dungeons', 'identities': ('Microsoft.Lovika',), 'd3d12': False, 'steamAppId': '1672970'},
+    'dungeons2': {'name': 'Minecraft Dungeons II', 'identities': ('Microsoft.MinecraftDungeons2',), 'd3d12': True,
+                  'steamAppId': '1912410'},
 }
+# The player's own Steam client, when it isn't beside the game's Steam library (locations.json)
+STEAM_KEY = 'steamClient'
 SHIPPING = Path('Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe')
 STATE = DATA / 'dungeons'
 LOCATIONS = STATE / 'locations.json'
@@ -93,8 +99,90 @@ def inspect(game, folder):
     if found != game:
         raise RuntimeError('That folder holds ' + GAMES[found]['name'] + ', not ' + details['name'] + '.')
     steam = any(root.glob('Engine/Binaries/ThirdParty/Steamworks/*/Win64/steam_api64.dll'))
+    client = steam_install(root, _locations().get(STEAM_KEY)) if steam else {}
     return {'game': game, 'name': details['name'], 'path': str(root), 'executable': SHIPPING.as_posix(),
-            'gdk': identity(root) is not None, 'steam': steam}
+            'gdk': identity(root) is not None, 'steam': steam,
+            'steamClient': client.get('client'), 'steamAppId': client.get('appId') or (details['steamAppId'] if steam else None)}
+
+
+def _acf_values(path):
+    return dict(re.findall(r'^\s*"(\w+)"\s+"([^"]*)"', Path(path).read_text(errors='replace'), re.M))
+
+
+def _steam_exe(folder):
+    folder = Path(folder)
+    if folder.is_dir():
+        for entry in folder.iterdir():
+            if entry.name.lower() == 'steam.exe' and entry.is_file():
+                return entry
+    return None
+
+
+def _app_id(steamapps, folder_name):
+    for manifest in sorted(Path(steamapps).glob('appmanifest_*.acf')):
+        try:
+            values = _acf_values(manifest)
+        except OSError:
+            continue
+        if values.get('installdir', '').lower() == folder_name.lower() and values.get('appid', '').isdigit():
+            return values['appid']
+    return None
+
+
+def _libraries(client):
+    """The steamapps folders of a Steam client: its own, and those its libraryfolders.vdf lists (Windows paths, mapped
+    through the Wine prefix the client is in)."""
+    steam = Path(client).parent
+    found = [steam / 'steamapps']
+    try:
+        listed = re.findall(r'"path"\s+"([^"]+)"', (steam / 'steamapps/libraryfolders.vdf').read_text(errors='replace'))
+    except OSError:
+        listed = []
+    drive_c = next((parent for parent in steam.parents if parent.name.lower() == 'drive_c'), None)
+    for path in listed:
+        path = path.replace('\\\\', '\\')
+        match = re.match(r'^([A-Za-z]):\\(.*)$', path)
+        if match and match.group(1).lower() == 'c' and drive_c is not None:
+            found.append(drive_c / Path(*match.group(2).split('\\')) / 'steamapps')
+        elif match and match.group(1).lower() == 'z':
+            found.append(Path('/') / Path(*match.group(2).split('\\')) / 'steamapps')
+    return found
+
+
+def steam_install(root, located=None):
+    """The Steam client to run a Steam edition with, and its app ID. The client: the one the player located, else
+    the one beside the game's Steam library (<library>/steamapps/common/<game>), else the Steam installed in the Wine
+    prefix (bottle) the library is in, found by going up the folders. The app ID: from the appmanifest of the game's
+    library, or of a library the client knows. Nothing is assumed about where any of it is."""
+    root = Path(root)
+    steamapps = root.parent.parent
+    in_library = root.parent.name.lower() == 'common' and steamapps.name.lower() == 'steamapps'
+    candidates = [Path(located).parent] if located and Path(located).is_file() else []
+    if in_library:
+        candidates.append(steamapps.parent)
+    for parent in root.parents:
+        if (parent / 'drive_c').is_dir():
+            candidates += [parent / 'drive_c/Program Files (x86)/Steam', parent / 'drive_c/Program Files/Steam']
+            break
+    client = next((found for folder in candidates if (found := _steam_exe(folder))), None)
+    app_id = _app_id(steamapps, root.name) if in_library else None
+    if app_id is None and client is not None:
+        app_id = next((found for library in _libraries(client) if (found := _app_id(library, root.name))), None)
+    return {'client': str(client) if client else None, 'appId': app_id}
+
+
+def locate_steam(folder):
+    """LOCATE STEAM: the player's Steam folder (or steam.exe in it), for Steam editions whose client wasn't found."""
+    folder = Path(folder).expanduser()
+    client = folder if folder.is_file() and folder.name.lower() == 'steam.exe' else _steam_exe(folder)
+    if client is None:
+        raise RuntimeError('That folder has no steam.exe. Choose the folder Steam for Windows is installed in '
+                           '(usually Program Files (x86)/Steam in your Wine prefix).')
+    from launcher_profiles import atomic_json
+    locations = _locations()
+    locations[STEAM_KEY] = str(client.resolve())
+    atomic_json(LOCATIONS, locations)
+    return status()
 
 
 def _locations():
@@ -263,8 +351,8 @@ def install_gdk_runtime(prefix):
 
 
 def mirror(game, record, plan=None):
-    """A launch folder for the installation: links to its files, rebuilt each launch, with Blockintosh's
-    xgameruntime (GDK builds) and the renderer's native DLLs (VKD3D-Proton) beside the executable. The real folders
+    """A launch folder for the installation: links to its files, rebuilt each launch, without the game's own
+    xgameruntime (GDK builds) and with the renderer's native DLLs (VKD3D-Proton) beside the executable. The real folders
     are only the ones on the way to the executable, so what the game writes there stays in the mirror."""
     source = Path(record['path'])
     destination = STATE / 'mirror' / game
@@ -281,11 +369,13 @@ def mirror(game, record, plan=None):
     binaries = destination / SHIPPING.parent
     replaced = []
     if record.get('gdk'):
+        # Leave the game's own xgameruntime out, so Windows' DLL search reaches the prefix's (install_gdk_runtime).
+        # A copy beside the game too would load as a second runtime: the Gaming Runtime library also loads it from
+        # system32 by its full path, and two runtimes don't share their state.
         for folder in (destination, binaries):
             local = folder / 'xgameruntime.dll'
             if local.is_symlink() or local.exists():
                 local.unlink()
-            local.symlink_to(GDK_DLL)
         replaced.append('xgameruntime.dll')
     if plan and plan.get('native'):
         import launcher_graphics as graphics
@@ -321,6 +411,63 @@ def renderer_settings(game, profile, env, prefix, backend):
         folder.mkdir(parents=True)
         metalfx.prepare(backend, folder, env)
     graphics.prepare_session(wine_for(backend), prefix, env, backend)
+
+
+STEAM_SIGN_IN_WAIT = 300
+
+
+def _steam_user(wine, env):
+    """The signed-in Steam account's ID in this prefix (Steam's own ActiveProcess key), or 0."""
+    result = subprocess.run([str(wine), 'reg', 'query', 'HKCU\\Software\\Valve\\Steam\\ActiveProcess', '/v', 'ActiveUser'],
+                            env=env, capture_output=True, text=True, timeout=60)
+    found = re.search(r'ActiveUser\s+REG_DWORD\s+0x([0-9a-fA-F]+)', result.stdout)
+    return int(found.group(1), 16) if found else 0
+
+
+def start_steam(record, env, backend):
+    """Run the installation's own Steam client in this prefix, and wait until it is signed in. A Steam edition
+    checks ownership through it, and Steam decides that; Blockintosh only starts it. The game is told its app ID
+    (SteamAppId, as Steam and Proton set it), so it attaches to this client instead of relaunching through Steam,
+    which would start it outside Blockintosh's runtime. Returns the Steam process, or None without a client."""
+    import time
+    client, app_id = record.get('steamClient'), record.get('steamAppId')
+    if not client or not Path(client).is_file():
+        print('This is the Steam edition, and no Steam client was found for it. Locate your Steam folder on the '
+              'game\'s Play tab; without Steam the game checks ownership and closes.', flush=True)
+        return None
+    if app_id:
+        env['SteamAppId'] = env['SteamGameId'] = app_id
+    wine = wine_for(backend)
+    steam_env = {key: value for key, value in env.items()
+                 if key not in ('DYLD_INSERT_LIBRARIES', 'BOM_GAME_HOST_EXEC', 'BOM_GAME_DIR', 'SteamAppId', 'SteamGameId')}
+    print('Starting Steam from ' + str(Path(client).parent) + ' (Steam edition, app ' + str(app_id) + '). Sign in '
+          'there if it asks: Steam keeps that sign-in in Blockintosh\'s prefix for this game.', flush=True)
+    process = subprocess.Popen([str(wine), client, '-silent'], env=steam_env, cwd=str(Path(client).parent),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + STEAM_SIGN_IN_WAIT
+    waiting = False
+    while time.monotonic() < deadline:
+        if _steam_user(wine, steam_env):
+            print('Steam is running and signed in.', flush=True)
+            return process
+        if process.poll() is not None and not waiting:
+            print('Steam is updating or restarting itself…', flush=True)
+        if not waiting:
+            print('Waiting for Steam to start and sign in…', flush=True)
+            waiting = True
+        time.sleep(3)
+    print('Steam didn\'t sign in within ' + str(STEAM_SIGN_IN_WAIT // 60) + ' minutes; starting the game anyway.',
+          flush=True)
+    return process
+
+
+def stop_steam(process, env, backend):
+    """Close the Steam client started for this launch."""
+    client = [item for item in process.args[1:2]]
+    if client:
+        steam_env = {key: value for key, value in env.items() if key not in ('DYLD_INSERT_LIBRARIES', 'BOM_GAME_HOST_EXEC')}
+        subprocess.run([str(wine_for(backend)), client[0], '-shutdown'], env=steam_env, timeout=120, check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def host_bundle(game, backend):
@@ -372,9 +519,6 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     prefix = prefix_for(game, profile, backend)
     env, plan = environment(game, backend, prefix)
     prepare_prefix(game, profile, backend, env)
-    if record['steam']:
-        print('This is the Steam edition: it checks ownership through the Steam client, which must be running in '
-              'the same Wine prefix. Blockintosh doesn\'t provide Steam.', flush=True)
     online = False
     if record['gdk']:
         install_gdk_runtime(prefix)
@@ -392,6 +536,9 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     if metal_hud:
         env['MTL_HUD_ENABLED'] = '1'
     command = hosted(game, profile, env, folder / SHIPPING, backend, Path(record['path']))
+    # after the host has stopped the prefix's earlier session: Steam belongs to this one
+    # BOM_DUNGEONS_SKIP_STEAM=1: test the Xbox side alone (the game will likely close without Steam)
+    steam = start_steam(record, env, backend) if record['steam'] and os.environ.get('BOM_DUNGEONS_SKIP_STEAM') != '1' else None
     print('Starting ' + details['name'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if online else 'not signed in to Xbox') + ').', flush=True)
     renewal = xbox.title_renewal(profile, env) if online else None
@@ -401,6 +548,8 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     finally:
         if renewal is not None:
             renewal.stop()
+        if steam is not None:
+            stop_steam(steam, env, backend)
         if online:
             xbox.clear_registry(prefix, runtime_id(backend))
     if launcher_quit.consume(prefix):

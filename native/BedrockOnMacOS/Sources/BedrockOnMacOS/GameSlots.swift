@@ -52,9 +52,13 @@ struct DungeonsInstall: Decodable, Equatable {
     let path: String
     var gdk: Bool? = nil
     var steam: Bool? = nil
+    var steamClient: String? = nil
+    var steamAppId: String? = nil
     var missing: Bool? = nil
     var problem: String? = nil
     var usable: Bool { missing != true }
+    /// A Steam edition whose Steam client hasn't been found: PLAY asks for the Steam folder first.
+    var needsSteam: Bool { steam == true && steamClient == nil }
 }
 
 extension LauncherModel {
@@ -84,8 +88,34 @@ extension LauncherModel {
         }
     }
 
+    /// The player's Steam folder, for a Steam edition whose client wasn't found beside it. Returns whether one was set.
+    @discardableResult
+    func locateSteam(for game: LauncherGame) async -> Bool {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Use Steam"
+        panel.message = game.accessibilityName + " is the Steam edition, so it needs Steam running. Choose the folder Steam for Windows is installed in (the one with steam.exe)."
+        if let current = dungeonsInstalls[game.rawValue]?.steamClient {
+            panel.directoryURL = URL(fileURLWithPath: current).deletingLastPathComponent()
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        do {
+            let found = try await request(["dungeons-steam", "--folder", url.path], as: [String: DungeonsInstall?].self)
+            dungeonsInstalls = found.compactMapValues { $0 }
+            return dungeonsInstalls[game.rawValue]?.needsSteam == false
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
     func playDungeons(_ game: LauncherGame) {
-        guard canOperate, dungeonsInstalls[game.rawValue]?.usable == true else { return }
+        guard canOperate, let install = dungeonsInstalls[game.rawValue], install.usable else { return }
+        if install.needsSteam {
+            Task { if await locateSteam(for: game) { playDungeons(game) } }
+            return
+        }
         var arguments = ["dungeons-play", "--game", game.rawValue, "--engine", engine, "--graphics-backend", graphicsBackend]
         if metalHUD { arguments.append("--metal-hud") }
         run(arguments, label: "Starting " + game.accessibilityName)
@@ -132,10 +162,17 @@ struct GameSlotPage: View {
                         Text("Locate the folder it’s installed in: your Steam or Xbox PC installation.")
                     }
                 }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
-                if install != nil {
-                    Button("Change folder") { model.locateDungeons(game) }
-                        .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
-                        .disabled(!model.canOperate)
+                if let install {
+                    HStack(spacing: 12) {
+                        Button("Change folder") { model.locateDungeons(game) }
+                        if install.steam == true {
+                            Button(install.steamClient == nil ? "Locate Steam" : "Change Steam folder") {
+                                Task { await model.locateSteam(for: game) }
+                            }.help(install.steamClient.map { "Steam: " + $0 } ?? "Steam for Windows wasn’t found beside this installation")
+                        }
+                    }
+                    .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                    .disabled(!model.canOperate)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if let install, install.usable {

@@ -69,7 +69,7 @@ class DungeonsTests(unittest.TestCase):
         (root / dungeons.SHIPPING).unlink()
         self.assertTrue(dungeons.status()['dungeons2']['missing'])
 
-    def test_the_launch_mirror_swaps_only_blockintoshs_files_and_leaves_the_installation_alone(self):
+    def test_the_launch_mirror_changes_only_the_runtime_files_and_leaves_the_installation_alone(self):
         root = installation(self.folder / 'game', 'Microsoft.MinecraftDungeons2', agility=True)
         record = dungeons.inspect('dungeons2', root)
         before = sorted((path.relative_to(root), path.read_bytes() if path.is_file() else None) for path in root.rglob('*'))
@@ -80,8 +80,9 @@ class DungeonsTests(unittest.TestCase):
         with patch.object(dungeons, 'GDK_DLL', gdk):
             mirror, replaced = dungeons.mirror('dungeons2', record, {'native': {'d3d12.dll': str(native)}})
         binaries = mirror / dungeons.SHIPPING.parent
-        self.assertEqual((binaries / 'xgameruntime.dll').read_bytes(), b'WineGDK')
-        self.assertEqual((mirror / 'xgameruntime.dll').read_bytes(), b'WineGDK')
+        # the game's own runtime is left out: Wine loads WineGDK's from the prefix, once
+        self.assertFalse((binaries / 'xgameruntime.dll').exists() or (binaries / 'xgameruntime.dll').is_symlink())
+        self.assertFalse((mirror / 'xgameruntime.dll').exists() or (mirror / 'xgameruntime.dll').is_symlink())
         self.assertEqual((binaries / 'd3d12.dll').read_bytes(), b'VKD3D')
         self.assertEqual((binaries / 'Dungeons-Win64-Shipping.exe').resolve(), (root / dungeons.SHIPPING).resolve())
         self.assertTrue((mirror / 'Dungeons/Content').is_symlink() and (mirror / 'Engine').is_symlink())
@@ -99,6 +100,42 @@ class DungeonsTests(unittest.TestCase):
         self.assertEqual(dungeons.lane_of('fex-mullion'), 'fex')
         self.assertEqual(dungeons.lane_of('dxmt'), 'rosetta')
 
+
+    def test_a_steam_edition_finds_its_app_id_and_the_bottles_steam_client(self):
+        bottle = self.folder / 'Bottle'
+        steam = bottle / 'drive_c/Program Files (x86)/Steam'
+        library = self.folder / 'Bottle/drive_c/SteamLibrary/steamapps'
+        root = installation(library / 'common/Minecraft Dungeons II', 'Microsoft.MinecraftDungeons2', steam=True)
+        (library / 'appmanifest_1912410.acf').write_text('"AppState"\n{\n\t"appid"\t\t"1912410"\n\t"installdir"\t\t"Minecraft Dungeons II"\n}\n')
+        (library / 'appmanifest_730.acf').write_text('"AppState"\n{\n\t"appid"\t\t"730"\n\t"installdir"\t\t"Counter-Strike"\n}\n')
+        steam.mkdir(parents=True)
+        (steam / 'Steam.exe').write_bytes(b'MZ')
+        record = dungeons.inspect('dungeons2', root)
+        self.assertEqual((record['steamClient'], record['steamAppId']), (str(steam / 'Steam.exe'), '1912410'))
+        # outside a Steam library, with no located Steam, there is nothing to find
+        self.assertEqual(dungeons.steam_install(installation(self.folder / 'copy', 'Microsoft.MinecraftDungeons2')),
+                         {'client': None, 'appId': None})
+
+    def test_steam_can_be_located_when_it_isnt_beside_the_game(self):
+        # a copy outside any Steam library: no client and no manifest of its own
+        root = installation(self.folder / 'Games/Minecraft Dungeons II', 'Microsoft.MinecraftDungeons2', steam=True)
+        record = dungeons.locate('dungeons2', root)
+        self.assertIsNone(record['steamClient'])
+        self.assertEqual(record['steamAppId'], '1912410')   # the game's own Steam app
+        prefix = self.folder / 'Other Bottle'
+        steam = prefix / 'drive_c/Program Files (x86)/Steam'
+        (steam / 'steamapps').mkdir(parents=True)
+        (steam / 'steam.exe').write_bytes(b'MZ')
+        with self.assertRaisesRegex(RuntimeError, 'no steam.exe'):
+            dungeons.locate_steam(prefix)
+        found = dungeons.locate_steam(steam)['dungeons2']
+        self.assertEqual(found['steamClient'], str((steam / 'steam.exe').resolve()))
+        # a library that Steam lists in libraryfolders.vdf gives the app ID from its manifest
+        library = prefix / 'drive_c/Games/SteamLibrary/steamapps'
+        library.mkdir(parents=True)
+        (library / 'appmanifest_42.acf').write_text('"AppState"\n{\n\t"appid"\t\t"42"\n\t"installdir"\t\t"Minecraft Dungeons II"\n}\n')
+        (steam / 'steamapps/libraryfolders.vdf').write_text('"libraryfolders"\n{\n\t"1"\n\t{\n\t\t"path"\t\t"C:\\\\Games\\\\SteamLibrary"\n\t}\n}\n')
+        self.assertEqual(dungeons.status()['dungeons2']['steamAppId'], '42')
 
 if __name__ == '__main__':
     unittest.main()
