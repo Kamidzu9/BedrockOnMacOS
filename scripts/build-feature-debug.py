@@ -196,10 +196,16 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 env=host_env)
             uwp_host = backend / 'artifacts' / ('MinecraftUWPFEXGameHost.app' if arch == 'arm64' else 'MinecraftUWPGameHost.app')
             uwp_host = uwp_host / 'Contents/MacOS/MinecraftGameHost'
-            configuration = plistlib.loads((uwp_host.parent.parent / 'Resources/WineRuntime.plist').read_bytes())
-            if ((uwp_host.parent / configuration['wine']).resolve() != (destination / 'bin/wine').resolve()
-                    or digest((uwp_host.parent / configuration['ntdll']).resolve()) != configuration['sha256']):
-                raise RuntimeError('The Windows 10 Edition host does not match the staged runtime.')
+            if arch == 'arm64' and not uwp_host.is_file() and not os.environ.get('CI'):
+                # build-game-host.py skips it on a Mac whose Developer ID the Wine profile doesn't list; a local
+                # candidate then runs Windows 10 Edition on FEX under Wine directly. Release CI always has it.
+                print('Local candidate without the FEX Windows 10 Edition host.', flush=True)
+                report.setdefault('withoutHosts', []).append(uwp_host.parent.parent.parent.name)
+            else:
+                configuration = plistlib.loads((uwp_host.parent.parent / 'Resources/WineRuntime.plist').read_bytes())
+                if ((uwp_host.parent / configuration['wine']).resolve() != (destination / 'bin/wine').resolve()
+                        or digest((uwp_host.parent / configuration['ntdll']).resolve()) != configuration['sha256']):
+                    raise RuntimeError('The Windows 10 Edition host does not match the staged runtime.')
             report['runtimes'][arch] = {'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json'), 'payloadVerified': True, 'hostsMatched': True, 'signatureChecks': signatures}
             print('Staged pinned Wine', launcher_metalsharp.VERSION, 'and matched hosts:', arch, flush=True)
         resources = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources'

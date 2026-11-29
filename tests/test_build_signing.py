@@ -53,5 +53,23 @@ class SigningTests(unittest.TestCase):
             self.assertIn('Identifier=dev.bedrockonmacos.credentials', info)
 
 
+    def test_a_profile_covers_only_the_certificates_it_lists(self):
+        import hashlib
+        import plistlib
+        listed, other = b'listed certificate', b'another certificate from the same team'
+        decoded = plistlib.dumps({'DeveloperCertificates': [listed]})
+        with patch.object(build_signing.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, decoded, b'')):
+            self.assertTrue(build_signing.profile_covers('profile', hashlib.sha1(listed).hexdigest()))
+            self.assertFalse(build_signing.profile_covers('profile', hashlib.sha1(other).hexdigest().upper()))
+
+    def test_a_named_identity_resolves_to_its_one_certificate(self):
+        found = 'SHA-1 hash: 6BEE662F5A0000000000000000000000000000AA\n    "labl"<blob>="Developer ID Application: X"\n'
+        with patch.object(build_signing.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, found, '')) as run:
+            self.assertEqual(build_signing.certificate_sha1('Developer ID Application: X', 'ci.keychain'),
+                             '6BEE662F5A0000000000000000000000000000AA')
+        self.assertEqual(run.call_args[0][0][-1], 'ci.keychain')
+        with patch.object(build_signing.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')):
+            self.assertIsNone(build_signing.certificate_sha1('Developer ID Application: Missing'))
+
 if __name__ == '__main__':
     unittest.main()

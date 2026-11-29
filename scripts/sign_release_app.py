@@ -152,6 +152,11 @@ def sign(path, app, identity, keychain, team=None):
         if not team:
             raise RuntimeError('Signing the FEX Windows 10 Edition host needs the team ID.')
         profile, appid = fex_host_identity(app, team)
+        from build_signing import profile_covers
+        if not profile_covers(profile, identity, keychain):
+            raise RuntimeError('The signing certificate is not one the Blockintosh Wine provisioning profile lists, so '
+                               'macOS would kill the FEX Windows 10 Edition host. Sign with a certificate the profile '
+                               'covers, or regenerate the profile to include this one.')
         shutil.copy2(profile, path / 'Contents/embedded.provisionprofile')
         # the profile's App ID: the host signs as the Wine's App, like the Wine archive's FEX hosts
         command += ['--identifier', appid.split('.', 1)[1]]

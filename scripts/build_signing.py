@@ -69,3 +69,28 @@ def sign_keychain_client(path, *, require_stable=False):
     if require_stable and not is_stable(path):
         raise RuntimeError(path.name + ' still has a build-specific (cdhash) Keychain identity.')
     return identifier
+
+
+def certificate_sha1(signer, keychain=None):
+    """The SHA-1 of the certificate behind a signing identity (its SHA-1 already, or its name), or None."""
+    if re.fullmatch(r'[0-9A-Fa-f]{40}', signer):
+        return signer.upper()
+    command = ['/usr/bin/security', 'find-certificate', '-a', '-Z', '-c', signer] + ([keychain] if keychain else [])
+    found = re.findall(r'SHA-1 hash: ([0-9A-F]{40})', subprocess.run(command, capture_output=True, text=True).stdout)
+    return found[0] if len(set(found)) == 1 else None
+
+
+def profile_certificates(profile):
+    """SHA-1s of the certificates a provisioning profile allows to sign with its entitlements."""
+    import hashlib
+    import plistlib
+    decoded = plistlib.loads(subprocess.run(['/usr/bin/security', 'cms', '-D', '-i', str(profile)],
+                                            check=True, capture_output=True).stdout)
+    return {hashlib.sha1(certificate).hexdigest().upper() for certificate in decoded.get('DeveloperCertificates', [])}
+
+
+def profile_covers(profile, signer, keychain=None):
+    """True when signer's certificate is one the profile lists. macOS kills code whose restricted entitlements (the
+    cross-architecture one FEX hosts need) come from a profile that doesn't list its signing certificate, even when
+    the team matches (amfid: "No matching profile found")."""
+    return certificate_sha1(signer, keychain) in profile_certificates(profile)
