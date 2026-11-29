@@ -42,11 +42,11 @@ def derive_fex_signing(engine):
     profile = Path(engine).resolve() / 'Blockintosh Wine.app/Contents/embedded.provisionprofile'
     if not profile.is_file():
         return
-    from build_signing import identity, profile_covers
-    signer = identity()
+    from build_signing import covering_identity, identity
+    signer = covering_identity(profile) or identity()
     if signer == '-':
         return
-    if not profile_covers(profile, signer):
+    if covering_identity(profile) is None:
         print('warning: this Mac\'s Developer ID certificate is not one ' + profile.parent.parent.name + '\'s provisioning '
               'profile lists, so it cannot sign a FEX host that runs (macOS kills it).', flush=True)
         UNCOVERED_IDENTITY.append(signer)

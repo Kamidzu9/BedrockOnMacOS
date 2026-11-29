@@ -30,6 +30,17 @@ def parse_identities(output):
 
 
 @lru_cache(maxsize=None)
+def identities():
+    """BOM_CODESIGN_IDENTITY alone, else every valid Developer ID Application identity on this Mac (SHA-1s)."""
+    configured = os.environ.get('BOM_CODESIGN_IDENTITY')
+    if configured:
+        return (configured,)
+    listing = subprocess.run(['/usr/bin/security', 'find-identity', '-v', '-p', 'codesigning'],
+                             capture_output=True, text=True).stdout
+    return tuple(parse_identities(listing))
+
+
+@lru_cache(maxsize=None)
 def identity():
     """BOM_CODESIGN_IDENTITY, else this Mac's Developer ID Application identity, else ad-hoc ('-')."""
     configured = os.environ.get('BOM_CODESIGN_IDENTITY')
@@ -94,3 +105,11 @@ def profile_covers(profile, signer, keychain=None):
     cross-architecture one FEX hosts need) come from a profile that doesn't list its signing certificate, even when
     the team matches (amfid: "No matching profile found")."""
     return certificate_sha1(signer, keychain) in profile_certificates(profile)
+
+
+def covering_identity(profile):
+    """The first of this Mac's identities whose certificate the profile lists, or None. A Mac can hold several
+    Developer ID certificates of one team under the same name; only the listed one can carry the profile's
+    restricted entitlements."""
+    allowed = profile_certificates(profile)
+    return next((signer for signer in identities() if certificate_sha1(signer) in allowed), None)

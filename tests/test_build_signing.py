@@ -20,7 +20,9 @@ LISTING = '''  1) 054E63C66B0A46EDCA4CF3A93C8AA230E41A5DF5 "Developer ID Applica
 class SigningTests(unittest.TestCase):
     def setUp(self):
         build_signing.identity.cache_clear()
+        build_signing.identities.cache_clear()
         self.addCleanup(build_signing.identity.cache_clear)
+        self.addCleanup(build_signing.identities.cache_clear)
 
     def test_only_developer_id_application_identities_are_selected(self):
         self.assertEqual(build_signing.parse_identities(LISTING), ['054E63C66B0A46EDCA4CF3A93C8AA230E41A5DF5'])
@@ -70,6 +72,15 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(run.call_args[0][0][-1], 'ci.keychain')
         with patch.object(build_signing.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')):
             self.assertIsNone(build_signing.certificate_sha1('Developer ID Application: Missing'))
+
+    def test_the_identity_the_profile_lists_signs_its_hosts(self):
+        mine, theirs = 'A' * 40, 'B' * 40
+        with patch.object(build_signing, 'identities', return_value=(mine, theirs)), \
+                patch.object(build_signing, 'profile_certificates', return_value={theirs}):
+            self.assertEqual(build_signing.covering_identity('profile'), theirs)
+        with patch.object(build_signing, 'identities', return_value=(mine,)), \
+                patch.object(build_signing, 'profile_certificates', return_value={theirs}):
+            self.assertIsNone(build_signing.covering_identity('profile'))
 
 if __name__ == '__main__':
     unittest.main()
