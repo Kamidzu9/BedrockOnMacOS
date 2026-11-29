@@ -103,7 +103,7 @@ struct DashboardNews: View {
                     Text(minecraft ? (edition == "uwp" ? "WINDOWS 10" : edition.uppercased()) : "LAUNCHER")
                         .font(.system(size: 7, weight: .heavy)).tracking(1.1)
                         .foregroundStyle(.black).padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(LauncherTheme.badgeFill, in: Capsule())
+                        .background(LauncherTheme.badgeFill, in: RoundedRectangle(cornerRadius: 3))
                     Spacer(minLength: 0)
                     Text(article?.dateLabel ?? "").font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
                 }
@@ -126,7 +126,7 @@ struct DashboardNews: View {
             }.padding(12)
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(LauncherTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -158,8 +158,8 @@ struct NewsReader: View {
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
                 }
             }.padding(28).frame(maxWidth: 820, alignment: .leading)
-                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                .padding(10).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 28))
+                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
+                .padding(10).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 4))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }.onExitCommand(perform: back)
     }

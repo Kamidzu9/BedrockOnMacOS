@@ -23,6 +23,23 @@ enum LauncherImages {
               FileManager.default.fileExists(atPath: url.path) else { return nil }
         return url.path
     }
+    /// A wide, full-resolution banner for the Play tab's hero: the game's own 3840×1200 Realms banner
+    /// (Realms_Default_Thumbnail_3840, an in-game landscape) from this build, else from another installed build, since
+    /// the menu art (background-main) is 960 pixels wide and blurs at that size. Nil when no build has one.
+    static func heroArtworkPath(_ buildPath: String?, installed: [String]) -> String? {
+        for candidate in ([buildPath].compactMap { $0 } + installed) where !candidate.isEmpty {
+            let key = ("hero:" + candidate) as NSString
+            if let cached = artworkPaths.object(forKey: key) { return cached as String }
+            let directory = URL(fileURLWithPath: candidate).appendingPathComponent("data/gui/dist/hbui/assets")
+            if let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path),
+               let name = files.sorted().first(where: { $0.hasPrefix("Realms_Default_Thumbnail_3840-") && $0.hasSuffix(".jpg") }) {
+                let path = directory.appendingPathComponent(name).path
+                artworkPaths.setObject(path as NSString, forKey: key)
+                return path
+            }
+        }
+        return nil
+    }
     static func gameArtworkPath(_ buildPath: String) -> String? {
         if let cached = artworkPaths.object(forKey: buildPath as NSString) { return cached as String }
         let build = URL(fileURLWithPath: buildPath)
@@ -151,7 +168,7 @@ struct FriendPortrait: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         .accessibilityHidden(true)
     }
 }
