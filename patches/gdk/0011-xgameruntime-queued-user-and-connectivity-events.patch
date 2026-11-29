@@ -1,0 +1,190 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: queued user and connectivity events, add-by-ID (WINEGDK_QUEUE_EVENTS)
+
+With WINEGDK_QUEUE_EVENTS=1, as Gaming Services, Dungeons2_linux_fix and
+mcd2-crossover do: XUserRegisterForChangeEvent queues one SignedInAgain for the
+signed-in user on the title's task queue; the connectivity hint arrives on the
+title's task queue rather than inline while it is still registering; and
+XUserAddByIdWithUiAsync returns the signed-in account when its Xbox ID matches,
+refusing another (E_ABORT). Minecraft Dungeons II waits for the user event, then
+asks for its linked account by ID (error 0020 when it was a stub). The launcher
+sets the variable for Dungeons II only; Minecraft is unchanged.
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/Networking/XNetworking.c b/dlls/xgameruntime/GDKComponent/System/Networking/XNetworking.c
+index f53644b..5c206e4 100644
+--- a/dlls/xgameruntime/GDKComponent/System/Networking/XNetworking.c
++++ b/dlls/xgameruntime/GDKComponent/System/Networking/XNetworking.c
+@@ -401,10 +401,49 @@ static HRESULT WINAPI x_networking_XNetworkingGetConnectivityHint( IXNetworkingI
+     return S_OK;
+ }
+ 
++/* With queue_events_enabled(): the current hint goes to the title on its own task queue, once, as Gaming Services
++ * delivers it; otherwise, as before, inline. */
++struct hint_delivery
++{
++    PVOID context;
++    XNetworkingConnectivityHintChangedCallback *callback;
++    IXNetworkingImpl *iface;
++};
++
++static void CALLBACK deliver_connectivity_hint( void *context, BOOL canceled )
++{
++    struct hint_delivery *delivery = context;
++    XNetworkingConnectivityHint hint;
++
++    if (!canceled && SUCCEEDED( x_networking_XNetworkingGetConnectivityHint( delivery->iface, &hint ) ))
++        delivery->callback( delivery->context, &hint );
++    free( delivery );
++}
++
+ static HRESULT WINAPI x_networking_XNetworkingRegisterConnectivityHintChanged( IXNetworkingImpl *iface, XTaskQueueHandle queue, PVOID context, XNetworkingConnectivityHintChangedCallback *callback, XTaskQueueRegistrationToken *token )
+ {
+     XNetworkingConnectivityHint hint;
+     FIXME( "iface %p, queue %p, context %p, callback %p, token %p stub!\n", iface, queue, context, callback, token );
++    if (queue_events_enabled())
++    {
++        struct hint_delivery *delivery;
++        IXThreadingImpl *impl;
++        if (!callback || !token) return E_POINTER;
++        token->token = 1;
++        if (SUCCEEDED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) ))
++        {
++            if ((delivery = calloc( 1, sizeof(*delivery) )))
++            {
++                delivery->context = context;
++                delivery->callback = callback;
++                delivery->iface = iface;
++                if (FAILED( IXThreadingImpl_XTaskQueueSubmitCallback( impl, queue, Completion, delivery, deliver_connectivity_hint ) ))
++                    free( delivery );
++            }
++            IXThreadingImpl_Release( impl );
++        }
++        return S_OK;
++    }
+     x_networking_XNetworkingGetConnectivityHint( iface, &hint );
+     callback( context, &hint );
+     return S_OK;
+@@ -413,7 +452,7 @@ static HRESULT WINAPI x_networking_XNetworkingRegisterConnectivityHintChanged( I
+ static BOOLEAN WINAPI x_networking_XNetworkingUnregisterConnectivityHintChanged( IXNetworkingImpl *iface, XTaskQueueRegistrationToken token, BOOLEAN wait )
+ {
+     FIXME( "iface %p, token %p, wait %d stub!\n", iface, &token, wait );
+-    return FALSE;
++    return queue_events_enabled();
+ }
+ 
+ static HRESULT WINAPI x_networking_XNetworkingQueryConfigurationSetting( IXNetworkingImpl *iface, XNetworkingConfigurationSetting configurationSetting, UINT64 *value )
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/XUser.c b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+index a9d151e..109a566 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/XUser.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+@@ -1976,6 +1976,45 @@ static HRESULT WINAPI x_user_XUserResolveIssueWithUiUtf16Result( IXUserImpl *ifa
+     return E_NOTIMPL;
+ }
+ 
++/* With queue_events_enabled(): queue one SignedInAgain for the signed-in user on the title's own task queue,
++ * delivered when it dispatches that queue, as Dungeons2_linux_fix's runtime does. Unreal's GDK layer goes on to its
++ * online sign-in only after hearing about the user this way. */
++struct change_announcement
++{
++    PVOID context;
++    XUserChangeEventCallback callback;   /* already a function pointer type */
++};
++
++static void CALLBACK announce_signed_in( void *context, BOOL canceled )
++{
++    struct change_announcement *announcement = context;
++    struct x_user *user = signed_in_user_snapshot();
++
++    if (!canceled && user)
++    {
++        TRACE( "announcing SignedInAgain for local user %llu\n", (unsigned long long)user->local_id.value );
++        announcement->callback( announcement->context, user->local_id, XUserChangeEvent_SignedInAgain );
++    }
++    free( announcement );
++}
++
++static void announce_signed_in_on( XTaskQueueHandle queue, PVOID context, XUserChangeEventCallback *callback )
++{
++    struct change_announcement *announcement;
++    IXThreadingImpl *impl;
++
++    if (!queue_events_enabled()) return;
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return;
++    if ((announcement = calloc( 1, sizeof(*announcement) )))
++    {
++        announcement->context = context;
++        announcement->callback = (XUserChangeEventCallback)callback;
++        if (FAILED( IXThreadingImpl_XTaskQueueSubmitCallback( impl, queue, Completion, announcement, announce_signed_in ) ))
++            free( announcement );
++    }
++    IXThreadingImpl_Release( impl );
++}
++
+ static HRESULT WINAPI x_user_XUserRegisterForChangeEvent( IXUserImpl *iface, XTaskQueueHandle queue, PVOID context, XUserChangeEventCallback *callback, XTaskQueueRegistrationToken *token )
+ {
+     struct change_registration *registration;
+@@ -1995,6 +2034,7 @@ static HRESULT WINAPI x_user_XUserRegisterForChangeEvent( IXUserImpl *iface, XTa
+     change_registrations = registration;
+     ReleaseSRWLockExclusive( &change_registration_lock );
+     token->token = registration->token;
++    announce_signed_in_on( queue, context, callback );
+ 
+     return S_OK;
+ }
+@@ -2034,16 +2074,33 @@ static void WINAPI x_user_XUserCloseSignOutDeferralHandle( IXUserImpl *iface, XU
+     FIXME( "iface %p, deferral %p stub!\n", iface, deferral );
+ }
+ 
++/* With queue_events_enabled(): a title that knows its player's Xbox ID (Minecraft Dungeons II, from its PlayFab
++ * account link) asks for that user. It gets the profile's signed-in account when the IDs match, through the same
++ * silent add as XUserAddAsync; another account is refused (E_ABORT, as when the player cancels the prompt), as
++ * mcd2-crossover's adapter does: nothing here signs anyone else in. */
+ static HRESULT WINAPI x_user_XUserAddByIdWithUiAsync( IXUserImpl *iface, UINT64 userId, XAsyncBlock *asyncBlock )
+ {
+-    FIXME( "iface %p, userId %llu, asyncBlock %p stub!\n", iface, userId, asyncBlock );
+-    return E_NOTIMPL;
++    struct x_user *signed_in = signed_in_user_snapshot();
++
++    if (!queue_events_enabled())
++    {
++        FIXME( "iface %p, userId %llu, asyncBlock %p stub!\n", iface, userId, asyncBlock );
++        return E_NOTIMPL;
++    }
++    TRACE( "iface %p, asyncBlock %p, the signed-in user %s\n", iface, asyncBlock,
++           signed_in && signed_in->xuid == userId ? "matches" : "doesn't match" );
++    if (!signed_in || signed_in->xuid != userId) return E_ABORT;
++    return x_user_XUserAddAsync( iface, XUserAddOptions_AddDefaultUserSilently, asyncBlock );
+ }
+ 
+ static HRESULT WINAPI x_user_XUserAddByIdWithUiResult( IXUserImpl *iface, XAsyncBlock *asyncBlock, XUserHandle *user )
+ {
+-    FIXME( "iface %p, asyncBlock %p, user %p stub!\n", iface, asyncBlock, user );
+-    return E_NOTIMPL;
++    if (!queue_events_enabled())
++    {
++        FIXME( "iface %p, asyncBlock %p, user %p stub!\n", iface, asyncBlock, user );
++        return E_NOTIMPL;
++    }
++    return x_user_XUserAddResult( iface, asyncBlock, user );
+ }
+ 
+ static HRESULT WINAPI x_user_XUserGetMsaTokenSilentlyAsync( IXUserImpl *iface, XUserHandle user, XUserGetMsaTokenSilentlyOptions options, LPCSTR scope, XAsyncBlock *asyncBlock )
+diff --git a/dlls/xgameruntime/private.h b/dlls/xgameruntime/private.h
+index 1ebe745..b5b9895 100644
+--- a/dlls/xgameruntime/private.h
++++ b/dlls/xgameruntime/private.h
+@@ -112,4 +112,14 @@ DEFINE_GUID(IID_IAsyncState, 0xb617596e, 0xfcf5, 0x42c8, 0xbb, 0xa4, 0x5a, 0x91,
+ // 93134919-80eb-472b-861c-e6c4871e2762
+ DEFINE_GUID(IID_IXAsyncBlockInternalGuard, 0x93134919, 0x80eb, 0x472b, 0x86, 0x1c, 0xe6, 0xc4, 0x87, 0x1e, 0x27, 0x62);
+ 
++/* WINEGDK_QUEUE_EVENTS=1 (the launcher sets it for titles that need it, such as Minecraft Dungeons II): deliver user and
++ * connectivity events on the title's task queue, as Gaming Services does: the signed-in user is announced once after the
++ * title registers for user changes (it otherwise never hears of it), and the connectivity hint arrives on the queue
++ * rather than inline while the title is still registering. Minecraft doesn't set it. */
++static inline BOOL queue_events_enabled( void )
++{
++    char value[8];
++    return GetEnvironmentVariableA( "WINEGDK_QUEUE_EVENTS", value, sizeof(value) ) && !strcmp( value, "1" );
++}
++
+ #endif

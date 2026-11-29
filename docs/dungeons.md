@@ -33,10 +33,20 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
   class: the game asks for it after XGameRuntimeIsFeatureAvailable says invites are there, so `patches/gdk/0009`
   reports XGameInvite as unavailable, as Dungeons2_linux_fix does.
 
-  **Where it stops.** After sign-in, title ID and sandbox, D3D12 and Media Foundation start, and the game then shuts
-  down by itself with status 1. No Gaming Runtime call fails, nothing is written to debug output, Unreal writes no log
-  or crash report, and `steam_api64` hasn't loaded by then. On FEX with Mullion the game also raises access
-  violations it handles itself (Mullion's flight record). The next step is to find what decides that exit.
+  **Launching.** Two runtime behaviours stopped it, fixed behind switches only the Dungeons II launch sets, so
+  Minecraft's runtime behaves exactly as before:
+  - `patches/gdk/0010` (`WINEGDK_TITLE_APARTMENT=keep`): WineGDK joined the calling thread (Unreal's main thread) to
+    COM's multithreaded apartment. Unreal's text input (`CLSID_TF_InputProcessorProfiles`) then failed to marshal,
+    and the game shut down. A runtime-owned thread now holds that apartment for the process instead.
+  - `patches/gdk/0011` (`WINEGDK_QUEUE_EVENTS=1`):
+    - the signed-in user is announced on the title's task queue after it registers for user changes;
+    - the connectivity hint is delivered on that queue;
+    - `XUserAddByIdWithUiAsync` returns the signed-in account when its Xbox ID matches the one the game's PlayFab link
+      names, and refuses another (error 0020 while it was a stub).
+
+  The game then requests Xbox tokens for its PlayFab title (`b980a380.minecraft.playfabapi.com`) and Xbox Live.
+  mcd2-crossover (Wanzho, MIT) documents what may follow: PlayFab request bodies (errors 0063/0064, fixed there in
+  an `XCurl.dll` shim) and 0060.
 
   The launch folder leaves the game's own `xgameruntime.dll` out, so only the prefix's WineGDK copy loads. The Gaming
   Runtime library also loads it from system32 by full path, and a copy beside the game had made two runtimes. PlayFab

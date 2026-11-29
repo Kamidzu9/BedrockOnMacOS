@@ -1,0 +1,88 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: leave the title thread's COM apartment (WINEGDK_TITLE_APARTMENT=keep)
+
+InitializeApiImplEx2 and XGameRuntimeInitialize joined the calling thread to the
+multithreaded apartment, for XSAPI. For Minecraft Dungeons II that is Unreal's
+main thread, before Unreal makes it single-threaded: its text input
+(CLSID_TF_InputProcessorProfiles) then failed to marshal and the title shut
+down. With WINEGDK_TITLE_APARTMENT=keep, a runtime-owned thread holds the
+multithreaded apartment for the process instead, and the title's thread is left
+as it is. The launcher sets it for Dungeons II only; Minecraft is unchanged.
+
+diff --git a/dlls/xgameruntime/main.c b/dlls/xgameruntime/main.c
+index 6bff6fa..6f43c49 100644
+--- a/dlls/xgameruntime/main.c
++++ b/dlls/xgameruntime/main.c
+@@ -200,6 +200,47 @@ static BOOL CALLBACK initialize_native_threading_once( INIT_ONCE *once,
+     return TRUE;
+ }
+ 
++/* WINEGDK_TITLE_APARTMENT=keep (the launcher sets it for titles that need it, such as Minecraft Dungeons II): leave
++ * the calling thread's COM apartment to the title. Initializing the multithreaded apartment on the title's thread
++ * (as below, for XSAPI) turned Unreal's main thread multithreaded before it could make it single-threaded; Unreal's
++ * text input (CLSID_TF_InputProcessorProfiles) then failed to marshal and Dungeons II shut down. Instead one
++ * runtime-owned thread joins the multithreaded apartment and stays, which keeps it alive for the whole process:
++ * threads that never initialize COM, such as the runtime's workers, use it implicitly. Minecraft doesn't set it. */
++static DWORD WINAPI hold_multithreaded_apartment( void *ready )
++{
++    CoInitializeEx( NULL, COINIT_MULTITHREADED );
++    SetEvent( ready );
++    for (;;) Sleep( INFINITE );
++    return 0;
++}
++
++static void initialize_runtime_apartment( void )
++{
++    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
++    char value[8];
++    BOOL pending;
++
++    if (!GetEnvironmentVariableA( "WINEGDK_TITLE_APARTMENT", value, sizeof(value) ) || strcmp( value, "keep" ))
++    {
++        HRESULT hr = CoInitializeEx( NULL, COINIT_MULTITHREADED );
++        if (FAILED(hr) && hr != RPC_E_CHANGED_MODE)
++            WARN("CoInitializeEx failed: 0x%08lx\n", hr);
++        return;
++    }
++    if (InitOnceBeginInitialize( &once, 0, &pending, NULL ) && pending)
++    {
++        HANDLE ready = CreateEventW( NULL, TRUE, FALSE, NULL ), thread;
++        if (ready && (thread = CreateThread( NULL, 0, hold_multithreaded_apartment, ready, 0, NULL )))
++        {
++            WaitForSingleObject( ready, INFINITE );
++            CloseHandle( thread );
++            TRACE( "multithreaded apartment held by a runtime thread; the title's thread is left as it is\n" );
++        }
++        if (ready) CloseHandle( ready );
++        InitOnceComplete( &once, 0, NULL );
++    }
++}
++
+ HRESULT WINAPI InitializeApiImplEx2( ULONG gdkVer, ULONG gsVer, CHAR mode, INITIALIZE_OPTIONS *options )
+ {
+     HRESULT hr;
+@@ -213,9 +254,8 @@ HRESULT WINAPI InitializeApiImplEx2( ULONG gdkVer, ULONG gsVer, CHAR mode, INITI
+      * Without this, XSAPI's internal COM calls fail with "apartment not initialised". */
+     if (!com_initialized)
+     {
+-        hr = CoInitializeEx( NULL, COINIT_MULTITHREADED );
+-        if (SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE)
+-            com_initialized = TRUE;
++        initialize_runtime_apartment();
++        com_initialized = TRUE;
+     }
+ 
+     /* Bootstrap the native XAsync/XTaskQueue sidecar exactly once.  Different
+@@ -513,11 +553,8 @@ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID iid, void **out )
+ 
+ HRESULT WINAPI XGameRuntimeInitialize( void )
+ {
+-    HRESULT hr;
+     ERR("XGameRuntimeInitialize called - initializing COM\n");
+-    hr = CoInitializeEx( NULL, COINIT_MULTITHREADED );
+-    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE)
+-        WARN("CoInitializeEx failed: 0x%08lx\n", hr);
++    initialize_runtime_apartment();
+     return S_OK;
+ }
+ 

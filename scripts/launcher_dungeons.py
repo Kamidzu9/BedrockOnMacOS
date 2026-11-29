@@ -547,6 +547,11 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
         install_gdk_runtime(prefix)
         register_gdk_classes(wine_for(backend), env)
+        if game == 'dungeons2':
+            # leave Unreal's main thread its own COM apartment, or its text input fails and it quits (patches/gdk/0010)
+            env['WINEGDK_TITLE_APARTMENT'] = 'keep'
+            # it waits to hear about the signed-in user before its online sign-in (patches/gdk/0011)
+            env['WINEGDK_QUEUE_EVENTS'] = '1'
         # the profile's Xbox account, as Windows 10 Edition signs in (a Windows-title session in a pre-auth file)
         env, online = xbox.prepare_launch(profile, prefix, runtime_id(backend), env)
         if not online:
