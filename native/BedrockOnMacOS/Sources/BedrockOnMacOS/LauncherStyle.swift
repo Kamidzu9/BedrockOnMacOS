@@ -14,17 +14,20 @@ enum LauncherTheme {
     static var green: Color { LauncherAccent.current.face }      // the Play button's face
     static var greenLight: Color { LauncherAccent.current.light } // its top bevel
     static var greenDark: Color { LauncherAccent.current.dark }   // its bottom bevel
-    static let sidebar = Color(red: 0.122, green: 0.122, blue: 0.125)      // #1F1F20
-    static let sidebarItem = Color(red: 0.165, green: 0.165, blue: 0.169)  // #2A2A2B
-    static let sidebarSelected = Color(red: 0.235, green: 0.235, blue: 0.239)
-    static let header = Color(red: 0.149, green: 0.149, blue: 0.153)       // #262627
-    static let content = Color(red: 0.192, green: 0.196, blue: 0.200)      // #313233
-    static let bar = Color(red: 0.137, green: 0.137, blue: 0.141)
-    static let button = Color(red: 0.282, green: 0.286, blue: 0.290)       // #48494A
+    // Flat greys, or, in Liquid Glass mode (LauncherGlass), see-through tints of them over the wallpaper.
+    static var sidebar: Color { LauncherGlass.tint(Color(red: 0.122, green: 0.122, blue: 0.125), 0.30) }      // #1F1F20
+    static var sidebarItem: Color { LauncherGlass.tint(Color(red: 0.165, green: 0.165, blue: 0.169), 0.0) }   // #2A2A2B
+    static var sidebarSelected: Color { LauncherGlass.tint(Color(red: 0.235, green: 0.235, blue: 0.239), 0.0, glass: Color.white.opacity(0.14)) }
+    static var header: Color { LauncherGlass.tint(Color(red: 0.149, green: 0.149, blue: 0.153), 0.28) }       // #262627
+    static var content: Color { LauncherGlass.tint(Color(red: 0.192, green: 0.196, blue: 0.200), 0.32) }      // #313233
+    static var bar: Color { LauncherGlass.tint(Color(red: 0.137, green: 0.137, blue: 0.141), 0.30) }
+    static var button: Color { LauncherGlass.tint(Color(red: 0.282, green: 0.286, blue: 0.290), 0.0, glass: Color.white.opacity(0.10)) } // #48494A
     static let onAccent = Color.white
     static let canvas = adaptive(.white, NSColor(srgbRed: 0.192, green: 0.196, blue: 0.200, alpha: 1))
-    static let frame = adaptive(NSColor(srgbRed: 0.89, green: 0.90, blue: 0.91, alpha: 1), NSColor(srgbRed: 0.149, green: 0.149, blue: 0.153, alpha: 1))
-    static let surface = adaptive(NSColor(srgbRed: 0.97, green: 0.975, blue: 0.98, alpha: 1), NSColor(srgbRed: 0.118, green: 0.118, blue: 0.122, alpha: 1))
+    private static let frameSolid = adaptive(NSColor(srgbRed: 0.89, green: 0.90, blue: 0.91, alpha: 1), NSColor(srgbRed: 0.149, green: 0.149, blue: 0.153, alpha: 1))
+    private static let surfaceSolid = adaptive(NSColor(srgbRed: 0.97, green: 0.975, blue: 0.98, alpha: 1), NSColor(srgbRed: 0.118, green: 0.118, blue: 0.122, alpha: 1))
+    static var frame: Color { LauncherGlass.on ? Color.black.opacity(0.22) : frameSolid }
+    static var surface: Color { LauncherGlass.on ? Color.black.opacity(0.28) : surfaceSolid }
     static let muted = adaptive(NSColor(srgbRed: 0.34, green: 0.35, blue: 0.37, alpha: 1), NSColor(srgbRed: 0.69, green: 0.69, blue: 0.70, alpha: 1))
     static let wallpaperSecondary = Color.primary.opacity(0.80)
     static let border = adaptive(NSColor.black.withAlphaComponent(0.10), NSColor.white.withAlphaComponent(0.07))
@@ -34,6 +37,37 @@ enum LauncherTheme {
     static let badgeFill = Color(red: 0.75, green: 0.56, blue: 0.44)
     static let sand = adaptive(NSColor(srgbRed: 0.48, green: 0.27, blue: 0.14, alpha: 1), NSColor(srgbRed: 0.75, green: 0.56, blue: 0.44, alpha: 1))
     static let blue = Color(red: 0.26, green: 0.29, blue: 0.94)
+}
+
+/// Liquid Glass mode, switched in the theme menu and kept in the app's preferences: the wallpaper shows behind the
+/// window, and its chrome, panels and buttons are glass (Apple's Liquid Glass on macOS 26+, a frosted material before).
+enum LauncherGlass {
+    static let key = "launcherGlass"
+    static var on: Bool { UserDefaults.standard.bool(forKey: key) }
+    /// A flat grey, or in glass mode the grey at this opacity (or the given glass colour).
+    static func tint(_ solid: Color, _ opacity: Double, glass: Color? = nil) -> Color {
+        on ? (glass ?? solid.opacity(opacity)) : solid
+    }
+    /// Glass rounds what the flat look keeps square.
+    static func radius(_ flat: CGFloat, glass: CGFloat = 16) -> CGFloat { on ? glass : flat }
+}
+
+extension View {
+    /// Glass behind this view in Liquid Glass mode; nothing otherwise.
+    @ViewBuilder func launcherGlass(cornerRadius: CGFloat = 16, tint: Color? = nil, interactive: Bool = false) -> some View {
+        if LauncherGlass.on {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            if #available(macOS 26.0, *) {
+                let glass: Glass = tint.map { Glass.regular.tint($0) } ?? .regular
+                self.glassEffect(interactive ? glass.interactive() : glass, in: shape)
+            } else {
+                self.background(.ultraThinMaterial, in: shape)
+                    .background(tint?.opacity(0.5) ?? .clear, in: shape)
+            }
+        } else {
+            self
+        }
+    }
 }
 
 /// The launcher's accent colour, chosen with the theme button in the header and kept in the app's preferences.
@@ -76,9 +110,12 @@ struct LauncherButtonStyle: ButtonStyle {
             .padding(.horizontal, 16).padding(.vertical, 10)
             .frame(maxWidth: fillWidth ? .infinity : nil)
             .foregroundStyle(enabled ? Color.white : LauncherTheme.muted)
-            .background(configuration.isPressed ? LauncherTheme.sidebar : hovered && enabled ? LauncherTheme.sidebarSelected.opacity(1.4) : LauncherTheme.button,
+            .background(LauncherGlass.on ? Color.clear : configuration.isPressed ? LauncherTheme.sidebar
+                        : hovered && enabled ? LauncherTheme.sidebarSelected.opacity(1.4) : LauncherTheme.button,
                         in: RoundedRectangle(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(hovered && enabled ? 0.25 : 0.08)))
+            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 20))
+                .strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : hovered && enabled ? 0.25 : 0.08)))
+            .launcherGlass(cornerRadius: 20, interactive: enabled)
             .opacity(enabled ? 1 : 0.5)
             .onHover { hovered = $0 }
     }
@@ -92,10 +129,12 @@ struct LauncherIconButtonStyle: ButtonStyle {
             .font(.system(size: 16, weight: .bold))
             .frame(width: 38, height: 38)
             .foregroundStyle(enabled ? Color.white : LauncherTheme.muted)
-            .background(configuration.isPressed ? LauncherTheme.sidebar : hovered && enabled ? LauncherTheme.sidebarSelected : LauncherTheme.button,
+            .background(LauncherGlass.on ? Color.clear : configuration.isPressed ? LauncherTheme.sidebar
+                        : hovered && enabled ? LauncherTheme.sidebarSelected : LauncherTheme.button,
                         in: RoundedRectangle(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(hovered && enabled ? 0.25 : 0.08), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : hovered && enabled ? 0.25 : 0.08), lineWidth: 1))
+            .launcherGlass(cornerRadius: 19, interactive: enabled)
+            .contentShape(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 19)))
             .opacity(enabled ? 1 : 0.5)
             .onHover { hovered = $0 }
     }
@@ -112,8 +151,9 @@ struct MintButtonStyle: ButtonStyle {
             .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.6))
             .padding(.horizontal, 20).padding(.vertical, 9)
             .frame(maxWidth: fillWidth ? .infinity : nil)
-            .background(BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 2))
-            .offset(y: configuration.isPressed ? 1 : 0)
+            .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 2) } }
+            .launcherGlass(cornerRadius: 20, tint: enabled ? LauncherTheme.green.opacity(0.85) : nil, interactive: enabled)
+            .offset(y: configuration.isPressed && !LauncherGlass.on ? 1 : 0)
             .onHover { hovered = $0 }
     }
 }
@@ -178,8 +218,9 @@ struct DashboardFrame<Content: View>: View {
     var body: some View {
         content.padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LauncherTheme.border, lineWidth: 1))
+            .background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: LauncherGlass.radius(4, glass: 22), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(4, glass: 22), style: .continuous).strokeBorder(LauncherTheme.border, lineWidth: 1))
+            .launcherGlass(cornerRadius: 22)
     }
 }
 
@@ -375,8 +416,9 @@ struct LauncherPanel<Content: View>: View {
                 .font(.system(size: 11, weight: .medium))
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(20)
-        .background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LauncherTheme.border))
+        .background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: LauncherGlass.radius(4, glass: 22), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(4, glass: 22), style: .continuous).strokeBorder(LauncherTheme.border))
+        .launcherGlass(cornerRadius: 22)
     }
 }
 
@@ -599,8 +641,10 @@ struct LauncherChoice: View {
         Button(action: action) {
             Text(title).font(.system(size: 9, weight: .heavy)).frame(maxWidth: .infinity)
                 .padding(.vertical, 10).foregroundStyle(selected ? Color.white : LauncherTheme.muted)
-                .background(selected ? LauncherTheme.green : LauncherTheme.button.opacity(0.6), in: RoundedRectangle(cornerRadius: 3))
-                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.black.opacity(selected ? 0.4 : 0), lineWidth: 1))
+                .background(selected ? LauncherTheme.green.opacity(LauncherGlass.on ? 0.75 : 1) : LauncherTheme.button.opacity(0.6),
+                            in: RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 16), style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 16), style: .continuous)
+                    .strokeBorder(Color.black.opacity(selected && !LauncherGlass.on ? 0.4 : 0), lineWidth: 1))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

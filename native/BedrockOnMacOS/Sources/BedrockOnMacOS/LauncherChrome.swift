@@ -48,7 +48,8 @@ struct LauncherSidebar: View {
         }
         .frame(width: 220).frame(maxHeight: .infinity)
         .background(LauncherTheme.sidebar)
-        .overlay(alignment: .trailing) { Rectangle().fill(Color.black.opacity(0.45)).frame(width: 1) }
+        .launcherGlass(cornerRadius: 0)
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.black.opacity(LauncherGlass.on ? 0.15 : 0.45)).frame(width: 1) }
     }
 
     /// The signed-in account, as the launcher shows it above its games; its menu switches profiles.
@@ -79,6 +80,7 @@ struct LauncherSidebar: View {
             }
             .padding(.horizontal, 8).padding(.vertical, 8)
             .background(LauncherTheme.sidebarItem, in: RoundedRectangle(cornerRadius: 3))
+            .launcherGlass(cornerRadius: 16, interactive: true)
             .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -91,9 +93,11 @@ struct LauncherSidebar: View {
             HStack(spacing: 10) { content() }
                 .foregroundStyle(selected ? Color.white : Color.white.opacity(0.82))
                 .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                .background(selected ? LauncherTheme.sidebarSelected : LauncherTheme.sidebarItem)
-                .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.white).frame(width: 3) } }
-                .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.4)).frame(height: 1) }
+                .background(selected ? LauncherTheme.sidebarSelected : LauncherTheme.sidebarItem,
+                            in: RoundedRectangle(cornerRadius: LauncherGlass.radius(0, glass: 14), style: .continuous))
+                .overlay(alignment: .leading) { if selected && !LauncherGlass.on { Rectangle().fill(Color.white).frame(width: 3) } }
+                .overlay(alignment: .bottom) { if !LauncherGlass.on { Rectangle().fill(Color.black.opacity(0.4)).frame(height: 1) } }
+                .padding(.horizontal, LauncherGlass.on ? 8 : 0).padding(.vertical, LauncherGlass.on ? 2 : 0)
                 .contentShape(Rectangle())
         }.buttonStyle(SidebarItemStyle()).accessibilityLabel(label)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -157,17 +161,22 @@ struct LauncherHeader: View {
         .padding(.leading, 28).padding(.trailing, 20).padding(.top, 34)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(LauncherTheme.header)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.45)).frame(height: 1) }
+        .launcherGlass(cornerRadius: 0)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(LauncherGlass.on ? 0.12 : 0.45)).frame(height: 1) }
     }
 }
 
 /// The theme picker at the top right: the accent colour of buttons, tabs and highlights.
 struct ThemeButton: View {
     @AppStorage(LauncherAccent.key) private var accentName = LauncherAccent.green.rawValue
+    @AppStorage(LauncherGlass.key) private var glass = false
     private var selected: LauncherAccent { LauncherAccent(rawValue: accentName) ?? .green }
 
     var body: some View {
         Menu {
+            Section("Style") {
+                Toggle("Liquid Glass", isOn: $glass)
+            }
             Section("Theme") {
                 ForEach(LauncherAccent.allCases) { accent in
                     Button { accentName = accent.rawValue } label: {
@@ -184,12 +193,14 @@ struct ThemeButton: View {
             }
             .foregroundStyle(Color.white.opacity(0.85))
             .padding(.horizontal, 10).frame(height: 30)
-            .background(LauncherTheme.button, in: RoundedRectangle(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(0.10)))
+            .background(LauncherTheme.button, in: RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 15), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 15), style: .continuous)
+                .strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : 0.10)))
+            .launcherGlass(cornerRadius: 15, interactive: true)
             .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Theme: " + selected.title)
+        .help("Theme: " + selected.title + (glass ? " · Liquid Glass" : ""))
         .accessibilityLabel("Theme")
         .accessibilityValue(selected.title)
     }
@@ -222,8 +233,9 @@ struct PlayButtonStyle: ButtonStyle {
             .font(.system(size: 21, weight: .heavy)).tracking(1.5)
             .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.55))
             .shadow(color: .black.opacity(enabled ? 0.45 : 0), radius: 0, x: 1, y: 2)
-            .background(BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 5))
-            .offset(y: configuration.isPressed ? 2 : 0)
+            .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 5) } }
+            .launcherGlass(cornerRadius: 26, tint: enabled ? LauncherTheme.green.opacity(0.85) : nil, interactive: enabled)
+            .offset(y: configuration.isPressed && !LauncherGlass.on ? 2 : 0)
             .onHover { hovered = $0 }
     }
 }
@@ -259,8 +271,10 @@ struct InstallationPicker: View {
                     .foregroundStyle(LauncherTheme.muted)
             }
             .padding(7).frame(width: 270)
-            .background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(open ? LauncherTheme.mint.opacity(0.8) : Color.white.opacity(0.10)))
+            .background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 16), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 16), style: .continuous)
+                .strokeBorder(open ? LauncherTheme.mint.opacity(0.8) : Color.white.opacity(LauncherGlass.on ? 0 : 0.10)))
+            .launcherGlass(cornerRadius: 16, interactive: true)
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarItemStyle()).disabled(!model.canOperate)

@@ -26,6 +26,7 @@ struct LauncherView: View {
     @Namespace private var navigation
     // The theme (LauncherAccent): changing it redraws the window in the new accent, on the same page.
     @AppStorage(LauncherAccent.key) private var accentName = LauncherAccent.green.rawValue
+    @AppStorage(LauncherGlass.key) private var glass = false
     private var accent: Color { LauncherAccent(rawValue: accentName)?.text ?? LauncherTheme.mint }
 
     init(initialPage: LauncherPage = .play, wallpaperImage: NSImage? = nil) {
@@ -95,6 +96,11 @@ struct LauncherView: View {
                         navigate(model.installed.isEmpty ? .builds : .play)
                     }.launcherTransition()
                 } else {
+                    // Liquid Glass mode: the wallpaper (or the launcher's art) behind the glass
+                    if glass {
+                        if let wallpaperImage { LauncherWallpaperSurface(image: wallpaperImage) }
+                        else { LauncherWallpaperBackdrop() }
+                    }
                     // the Minecraft Launcher's layout: sidebar, then the game's header and tabs over the page
                     HStack(spacing: 0) {
                         LauncherSidebar(page: page, navigate: navigate)
@@ -110,7 +116,7 @@ struct LauncherView: View {
                         }
                         .background(LauncherTheme.content)
                     }
-                    .id(accentName)
+                    .id(accentName + (glass ? ":glass" : ""))
                     .launcherTransition()
                 }
             }

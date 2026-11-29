@@ -111,6 +111,7 @@ struct BedrockDashboard: View {
         }
         .padding(.horizontal, 20).frame(height: 80)
         .background(LauncherTheme.bar)
+        .launcherGlass(cornerRadius: 0)
         .overlay(alignment: .top) { Rectangle().fill(Color.black.opacity(0.5)).frame(height: 1) }
         .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.5)).frame(height: 1) }
     }
