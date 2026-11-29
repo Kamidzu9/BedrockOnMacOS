@@ -1,0 +1,322 @@
+import SwiftUI
+
+/* The launcher's window chrome, laid out the way the Minecraft Launcher is: a sidebar with the account at the top, the
+ * game in the middle and the launcher's own pages at the bottom, and a header naming the game above a row of tabs
+ * underlined in green. Only the layout and colours follow it; the artwork and type are Blockintosh's own. */
+
+extension LauncherPage {
+    /// The game's tabs, in the header's order; the other pages sit at the bottom of the sidebar.
+    static let gameTabs: [LauncherPage] = [.play, .builds, .worlds, .mods, .profiles]
+    static let launcherPages: [LauncherPage] = [.accounts, .activity, .settings]
+    var isGameTab: Bool { Self.gameTabs.contains(self) }
+    /// The tab's label: Builds are the launcher's "Installations".
+    var tabTitle: String {
+        switch self {
+        case .builds: "Installations"
+        case .activity: "Launch activity"
+        default: rawValue
+        }
+    }
+}
+
+struct LauncherSidebar: View {
+    @EnvironmentObject private var model: LauncherModel
+    let page: LauncherPage
+    let navigate: (LauncherPage) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            accountChip.padding(.horizontal, 8).padding(.top, 40).padding(.bottom, 10)
+            Rectangle().fill(Color.black.opacity(0.35)).frame(height: 1)
+            item(selected: page.isGameTab, label: "Minecraft: Bedrock Edition") { navigate(page.isGameTab ? page : .play) } content: {
+                LauncherAssetImage(.minecraftBlock).frame(width: 26, height: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("MINECRAFT:").font(.system(size: 10, weight: .medium))
+                    Text("BEDROCK EDITION").font(.system(size: 11, weight: .heavy))
+                }
+            }.padding(.top, 6)
+            Spacer(minLength: 20)
+            ForEach(LauncherPage.launcherPages) { destination in
+                item(selected: page == destination, label: destination.tabTitle) { navigate(destination) } content: {
+                    Image(systemName: destination.symbol).font(.system(size: 15, weight: .medium)).frame(width: 26, height: 26)
+                    Text(destination.tabTitle.uppercased()).font(.system(size: 11, weight: .heavy))
+                }
+            }
+            Text(LauncherRelease.label).font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(LauncherTheme.muted).lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+        }
+        .frame(width: 220).frame(maxHeight: .infinity)
+        .background(LauncherTheme.sidebar)
+        .launcherGlass(cornerRadius: 0)
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.black.opacity(LauncherGlass.on ? 0.15 : 0.45)).frame(width: 1) }
+    }
+
+    /// The signed-in account, as the launcher shows it above its games; its menu switches profiles.
+    private var accountChip: some View {
+        Menu {
+            Section("Profiles") {
+                ForEach(model.profiles) { profile in
+                    Button { model.switchProfile(profile.id) } label: {
+                        if profile.id == model.selectedProfileID { Label(profile.name, systemImage: "checkmark") } else { Text(profile.name) }
+                    }.disabled(!model.canOperate)
+                }
+            }
+            Divider()
+            Button("Manage accounts…") { navigate(.accounts) }
+            Button("Manage profiles…") { navigate(.profiles) }
+        } label: {
+            HStack(spacing: 10) {
+                PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath, skin: model.showingSkin,
+                               size: 34, online: model.effectiveAccountID != nil)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.effectiveAccountName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(model.effectiveAccountID == nil ? "Offline · " + model.selectedProfileName
+                                                         : "Microsoft account · " + model.selectedProfileName)
+                        .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 8)
+            .background(LauncherTheme.sidebarItem, in: RoundedRectangle(cornerRadius: 3))
+            .launcherGlass(cornerRadius: 16, interactive: true)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityLabel("Account: " + model.effectiveAccountName + ", profile " + model.selectedProfileName)
+    }
+
+    private func item<Content: View>(selected: Bool, label: String, action: @escaping () -> Void,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) { content() }
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.82))
+                .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                .background(selected ? LauncherTheme.sidebarSelected : LauncherTheme.sidebarItem,
+                            in: RoundedRectangle(cornerRadius: LauncherGlass.radius(0, glass: 14), style: .continuous))
+                .overlay(alignment: .leading) { if selected && !LauncherGlass.on { Rectangle().fill(Color.white).frame(width: 3) } }
+                .overlay(alignment: .bottom) { if !LauncherGlass.on { Rectangle().fill(Color.black.opacity(0.4)).frame(height: 1) } }
+                .padding(.horizontal, LauncherGlass.on ? 8 : 0).padding(.vertical, LauncherGlass.on ? 2 : 0)
+                .contentShape(Rectangle())
+        }.buttonStyle(SidebarItemStyle()).accessibilityLabel(label)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct SidebarItemStyle: ButtonStyle {
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.brightness(configuration.isPressed ? -0.04 : hovered ? 0.05 : 0)
+            .onHover { hovered = $0 }
+    }
+}
+
+/// The game's name above its tabs; the selected tab is underlined in green.
+struct LauncherHeader: View {
+    @EnvironmentObject private var model: LauncherModel
+    let page: LauncherPage
+    let navigate: (LauncherPage) -> Void
+    @Namespace private var underline
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(page.isGameTab ? "MINECRAFT: BEDROCK EDITION" : "BLOCKINTOSH")
+                    .font(.system(size: 11, weight: .heavy)).tracking(0.4)
+                HStack(spacing: 30) {
+                    ForEach(page.isGameTab ? LauncherPage.gameTabs : [page]) { tab in
+                        Button { navigate(tab) } label: {
+                            Text(tab.tabTitle).font(.system(size: 15, weight: page == tab ? .semibold : .regular))
+                                .foregroundStyle(page == tab ? Color.white : Color.white.opacity(0.72))
+                                .padding(.bottom, 9)
+                                .overlay(alignment: .bottom) {
+                                    if page == tab {
+                                        Rectangle().fill(LauncherTheme.mint).frame(height: 3)
+                                            .matchedGeometryEffect(id: "tab", in: underline)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                        }.buttonStyle(SidebarItemStyle())
+                            .accessibilityLabel(tab.tabTitle).accessibilityAddTraits(page == tab ? .isSelected : [])
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: page)
+            }
+            Spacer(minLength: 20)
+            HStack(spacing: 12) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(model.gameStatusTitle).font(.system(size: 9, weight: .heavy)).lineLimit(1)
+                        if let subtitle = model.gameStatusSubtitle(at: context.date) {
+                            Text(subtitle).font(.system(size: 9)).monospacedDigit().foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                        }
+                    }.frame(maxWidth: 260, alignment: .trailing)
+                }
+                ThemeButton()
+                AccountNotificationButton(inbox: model.notificationInbox) { navigate(.accounts) }
+            }.padding(.bottom, 12)
+        }
+        .padding(.leading, 28).padding(.trailing, 20).padding(.top, 34)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LauncherTheme.header)
+        .launcherGlass(cornerRadius: 0)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(LauncherGlass.on ? 0.12 : 0.45)).frame(height: 1) }
+    }
+}
+
+/// The theme picker at the top right: the accent colour of buttons, tabs and highlights.
+struct ThemeButton: View {
+    @AppStorage(LauncherAccent.key) private var accentName = LauncherAccent.green.rawValue
+    @AppStorage(LauncherGlass.key) private var glass = false
+    private var selected: LauncherAccent { LauncherAccent(rawValue: accentName) ?? .green }
+
+    var body: some View {
+        Menu {
+            Section("Style") {
+                Toggle("Liquid Glass", isOn: $glass)
+            }
+            Section("Theme") {
+                ForEach(LauncherAccent.allCases) { accent in
+                    Button { accentName = accent.rawValue } label: {
+                        Label { Text(accent.title) } icon: { Image(nsImage: swatch(accent)) }
+                    }
+                    .accessibilityAddTraits(accent == selected ? .isSelected : [])
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "paintpalette.fill").font(.system(size: 13, weight: .semibold))
+                RoundedRectangle(cornerRadius: 2).fill(selected.face).frame(width: 10, height: 10)
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.black.opacity(0.5)))
+            }
+            .foregroundStyle(Color.white.opacity(0.85))
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(LauncherTheme.button, in: RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 15), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 15), style: .continuous)
+                .strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : 0.10)))
+            .launcherGlass(cornerRadius: 15, interactive: true)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("Theme: " + selected.title + (glass ? " · Liquid Glass" : ""))
+        .accessibilityLabel("Theme")
+        .accessibilityValue(selected.title)
+    }
+
+    /// A menu item's swatch (menus draw images, not shapes), with a check on the selected theme.
+    private func swatch(_ accent: LauncherAccent) -> NSImage {
+        let size = NSSize(width: 14, height: 14)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor(accent.face).setFill()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 2, yRadius: 2).fill()
+            NSColor.black.withAlphaComponent(0.5).setStroke()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 1.5, dy: 1.5), xRadius: 2, yRadius: 2).stroke()
+            if accent == selected {
+                let check = NSBezierPath()
+                check.move(to: NSPoint(x: 4, y: 7)); check.line(to: NSPoint(x: 6.2, y: 4.6)); check.line(to: NSPoint(x: 10, y: 9.6))
+                check.lineWidth = 1.8; NSColor.white.setStroke(); check.stroke()
+            }
+            return true
+        }
+        return image
+    }
+}
+
+/// The big Play button: a raised green block with heavy white type.
+struct PlayButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 21, weight: .heavy)).tracking(1.5)
+            .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.55))
+            .shadow(color: .black.opacity(enabled ? LauncherGlass.shadow(0.45) : 0), radius: LauncherGlass.on ? 2 : 0, x: LauncherGlass.on ? 0 : 1, y: LauncherGlass.on ? 1 : 2)
+            .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 5) } }
+            .launcherGlass(cornerRadius: 26, tint: enabled ? LauncherTheme.green.opacity(0.85) : nil, interactive: enabled)
+            .offset(y: configuration.isPressed && !LauncherGlass.on ? 2 : 0)
+            .onHover { hovered = $0 }
+    }
+}
+
+extension InstalledBuild {
+    /// The name the installation picker shows, as the launcher names its installations.
+    var installationTitle: String {
+        switch edition {
+        case "preview": "Minecraft Preview"
+        case "uwp": "Windows 10 Edition"
+        default: "Minecraft Release"
+        }
+    }
+}
+
+/// The installations dropdown at the left of the Play bar: the selected build, and the others to switch to.
+struct InstallationPicker: View {
+    @EnvironmentObject private var model: LauncherModel
+    let navigate: (LauncherPage) -> Void
+    @State private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 10) {
+                thumbnail(model.selectedBuild)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.selectedBuild?.installationTitle ?? "No installation").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(model.selectedBuild?.version ?? "Install a build to play").font(.system(size: 10))
+                        .foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: open ? "chevron.down" : "chevron.up").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(LauncherTheme.muted)
+            }
+            .padding(7).frame(width: 270)
+            .background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 16), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 16), style: .continuous)
+                .strokeBorder(open ? LauncherTheme.mint.opacity(0.8) : Color.white.opacity(LauncherGlass.on ? 0 : 0.10)))
+            .launcherGlass(cornerRadius: 16, interactive: true)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarItemStyle()).disabled(!model.canOperate)
+        .accessibilityLabel("Installation: " + (model.selectedBuild.map { $0.installationTitle + " " + $0.version } ?? "none"))
+        .popover(isPresented: $open, arrowEdge: .top) { list }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(model.installed) { build in
+                Button {
+                    model.selectedPath = build.path
+                    open = false
+                } label: {
+                    HStack(spacing: 10) {
+                        thumbnail(build)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(build.installationTitle).font(.system(size: 12, weight: .semibold))
+                            Text(build.version).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                        }
+                        Spacer(minLength: 0)
+                        if build.path == model.selectedPath { Image(systemName: "checkmark").foregroundStyle(LauncherTheme.mint) }
+                    }.padding(8).frame(width: 280, alignment: .leading)
+                        .background(build.path == model.selectedPath ? LauncherTheme.sidebarSelected : Color.clear)
+                        .contentShape(Rectangle())
+                }.buttonStyle(SidebarItemStyle())
+            }
+            if model.installed.isEmpty {
+                Text("No installed builds").font(.system(size: 11)).foregroundStyle(LauncherTheme.muted).padding(12)
+            }
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+            Button { open = false; navigate(.builds) } label: {
+                Label("Manage installations", systemImage: "square.stack.3d.up").font(.system(size: 11, weight: .semibold))
+                    .padding(10).frame(width: 280, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(SidebarItemStyle())
+        }
+        .padding(4).background(LauncherTheme.header)
+    }
+
+    private func thumbnail(_ build: InstalledBuild?) -> some View {
+        MinecraftArtwork(buildPath: build?.path, violet: build?.edition == "preview")
+            .frame(width: 34, height: 34).clipShape(RoundedRectangle(cornerRadius: 2))
+            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.black.opacity(0.5)))
+    }
+}

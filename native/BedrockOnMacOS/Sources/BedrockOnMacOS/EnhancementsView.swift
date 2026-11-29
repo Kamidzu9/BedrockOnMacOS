@@ -276,7 +276,7 @@ struct EnhancementsView: View {
                 HStack {
                     Image(systemName: symbol(id)).font(.system(size: 17)).foregroundStyle(LauncherTheme.mint)
                         .frame(width: 36, height: 36)
-                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
                     Spacer(minLength: 0)
                     if operationID == id && model.busy {
                         LauncherProgressRing(symbol: "", size: 16)
@@ -294,9 +294,9 @@ struct EnhancementsView: View {
                 Text(state).font(.system(size: 8, weight: .heavy)).tracking(0.8).fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(item?.installed == true ? LauncherTheme.mint : LauncherTheme.muted)
             }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 15))
-                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(active ? LauncherTheme.mint.opacity(0.4) : LauncherTheme.text.opacity(0.04)))
-                .contentShape(RoundedRectangle(cornerRadius: 15))
+                .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(active ? LauncherTheme.mint.opacity(0.4) : LauncherTheme.text.opacity(0.04)))
+                .contentShape(RoundedRectangle(cornerRadius: 4))
         }.buttonStyle(.plain)
             .accessibilityLabel(title(id) + ", " + (item?.installed == true ? "installed" : "optional"))
             .accessibilityAddTraits(active ? .isSelected : [])
@@ -357,7 +357,7 @@ struct EnhancementsView: View {
         let open = openWorlds.contains(world.id)
         return VStack(alignment: .leading, spacing: 10) {
             WorldArtwork(path: world.path).frame(height: 150).frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 4))
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(world.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
@@ -396,8 +396,8 @@ struct EnhancementsView: View {
                 if open { worldTuner(world) }
             }
         }.padding(12)
-            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(open ? LauncherTheme.mint.opacity(0.3) : .clear))
+            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(open ? LauncherTheme.mint.opacity(0.3) : .clear))
             .id("world-card-" + world.id)
             .overlay(alignment: .top) { Color.clear.frame(height: 1).id("world-top-" + world.id) }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { cardPositions.top[world.id] = $0.minY }
@@ -464,7 +464,7 @@ struct EnhancementsView: View {
     private func moddedWorldCard(_ world: EnhancementSnapshot.ModdedWorld) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             WorldArtwork(path: world.path).frame(height: 150).frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 4))
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(world.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
@@ -477,7 +477,7 @@ struct EnhancementsView: View {
             Text("\(world.sessions) modded session\(world.sessions == 1 ? "" : "s") · last \(Date(timeIntervalSince1970: world.lastModded).formatted(.relative(presentation: .named)))")
                 .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
         }.padding(12)
-            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
             .accessibilityElement(children: .combine)
     }
     /// what the ray tracing enhancements need to show, in their own Manage panel (LeviLamina has no such need)
@@ -578,8 +578,8 @@ struct EnhancementsView: View {
                     Text("Checking this profile’s installation…").font(.system(size: 11))
                         .foregroundStyle(LauncherTheme.muted)
                     HStack(spacing: 8) {
-                        Capsule().fill(LauncherTheme.text.opacity(0.06)).frame(width: 94, height: 8)
-                        Capsule().fill(LauncherTheme.text.opacity(0.04)).frame(width: 52, height: 8)
+                        RoundedRectangle(cornerRadius: 3).fill(LauncherTheme.text.opacity(0.06)).frame(width: 94, height: 8)
+                        RoundedRectangle(cornerRadius: 3).fill(LauncherTheme.text.opacity(0.04)).frame(width: 52, height: 8)
                     }.accessibilityHidden(true)
                 }.padding(.vertical, 3)
             }
@@ -660,7 +660,7 @@ struct EnhancementsView: View {
                         Button { removingDLL = dll } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.plain).foregroundStyle(LauncherTheme.muted).help("Remove " + dll.file)
                     }.padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
                 }
             }.disabled(!canChange)
         }
@@ -721,8 +721,8 @@ struct EnhancementsView: View {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                         .rotationEffect(.degrees(showingMods ? 180 : 0))
                 }.foregroundStyle(LauncherTheme.mint).padding(.horizontal, 10).padding(.vertical, 9)
-                    .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
-                    .contentShape(RoundedRectangle(cornerRadius: 10))
+                    .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
+                    .contentShape(RoundedRectangle(cornerRadius: 4))
             }.buttonStyle(.plain)
             if showingMods {
             ScrollView {
@@ -740,7 +740,7 @@ struct EnhancementsView: View {
                             .buttonStyle(.plain).foregroundStyle(LauncherTheme.muted).help("Remove " + mod.name)
                             .disabled(!canChange)
                     }.padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                        .background(LauncherTheme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
                         .help(mod.valid ? mod.name : "No readable manifest.json: LeviLamina won’t load this folder.")
                 }
             }
