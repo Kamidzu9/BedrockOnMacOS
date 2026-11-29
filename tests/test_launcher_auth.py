@@ -262,6 +262,16 @@ class ModeTests(unittest.TestCase):
         self.assertTrue(enabled); self.assertTrue(data.endswith('/Blockintosh-UnifiedAuth-Test'))
         self.assertEqual(core, str(auth.core_path()))
 
+    def test_development_app_shares_the_normal_data_folder_as_production(self):
+        # The Development app built with unified sign-in asks for the player's normal folder, as production uses it
+        command = [sys.executable, '-B', '-c',
+            'import sys,json;sys.path.insert(0,"scripts");import launcher_auth as a;print(json.dumps([a.enabled(),str(a.DATA)]))']
+        env = dict(os.environ, BOM_UNIFIED_AUTH='1', BOM_UNIFIED_AUTH_DATA='shared', PYTHONDONTWRITEBYTECODE='1')
+        env.pop('BOM_DATA_DIR', None)
+        result = subprocess.run(command, env=env, cwd=auth.ROOT, capture_output=True, text=True, check=True)
+        enabled, data = json.loads(result.stdout)
+        self.assertTrue(enabled); self.assertTrue(data.endswith('/BedrockOnMacOS'))
+
     def packaged_data_folder(self, manifest):
         with tempfile.TemporaryDirectory() as folder:
             backend = Path(folder) / 'Resources/backend'
