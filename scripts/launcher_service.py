@@ -109,8 +109,10 @@ def installed_games():
     locations = [ARTIFACTS / 'Minecraft']
     locations += list((ARTIFACTS / 'games').glob('*/*'))
     games = [record for path in locations if (record := game_record(path))]
-    # Prototype: Windows 10 Edition (UWP) builds, a third edition (scripts/launcher_uwp.py)
-    return games + (uwp.installed() if uwp.enabled() else [])
+    # Prototype: Windows 10 Edition (UWP) builds, a third edition (scripts/launcher_uwp.py). game_record already
+    # recognizes those under games/uwp, so each build is listed once.
+    listed = {record['path'] for record in games}
+    return games + [record for record in (uwp.installed() if uwp.enabled() else []) if record['path'] not in listed]
 
 
 def install_progress(phase):

@@ -30,6 +30,20 @@ class UWPTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__('shutil').rmtree(self.folder, ignore_errors=True))
 
+    def test_each_installed_build_is_listed_once(self):
+        import launcher_service as service
+        artifacts = self.folder / 'artifacts'
+        builds = [artifacts / 'games/uwp' / ('build-' + version) for version in ('0.12.1', '0.14.0.1')]
+        for build in builds:
+            build.mkdir(parents=True)
+        record = lambda path: ({'path': str(path), 'version': Path(path).name[6:], 'edition': 'uwp'}
+                               if Path(path) in builds else None)
+        with patch.object(service, 'ARTIFACTS', artifacts), patch.object(uwp, 'enabled', return_value=True), \
+                patch.object(uwp, 'record', side_effect=record), \
+                patch.object(uwp, 'installed', return_value=[record(build) for build in builds]):
+            listed = service.installed_games()
+        self.assertEqual([game['path'] for game in listed], [str(build) for build in builds])
+
     def test_catalogue_keeps_only_well_formed_release_builds(self):
         payload = [['1.19.83.1', '383FA522-5568-48D1-94FA-DD44B31F02B3', 0], ['1.20.0.20', 'aaaaaaaa-5568-48d1-94fa-dd44b31f02b3', 2],
                    ['../1.0', '383fa522-5568-48d1-94fa-dd44b31f02b3', 0], ['1.16.221.1', 'not-an-id', 0],
