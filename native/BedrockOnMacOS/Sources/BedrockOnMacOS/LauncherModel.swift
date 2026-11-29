@@ -123,6 +123,8 @@ struct BackendStatus: Codable {
     var fexRayTracing: Bool? = nil
     var uwpAvailable: Bool? = nil
     var uwpExperimental: Bool? = nil
+    /// The ARM64X Windows 10 Edition DLLs are present, so those builds run on FEX with Mullion too.
+    var uwpFEXAvailable: Bool? = nil
     var fexDLSS: Bool? = nil
     var fexDLSSQuality: String? = nil
     var fexMetalFXSharpness: String? = nil
@@ -308,6 +310,7 @@ final class LauncherModel: ObservableObject {
     /// Windows 10 Edition (UWP) builds, an experiment turned on in Settings (scripts/launcher_uwp.py)
     @Published private(set) var uwpAvailable = false
     @Published private(set) var uwpExperimental = false
+    @Published private(set) var uwpFEXAvailable = false
     /// Launcher state saved when a different Blockintosh build first opened this data (scripts/launcher_transition.py)
     @Published private(set) var transitionSnapshots: [TransitionSnapshot] = []
     @Published private(set) var fexDLSS = false
@@ -612,6 +615,7 @@ final class LauncherModel: ObservableObject {
             fexRayTracing = result.fexRayTracing ?? false
             uwpAvailable = result.uwpAvailable ?? false
             uwpExperimental = result.uwpExperimental ?? false
+            uwpFEXAvailable = result.uwpFEXAvailable ?? false
             if !uwpExperimental && !LauncherRelease.isUWPPrototype && edition == "uwp" { edition = "release" }
             fexDLSS = result.fexDLSS ?? false
             fexDLSSQuality = result.fexDLSSQuality ?? "performance"

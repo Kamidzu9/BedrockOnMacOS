@@ -14,6 +14,13 @@ static char runtime_path[PATH_MAX];
 
 static int resolve_runtime(void)
 {
+    /* A launch may name another copy of the same ntdll (Windows 10 Edition on FEX runs a linked copy of the runtime
+     * whose own lib/wine holds its DLLs; ntdll finds that folder from where it was loaded). It must be an absolute
+     * path, and runtime_matches still requires the pinned digest, so only these exact bytes load. */
+    const char *override = getenv("BOM_GAME_HOST_NTDLL");
+    if (override && override[0]) {
+        return override[0] == '/' && realpath(override, runtime_path) != NULL;
+    }
     if (BOM_NTDLL_PATH[0] == '/') {
         return realpath(BOM_NTDLL_PATH, runtime_path) != NULL;
     }

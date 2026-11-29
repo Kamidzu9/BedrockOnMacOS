@@ -7,11 +7,15 @@ struct RuntimeSettingsView: View {
     // Rosetta's Mullion: the x86_64 runtime's matched Mullion (backend "dxmt", its former DXMT name)
     private var rosettaMullion: Bool { !fex && model.graphicsBackend == "dxmt" }
     private var gptk: Bool { !fex && ["d3dmetal", "d3dmetal-gptk3"].contains(model.graphicsBackend) }
-    /* A Windows 10 Edition (UWP) build: it runs on Rosetta with GPTK 4 or GPTK 3 only. FEX's Wine can't load its
-     * Windows components (they're x86_64 builds for the Rosetta Wine), and Mullion's DLL search doesn't reach them, so
-     * both stay off; the renderer settings and GDK options below don't apply to its launches either. */
+    /* A Windows 10 Edition (UWP) build: it runs on Rosetta with GPTK 4, GPTK 3 or Mullion, and on FEX with Mullion when
+     * this Blockintosh has the ARM64X components. Of the renderer settings only MetalFX spatial upscaling, its sharpening
+     * and the Metal HUD apply to it (it has no ray tracing, and DLSS needs Minecraft's RTX path); the GDK options don't. */
     private var uwpSelected: Bool { model.selectedBuild?.edition == "uwp" }
-    private let uwpNote = "Windows 10 Edition builds run on Rosetta with GPTK 4 or GPTK 3. FEX and Mullion can’t load their Windows components yet, so with either selected this build starts on GPTK 3. The renderer settings and GDK options here apply to GDK builds."
+    private var uwpNote: String {
+        model.uwpFEXAvailable
+            ? "Windows 10 Edition builds run on Rosetta with GPTK 4, GPTK 3 or Mullion, or on FEX with Mullion (D3D11). On FEX they always use Mullion. Only MetalFX upscaling and the Metal HUD apply to them; the GDK options here apply to GDK builds."
+            : "Windows 10 Edition builds run on Rosetta with GPTK 4, GPTK 3 or Mullion. This Blockintosh has no FEX components for them, so with FEX selected this build starts on GPTK 3. Only MetalFX upscaling and the Metal HUD apply to them."
+    }
     private let vkd3dRTXReason = "Experimental on VKD3D: ray-traced worlds through MoltenVK's ray tracing. Use an RTX resource pack and turn on ray tracing in Minecraft's video settings. Applies on the next launch."
     private let vkd3dDLSSReason = "Experimental on VKD3D: DLSS runs on MetalFX's temporal scaler, rendering at half resolution (Performance) for ray tracing's sake. Select DLSS in-game. Applies on the next launch."
     private let mullionRTXDetail = "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch."
@@ -45,7 +49,7 @@ struct RuntimeSettingsView: View {
             HStack(spacing: 8) {
                 runtimeButton("Rosetta", detail: "Blockintosh Wine 6.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
                 runtimeButton("FEX", detail: "Blockintosh Wine 6.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
-                    .disabled(uwpSelected)
+                    .disabled(uwpSelected && !model.uwpFEXAvailable)
             }
             .padding(.bottom, 6)
             if uwpSelected { LauncherNote(uwpNote) }
@@ -66,14 +70,16 @@ struct RuntimeSettingsView: View {
                 HStack(spacing: 8) {
                     rendererButton("GPTK 4", identifier: "d3dmetal")
                     rendererButton("GPTK 3", identifier: "d3dmetal-gptk3")
-                    rendererButton("Mullion", identifier: "dxmt").disabled(uwpSelected)
+                    rendererButton("Mullion", identifier: "dxmt")
                 }
             }
             LauncherNote(graphicsNote)
             if !fex && !model.gptk3Installed { GPTKCompatibilityView() }
             LauncherDivider()
             LauncherDetails(title: rendererName + " settings") {
-                if fex {
+                if uwpSelected {
+                    uwpRendererSettings.disabled(fex && !model.uwpFEXAvailable)
+                } else if fex {
                     fexRendererSettings
                 } else if rosettaMullion {
                     rosettaMullionSettings
@@ -82,7 +88,6 @@ struct RuntimeSettingsView: View {
                 }
                 LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
             }
-            .disabled(uwpSelected)
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
                 LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
@@ -90,7 +95,9 @@ struct RuntimeSettingsView: View {
                     .disabled(!model.canOperate || !model.supportedRuntime || uwpSelected)
                 LauncherDivider()
                 LauncherToggle(title: "Windows 10 Edition (UWP) builds · Experimental", detail: model.uwpAvailable
-                    ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta and sign in with the profile’s Xbox account."
+                    ? (model.uwpFEXAvailable
+                        ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta (GPTK 4, GPTK 3 or Mullion) or FEX (Mullion) and sign in with the profile’s Xbox account."
+                        : "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta and sign in with the profile’s Xbox account.")
                     : "This Blockintosh build doesn’t include the Windows 10 Edition components.",
                     isOn: Binding(get: { model.uwpExperimental }, set: model.setUWPExperimental))
                     .disabled(!model.canOperate || !model.uwpAvailable)
@@ -130,6 +137,30 @@ struct RuntimeSettingsView: View {
         LauncherDivider()
         sharpeningPicker(selection: Binding(get: { model.fexMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "fex") }),
                          enabled: model.fexMetalFXScale != "off")
+        LauncherDivider()
+    }
+
+    /* Windows 10 Edition builds: only the renderer lane's MetalFX spatial upscaling and sharpening (the HUD follows),
+     * the same preferences GDK builds on that renderer use: GPTK's, Rosetta Mullion's or FEX's. */
+    @ViewBuilder private var uwpRendererSettings: some View {
+        LauncherNote("Windows 10 Edition builds offer MetalFX spatial upscaling and the Metal HUD. They have no ray tracing, so RTX and DLSS don’t apply. The upscaling setting is shared with GDK builds on " + rendererName + ", and choosing a factor turns DLSS off for them, as it does there.")
+        LauncherDivider()
+        if fex {
+            metalFXPicker(selection: Binding(get: { model.fexMetalFXScale }, set: model.setFEXMetalFXScale))
+            LauncherDivider()
+            sharpeningPicker(selection: Binding(get: { model.fexMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "fex") }),
+                             enabled: model.fexMetalFXScale != "off")
+        } else if rosettaMullion {
+            metalFXPicker(selection: Binding(get: { model.mullionMetalFXScale }, set: model.setMullionMetalFXScale))
+            LauncherDivider()
+            sharpeningPicker(selection: Binding(get: { model.mullionMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "mullion") }),
+                             enabled: model.mullionMetalFXScale != "off")
+        } else {
+            metalFXPicker(selection: Binding(get: { model.gptkMetalFXScale }, set: model.setGPTKMetalFXScale))
+            LauncherDivider()
+            sharpeningPicker(selection: Binding(get: { model.gptkMetalFXSharpness }, set: model.setGPTKMetalFXSharpness),
+                             enabled: model.gptkMetalFXScale != "off")
+        }
         LauncherDivider()
     }
 

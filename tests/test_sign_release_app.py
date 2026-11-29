@@ -24,6 +24,11 @@ class EntitlementTests(unittest.TestCase):
         for name in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app', 'MinecraftUWPGameHost.app'):
             self.assertEqual(entitlements_for(BACKEND + '/artifacts/' + name), WINE)
 
+    def test_fex_windows_10_host_gets_wine_exceptions_and_cross_architecture(self):
+        # built with the app, unlike the Wine archive's FEX hosts, which keep their own signature
+        self.assertEqual(entitlements_for(BACKEND + '/artifacts/MinecraftUWPFEXGameHost.app'),
+                         [*WINE, 'com.apple.developer.cross-architecture-support'])
+
     def test_python_interpreters_get_python_exceptions(self):
         framework = BACKEND + '/python/Python.framework/Versions/3.13'
         self.assertEqual(entitlements_for(framework + '/bin/python3.13'), PYTHON)

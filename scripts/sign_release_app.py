@@ -7,7 +7,9 @@ timestamp, inside out, and then the app itself.
 
 Code that is already signed for distribution is kept exactly as it is: Blockintosh Wine (both runtimes) and the
 FEX game hosts carry a Developer ID signature with the provisioning profile behind their cross-architecture
-entitlement, which re-signing would drop, and Apple's own GPTK files keep Apple's signature.
+entitlement, which re-signing would drop, and Apple's own GPTK files keep Apple's signature. The Windows 10 Edition
+host for FEX is built with the app, so it is signed here like those hosts: with the arm64 Blockintosh Wine's own
+provisioning profile, its App ID and the cross-architecture entitlement (Wine execs it with 4K pages).
 
 The backend's payload-sha256.json is rewritten for the binaries this changes, so verify-native-beta.py still
 passes on the signed app.
@@ -19,6 +21,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -40,13 +43,33 @@ PYTHON = ['com.apple.security.cs.allow-unsigned-executable-memory', 'com.apple.s
           'com.apple.security.cs.allow-dyld-environment-variables']
 
 
+FEX_UWP_HOST = re.compile(r'/artifacts/MinecraftUWPFEXGameHost\.app$')
+CROSS_ARCHITECTURE = 'com.apple.developer.cross-architecture-support'
+
+
 def entitlements_for(relative):
     """Hardened-runtime exceptions by path inside the app; everything else gets none."""
+    if FEX_UWP_HOST.search(relative):
+        return [*WINE, CROSS_ARCHITECTURE]
     if re.search(r'/artifacts/Minecraft(Preview|UWP)?GameHost\.app$', relative):
         return WINE
     if re.search(r'/Python\.framework/Versions/[^/]+/(bin/python3[.0-9]*|Resources/Python\.app)$', relative):
         return PYTHON
     return []
+
+
+def fex_host_identity(app, team):
+    """The arm64 Blockintosh Wine's provisioning profile in the app and its App ID, which must be this team's."""
+    profiles = sorted((app / 'Contents/Resources/backend/runtime').glob(
+        '*/Blockintosh Wine.app/Contents/embedded.provisionprofile'))
+    if len(profiles) != 1:
+        raise RuntimeError('Expected one arm64 Blockintosh Wine provisioning profile in the app, found ' + str(len(profiles)))
+    decoded = plistlib.loads(subprocess.run(['/usr/bin/security', 'cms', '-D', '-i', str(profiles[0])],
+                                            check=True, capture_output=True).stdout)
+    appid = decoded['Entitlements']['com.apple.application-identifier']
+    if not appid.startswith(team + '.') or decoded['Entitlements'].get(CROSS_ARCHITECTURE) is not True:
+        raise RuntimeError('The Blockintosh Wine profile is not this team\'s cross-architecture profile: ' + appid)
+    return profiles[0], appid
 
 
 def codesign_info(path):
@@ -111,7 +134,7 @@ def plan(app, team):
     return preserved, items
 
 
-def sign(path, app, identity, keychain):
+def sign(path, app, identity, keychain, team=None):
     relative = '/' + path.relative_to(app.parent).as_posix()
     command = ['/usr/bin/codesign', '--force', '--sign', identity, '--timestamp', '--options', 'runtime']
     if keychain:
@@ -124,10 +147,19 @@ def sign(path, app, identity, keychain):
         if found:
             command += ['--identifier', re.sub(r'-[0-9a-f]{40}$', '', found.group(1))]
     entitlements = entitlements_for(relative)
+    values = {key: True for key in entitlements}
+    if FEX_UWP_HOST.search(relative):
+        if not team:
+            raise RuntimeError('Signing the FEX Windows 10 Edition host needs the team ID.')
+        profile, appid = fex_host_identity(app, team)
+        shutil.copy2(profile, path / 'Contents/embedded.provisionprofile')
+        # the profile's App ID: the host signs as the Wine's App, like the Wine archive's FEX hosts
+        command += ['--identifier', appid.split('.', 1)[1]]
+        values.update({'com.apple.application-identifier': appid, 'com.apple.developer.team-identifier': appid.split('.', 1)[0]})
     handle = None
-    if entitlements:
+    if values:
         handle = tempfile.NamedTemporaryFile(suffix='.entitlements', delete=False)
-        handle.write(plistlib.dumps({key: True for key in entitlements}))
+        handle.write(plistlib.dumps(values))
         handle.close()
         command += ['--entitlements', handle.name]
     try:
@@ -188,7 +220,7 @@ def main():
         if not inventory_done and backend.is_relative_to(item):
             print(f'payload-sha256.json: {rewrite_inventory(app, changed)} entries refreshed', flush=True)
             inventory_done = True
-        relative, entitlements = sign(item, app, args.identity, args.keychain)
+        relative, entitlements = sign(item, app, args.identity, args.keychain, args.team)
         if item.is_file():
             changed.add(item.resolve())
         elif item.suffix in BUNDLE_SUFFIXES:

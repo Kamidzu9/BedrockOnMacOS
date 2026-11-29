@@ -332,6 +332,10 @@ def package(destination, runtime_source, python_source):
     from build_runtime import stage_signed_fex_hosts
     stage_signed_fex_hosts(ROOT / 'artifacts', destination / 'artifacts', fex_runtime,
                            launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME)
+    # Windows 10 Edition on FEX: its host isn't in the Wine archive either (signed with Wine's profile here when this
+    # Mac has a Developer ID identity, otherwise by sign_release_app.py).
+    run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', fex_runtime, '--architecture', 'arm64',
+         '--uwp-only', '--output-root', destination / 'artifacts', '--relative-runtime'])
     (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': ENGINE_VERSION, 'graphics': 'gptk-4.0-3',
         'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
         'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')

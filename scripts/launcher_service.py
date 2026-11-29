@@ -664,7 +664,7 @@ def main():
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
                           'fexMetalFXScale': fex_metalfx.scale(args.profile),
                           'fexRayTracing': fex_features.enabled(args.profile, 'rtx'),
-                          'uwpAvailable': uwp.available(), 'uwpExperimental': uwp.enabled(),
+                          'uwpAvailable': uwp.available(), 'uwpExperimental': uwp.enabled(), 'uwpFEXAvailable': uwp.fex_available(),
                           'fexDLSS': fex_features.enabled(args.profile, 'dlss'),
                           'fexDLSSQuality': fex_features.quality(args.profile),
                           'fexMetalFXSharpness': fex_metalfx.sharpness(args.profile),
@@ -1020,19 +1020,21 @@ def main():
                         # The profile's Xbox account, as GDK launches sign in: the Windows-title session in a
                         # pre-auth file, renewed while the game runs, scrubbed from the prefix afterwards.
                         uwp_prefix = uwp.prepare_prefix(args.profile, selected_backend)
-                        env, online = xbox.prepare_launch(args.profile, uwp_prefix, ENGINE, env)
+                        # the lane's own wineserver stops its prefix: Rosetta's, or FEX's for a FEX launch
+                        uwp_engine = uwp.engine_for(uwp.resolve_backend(selected_backend))
+                        env, online = xbox.prepare_launch(args.profile, uwp_prefix, uwp_engine, env)
                         # A Store licence only when Microsoft issues one to the profile's Store account now.
                         licensed = uwp.launch_licence(XODUS, env)
                         renewal = xbox.title_renewal(args.profile, env) if online else None
                         try:
                             code = uwp.play(args.game_dir, args.profile, selected_backend,
                                             preauth=env.get('WINEGDK_PREAUTH_DEVICE') if online else None,
-                                            licensed=licensed)
+                                            licensed=licensed, metal_hud=args.metal_hud)
                         finally:
                             if renewal is not None:
                                 renewal.stop()
                             if online:
-                                xbox.clear_registry(uwp_prefix, ENGINE)
+                                xbox.clear_registry(uwp_prefix, uwp_engine)
                         print('Minecraft for Windows 10 exited (status ' + str(code) + ').', flush=True)
                         return
                     launcher_installation.verify(args.game_dir)

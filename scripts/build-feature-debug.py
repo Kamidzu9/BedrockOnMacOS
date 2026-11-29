@@ -185,19 +185,21 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 executable = (host.parent / configuration['wine']).resolve()
                 if executable != (destination / 'bin/wine').resolve():
                     raise RuntimeError('Host points at another runtime: ' + name)
-            if arch == 'x86_64':
-                # The Windows 10 Edition host isn't in the Wine archive: build it against this staged runtime, pinned
-                # to its ntdll like the archive's hosts. Release signing gives it their entitlements.
-                host_env = {key: value for key, value in os.environ.items() if key != 'BOM_COMPILED_ICON_CACHE'}
-                if icon_cache:
-                    host_env['BOM_COMPILED_ICON_CACHE'] = str(icon_cache.resolve())
-                run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', destination,
-                     '--output-root', backend / 'artifacts', '--relative-runtime', '--uwp-only'], env=host_env)
-                uwp_host = backend / 'artifacts/MinecraftUWPGameHost.app/Contents/MacOS/MinecraftGameHost'
-                configuration = plistlib.loads((uwp_host.parent.parent / 'Resources/WineRuntime.plist').read_bytes())
-                if ((uwp_host.parent / configuration['wine']).resolve() != (destination / 'bin/wine').resolve()
-                        or digest((uwp_host.parent / configuration['ntdll']).resolve()) != configuration['sha256']):
-                    raise RuntimeError('The Windows 10 Edition host does not match the staged runtime.')
+            # The Windows 10 Edition hosts aren't in the Wine archive: build each against this staged runtime, pinned
+            # to its ntdll like the archive's hosts. Release signing gives them their entitlements (the FEX one also
+            # Wine's provisioning profile and cross-architecture entitlement, sign_release_app.py).
+            host_env = {key: value for key, value in os.environ.items() if key != 'BOM_COMPILED_ICON_CACHE'}
+            if icon_cache:
+                host_env['BOM_COMPILED_ICON_CACHE'] = str(icon_cache.resolve())
+            run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', destination,
+                 '--output-root', backend / 'artifacts', '--relative-runtime', '--uwp-only', '--architecture', arch],
+                env=host_env)
+            uwp_host = backend / 'artifacts' / ('MinecraftUWPFEXGameHost.app' if arch == 'arm64' else 'MinecraftUWPGameHost.app')
+            uwp_host = uwp_host / 'Contents/MacOS/MinecraftGameHost'
+            configuration = plistlib.loads((uwp_host.parent.parent / 'Resources/WineRuntime.plist').read_bytes())
+            if ((uwp_host.parent / configuration['wine']).resolve() != (destination / 'bin/wine').resolve()
+                    or digest((uwp_host.parent / configuration['ntdll']).resolve()) != configuration['sha256']):
+                raise RuntimeError('The Windows 10 Edition host does not match the staged runtime.')
             report['runtimes'][arch] = {'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json'), 'payloadVerified': True, 'hostsMatched': True, 'signatureChecks': signatures}
             print('Staged pinned Wine', launcher_metalsharp.VERSION, 'and matched hosts:', arch, flush=True)
         resources = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources'

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The prebuilt Windows 10 Edition (UWP) DLLs that release CI packages.
 
-scripts/build-uwp-overlay.py builds them from Blockintosh Wine 6.0's x86_64 Wine source, wine-uwp and patches/uwp. CI
+scripts/build-uwp-overlay.py builds them from Blockintosh Wine 6.0's Wine source, wine-uwp and patches/uwp: x86_64 DLLs
+for Rosetta (x86_64-windows, overlay.json) and, with --arch arm64, ARM64X DLLs for FEX (aarch64-windows,
+overlay-aarch64.json, which must name the pinned FEX runtime's Wine commit). CI
 has neither that source tree nor Wine's tools, so, like the GDK runtime (assets/compiled-gdk), they are built on a Mac
 and committed: assets/compiled-uwp holds them as one deterministic uwp-build.tar.xz with the record the build writes.
 The cache only counts when the record names every patch in patches/uwp byte for byte and every DLL matches it.
@@ -24,6 +26,8 @@ CACHE = ROOT / 'assets/compiled-uwp'
 BUILD = ROOT / 'artifacts/uwp-build'
 ARCHIVE = 'uwp-build.tar.xz'
 RECORD = 'overlay.json'
+# Each lane's DLL folder and record: Rosetta's x86_64 DLLs, and FEX's ARM64X ones (build-uwp-overlay.py --arch arm64).
+LANES = {'x86_64-windows': RECORD, 'aarch64-windows': 'overlay-aarch64.json'}
 
 
 def digest(data):
@@ -35,21 +39,34 @@ def patches(root=ROOT):
 
 
 def build_problems(folder, root=ROOT):
-    """Why an unpacked build (x86_64-windows/ and overlay.json) doesn't match this checkout; empty when it does."""
+    """Why an unpacked build (each lane's DLL folder and record) doesn't match this checkout; empty when it does."""
     folder = Path(folder)
-    record_path = folder / RECORD
+    found = []
+    for lane, record_name in LANES.items():
+        found += [lane + ': ' + problem for problem in lane_problems(folder, lane, record_name, root)]
+    return found
+
+
+def lane_problems(folder, lane, record_name, root=ROOT):
+    record_path = folder / record_name
     if not record_path.is_file():
         return ['missing ' + str(record_path)]
     record = json.loads(record_path.read_text())
     found = []
     if record.get('blockintoshPatches') != patches(root):
         found.append('built with other patches than patches/uwp')
+    if lane == 'aarch64-windows':
+        # FEX's set replaces the runtime's own ARM64X system DLLs (kernelbase, combase), so it must come from the
+        # pinned Blockintosh Wine's source: rebuild it whenever that runtime changes.
+        pinned = json.loads((root / 'sources.lock.json').read_text())['metalsharp_blockintosh']['wineCommit']
+        if record.get('sourceCommit') != pinned:
+            found.append('built from Wine ' + str(record.get('sourceCommit')) + ', not the pinned FEX runtime\'s ' + pinned)
     files = record.get('files') or {}
-    present = {path.name for path in (folder / 'x86_64-windows').glob('*.dll')}
+    present = {path.name for path in (folder / lane).glob('*.dll')}
     if not files or present != set(files):
         found.append('the DLLs present do not match the record')
     for name, expected in files.items():
-        path = folder / 'x86_64-windows' / name
+        path = folder / lane / name
         if path.is_file() and digest(path.read_bytes()) != expected:
             found.append(name + ' does not match its record')
     return found
@@ -80,7 +97,10 @@ def pack(source, archive):
     """A byte-for-byte reproducible archive: sorted names, no owners or times."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode='w', format=tarfile.PAX_FORMAT) as tar:
-        for path in [source / RECORD] + sorted((source / 'x86_64-windows').glob('*.dll')):
+        paths = [source / record for record in sorted(LANES.values())]
+        for lane in sorted(LANES):
+            paths += sorted((source / lane).glob('*.dll'))
+        for path in paths:
             info = tarfile.TarInfo(path.relative_to(source).as_posix())
             data = path.read_bytes()
             info.size, info.mode, info.mtime, info.uid, info.gid, info.uname, info.gname = len(data), 0o644, 0, 0, 0, '', ''
@@ -93,7 +113,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=('check', 'install', 'update'))
     action = parser.parse_args().action
-    advice = '. Run scripts/build-uwp-overlay.py on a Mac, then scripts/uwp_cache.py update, and commit it.'
+    advice = ('. Run scripts/build-uwp-overlay.py on a Mac (and again with --arch arm64 for FEX), then '
+              'scripts/uwp_cache.py update, and commit it.')
     if action == 'update':
         found = build_problems(BUILD)
         if found:

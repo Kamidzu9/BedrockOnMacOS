@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Build the UWP prototype's DLLs for Blockintosh Wine 6.0 x86_64 (Rosetta).
+"""Build the UWP prototype's DLLs for Blockintosh Wine 6.0: x86_64 for Rosetta, or ARM64X for FEX (--arch arm64).
 
 Inputs: Blockintosh Wine 6.0's x86_64 Wine source (its git checkout with blockintosh-wine's wine-x86_64.patch applied,
 as artifacts/bw6/src/wine-x86_64-6.0 has it), geoffwoollams/wine-uwp at the pinned commit, and patches/uwp. The
 wine-uwp series is applied in order, without 0107 (it makes Xbox Live hosts unresolvable) and with 0038's one-line
 include port; then Blockintosh's patches remove made-up sign-in, licences and privileges and add the dxgi CoreWindow
-shim. The DLLs are built with MinGW-w64, stripped of debug information, checked so that every function they import
+shim. FEX's Wine has only aarch64-windows (ARM64X) and i386-windows builtins, so its set is built from the arm64
+6.0 tree (wine.patch applied) with llvm-mingw as ARM64X (aarch64 + arm64ec), the way blockintosh-wine builds that
+runtime, and staged in artifacts/uwp-build/aarch64-windows. The DLLs are built with MinGW-w64, stripped of debug information, checked so that every function they import
 from a runtime DLL they don't replace exists in that runtime DLL, and staged in artifacts/uwp-build; scripts/uwp_cache.py update then stores them in assets/compiled-uwp to commit.
 See docs/uwp-feasibility.md.
 """
@@ -23,6 +25,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WINE_UWP = 'https://github.com/geoffwoollams/wine-uwp.git'
 WINE_UWP_COMMIT = '8ffa810850c6620085886e87bead6f1824a8ab09'  # tag 11.22-uwp6
 SOURCE_COMMIT = '9a0e1aefcca0b088a814107d0a055e380e9a65ec'  # MetalSharp Wine 10.5's x86_64 Wine (blockintosh-wine BASES.txt)
+LOCK = json.loads((ROOT / 'sources.lock.json').read_text())
+# FEX's Blockintosh Wine 6.0: the arm64 tree at the runtime's own Wine commit, built by llvm-mingw 20261020.
+ARM64_SOURCE_COMMIT = LOCK['metalsharp_blockintosh']['wineCommit']
+LLVM_MINGW = Path(os.environ.get('BOM_LLVM_MINGW', '/Volumes/AverySSD/MetalSharp-Wine-Arm64-FEX/toolchain/'
+                                 'llvm-mingw-20261020-ucrt-macos-universal'))
 SKIPPED = {'0107'}
 # Modules the series and patches/uwp change, as staged. Left out: ntdll (it must match the runtime's ntdll.so), dxgi
 # (each renderer brings its own; the shim covers them), windows.ui.xaml (Minecraft 1.16+ doesn't use XAML).
@@ -39,6 +46,14 @@ CONFIGURE = ['--build=x86_64-apple-darwin', '--host=x86_64-apple-darwin', '--ena
              'vulkan', 'coreaudio')] + [
              'CC=clang -arch x86_64 -mmacosx-version-min=15.0', 'CXX=clang++ -arch x86_64 -mmacosx-version-min=15.0',
              'CPP=clang -arch x86_64 -mmacosx-version-min=15.0 -E']
+# arm64: native aarch64 Unix side, ARM64X PE side (aarch64 and arm64ec objects in one DLL), as blockintosh-wine.
+CONFIGURE_ARM64 = ['--build=aarch64-apple-darwin', '--host=aarch64-apple-darwin', '--enable-archs=arm64ec,aarch64',
+                   '--with-mingw=llvm-mingw'] + [option for option in CONFIGURE[3:]
+                                                 if option != '--with-mingw' and not option.startswith(('CC=', 'CXX=', 'CPP='))] + [
+                   # Xcode's clang for the macOS side: llvm-mingw's bin (first in PATH) has a clang without the macOS SDK.
+                   'CC=/usr/bin/clang -arch arm64 -mmacosx-version-min=15.0',
+                   'CXX=/usr/bin/clang++ -arch arm64 -mmacosx-version-min=15.0',
+                   'CPP=/usr/bin/clang -arch arm64 -mmacosx-version-min=15.0 -E']
 
 
 def run(command, **options):
@@ -134,24 +149,38 @@ def check_imports(staged, runtime_windows, objdump):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, default=ROOT / 'artifacts/bw6/src/wine-x86_64-6.0',
-                        help='Blockintosh Wine 6.0 x86_64 source checkout with wine-x86_64.patch applied')
-    parser.add_argument('--runtime', type=Path, default=ROOT / 'artifacts/runtime/engines/blockintosh-wine-6.0-x86_64',
-                        help='the installed Blockintosh Wine 6.0 x86_64 runtime the DLLs must match')
+    parser.add_argument('--arch', choices=('x86_64', 'arm64'), default='x86_64',
+                        help='x86_64 for Rosetta (default), or arm64 for FEX (ARM64X DLLs)')
+    parser.add_argument('--source', type=Path,
+                        help='Blockintosh Wine 6.0 source checkout with its wine patch applied, uncommitted '
+                             '(default artifacts/bw6/src/wine-x86_64-6.0 or wine-6.0)')
+    parser.add_argument('--runtime', type=Path,
+                        help='the installed Blockintosh Wine 6.0 runtime the DLLs must match')
     parser.add_argument('--work', type=Path, help='a build folder to reuse (default: a new temporary one)')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/uwp-build')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 8)
     args = parser.parse_args()
+    arm64 = args.arch == 'arm64'
+    pe = 'aarch64-windows' if arm64 else 'x86_64-windows'
+    expected = ARM64_SOURCE_COMMIT if arm64 else SOURCE_COMMIT
+    args.source = args.source or ROOT / ('artifacts/bw6/src/wine-6.0' if arm64 else 'artifacts/bw6/src/wine-x86_64-6.0')
+    args.runtime = args.runtime or ROOT / ('artifacts/runtime/engines/blockintosh-wine-6.0-' + ('arm64' if arm64 else 'x86_64'))
 
     source = args.source.resolve()
     head = subprocess.run(['git', '-C', source, 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
-    if head != SOURCE_COMMIT:
-        raise RuntimeError('The Wine source is at ' + head + ', not ' + SOURCE_COMMIT)
-    environment = dict(os.environ, PATH='/opt/homebrew/opt/bison/bin:/opt/homebrew/bin:' + os.environ.get('PATH', ''))
-    objdump = shutil.which('x86_64-w64-mingw32-objdump', path=environment['PATH'])
-    strip = shutil.which('x86_64-w64-mingw32-strip', path=environment['PATH'])
-    if not objdump or not strip or not shutil.which('x86_64-w64-mingw32-gcc', path=environment['PATH']):
-        raise SystemExit('MinGW-w64 for x86_64 is required (Homebrew mingw-w64), and bison 3 (Homebrew bison).')
+    if head != expected:
+        raise RuntimeError('The Wine source is at ' + head + ', not ' + expected)
+    path = '/opt/homebrew/opt/bison/bin:/opt/homebrew/bin:' + os.environ.get('PATH', '')
+    if arm64:
+        path = str(LLVM_MINGW / 'bin') + ':' + path
+    environment = dict(os.environ, PATH=path)
+    triplet = 'aarch64-w64-mingw32' if arm64 else 'x86_64-w64-mingw32'
+    objdump = shutil.which(triplet + '-objdump', path=environment['PATH'])
+    strip = shutil.which(triplet + '-strip', path=environment['PATH'])
+    compiler = 'arm64ec-w64-mingw32-clang' if arm64 else 'x86_64-w64-mingw32-gcc'
+    if not objdump or not strip or not shutil.which(compiler, path=environment['PATH']):
+        raise SystemExit('llvm-mingw 20261020 is required (BOM_LLVM_MINGW), and bison 3 (Homebrew bison).' if arm64 else
+                         'MinGW-w64 for x86_64 is required (Homebrew mingw-w64), and bison 3 (Homebrew bison).')
     work = (args.work or Path(tempfile.mkdtemp(prefix='uwp-overlay-'))).resolve()
     work.mkdir(parents=True, exist_ok=True)
     tree, upstream, build = work / 'wine', work / 'wine-uwp', work / 'build'
@@ -161,7 +190,7 @@ def main():
         diff = subprocess.run(['git', '-C', source, 'diff', 'HEAD', '--binary'], capture_output=True, check=True).stdout
         subprocess.run(['git', '-C', tree, 'apply'], input=diff, check=True)
         git(tree, 'add', '-A')
-        git(tree, 'commit', '-qm', 'Blockintosh Wine 6.0 (wine-x86_64.patch)')
+        git(tree, 'commit', '-qm', 'Blockintosh Wine 6.0 (' + ('wine.patch' if arm64 else 'wine-x86_64.patch') + ')')
         if not upstream.is_dir():
             run(['git', 'clone', '-q', WINE_UWP, upstream])
         git(upstream, 'checkout', '-q', WINE_UWP_COMMIT)
@@ -172,12 +201,13 @@ def main():
               'Blockintosh patches.', flush=True)
     if not (build / 'Makefile').is_file():
         build.mkdir(exist_ok=True)
-        run([tree / 'configure', *CONFIGURE], cwd=build, env=environment, stdout=subprocess.DEVNULL)
-    targets = ['dlls/%s/x86_64-windows/%s.dll' % (module, module) for module in MODULES]
+        run([tree / 'configure', *(CONFIGURE_ARM64 if arm64 else CONFIGURE)], cwd=build, env=environment,
+            stdout=subprocess.DEVNULL)
+    targets = ['dlls/%s/%s/%s.dll' % (module, pe, module) for module in MODULES]
     run(['make', '-j', str(args.jobs), *targets], cwd=build, env=environment, stdout=subprocess.DEVNULL)
 
     output = args.output.resolve()
-    staged = output / 'x86_64-windows'
+    staged = output / pe
     if staged.exists():
         shutil.rmtree(staged)
     staged.mkdir(parents=True)
@@ -185,13 +215,14 @@ def main():
         destination = staged / Path(target).name
         shutil.copy2(build / target, destination)
         run([strip, '--strip-debug', destination])
-    runtime_windows = next(path for path in (args.runtime / 'lib/wine/x86_64-windows',
-                                             *args.runtime.glob('*.app/Contents/lib/wine/x86_64-windows')) if path.is_dir())
+    runtime_windows = next(path for path in (args.runtime / 'lib/wine' / pe,
+                                             *args.runtime.glob('*.app/Contents/lib/wine/' + pe)) if path.is_dir())
     check_imports(staged, runtime_windows, objdump)
-    record = {'sourceCommit': SOURCE_COMMIT, 'wineUwpCommit': WINE_UWP_COMMIT, 'skipped': sorted(SKIPPED),
+    record = {'sourceCommit': expected, **({'architecture': pe} if arm64 else {}), 'wineUwpCommit': WINE_UWP_COMMIT, 'skipped': sorted(SKIPPED),
               'blockintoshPatches': {p.name: digest(p) for p in sorted((ROOT / 'patches/uwp').glob('*.patch'))},
               'files': {p.name: digest(p) for p in sorted(staged.glob('*.dll'))}}
-    (output / 'overlay.json').write_text(json.dumps(record, indent=2) + '\n')
+    # Rosetta's record stays overlay.json (uwp_cache, prefix stamps); FEX's is overlay-aarch64.json.
+    (output / ('overlay-aarch64.json' if arm64 else 'overlay.json')).write_text(json.dumps(record, indent=2) + '\n')
     print('Staged', len(record['files']), 'DLLs in', staged, flush=True)
 
 
