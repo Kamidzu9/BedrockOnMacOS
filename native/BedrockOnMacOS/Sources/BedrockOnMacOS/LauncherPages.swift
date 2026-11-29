@@ -190,8 +190,7 @@ struct SettingsPage: View {
                 }
             } aside: {
                 VStack(spacing: 20) {
-                    // the wallpaper sits behind the classic look's window; the Minecraft Launcher layout is solid
-                    if classic { WallpaperSettingsView() }
+                    WallpaperSettingsView(note: classic ? nil : "Shows behind the window in Liquid Glass mode (theme menu) and on the setup screens.")
                     DiscordSettingsView(presence: model.discordPresence)
                     LauncherPanel(title: "QUICK LAUNCH") {
                         Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
@@ -305,10 +304,13 @@ struct ActivityPage: View {
 }
 
 struct WallpaperSettingsView: View {
+    /// Where the wallpaper shows, when that isn't behind the whole window (the Minecraft Launcher layout is solid).
+    var note: String? = nil
     @AppStorage(WallpaperAccess.enabledKey) private var enabled = true
     var body: some View {
         LauncherPanel(title: "LAUNCHER BACKGROUND") {
             LauncherToggle(title: "Desktop wallpaper", detail: "Show your current wallpaper, including live wallpaper apps, behind the launcher’s blur. Requires Screen Recording access.", isOn: $enabled)
+            if let note { LauncherNote(note) }
             if enabled {
                 if !WallpaperAccess.granted {
                     if WallpaperAccess.staleAfterUpdate {

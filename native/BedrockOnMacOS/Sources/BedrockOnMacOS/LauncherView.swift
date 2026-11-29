@@ -19,6 +19,8 @@ extension FocusedValues {
 struct LauncherView: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var page: LauncherPage = .play
+    // The sidebar's game: Bedrock, or the Dungeons slots (LauncherGame)
+    @State private var game: LauncherGame = .bedrock
     private let wallpaperImage: NSImage?
     @StateObject private var onboarding = LauncherOnboardingModel()
     @ObservedObject private var updater = LauncherUpdater.shared
@@ -122,12 +124,12 @@ struct LauncherView: View {
                     }
                     // the Minecraft Launcher's layout: sidebar, then the game's header and tabs over the page
                     HStack(spacing: 0) {
-                        LauncherSidebar(page: page, navigate: navigate)
+                        LauncherSidebar(page: page, game: game, select: selectGame, navigate: navigate)
                         VStack(spacing: 0) {
-                            LauncherHeader(page: page, navigate: navigate)
+                            LauncherHeader(page: page, game: game, navigate: navigate)
                             ZStack {
                                 pageContent
-                                    .id(page)
+                                    .id(page.rawValue + ":" + game.rawValue)
                                     .launcherTransition()
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
@@ -155,7 +157,22 @@ struct LauncherView: View {
         withTransaction(transaction) { page = destination }
     }
 
+    /// A game in the sidebar: its Play tab (Bedrock keeps the tab it was on).
+    private func selectGame(_ selected: LauncherGame) {
+        let destination: LauncherPage = selected == game && page.isGameTab ? page : .play
+        game = selected
+        navigate(selected.isPlayable ? destination : .play)
+    }
+
     @ViewBuilder private var pageContent: some View {
+        if !classic && game != .bedrock && page.isGameTab {
+            GameSlotPage(game: game).environmentObject(model)
+        } else {
+            pageSwitch
+        }
+    }
+
+    @ViewBuilder private var pageSwitch: some View {
         switch page {
         case .play:
             if classic { ClassicDashboard(navigate: navigate).environmentObject(model) }

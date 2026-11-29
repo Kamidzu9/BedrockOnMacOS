@@ -100,6 +100,11 @@ enum LauncherAsset: String, CaseIterable {
     case modsCardBackground = "mods-card-background.png"
     case worldsCardBackground = "worlds-card-background.png"
     case windows10Art = "windows10-edition-art.png"
+    case bedrockSidebarBlock = "bedrock-sidebar-block.png"
+    case dungeonsBlock = "dungeons-block.png"
+    case dungeons2Block = "dungeons2-block.png"
+    case dungeonsKeyArt = "dungeons-key-art.webp"
+    case dungeons2KeyArt = "dungeons2-key-art.webp"
 }
 
 struct LauncherAssetImage: View {

@@ -22,17 +22,24 @@ extension LauncherPage {
 struct LauncherSidebar: View {
     @EnvironmentObject private var model: LauncherModel
     let page: LauncherPage
+    let game: LauncherGame
+    let select: (LauncherGame) -> Void
     let navigate: (LauncherPage) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             accountChip.padding(.horizontal, 8).padding(.top, 40).padding(.bottom, 10)
             Rectangle().fill(Color.black.opacity(0.35)).frame(height: 1)
-            item(selected: page.isGameTab, label: "Minecraft: Bedrock Edition") { navigate(page.isGameTab ? page : .play) } content: {
-                LauncherAssetImage(.minecraftBlock).frame(width: 26, height: 26)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("MINECRAFT:").font(.system(size: 10, weight: .medium))
-                    Text("BEDROCK EDITION").font(.system(size: 11, weight: .heavy))
+            VStack(spacing: 0) {
+                ForEach(LauncherGame.allCases) { entry in
+                    item(selected: page.isGameTab && game == entry, label: entry.accessibilityName) { select(entry) } content: {
+                        LauncherAssetImage(entry.icon).frame(width: 26, height: 26)
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(entry.overline).font(.system(size: 10, weight: .medium))
+                            Text(entry.name).font(.system(size: 11, weight: .heavy))
+                        }
+                    }
                 }
             }.padding(.top, 6)
             Spacer(minLength: 20)
@@ -116,6 +123,7 @@ private struct SidebarItemStyle: ButtonStyle {
 struct LauncherHeader: View {
     @EnvironmentObject private var model: LauncherModel
     let page: LauncherPage
+    let game: LauncherGame
     let navigate: (LauncherPage) -> Void
     @Namespace private var underline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -123,12 +131,12 @@ struct LauncherHeader: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(page.isGameTab ? "MINECRAFT: BEDROCK EDITION" : "BLOCKINTOSH")
+                Text(page.isGameTab ? game.title : "BLOCKINTOSH")
                     .font(.system(size: 11, weight: .heavy)).tracking(0.4)
                 // Each tab answers anywhere in its column, the gap beside it and the space above it, not only on its
                 // text: the padding is part of the button, the 30-point gap between labels is split across it.
                 HStack(spacing: 0) {
-                    ForEach(page.isGameTab ? LauncherPage.gameTabs : [page]) { tab in
+                    ForEach(page.isGameTab ? game.tabs : [page]) { tab in
                         Button { navigate(tab) } label: {
                             Text(tab.tabTitle).font(.system(size: 15, weight: page == tab ? .semibold : .regular))
                                 .foregroundStyle(page == tab ? Color.white : Color.white.opacity(0.72))
