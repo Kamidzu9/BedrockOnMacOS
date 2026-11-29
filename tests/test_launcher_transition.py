@@ -79,5 +79,23 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(len(transition.snapshots()), transition.KEEP)
 
 
+class PackagedIdentityTests(unittest.TestCase):
+    def test_identity_reads_the_app_bundle_the_backend_is_in(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        backend = folder / 'Blockintosh.app/Contents/Resources/backend'
+        backend.mkdir(parents=True)
+        (backend / 'bundle.json').write_text(json.dumps({'version': '0.7.0', 'build': '84', 'channel': 'beta'}))
+        import plistlib
+        (folder / 'Blockintosh.app/Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': 'dev.example'}))
+        with patch.object(transition, 'ROOT', backend), patch.object(transition, 'PACKAGED', True), \
+                patch.object(transition, '_signing_authority', return_value='Developer ID Application: Example (TEAM)'), \
+                patch.object(transition, 'IDENTITY', folder / 'identity.json'):
+            self.assertEqual(transition._app(), folder / 'Blockintosh.app')
+            value, _ = transition.identity()
+        self.assertEqual((value['bundleIdentifier'], value['build'], value['signing']),
+                         ('dev.example', '84', 'Developer ID Application: Example (TEAM)'))
+
+
 if __name__ == '__main__':
     unittest.main()

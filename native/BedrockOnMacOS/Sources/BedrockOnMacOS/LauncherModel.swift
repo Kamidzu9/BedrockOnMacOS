@@ -711,8 +711,10 @@ final class LauncherModel: ObservableObject {
         try await request(["mods-search", "--query", query, "--type", kind, "--sort", String(sort), "--page", String(page)], as: ModSearchResult.self)
     }
 
-    func news(edition: String, force: Bool = false) async throws -> LauncherNews {
-        try await request(["news", "--edition", edition] + (force ? ["--force"] : []), as: LauncherNews.self)
+    func news(edition: String, version: String? = nil, force: Bool = false) async throws -> LauncherNews {
+        // Windows 10 Edition builds show the changelog for their own version.
+        let versionArguments = edition == "uwp" ? ["--version", version ?? ""] : []
+        return try await request(["news", "--edition", edition] + versionArguments + (force ? ["--force"] : []), as: LauncherNews.self)
     }
 
     func modFiles(project: Int, page: Int) async throws -> ModFilesResult {

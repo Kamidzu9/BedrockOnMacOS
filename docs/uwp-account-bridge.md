@@ -1,8 +1,9 @@
 # Windows 10 Edition (UWP): in-game account bridge — plan
 
-Status: design, 2026-11-28. The Windows 10 Edition experiment (see [uwp-feasibility.md](uwp-feasibility.md)) runs
-without Xbox sign-in: its token broker answers "no Xbox account signed in" and nothing is made up. This is how the
-game gets the player's real Xbox account.
+Status, 2026-11-28: steps 1 to 3 are built (patches/uwp 0003 and 0004, `launcher_uwp.play`). The first live test (before
+step 3) reached the menu, but Sign In stopped at the game's first web request. Before them, the Windows 10 Edition experiment (see [uwp-feasibility.md](uwp-feasibility.md)) ran without
+Xbox sign-in: its token broker answered "no Xbox account signed in" and made nothing up. That is still the answer for
+offline profiles and for any failure. This is how the game gets the player's real Xbox account.
 
 ## Route: the GDK sign-in Blockintosh already ships
 
@@ -45,8 +46,40 @@ Microsoft's licensing service at launch, never be inferred from sign-in. That is
 
 ## Steps
 
-1. Launcher plumbing for UWP launches: pre-auth file, xgameruntime in the UWP prefix, renewal thread.
-2. twinapi.appcore broker over `IXUserImpl`, with tests in a scratch prefix (probe program: a `WebTokenRequest` for
-   `https://xboxlive.com` returns a token and signature for the linked account).
-3. Real `IXMLHTTPRequest2`, then WebSockets.
-4. Live test: sign-in, friends list, a server join, Realms.
+1. **Done:** launcher plumbing. UWP Play runs `launcher_xbox.prepare_launch` on the profile's UWP prefix, as GDK Play
+   does: a linked profile gets the Windows-title pre-auth file (and, for the session only, the refresh token in the
+   prefix registry, scrubbed afterwards and on sign-out), WineGDK's `xgameruntime.dll` and the threading delegate in
+   the prefix, and `WindowsTitleRenewal` while the game runs. Offline profiles get none of it.
+2. **Done:** the broker (`dlls/twinapi.appcore/xbox_bridge.c`, patches/uwp 0003). It signs in silently once through
+   `IXUserBase` (`QueryApiImpl`, `{01acd177-…}`), answers each token request with
+   `XUserGetTokenAndSignatureUtf16Async` (URL, method, `RequestHeaders`, `RequestBody`, `ForceRefresh`), and fills the
+   response's claims (XboxUserId, gamertags, AgeGroup, Privileges from `XUserCheckPrivilege`). `FindAccountAsync`
+   returns the signed-in account, and gamingtcui's privilege checks ask the same account through the exported
+   `BlockintoshCheckXboxPrivilege`. `tools/uwp-probes/token_broker_probe.c` checks it: with no session the request
+   ends signed out, and with an invalid one xgameruntime refuses (`0x80070002`) and it ends signed out too, with no
+   crash or hang.
+3. **Done:** real HTTP (patches/uwp 0004). The first live test showed the game's Sign In stopping before it asked for a
+   token: wine-uwp's `IXMLHTTPRequest2` failed every request as offline, and the game's first step is Minecraft's service
+   discovery (`client.discovery.minecraft-services.net`) and PlayFab. msxml3 now has a real asynchronous
+   `FreeThreadedXMLHTTP60` over WinHTTP, adapted from BedrockNative/WineGDK. `tools/uwp-probes/xhr2_probe.c` reaches
+   discovery (200), PlayFab and Xbox title management (200) from a UWP prefix.
+   The second live test then failed with Minecraft's "Mooshroom" error: WinHTTP couldn't decode compressed responses
+   (`inflate failed -3: incorrect header check`). patches/uwp 0005 ports BedrockNative's WinHTTP fixes: raw DEFLATE
+   under `Content-Encoding: deflate`, the compressed input position across partial reads, and consuming chunk framing
+   left after a compressed body so the next response on a reused connection doesn't start with it. WinHTTP joins the
+   UWP DLLs.
+   With that fixed the game came up online as a guest (PlayFab, Marketplace, persona), but Sign In still never asked
+   the broker for a token: no `WebAuthenticationCoreManager` activation at all. The game's Xbox Live library
+   (`xsapi.dll`, XAL) reads device facts as it starts, and two of them failed:
+   `NetworkInformation.GetConnectionProfiles` (`E_NOTIMPL`) and `Windows.System.Power.PowerManager` (not
+   registered). patches/uwp 0006 lists the internet connection profile and adds a PowerManager that reports the power
+   state from `GetSystemPowerStatus`. `tools/uwp-probes/xal_startup_probe.c` checks both in a UWP prefix.
+   Sign In then reached the broker and got the player's account and token, but the game answered "Drowned".
+   patches/uwp 0007 returns results as Windows does: no `ResponseError` on success, and the
+   `UserSettingsRestrictions`, `UserEnforcementRestrictions` and `UserTitleRestrictions` claims. With it, Sign In
+   works: the broker answered every token request, and Xbox Live (profile, people hub, presence, achievements, privacy,
+   stats, session directory), Realms and PlayFab all answered 200. `WINEDEBUG=trace+webauth` shows which results,
+   responses, accounts and property keys the game reads, never a token, signature or claim value. The string map no
+   longer logs inserted values.
+4. WebSockets (`MessageWebSocket`) for real-time activity: still offline.
+5. Live test with a real account: sign-in, gamertag in the game, friends list, a server join, Realms.

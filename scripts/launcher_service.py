@@ -452,7 +452,8 @@ def main():
     watch.add_argument('--account', required=True)
     watch.add_argument('--edition', choices=('release', 'preview'), default='release')
     news = commands.add_parser('news')
-    news.add_argument('--edition', choices=('release', 'preview'), default='release')
+    news.add_argument('--edition', choices=('release', 'preview', 'uwp'), default='release')
+    news.add_argument('--version', help='for --edition uwp: the build whose changelog to show')
     news.add_argument('--force', action='store_true')
     mods = commands.add_parser('mods-search')
     mods.add_argument('--query', default='')
@@ -695,7 +696,7 @@ def main():
         print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves),
                           'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves)}))
     elif args.command == 'news':
-        print(json.dumps(launcher_news.latest(args.edition, force=args.force)))
+        print(json.dumps(launcher_news.latest(args.edition, force=args.force, version=args.version)))
     elif args.command == 'mods-search':
         print(json.dumps(launcher_mods.search(args.query, args.type, args.sort, args.page)))
     elif args.command == 'mods-files':
@@ -1016,7 +1017,22 @@ def main():
                         if args.command != 'play':
                             print('Windows 10 Edition builds set up their own prefix when they start.', flush=True)
                             return
-                        code = uwp.play(args.game_dir, args.profile, selected_backend)
+                        # The profile's Xbox account, as GDK launches sign in: the Windows-title session in a
+                        # pre-auth file, renewed while the game runs, scrubbed from the prefix afterwards.
+                        uwp_prefix = uwp.prepare_prefix(args.profile, selected_backend)
+                        env, online = xbox.prepare_launch(args.profile, uwp_prefix, ENGINE, env)
+                        # A Store licence only when Microsoft issues one to the profile's Store account now.
+                        licensed = uwp.launch_licence(XODUS, env)
+                        renewal = xbox.title_renewal(args.profile, env) if online else None
+                        try:
+                            code = uwp.play(args.game_dir, args.profile, selected_backend,
+                                            preauth=env.get('WINEGDK_PREAUTH_DEVICE') if online else None,
+                                            licensed=licensed)
+                        finally:
+                            if renewal is not None:
+                                renewal.stop()
+                            if online:
+                                xbox.clear_registry(uwp_prefix, ENGINE)
                         print('Minecraft for Windows 10 exited (status ' + str(code) + ').', flush=True)
                         return
                     launcher_installation.verify(args.game_dir)

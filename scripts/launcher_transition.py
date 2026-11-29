@@ -35,7 +35,8 @@ PREFIX_FILES = ('system.reg', 'user.reg', 'userdef.reg', '.update-timestamp', '.
 
 def _app():
     """The .app this backend runs from, if packaged."""
-    return ROOT.parents[1] if PACKAGED and ROOT.name == 'backend' else None
+    # ROOT is <App>.app/Contents/Resources/backend
+    return ROOT.parents[2] if PACKAGED and ROOT.name == 'backend' and ROOT.parents[2].suffix == '.app' else None
 
 
 def _signing_authority(app):

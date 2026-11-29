@@ -309,15 +309,51 @@ names, block-map tampering and the catalogue filter. The full suite passes on Py
 **Not checked yet:** a real download and launch. Those need your Store account and a click, and are what the app is
 for. Expect these limits:
 
-- **No Xbox sign-in and no Store licence reach the game.** How each version behaves unlicensed (trial, a purchase
-  prompt, or refusing) is part of what this test finds out. The in-game account bridge is the next step (see
-  [uwp-account-bridge.md](uwp-account-bridge.md)).
-- **Offline HTTP.** wine-uwp's `IXMLHTTPRequest2` still fails requests as offline (0003); `Windows.Web.Http` is real
-  (0130).
-- **Rosetta only.** On arm64 the 6.0 loader has no "search first" slot outside the VKD3D lane, so FEX needs another
-  route (ARM64X builds compile; see section 1).
-- **Plain Wine window.** The game runs under `bin/wine`, not the native game host, so expect Wine's window, cursor
-  and fullscreen behaviour.
+- **Xbox sign-in comes from the profile's account** through the GDK runtime
+  ([uwp-account-bridge.md](uwp-account-bridge.md)); offline profiles stay signed out.
+- **A Store licence only when Microsoft issues one now.** At each launch the launcher asks Microsoft's licensing
+  service for the profile's Store account's Minecraft for Windows licence (the check the download makes). Only if it
+  is issued does the game see an active licence (`BLOCKINTOSH_STORE_LICENCE=verified`, patches/uwp 0009); otherwise
+  it sees none, as before. 1.x builds run either way; the 0.x builds (0.13 to 0.16) quit without one.
+- **0.x builds are XAML apps.** They need wine-uwp's `windows.ui.xaml` (now in the overlay) and draw into a
+  `SwapChainPanel` through a composition swap chain, which patches/uwp 0010 presents on the core window.
+- **No Wine Mono or Gecko.** UWP prefixes disable `mscoree` and `mshtml`, as GDK prefixes do, so Wine doesn't prompt
+  to install them; Minecraft for Windows 10 is native C++.
+- **HTTP is real** (`IXMLHTTPRequest2`, patches/uwp 0004, and `Windows.Web.Http`, wine-uwp 0130), and so are WinRT
+  WebSockets (`MessageWebSocket`, patches/uwp 0008).
+- **Rosetta with D3DMetal only.** Tested 2026-11-28 with the launcher's five graphics options (0.14.2.1 and 0.16.1.0 for
+  45 s each; 1.21.51.1 in the earlier live tests):
+
+  | Option | 1.x | 0.14.2.1 | 0.16.1.0 |
+  |---|---|---|---|
+  | Rosetta · GPTK 4 (`d3dmetal`) | works | runs | runs (menus ignore the mouse position) |
+  | Rosetta · GPTK 3 (`d3dmetal-gptk3`) | works | runs | as above |
+  | Rosetta · Mullion (`dxmt`) | fails | fails | fails |
+  | FEX · VKD3D-Proton, FEX · Mullion | not possible | not possible | not possible |
+
+  Mullion fails fast at start: its DLL search (`WINEDLLPATH_PREPEND`, `DXMT_RUNTIME_DIR`) never puts the UWP DLLs ahead
+  of Wine's own, so Wine's `windows.devices.enumeration` and the rest load instead. Only D3DMetal's slot
+  (`$D3DMETAL_RUNTIME_DIR/wine` with the d3dmetal backend active) is searched first. FEX's Wine ships only
+  `aarch64-windows` and `i386-windows` builtins, so the x86_64 UWP DLLs can't load at all; that needs ARM64X builds of
+  the patches (they compile; see section 1). The launcher disables FEX, Mullion and the renderer settings while a
+  Windows 10 Edition build is selected, and a launch with either selected uses GPTK 3 and says so.
+- **Its own game host.** The game runs in `MinecraftUWPGameHost.app` ("Minecraft for Windows 10"), the native host the
+  other editions have (Dock identity, Game Mode), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up +
+  Y). Release builds compile it while the app is assembled (`build-game-host.py --uwp-only`), since the Wine archive
+  ships only the GDK hosts; a source checkout without it runs the game under plain `bin/wine`.
+- **0.16.1.0 runs, but its menus ignore the mouse position.**
+  - **Fixed crash (patches/uwp 0011):** it used to stop a few seconds in with a stack-cookie fail-fast (`c0000409`). RakNet passes `getnameinfo` 65 bytes for a smaller buffer, and macOS's `getnameinfo` fills the whole buffer where Windows writes only the name.
+  - **Mouse, still open:** clicks register, keys work, but hover and click positions don't reach its menus. 0.14.2.1's mouse works.
+  - **Ruled out:** every input reaches 0.16's handlers, with the right values:
+    - pointer moved, pressed and released on the `SwapChainPanel`'s `CoreIndependentInputSource`, and their `CurrentPoint.Position`, read on every event;
+    - raw `MouseDevice.MouseMoved` (`WM_INPUT`);
+    - `PointerEntered`, once implemented.
+  - **Also ruled out:**
+    - delivering the input source's events on the thread pumping its dispatcher, as Windows does (0.16 pumps it on its own input thread with `ProcessUntilQuit`);
+    - the swapchain (created 1×1, then `ResizeBuffers` to 1920×1080);
+    - DPI and scale (96, 100%);
+    - the pointer device (Mouse).
+  - **What's left:** the game's own handler, a C++/CX delegate at RVA `0x494F90` of `Minecraft.Win10.DX11.exe` 0.16.1.0, and what it does with the position.
 - `IDXGISwapChain1::GetCoreWindow` is still unimplemented. Logs: `BOM_UWP_WINEDEBUG` (default `-all,err+twinapi`).
 
 **Rebuilding:**

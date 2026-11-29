@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 12:28:56 -0500
+Subject: [PATCH] twinapi.appcore: Xbox token results as Windows returns them,
+ and a webauth trace without values
+
+A successful WebTokenRequestResult has no ResponseError, and its response carries the UserSettingsRestrictions,
+UserEnforcementRestrictions and UserTitleRestrictions claims Windows' Xbox token broker returns. The string map no
+longer logs inserted values (token signatures pass through it); WINEDEBUG=trace+webauth shows which result,
+response, account and property-key reads the game makes, never a token, signature or claim value.
+---
+ dlls/twinapi.appcore/auth_probe.c  | 28 ++++++++++++++++++----------
+ dlls/twinapi.appcore/strmap_gen.c  |  5 ++++-
+ dlls/twinapi.appcore/xbox_bridge.c |  3 +++
+ 3 files changed, 25 insertions(+), 11 deletions(-)
+
+diff --git a/dlls/twinapi.appcore/auth_probe.c b/dlls/twinapi.appcore/auth_probe.c
+index 3f973d4..8029221 100644
+--- a/dlls/twinapi.appcore/auth_probe.c
++++ b/dlls/twinapi.appcore/auth_probe.c
+@@ -3,6 +3,7 @@
+ extern HRESULT single_vector_create( void *item, const GUID *view_iid, const GUID *iterable_iid, void **out );
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(twinapi);
++WINE_DECLARE_DEBUG_CHANNEL(webauth);
+ 
+ extern HRESULT completed_int_operation( INT32 result, void **out );
+ extern HRESULT completed_ptr_operation( void *ptr, void **out );
+@@ -71,6 +72,7 @@ static HRESULT WINAPI treq_get_PromptType(struct treq *r, INT32 *v) { *v = r->pr
+ extern HRESULT string_map_create( void **out );
+ static HRESULT WINAPI treq_get_Properties(struct treq *r, void **v)
+ {
++    TRACE_(webauth)("request Properties\n");
+     if (!r->props) { HRESULT hr = string_map_create(&r->props); if (FAILED(hr)) return hr; }
+     IUnknown_AddRef((IUnknown *)r->props);
+     *v = r->props;
+@@ -111,18 +113,19 @@ static ULONG WINAPI acct_Release(struct account *p) { return 1; }
+ static HRESULT WINAPI acct_GetIids(struct account *p, ULONG *c, IID **i) { return E_NOTIMPL; }
+ static HRESULT WINAPI acct_GetRuntimeClassName(struct account *p, HSTRING *n) { return E_NOTIMPL; }
+ static HRESULT WINAPI acct_GetTrustLevel(struct account *p, TrustLevel *l) { *l = BaseTrust; return S_OK; }
+-static HRESULT WINAPI acct_get_Provider(struct account *p, void **v) { *v = p->provider; return S_OK; }
+-static HRESULT WINAPI acct_get_UserName(struct account *p, HSTRING *v) { return WindowsDuplicateString(p->user, v); }
+-static HRESULT WINAPI acct_get_State(struct account *p, INT32 *v) { *v = p->state; return S_OK; }
++static HRESULT WINAPI acct_get_Provider(struct account *p, void **v) { TRACE_(webauth)("account Provider\n"); *v = p->provider; return S_OK; }
++static HRESULT WINAPI acct_get_UserName(struct account *p, HSTRING *v) { TRACE_(webauth)("account UserName\n"); return WindowsDuplicateString(p->user, v); }
++static HRESULT WINAPI acct_get_State(struct account *p, INT32 *v) { TRACE_(webauth)("account State %d\n", p->state); *v = p->state; return S_OK; }
+ static const void *const acct_vtbl[] = { acct_QI, acct_AddRef, acct_Release, acct_GetIids, acct_GetRuntimeClassName,
+     acct_GetTrustLevel, acct_get_Provider, acct_get_UserName, acct_get_State };
+ /* IWebAccount2: 6 Id, 7 Properties, 8 GetPictureAsync, 9 SignOutAsync, 10 SignOutWithClientIdAsync */
+ static struct account *acct_from2(void *i) { return CONTAINING_RECORD(i, struct account, lpVtbl2); }
+ static HRESULT WINAPI acct2_QI(void *i, REFIID iid, void **out) { return acct_QI(acct_from2(i), iid, out); }
+-static HRESULT WINAPI acct2_Id(void *i, HSTRING *v) { return WindowsDuplicateString(acct_from2(i)->user, v); }
++static HRESULT WINAPI acct2_Id(void *i, HSTRING *v) { TRACE_(webauth)("account Id\n"); return WindowsDuplicateString(acct_from2(i)->user, v); }
+ static HRESULT WINAPI acct2_Properties(void *i, void **v)
+ {
+     struct account *p = acct_from2(i);
++    TRACE_(webauth)("account Properties\n");
+     if (!p->props) { HRESULT hr = string_map_create(&p->props); if (FAILED(hr)) return hr; }
+     IUnknown_AddRef((IUnknown *)p->props);
+     *v = p->props;
+@@ -188,9 +191,12 @@ static ULONG WINAPI tres_Release(struct tresult *p) { return 1; }
+ static HRESULT WINAPI tres_GetIids(struct tresult *p, ULONG *c, IID **i) { return E_NOTIMPL; }
+ static HRESULT WINAPI tres_GetRuntimeClassName(struct tresult *p, HSTRING *n) { return E_NOTIMPL; }
+ static HRESULT WINAPI tres_GetTrustLevel(struct tresult *p, TrustLevel *l) { *l = BaseTrust; return S_OK; }
+-static HRESULT WINAPI tres_get_ResponseData(struct tresult *p, void **v) { IUnknown_AddRef((IUnknown *)p->responses); *v = p->responses; return S_OK; }
+-static HRESULT WINAPI tres_get_ResponseError(struct tresult *p, void **v) { *v = &p->error; return S_OK; }
+-static HRESULT WINAPI tres_get_ResponseStatus(struct tresult *p, INT32 *v) { *v = p->status; return S_OK; }
++static HRESULT WINAPI tres_get_ResponseData(struct tresult *p, void **v)
++{ TRACE_(webauth)("result ResponseData\n"); IUnknown_AddRef((IUnknown *)p->responses); *v = p->responses; return S_OK; }
++/* As on Windows, a successful result has no error. */
++static HRESULT WINAPI tres_get_ResponseError(struct tresult *p, void **v)
++{ TRACE_(webauth)("result ResponseError\n"); *v = p->status ? &p->error : NULL; return S_OK; }
++static HRESULT WINAPI tres_get_ResponseStatus(struct tresult *p, INT32 *v) { TRACE_(webauth)("result ResponseStatus %d\n", p->status); *v = p->status; return S_OK; }
+ static HRESULT WINAPI tres_InvalidateCacheAsync(struct tresult *p, void **op) { return completed_ptr_operation(NULL, op); }
+ static const void *const tres_vtbl[] = { tres_QI, tres_AddRef, tres_Release, tres_GetIids, tres_GetRuntimeClassName,
+     tres_GetTrustLevel, tres_get_ResponseData, tres_get_ResponseError, tres_get_ResponseStatus, tres_InvalidateCacheAsync };
+@@ -223,12 +229,14 @@ static ULONG WINAPI tresp_Release(struct tresp *p) { return 1; }
+ static HRESULT WINAPI tresp_GetIids(struct tresp *p, ULONG *c, IID **i) { return E_NOTIMPL; }
+ static HRESULT WINAPI tresp_GetRuntimeClassName(struct tresp *p, HSTRING *n) { return E_NOTIMPL; }
+ static HRESULT WINAPI tresp_GetTrustLevel(struct tresp *p, TrustLevel *l) { *l = BaseTrust; return S_OK; }
+-static HRESULT WINAPI tresp_get_Token(struct tresp *p, HSTRING *v) { return WindowsDuplicateString(p->token, v); }
+-static HRESULT WINAPI tresp_get_ProviderError(struct tresp *p, void **v) { *v = p->error; return S_OK; }
+-static HRESULT WINAPI tresp_get_WebAccount(struct tresp *p, void **v) { *v = p->account; return S_OK; }
++static HRESULT WINAPI tresp_get_Token(struct tresp *p, HSTRING *v)
++{ TRACE_(webauth)("response Token (%u characters)\n", WindowsGetStringLen(p->token)); return WindowsDuplicateString(p->token, v); }
++static HRESULT WINAPI tresp_get_ProviderError(struct tresp *p, void **v) { TRACE_(webauth)("response ProviderError\n"); *v = p->error; return S_OK; }
++static HRESULT WINAPI tresp_get_WebAccount(struct tresp *p, void **v) { TRACE_(webauth)("response WebAccount\n"); *v = p->account; return S_OK; }
+ extern HRESULT string_map_create( void **out );
+ static HRESULT WINAPI tresp_get_Properties(struct tresp *p, void **v)
+ {
++    TRACE_(webauth)("response Properties\n");
+     if (!p->props) { HRESULT hr = string_map_create(&p->props); if (FAILED(hr)) return hr; }
+     IUnknown_AddRef((IUnknown *)p->props);
+     *v = p->props;
+diff --git a/dlls/twinapi.appcore/strmap_gen.c b/dlls/twinapi.appcore/strmap_gen.c
+index 3551a9e..ed264e7 100644
+--- a/dlls/twinapi.appcore/strmap_gen.c
++++ b/dlls/twinapi.appcore/strmap_gen.c
+@@ -3,6 +3,7 @@
+ #include "wine/debug.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(twinapi);
++WINE_DECLARE_DEBUG_CHANNEL(webauth);
+ 
+ struct strmap
+ {
+@@ -145,6 +146,7 @@ static HRESULT WINAPI strmap_i_Lookup(IMap_HSTRING_HSTRING *iface, HSTRING key,
+ {
+     struct strmap *impl __attribute__((unused)) = impl_from_strmap_i(iface);
+     int idx = strmap_find(impl, key);
++    TRACE_(webauth)("map %p: lookup %s, %s.\n", impl, debugstr_hstring(key), idx < 0 ? "missing" : "found");
+     if (idx < 0) { *value = NULL; return E_BOUNDS; }
+     return WindowsDuplicateString(impl->values[idx], value);
+ }
+@@ -160,6 +162,7 @@ static HRESULT WINAPI strmap_i_HasKey(IMap_HSTRING_HSTRING *iface, HSTRING key,
+ {
+     struct strmap *impl __attribute__((unused)) = impl_from_strmap_i(iface);
+     *found = strmap_find(impl, key) >= 0;
++    TRACE_(webauth)("map %p: has %s, %s.\n", impl, debugstr_hstring(key), *found ? "yes" : "no");
+     return S_OK;
+ }
+ 
+@@ -173,7 +176,7 @@ static HRESULT WINAPI strmap_i_Insert(IMap_HSTRING_HSTRING *iface, HSTRING key,
+ {
+     struct strmap *impl __attribute__((unused)) = impl_from_strmap_i(iface);
+     int idx = strmap_find(impl, key);
+-    TRACE("key %s value %s.\n", debugstr_hstring(key), debugstr_hstring(value));
++    TRACE_(webauth)("map %p: insert %s.\n", impl, debugstr_hstring(key));   /* never the value */
+     if (idx >= 0)
+     {
+         WindowsDeleteString(impl->values[idx]);
+diff --git a/dlls/twinapi.appcore/xbox_bridge.c b/dlls/twinapi.appcore/xbox_bridge.c
+index 3d8a97f..9b17b99 100644
+--- a/dlls/twinapi.appcore/xbox_bridge.c
++++ b/dlls/twinapi.appcore/xbox_bridge.c
+@@ -313,6 +313,9 @@ void xbox_bridge_put_claims(void (*put)(void *map, const WCHAR *key, const WCHAR
+     privileges(list, ARRAY_SIZE(list));
+     put(map, L"Privileges", list);
+     put(map, L"Restrictions", L"");
++    put(map, L"UserSettingsRestrictions", L"");
++    put(map, L"UserEnforcementRestrictions", L"");
++    put(map, L"UserTitleRestrictions", L"");
+     put(map, L"Environment", L"prod");
+     put(map, L"Sandbox", L"RETAIL");
+ }

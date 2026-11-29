@@ -33,6 +33,9 @@ struct BuildsPage: View {
                                 LauncherChoice(title: "WIN 10", selected: model.edition == "uwp") { setEdition("uwp") }
                             }
                         }.disabled(!model.canOperate)
+                        if model.uwpAvailable && !model.uwpExperimental && !LauncherRelease.isUWPPrototype {
+                            LauncherNote("Windows 10 Edition (UWP) builds are an experiment: turn them on in Settings → Advanced compatibility.")
+                        }
                         versionList.disabled(!model.canOperate)
                         BuildDownloadOptions(edition: model.edition, latest: model.downloadVersion == "latest")
                         if let progress = model.buildDownload {
@@ -44,7 +47,7 @@ struct BuildsPage: View {
                                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                         }
                         if model.edition == "uwp" {
-                            LauncherNote("Windows 10 Edition (UWP) builds are experimental. They come from Windows Update after Microsoft confirms your Store account owns Minecraft for Windows, and run on Rosetta with D3DMetal. There is no Xbox sign-in in the game yet, and the game sees no Store licence.")
+                            LauncherNote("Windows 10 Edition (UWP) builds are experimental. They come from Windows Update after Microsoft confirms your Store account owns Minecraft for Windows, and run on Rosetta with D3DMetal. Profiles with an Xbox account sign in to Xbox in the game; online features are still limited, and the game sees no Store licence.")
                         }
                         LauncherDetails(title: "About installation") {
                             LauncherNote("Builds install beside the ones you have; nothing is replaced. Select one for a profile in Play or Profiles. Downloads require your Microsoft Store account and Minecraft license. The selected profile’s runtime is prepared automatically.")

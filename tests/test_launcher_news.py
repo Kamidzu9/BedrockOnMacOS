@@ -81,6 +81,37 @@ class NewsTests(unittest.TestCase):
             self.assertIsNotNone(result['message'])
             self.assertTrue(result['launcher']['title'])
 
+    def test_windows_10_builds_get_their_own_versions_changelog(self):
+        self.assertEqual(news.version_key('1.21.51.1'), '1.21.51')
+        self.assertEqual(news.version_key('0.16.1.0'), '0.16.1')
+        for bad in ('', '1.21', 'latest', '1.2.3.4.5'):
+            with self.assertRaises(RuntimeError): news.version_key(bad)
+        release, beta = news.SECTIONS['release'], news.SECTIONS['preview']
+        results = [self.article(1, 'Minecraft - 1.21.510 (Bedrock)', section_id=release),
+                   self.article(2, 'Minecraft Beta & Preview - 1.21.51.20', section_id=beta),
+                   self.article(3, 'Minecraft - 1.21.51 (Java)', section_id=release),
+                   self.article(4, 'Minecraft - 1.21.51 (Bedrock)', section_id=release),
+                   self.article(5, 'Minecraft - 1.21.51 (Bedrock)', section_id=360002267532)]
+        with patch.object(news, 'fetch_json', return_value=results):
+            self.assertEqual(news.uwp_article('1.21.51.1')['id'], 'minecraft-4')
+        old = [self.article(6, 'MCPE Android Beta - 0.16 build 1', section_id=beta),
+               self.article(7, 'MCPE/WIN 10/Gear VR - 0.16.1', section_id=beta)]
+        with patch.object(news, 'fetch_json', return_value=old):
+            self.assertEqual(news.uwp_article('0.16.1.0')['id'], 'minecraft-7')
+
+    def test_windows_10_version_without_a_changelog_says_so(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(news, 'fetch_json', return_value=[]):
+                result = news.latest('uwp', cache_dir=directory, version='0.14.2.1')
+            self.assertEqual(result['minecraft']['title'], 'Minecraft for Windows 10 0.14.2')
+            self.assertTrue(result['minecraft']['sourceUrl'].startswith(news.BASE + '/'))
+            self.assertIsNone(result['message'])
+            self.assertFalse(result['stale'])
+            self.assertTrue(result['launcher'])
+            with patch.object(news, 'uwp_article', return_value={'id': 'v', 'blocks': [{'kind': 'paragraph', 'text': 'x'}]}):
+                news.latest('uwp', cache_dir=directory, version='1.21.51.1')
+            self.assertTrue((Path(directory) / 'uwp-1.21.51.json').is_file())
+
     def test_invalid_channel_never_fetches(self):
         with patch.object(news, 'fetch_articles') as fetch:
             with self.assertRaises(RuntimeError): news.latest('java')

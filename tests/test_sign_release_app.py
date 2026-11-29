@@ -21,7 +21,7 @@ class EntitlementTests(unittest.TestCase):
         self.assertEqual(entitlements_for(BACKEND + '/artifacts/unified-auth/BlockintoshAuth'), [])
 
     def test_rosetta_game_hosts_get_wine_exceptions(self):
-        for name in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app'):
+        for name in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app', 'MinecraftUWPGameHost.app'):
             self.assertEqual(entitlements_for(BACKEND + '/artifacts/' + name), WINE)
 
     def test_python_interpreters_get_python_exceptions(self):

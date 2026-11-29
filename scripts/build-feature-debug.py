@@ -14,6 +14,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from build_icons import compile_icon
@@ -68,7 +69,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 skipped.add('runtime')
             if Path(folder) == base / 'Contents/Resources/backend/artifacts':
                 skipped.update(('runtime', 'MinecraftGameHost.app', 'MinecraftPreviewGameHost.app',
-                                'MinecraftFEXGameHost.app', 'MinecraftPreviewFEXGameHost.app'))
+                                'MinecraftFEXGameHost.app', 'MinecraftPreviewFEXGameHost.app', 'MinecraftUWPGameHost.app'))
             return skipped.intersection(names)
         shutil.copytree(base / 'Contents/Resources/backend', backend, symlinks=True, ignore=ignore)
         for name in ('MacOS', 'Frameworks'):
@@ -93,6 +94,21 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 raise RuntimeError('Rebuild the GDK runtime from the pinned patches: scripts/build-gdk.py.')
             (backend / 'artifacts/gdk-build').mkdir(parents=True, exist_ok=True)
             shutil.copy2(gdk / 'xgameruntime.dll', backend / 'artifacts/gdk-build/xgameruntime.dll')
+        # The Windows 10 Edition (UWP) experiment: the DLLs scripts/uwp_cache.py installs (verified against patches/uwp)
+        # and the pinned Microsoft root certificate its Windows Update downloads are checked with. Release builds
+        # require them; a debug build takes them when they are there.
+        import uwp_cache
+        uwp_build = ROOT / 'artifacts/uwp-build'
+        if production or uwp_build.is_dir():
+            found = uwp_cache.build_problems(uwp_build)
+            if found:
+                raise RuntimeError('The UWP DLLs do not match patches/uwp (' + '; '.join(found) +
+                                   '): run scripts/uwp_cache.py install.')
+            if (backend / 'artifacts/uwp-build').exists():
+                shutil.rmtree(backend / 'artifacts/uwp-build')
+            shutil.copytree(uwp_build, backend / 'artifacts/uwp-build')
+            (backend / 'assets/uwp').mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / 'assets/uwp/microsoft-root-2011.pem', backend / 'assets/uwp/microsoft-root-2011.pem')
         (backend / 'artifacts/dll-injector').mkdir(exist_ok=True)
         injector = products / 'blockintosh-injector.exe' if production else ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
         shutil.copy2(injector, backend / 'artifacts/dll-injector/blockintosh-injector.exe')
@@ -165,6 +181,19 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 executable = (host.parent / configuration['wine']).resolve()
                 if executable != (destination / 'bin/wine').resolve():
                     raise RuntimeError('Host points at another runtime: ' + name)
+            if arch == 'x86_64':
+                # The Windows 10 Edition host isn't in the Wine archive: build it against this staged runtime, pinned
+                # to its ntdll like the archive's hosts. Release signing gives it their entitlements.
+                host_env = {key: value for key, value in os.environ.items() if key != 'BOM_COMPILED_ICON_CACHE'}
+                if icon_cache:
+                    host_env['BOM_COMPILED_ICON_CACHE'] = str(icon_cache.resolve())
+                run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', destination,
+                     '--output-root', backend / 'artifacts', '--relative-runtime', '--uwp-only'], env=host_env)
+                uwp_host = backend / 'artifacts/MinecraftUWPGameHost.app/Contents/MacOS/MinecraftGameHost'
+                configuration = plistlib.loads((uwp_host.parent.parent / 'Resources/WineRuntime.plist').read_bytes())
+                if ((uwp_host.parent / configuration['wine']).resolve() != (destination / 'bin/wine').resolve()
+                        or digest((uwp_host.parent / configuration['ntdll']).resolve()) != configuration['sha256']):
+                    raise RuntimeError('The Windows 10 Edition host does not match the staged runtime.')
             report['runtimes'][arch] = {'archiveSHA256': pin['sha256'], 'recordSHA256': digest(destination / '.blockintosh-runtime.json'), 'payloadVerified': True, 'hostsMatched': True, 'signatureChecks': signatures}
             print('Staged pinned Wine', launcher_metalsharp.VERSION, 'and matched hosts:', arch, flush=True)
         resources = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources'

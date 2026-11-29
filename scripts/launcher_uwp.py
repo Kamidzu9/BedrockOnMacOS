@@ -8,8 +8,10 @@ checked against the package's own AppxBlockMap.xml.
 
 Builds run on Rosetta with D3DMetal (GPTK 3 or 4). Blockintosh Wine 6.0's own DLLs are used, plus the WinRT and
 kernel DLLs built from wine-uwp with Blockintosh's patches (patches/uwp, scripts/build-uwp-overlay.py), loaded ahead of
-the runtime's own through D3DMetal's DLL directory, so nothing in Wine or the prefix is replaced. This prototype has no
-Xbox sign-in and reports no Store licence to the game: nothing is made up. See docs/uwp-feasibility.md.
+the runtime's own through D3DMetal's DLL directory, so nothing in Wine or the prefix is replaced. The game signs in with
+the profile's real Xbox account, and sees a Store licence only when Microsoft's licensing service issues one to the
+profile's Store account just before the launch: nothing is made up. See docs/uwp-feasibility.md and
+docs/uwp-account-bridge.md.
 """
 import base64
 import hashlib
@@ -334,14 +336,32 @@ def add_frameworks(folder):
                 shutil.copy2(dll, folder / dll.name)
 
 
+def executable(folder):
+    """The game's executable, as the package manifest names it: Minecraft.Windows.exe since 1.x, and
+    Minecraft.Win10.DX11.exe in the 0.x Windows 10 Edition Beta builds. Only a plain .exe in the build folder."""
+    folder = Path(folder)
+    try:
+        manifest = next((folder / n for n in ('AppxManifest.xml', 'appxmanifest.xml') if (folder / n).is_file()), None)
+        applications = ET.parse(manifest).getroot().iterfind('.//{*}Application') if manifest else ()
+        names = [a.attrib.get('Executable', '') for a in applications]
+    except (OSError, ET.ParseError):
+        names = []
+    for name in names + ['Minecraft.Windows.exe']:
+        if (name and Path(name).name == name and name.lower().endswith('.exe') and not name.startswith('.')
+                and (folder / name).is_file()):
+            return name
+    return None
+
+
 def record(path):
     path = Path(path)
     try:
         marker = json.loads((path / MARKER).read_text())
-        if not (path / 'Minecraft.Windows.exe').is_file():
+        name = executable(path)
+        if name is None:
             return None
         return {'path': str(path), 'version': marker['version'], 'packageVersion': marker['packageVersion'],
-                'edition': EDITION}
+                'edition': EDITION, 'executable': name}
     except (OSError, ValueError, KeyError):
         return None
 
@@ -437,7 +457,8 @@ def launch_environment(backend, prefix):
     environment.update(plan['environment'])
     environment.update(WINEPREFIX=str(prefix), D3DMETAL_RUNTIME_DIR=str(folder),
                        WINEDLLPATH_PREPEND=str(folder / 'wine'),
-                       WINEDLLOVERRIDES=';'.join(plan['overrides'] + ['winemenubuilder.exe=d']),
+                       # Minecraft for Windows 10 is native C++: no Wine Mono or Gecko (whose installers would prompt), as for GDK.
+                       WINEDLLOVERRIDES=';'.join(plan['overrides'] + ['winemenubuilder.exe=d', 'mscoree,mshtml=d']),
                        WINEDEBUG=os.environ.get('BOM_UWP_WINEDEBUG', '-all,err+twinapi'))
     return environment
 
@@ -450,14 +471,20 @@ def register(wine, environment):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def play(game, profile, backend=None):
-    from launcher_process import run_streamed
-    game = Path(game).resolve()
-    build = record(game)
-    if build is None:
-        raise RuntimeError('Select an installed Windows 10 Edition build.')
+def prefix_for(profile):
+    return STATE / 'prefixes' / re.sub(r'[^A-Za-z0-9._-]', '_', profile)
+
+
+def prefixes():
+    """Every Windows 10 Edition prefix, for scrubbing sign-in leftovers (launcher_xbox.sign_out)."""
+    folder = STATE / 'prefixes'
+    return sorted(path for path in folder.iterdir() if (path / 'system.reg').is_file()) if folder.is_dir() else []
+
+
+def prepare_prefix(profile, backend=None):
+    """The profile's Windows 10 Edition prefix, created or brought up to date with these UWP DLLs."""
     backend = backend if backend in BACKENDS else DEFAULT_BACKEND
-    prefix = STATE / 'prefixes' / re.sub(r'[^A-Za-z0-9._-]', '_', profile)
+    prefix = prefix_for(profile)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     environment = launch_environment(backend, prefix)
     wine = engine_root(ENGINE) / 'bin/wine'
@@ -469,6 +496,88 @@ def play(game, profile, backend=None):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         register(wine, environment)
         stamp.write_text(overlay_id)
-    print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + '). This prototype has no Xbox '
-          'sign-in, and the game sees no Store licence.', flush=True)
-    return run_streamed([str(wine), str(game / 'Minecraft.Windows.exe')], env=environment, cwd=str(game))
+    return prefix
+
+
+def install_gdk_runtime(prefix):
+    """WineGDK's xgameruntime and the Xbox threading delegate, as GDK launches install them. twinapi.appcore signs
+    the account in through them (patches/uwp 0003, docs/uwp-account-bridge.md)."""
+    from prefix_setup import install_dll
+    from threading_runtime import verify_delegate
+    system = prefix / 'drive_c/windows/system32'
+    install_dll(ROOT / 'artifacts/gdk-build/xgameruntime.dll', system / 'xgameruntime.dll')
+    install_dll(verify_delegate(), system / 'xgameruntime.dll.threading')
+
+
+def launch_licence(xodus, env):
+    """Whether Microsoft's licensing service issues the profile's Store account a Minecraft for Windows licence right
+    now (verify_ownership). The game is told it is licensed only then; any failure (an offline profile, an account
+    that doesn't own the game, no network) leaves it unlicensed, as before, and the launch goes on."""
+    try:
+        verify_ownership(xodus, env)
+        return True
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        print('No Store licence for this launch: ' + str(error).split(' (')[0] + '.', flush=True)
+        return False
+
+
+def play(game, profile, backend=None, preauth=None, licensed=False):
+    """Run a Windows 10 Edition build. preauth is the Windows-title sign-in (WINEGDK_PREAUTH_DEVICE) that
+    launcher_xbox.prepare_launch made for the profile's account; without it the game stays signed out. licensed is
+    launch_licence's answer for this launch; the 0.x builds quit without a licence."""
+    from launcher_process import run_streamed
+    game = Path(game).resolve()
+    build = record(game)
+    if build is None:
+        raise RuntimeError('Select an installed Windows 10 Edition build.')
+    if backend not in BACKENDS:
+        # FEX's Wine can't load the x86_64 UWP DLLs and Mullion's DLL search doesn't reach them (docs/uwp-feasibility.md)
+        if backend:
+            print('Windows 10 Edition runs on Rosetta with GPTK 4 or GPTK 3; using GPTK 3 instead of ' + backend + '.',
+                  flush=True)
+        backend = DEFAULT_BACKEND
+    prefix = prepare_prefix(profile, backend)
+    environment = launch_environment(backend, prefix)
+    wine = engine_root(ENGINE) / 'bin/wine'
+    if preauth:
+        install_gdk_runtime(prefix)
+        environment['WINEGDK_PREAUTH_DEVICE'] = preauth
+        environment['WINEDLLOVERRIDES'] += ';xgameruntime=n,b'
+    environment.pop('BLOCKINTOSH_STORE_LICENCE', None)
+    if licensed:
+        environment['BLOCKINTOSH_STORE_LICENCE'] = 'verified'   # read by twinapi.appcore (patches/uwp 0009)
+    runner = hosted(wine, environment, profile, game)
+    print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + ', ' +
+          ('signed in to Xbox' if preauth else 'offline: no Xbox account for this profile') +
+          (', with the Store licence verified for this account' if licensed else ', with no Store licence') + ').',
+          flush=True)
+    import launcher_quit
+    launcher_quit.consume(prefix)   # forget an earlier quit request
+    code = run_streamed([str(runner), str(game / build['executable'])], env=environment, cwd=str(game))
+    if launcher_quit.consume(prefix):
+        print('Minecraft quit with the quit shortcut; its Wine session was stopped.', flush=True)
+        return 0
+    return code
+
+
+def hosted(wine, environment, profile, game):
+    """The program that runs the game: the native Windows 10 Edition host (its own Dock app with Game Mode, as GDK
+    builds have), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up + Y), or plain Wine when the
+    host isn't built (a source checkout without scripts/build-game-host.py)."""
+    import launcher_game_host
+    import launcher_overlay
+    import launcher_video
+    try:
+        host = launcher_game_host.executable(wine, launcher_game_host.UWP_BUNDLE)
+    except RuntimeError as error:
+        print('Running under plain Wine: ' + str(error).split('\n')[0], flush=True)
+        return wine
+    environment['BOM_GAME_HOST_EXEC'] = str(host)
+    environment['BOM_WINE_EXEC'] = str(wine)   # the quit shortcut stops the prefix with this Wine's wineserver
+    environment['BOM_GAME_DIR'] = str(game)    # libBlockintoshMetal's overlay and quit shortcuts start only for a game
+    launcher_game_host.prepare_session(wine, environment)
+    launcher_overlay.configure_launch(profile, environment)
+    if launcher_video.HELPER.is_file():
+        environment['DYLD_INSERT_LIBRARIES'] = str(launcher_video.HELPER)
+    print('Native Minecraft for Windows 10 game host: Game Mode support declared; Cmd+Opt+Q quits.', flush=True)
+    return host

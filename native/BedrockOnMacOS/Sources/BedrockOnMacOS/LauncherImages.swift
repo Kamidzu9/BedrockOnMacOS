@@ -25,10 +25,18 @@ enum LauncherImages {
     }
     static func gameArtworkPath(_ buildPath: String) -> String? {
         if let cached = artworkPaths.object(forKey: buildPath as NSString) { return cached as String }
-        let directory = URL(fileURLWithPath: buildPath).appendingPathComponent("data/gui/dist/hbui/assets")
-        guard let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path),
-              let name = files.sorted().first(where: { $0.hasPrefix("background-main-") && $0.hasSuffix(".png") }) else { return nil }
-        let path = directory.appendingPathComponent(name).path
+        let build = URL(fileURLWithPath: buildPath)
+        let directory = build.appendingPathComponent("data/gui/dist/hbui/assets")
+        let path: String
+        if let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path),
+           let name = files.sorted().first(where: { $0.hasPrefix("background-main-") && $0.hasSuffix(".png") }) {
+            path = directory.appendingPathComponent(name).path
+        } else if FileManager.default.fileExists(atPath: build.appendingPathComponent(".blockintosh-uwp.json").path),
+                  let url = Bundle.main.resourceURL?.appendingPathComponent(LauncherAsset.windows10Art.rawValue),
+                  FileManager.default.fileExists(atPath: url.path) {
+            // Windows 10 Edition builds ship no menu art of their own.
+            path = url.path
+        } else { return nil }
         artworkPaths.setObject(path as NSString, forKey: buildPath as NSString)
         return path
     }
@@ -74,6 +82,7 @@ enum LauncherAsset: String, CaseIterable {
     case worldsBlock = "worlds-block.png"
     case modsCardBackground = "mods-card-background.png"
     case worldsCardBackground = "worlds-card-background.png"
+    case windows10Art = "windows10-edition-art.png"
 }
 
 struct LauncherAssetImage: View {
