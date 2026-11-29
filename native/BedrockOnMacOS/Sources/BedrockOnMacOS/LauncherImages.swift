@@ -168,7 +168,7 @@ struct FriendPortrait: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(8, 4), style: .continuous))
         .accessibilityHidden(true)
     }
 }

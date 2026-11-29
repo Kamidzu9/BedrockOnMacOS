@@ -27,7 +27,9 @@ struct LauncherView: View {
     // The theme (LauncherAccent): changing it redraws the window in the new accent, on the same page.
     @AppStorage(LauncherAccent.key) private var accentName = LauncherAccent.green.rawValue
     @AppStorage(LauncherGlass.key) private var glass = false
-    private var accent: Color { LauncherAccent(rawValue: accentName)?.text ?? LauncherTheme.mint }
+    // The classic Blockintosh look (Settings, App & Storage) instead of the Minecraft Launcher layout.
+    @AppStorage(LauncherLook.key) private var classic = false
+    private var accent: Color { classic ? LauncherTheme.mint : LauncherAccent(rawValue: accentName)?.text ?? LauncherTheme.mint }
 
     init(initialPage: LauncherPage = .play, wallpaperImage: NSImage? = nil) {
         _page = State(initialValue: initialPage)
@@ -37,8 +39,8 @@ struct LauncherView: View {
     var body: some View {
         layout
         .ignoresSafeArea()
-        // the Minecraft Launcher's look is a dark one
-        .preferredColorScheme(.dark)
+        // the Minecraft Launcher's look is a dark one; the classic look follows the system's appearance
+        .preferredColorScheme(classic ? nil : .dark)
         .tint(accent)
         .foregroundStyle(LauncherTheme.text)
         .buttonStyle(LauncherButtonStyle())
@@ -95,6 +97,23 @@ struct LauncherView: View {
                     LauncherOnboardingView(setup: onboarding) {
                         navigate(model.installed.isEmpty ? .builds : .play)
                     }.launcherTransition()
+                } else if classic {
+                    // the classic look: the wallpaper behind icon rails at either side of the page
+                    if let wallpaperImage { LauncherWallpaperSurface(image: wallpaperImage) }
+                    else { LauncherWallpaperBackdrop() }
+                    HStack(spacing: 0) {
+                        navigationRail
+                        ZStack {
+                            pageContent
+                                .id(page)
+                                .launcherTransition()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .clipped()
+                        accountRail
+                    }
+                    .id("classic")
+                    .launcherTransition()
                 } else {
                     // Liquid Glass mode: the wallpaper (or the launcher's art) behind the glass
                     if glass {
@@ -127,6 +146,10 @@ struct LauncherView: View {
 
     // Tabs switch at once, as the Minecraft Launcher's do; the header's underline slides and the page fades in briefly.
     private func navigate(_ destination: LauncherPage) {
+        if classic {
+            withAnimation(LauncherMotion.animation(reduceMotion: reduceMotion)) { page = destination }
+            return
+        }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { page = destination }
@@ -134,7 +157,9 @@ struct LauncherView: View {
 
     @ViewBuilder private var pageContent: some View {
         switch page {
-        case .play: BedrockDashboard(navigate: navigate).environmentObject(model)
+        case .play:
+            if classic { ClassicDashboard(navigate: navigate).environmentObject(model) }
+            else { BedrockDashboard(navigate: navigate).environmentObject(model) }
         case .builds: BuildsPage(navigate: navigate).environmentObject(model)
         case .mods: ModsPage().environmentObject(model)
         case .profiles: ProfilesPage().environmentObject(model)
@@ -145,4 +170,68 @@ struct LauncherView: View {
         }
     }
 
+    // The classic look's rails: pages on the left, profiles on the right.
+    private var navigationRail: some View {
+        VStack(spacing: 0) {
+            Button { navigate(.play) } label: {
+                BedrockMark().frame(width: 34, height: 34)
+            }.buttonStyle(.plain).help("Blockintosh · Home").accessibilityLabel("Home")
+                .padding(.top, 52)
+            Spacer(minLength: 40)
+            VStack(spacing: 10) {
+                railButton(.play)
+                VStack(spacing: 5) {
+                    ForEach(LauncherPage.allCases.filter { $0 != .play }) { item in railButton(item) }
+                }.padding(6).background(LauncherTheme.frame, in: Capsule())
+            }
+            Spacer(minLength: 80)
+        }
+        .frame(width: 100)
+        .frame(maxHeight: .infinity)
+        .background(LauncherTheme.rail)
+        .overlay(alignment: .trailing) { Rectangle().fill(LauncherTheme.text.opacity(0.075)).frame(width: 1) }
+    }
+
+    private func railButton(_ item: LauncherPage) -> some View {
+        Button { navigate(item) } label: {
+            ZStack {
+                Circle().fill(LauncherTheme.surface)
+                if page == item {
+                    Circle().fill(accent).matchedGeometryEffect(id: "navigation", in: navigation)
+                }
+                Image(systemName: item.symbol).font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(page == item ? LauncherTheme.onAccent : LauncherTheme.muted)
+            }.frame(width: 38, height: 38)
+                .padding(item == .play ? 6 : 0)
+                .background(item == .play ? LauncherTheme.frame : .clear, in: Circle())
+        }.buttonStyle(RailButtonStyle()).help(item.rawValue).accessibilityLabel(item.rawValue)
+            .accessibilityAddTraits(page == item ? .isSelected : [])
+    }
+
+    private var accountRail: some View {
+        VStack(spacing: 0) {
+            AccountNotificationButton(inbox: model.notificationInbox) { navigate(.accounts) }
+                .padding(.top, 38)
+            Spacer(minLength: 60)
+            VStack(spacing: 5) {
+                ForEach(model.profiles.prefix(5)) { profile in
+                    Button { model.switchProfile(profile.id) } label: {
+                        PlayerPortrait(name: profile.name, imagePath: profile.id == model.selectedProfileID ? model.playerImagePath : nil, skin: profile.id == model.selectedProfileID && model.showingSkin, size: 32, online: profile.id == model.selectedProfileID)
+                    }.buttonStyle(RailButtonStyle()).disabled(!model.canOperate)
+                        .help("Switch to " + profile.name).accessibilityLabel("Profile: " + profile.name)
+                }
+                Button { navigate(.profiles) } label: {
+                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(LauncherTheme.muted).frame(width: 32, height: 32)
+                        .background(LauncherTheme.surface, in: Circle())
+                }.buttonStyle(RailButtonStyle()).help("Manage profiles").accessibilityLabel("Manage profiles")
+            }.padding(6).background(LauncherTheme.frame, in: Capsule())
+            Spacer(minLength: 60)
+            Text(LauncherRelease.label).font(.system(size: 8, weight: .medium, design: .monospaced))
+                .foregroundStyle(LauncherTheme.muted).padding(.bottom, 26)
+                .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6)
+        }.frame(width: 100).frame(maxHeight: .infinity)
+            .background(LauncherTheme.rail)
+            .overlay(alignment: .leading) { Rectangle().fill(LauncherTheme.text.opacity(0.075)).frame(width: 1) }
+    }
 }

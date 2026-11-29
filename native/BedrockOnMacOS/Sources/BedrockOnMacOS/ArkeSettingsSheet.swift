@@ -41,7 +41,7 @@ struct ArkeSettingsWarningSheet: View {
                     .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(LauncherTheme.mint)
                     .frame(width: 48, height: 48)
-                    .background(LauncherTheme.brandSurface, in: RoundedRectangle(cornerRadius: 4))
+                    .background(LauncherTheme.brandSurface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(15, 4)))
                 VStack(alignment: .leading, spacing: 8) {
                     Text("ARKE · GRAPHICS SETTINGS")
                         .font(.system(size: 9, weight: .heavy)).tracking(1.5)
@@ -74,8 +74,8 @@ struct ArkeSettingsWarningSheet: View {
                 }
             }
             .padding(20)
-            .background(LauncherTheme.frame.opacity(0.45), in: RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LauncherTheme.border))
+            .background(LauncherTheme.frame.opacity(0.45), in: RoundedRectangle(cornerRadius: LauncherLook.radius(20, 4)))
+            .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(20, 4)).strokeBorder(LauncherTheme.border))
             .padding(.horizontal, 28)
 
             HStack(alignment: .top, spacing: 9) {
@@ -126,7 +126,7 @@ struct ArkeSettingsSheet: View {
                     .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(LauncherTheme.mint)
                     .frame(width: 48, height: 48)
-                    .background(LauncherTheme.brandSurface, in: RoundedRectangle(cornerRadius: 4))
+                    .background(LauncherTheme.brandSurface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(15, 4)))
                 VStack(alignment: .leading, spacing: 8) {
                     Text("READY FOR ARKE").font(.system(size: 9, weight: .heavy)).tracking(1.5)
                         .foregroundStyle(LauncherTheme.mint)
@@ -163,7 +163,7 @@ struct ArkeSettingsSheet: View {
                                     Text(change.value).font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(LauncherTheme.mint)
                                         .padding(.horizontal, 10).padding(.vertical, 4)
-                                        .background(LauncherTheme.mint.opacity(0.09), in: RoundedRectangle(cornerRadius: 3))
+                                        .background(LauncherTheme.mint.opacity(0.09), in: RoundedRectangle(cornerRadius: LauncherLook.radius(LauncherLook.capsule, 3)))
                                 }
                                 Text(change.detail).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
                                     .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
@@ -172,8 +172,8 @@ struct ArkeSettingsSheet: View {
                     }
                 }.padding(20)
             }.frame(maxHeight: 360)
-                .background(LauncherTheme.frame.opacity(0.45), in: RoundedRectangle(cornerRadius: 4))
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LauncherTheme.border))
+                .background(LauncherTheme.frame.opacity(0.45), in: RoundedRectangle(cornerRadius: LauncherLook.radius(20, 4)))
+                .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(20, 4)).strokeBorder(LauncherTheme.border))
                 .padding(.horizontal, 28)
 
             VStack(alignment: .leading, spacing: 4) {

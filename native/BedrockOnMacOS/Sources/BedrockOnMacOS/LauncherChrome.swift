@@ -125,7 +125,9 @@ struct LauncherHeader: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(page.isGameTab ? "MINECRAFT: BEDROCK EDITION" : "BLOCKINTOSH")
                     .font(.system(size: 11, weight: .heavy)).tracking(0.4)
-                HStack(spacing: 30) {
+                // Each tab answers anywhere in its column, the gap beside it and the space above it, not only on its
+                // text: the padding is part of the button, the 30-point gap between labels is split across it.
+                HStack(spacing: 0) {
                     ForEach(page.isGameTab ? LauncherPage.gameTabs : [page]) { tab in
                         Button { navigate(tab) } label: {
                             Text(tab.tabTitle).font(.system(size: 15, weight: page == tab ? .semibold : .regular))
@@ -137,11 +139,14 @@ struct LauncherHeader: View {
                                             .matchedGeometryEffect(id: "tab", in: underline)
                                     }
                                 }
+                                .padding(.horizontal, 15).padding(.top, 8)
+                                .background(Color.white.opacity(0.001))
                                 .contentShape(Rectangle())
                         }.buttonStyle(SidebarItemStyle())
                             .accessibilityLabel(tab.tabTitle).accessibilityAddTraits(page == tab ? .isSelected : [])
                     }
                 }
+                .padding(.leading, -15).padding(.top, -8)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: page)
             }
             Spacer(minLength: 20)

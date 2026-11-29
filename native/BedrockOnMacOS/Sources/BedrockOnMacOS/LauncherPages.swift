@@ -87,7 +87,7 @@ struct BuildsPage: View {
                     }
                 }.padding(4)
             }.frame(height: 196)
-                .background(LauncherTheme.text.opacity(0.03), in: RoundedRectangle(cornerRadius: 4))
+                .background(LauncherTheme.text.opacity(0.03), in: RoundedRectangle(cornerRadius: LauncherLook.radius(12, 4)))
         }
     }
     private func versionRow(_ value: String, title: String, tag: String?) -> some View {
@@ -103,8 +103,8 @@ struct BuildsPage: View {
                         .foregroundStyle(tag == "INSTALLED" ? LauncherTheme.muted : LauncherTheme.mint)
                 }
             }.padding(.horizontal, 9).padding(.vertical, 7)
-                .background(selected ? LauncherTheme.mint.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 4))
-                .contentShape(RoundedRectangle(cornerRadius: 4))
+                .background(selected ? LauncherTheme.mint.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: LauncherLook.radius(8, 4)))
+                .contentShape(RoundedRectangle(cornerRadius: LauncherLook.radius(8, 4)))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func buildCard(_ build: InstalledBuild) -> some View {
@@ -135,13 +135,14 @@ struct BuildsPage: View {
                         .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                 }
             }.padding(15)
-        }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(model.selectedPath == build.path ? LauncherTheme.mint.opacity(0.4) : .clear))
+        }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(19, 4)))
+            .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(19, 4)).strokeBorder(model.selectedPath == build.path ? LauncherTheme.mint.opacity(0.4) : .clear))
     }
 }
 
 struct SettingsPage: View {
     @EnvironmentObject private var model: LauncherModel
+    @AppStorage(LauncherLook.key) private var classic = false
     var body: some View {
         LauncherPageShell(title: "Settings", subtitle: "Preferences for " + (model.selectedProfileName)) {
             EmptyView()
@@ -164,6 +165,8 @@ struct SettingsPage: View {
                     }
                     LauncherPanel(title: "APP & STORAGE") {
                         LauncherDetail(title: "Version", value: LauncherRelease.label)
+                        LauncherToggle(title: "Classic launcher", detail: "Blockintosh’s earlier look: icon rails, rounded panels, light or dark appearance and your desktop wallpaper behind the window. Off, the launcher uses the Minecraft Launcher layout with themes and Liquid Glass.", isOn: $classic)
+                        LauncherDivider()
                         LauncherAction(title: "Sign-in & Rosetta setup", symbol: "person.badge.key") { model.onboardingPresented = true }
                             .disabled(!model.canOperate || model.directLaunch)
                         LauncherAction(title: "Open content folder", symbol: "folder") { if let path = model.contentPath { model.reveal(path) } }
@@ -187,7 +190,8 @@ struct SettingsPage: View {
                 }
             } aside: {
                 VStack(spacing: 20) {
-                    WallpaperSettingsView()
+                    // the wallpaper sits behind the classic look's window; the Minecraft Launcher layout is solid
+                    if classic { WallpaperSettingsView() }
                     DiscordSettingsView(presence: model.discordPresence)
                     LauncherPanel(title: "QUICK LAUNCH") {
                         Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
@@ -266,7 +270,7 @@ struct ActivityPage: View {
                             Text(model.log.isEmpty ? "Ready when you are.\nLauncher output will appear here." : model.log)
                                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(LauncherTheme.text.opacity(0.75)).lineSpacing(5)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(18)
-                        }.frame(height: 360).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
+                        }.frame(height: 360).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(19, 4)))
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             } aside: {

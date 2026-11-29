@@ -287,8 +287,8 @@ struct RuntimeSettingsView: View {
             .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
             .padding(14).frame(maxWidth: .infinity)
             .background(selected ? LauncherTheme.mint.opacity(0.1) : Color.white.opacity(0.025))
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(selected ? LauncherTheme.mint.opacity(0.45) : Color.white.opacity(0.08)))
+            .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(14, 4)))
+            .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(14, 4)).strokeBorder(selected ? LauncherTheme.mint.opacity(0.45) : Color.white.opacity(0.08)))
         }.buttonStyle(.plain).disabled(!model.canOperate).accessibilityLabel("Use " + title)
     }
 
@@ -301,8 +301,8 @@ struct RuntimeSettingsView: View {
             }.frame(maxWidth: .infinity).padding(.vertical, 11)
                 .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
                 .background(selected ? LauncherTheme.mint.opacity(0.1) : Color.white.opacity(0.025))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(selected ? LauncherTheme.mint.opacity(0.4) : Color.white.opacity(0.08)))
+                .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(11, 4)))
+                .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(11, 4)).strokeBorder(selected ? LauncherTheme.mint.opacity(0.4) : Color.white.opacity(0.08)))
         }.buttonStyle(.plain)
             .disabled(!model.canOperate || !model.graphicsBackends.contains { $0.id == identifier && $0.available })
             .accessibilityValue(selected ? "Selected" : "Not selected")

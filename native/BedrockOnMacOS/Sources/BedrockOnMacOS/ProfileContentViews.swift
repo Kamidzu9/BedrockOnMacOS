@@ -160,7 +160,7 @@ struct WorldsPage: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).accessibilityLabel("Actions for " + world.name)
                 }
             }.padding(15)
-        }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: 4))
+        }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(19, 4)))
     }
 }
 

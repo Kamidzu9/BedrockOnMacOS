@@ -173,8 +173,8 @@ struct AccountNotificationButton: View {
                             Text(inbox.unreadCount > 99 ? "99+" : String(inbox.unreadCount))
                                 .font(.system(size: 8, weight: .heavy)).monospacedDigit()
                                 .foregroundStyle(LauncherTheme.onAccent).padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
-                                .background(LauncherTheme.mint, in: RoundedRectangle(cornerRadius: 3))
-                                .overlay(RoundedRectangle(cornerRadius: 3).stroke(LauncherTheme.frame, lineWidth: 2))
+                                .background(LauncherTheme.mint, in: RoundedRectangle(cornerRadius: LauncherLook.radius(LauncherLook.capsule, 3)))
+                                .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(LauncherLook.capsule, 3)).stroke(LauncherTheme.frame, lineWidth: 2))
                                 .offset(x: 1, y: 1)
                         }
                     }.allowsHitTesting(false)
@@ -246,7 +246,7 @@ private struct NotificationPopover: View {
     private func notificationRow(_ item: LauncherNotification) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: item.symbol).font(.system(size: 15)).foregroundStyle(LauncherTheme.mint)
-                .frame(width: 28, height: 28).background(LauncherTheme.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                .frame(width: 28, height: 28).background(LauncherTheme.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: LauncherLook.radius(8, 4)))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(item.title).font(.system(size: 11, weight: .bold)).foregroundStyle(LauncherTheme.text)
@@ -267,7 +267,7 @@ private struct NotificationPopover: View {
             Button { inbox.dismiss(item.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 9)).foregroundStyle(LauncherTheme.muted).padding(3)
             }.buttonStyle(.plain).help("Dismiss notification").accessibilityLabel("Dismiss " + item.title)
-        }.padding(12).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
+        }.padding(12).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(13, 4)))
             .opacity(item.expired ? 0.6 : 1)
     }
 }
