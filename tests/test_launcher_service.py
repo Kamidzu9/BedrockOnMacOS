@@ -67,6 +67,11 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(list(existing.parent.iterdir()), [existing])
 
     def setUp(self):
+        # These tests assume a macOS that allows every renderer (GPTK 4 needs 27); tests of other versions patch it
+        # again themselves. Without this the default renderer depends on the Mac running the tests.
+        mac_ver = patch('platform.mac_ver', return_value=('27.0.1', (), 'arm64'))
+        mac_ver.start()
+        self.addCleanup(mac_ver.stop)
         integrity = patch.object(service.launcher_installation, 'verify')
         integrity.start(); self.addCleanup(integrity.stop)
         requirements = patch.object(service, 'require_rosetta')
@@ -149,6 +154,29 @@ class LauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'cannot write.*' + str(destination)):
                 service.acquire_build('product', destination, {})
         run.assert_not_called()
+
+    def test_a_refused_store_session_is_forgotten_so_play_asks_for_sign_in_again(self):
+        def download(command, *, on_line, **kwargs):
+            on_line("thread 'main' panicked at crates/xodus/src/api/xbox/mod.rs:54:10:\n")
+            on_line('Failed to authenticate Xbox user: reqwest::Error { kind: Status(400, None), '
+                    'url: "https://user.auth.xboxlive.com/user/authenticate" }\n')
+            return 101
+        scope = '1d0e3a4c-2b5f-4f6a-8c7d-9e0f1a2b3c4d'
+        with patch.object(service, 'run_streamed', side_effect=download), \
+                patch.object(service.accounts, 'store_forget', return_value=True) as forget, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'expired sign-in was removed.*do not need to reinstall'):
+                service.acquire_build('product', self.path.parent, {'BOM_XODUS_PROFILE': scope})
+        forget.assert_called_once_with(scope)
+        # a launch: the same refusal from the licensed launch, seen through the runtime's output
+        lines = []
+        with patch.object(service.runtime_compat, 'run_streamed',
+                          side_effect=lambda command, *, env, on_line: (on_line('Failed to authenticate Xbox user: '
+                                                                                'Status(400, None)\n'), 101)[1]):
+            code, _ = service.runtime_compat.attempt(['launch'], {}, None, lambda line: lines.append(line))
+        self.assertEqual(code, 101)
+        self.assertTrue(service.xodus_authentication_failed(lines[0]))
+        self.assertFalse(service.xodus_authentication_failed('Failed to authenticate Xbox user: connection timed out'))
 
     def test_network_failure_is_not_reported_as_a_rejected_sign_in(self):
         def download(command, *, on_line, **kwargs):

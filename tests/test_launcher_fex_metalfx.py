@@ -181,6 +181,33 @@ class FEXMetalFXTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 features.save_quality('default', 'ultra', 'fex')
 
+    def test_fex_ray_tracing_uses_dlss_at_the_profiles_quality_and_paces_it(self):
+        for quality, vsync, max_fps in (('ultra_performance', '0', '0'), ('performance', '1', '60'),
+                                        ('balanced', None, None)):
+            settings = {'fexRayTracing': True, 'fexMetalFXScale': '1.5', 'fexDLSSQuality': quality}
+            with patch.object(graphics, 'read_settings', return_value=settings), \
+                    patch.object(metalfx, 'fanless_macbook_air', return_value=False):
+                env = {}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    metalfx.configure_launch('default', env, 'fex-vkd3d')
+            self.assertEqual(env[metalfx.ENVIRONMENT], 'off')  # no second, spatial upscaler
+            self.assertEqual(env[features.ENVIRONMENT['dlss']], '1')
+            self.assertEqual(env[features.QUALITY_ENVIRONMENT], quality)
+            self.assertEqual(env.get('BOM_METAL_VSYNC'), vsync)
+            self.assertEqual(env.get('BOM_METAL_MAX_FPS'), max_fps)
+        with patch.object(graphics, 'save_settings') as saved:
+            features.save_quality('default', 'ultra_performance', 'fex')
+        saved.assert_called_once_with('default', {'fexDLSSQuality': 'ultra_performance'})
+
+    def test_fanless_air_without_ray_tracing_keeps_spatial_upscaling(self):
+        with patch.object(graphics, 'read_settings', return_value={'fexMetalFXScale': 'off'}), \
+                patch.object(metalfx, 'fanless_macbook_air', return_value=True):
+            env = {}
+            with contextlib.redirect_stdout(io.StringIO()):
+                metalfx.configure_launch('default', env, 'fex-mullion')
+        self.assertEqual(env[metalfx.ENVIRONMENT], metalfx.FANLESS_FEX_SCALE)
+        self.assertEqual(env[features.ENVIRONMENT['dlss']], '0')
+
     def test_mullion_lanes_stage_the_signed_core_ngx_checks(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(features.metalsharp, 'installed_root', return_value=Path(folder)):
             root = Path(folder)

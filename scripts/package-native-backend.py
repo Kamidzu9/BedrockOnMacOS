@@ -216,7 +216,7 @@ def package(destination, runtime_source, python_source):
                 'launch-experiment.py', 'wine-handoff.py', 'install-metalsharp.py', 'prefix_setup.py',
                 'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py', 'build_runtime.py'):
             shutil.copy2(path, scripts / path.name)
-    for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md'):
+    for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
         shutil.copy2(ROOT / name, destination / name)
     shutil.copytree(ROOT / 'licenses', destination / 'licenses')
     shutil.copytree(ROOT / 'news', destination / 'news')
@@ -250,12 +250,18 @@ def package(destination, runtime_source, python_source):
             (ROOT / ('artifacts/gdk-diagnostic-build/xgameruntime.dll' if DIAGNOSTIC else 'artifacts/gdk-build/xgameruntime.dll'), 'artifacts/gdk-build/xgameruntime.dll'),
             (ROOT / 'artifacts/gdk-runtime/xgameruntime.dll.threading', 'artifacts/gdk-runtime/xgameruntime.dll.threading'),
             (ROOT / 'artifacts/dll-injector/blockintosh-injector.exe', 'artifacts/dll-injector/blockintosh-injector.exe'),
+            (ROOT / 'artifacts/dll-injector/gptk_dlss_quality.dll', 'artifacts/dll-injector/gptk_dlss_quality.dll'),
             *((ROOT / 'artifacts/winrt-build' / (name + '.dll'), 'artifacts/winrt-build/' + name + '.dll')
               for name in ('twinapi.appcore', 'wintypes', 'windows.ui.core.textinput', 'windows.web', 'blockintosh.pickers'))):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, target)
     shutil.copytree(ROOT / 'artifacts/BlockintoshFilePicker.app', destination / 'artifacts/BlockintoshFilePicker.app', symlinks=True)
+    # Windows 10 Edition (UWP) experiment: the DLLs scripts/uwp_cache.py installs, and the pinned Microsoft root
+    # certificate Windows Update downloads are checked with (scripts/launcher_uwp.py)
+    shutil.copytree(ROOT / 'artifacts/uwp-build', destination / 'artifacts/uwp-build')
+    (destination / 'assets/uwp').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / 'assets/uwp/microsoft-root-2011.pem', destination / 'assets/uwp/microsoft-root-2011.pem')
     for project in ('xodus', 'WineGDK'):
         for name in ('LICENSE', 'COPYING.LIB', 'COPYING'):
             source = ROOT / 'upstream' / project / name

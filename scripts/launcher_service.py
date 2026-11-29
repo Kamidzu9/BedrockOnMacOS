@@ -26,6 +26,7 @@ import launcher_dll_injection as dll_injection
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
+import launcher_gptk_dlss as gptk_dlss
 import launcher_metalfx as gptk_metalfx
 import launcher_arke_settings as arke_settings
 import launcher_hang
@@ -34,12 +35,15 @@ import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_accounts as accounts
+import launcher_game_events as game_events
 import launcher_profile_lifecycle as lifecycle
 import launcher_pictures as pictures
 import launcher_graphics as graphics_backend
 import launcher_gptk
 import launcher_display as display
 import launcher_video as video
+import launcher_uwp as uwp
+import launcher_transition as transition
 import launcher_treatment_cache as treatment_cache
 import launcher_friends
 import launcher_notifications
@@ -48,11 +52,12 @@ import launcher_presence as presence
 import launcher_game_session as game_session
 import launcher_onboarding as onboarding
 import launcher_diagnostics as diagnostics
+import launcher_auth
 from launcher_requirements import require_game_macos, require_rosetta
 from launcher_process import run_streamed
 
 ROOT = Path(__file__).resolve().parent.parent
-XODUS = ROOT / 'upstream/xodus/target/release/xodus-cli'
+XODUS = launcher_auth.core_path() if launcher_auth.enabled() else ROOT / 'upstream/xodus/target/release/xodus-cli'
 DEFAULT_PREFIX = default_prefix(ENGINE)
 INDEX = 'https://raw.githubusercontent.com/MinecraftBedrockArchiver/GdkLinks/master/urls.json'
 PRODUCTS = {'release': ('9NBLGGH2JHXJ', '7792d9ce-355a-493c-afbd-768f4a77c3b0'),
@@ -84,6 +89,8 @@ def game_running():
 
 def game_record(path):
     path = Path(path)
+    if uwp.enabled() and (record := uwp.record(path)):
+        return record
     try:
         manifest = next(p for p in (path / 'appxmanifest.xml', path / 'AppxManifest.xml') if p.is_file())
         identity = ET.parse(manifest).getroot().find('{*}Identity')
@@ -101,12 +108,36 @@ def game_record(path):
 def installed_games():
     locations = [ARTIFACTS / 'Minecraft']
     locations += list((ARTIFACTS / 'games').glob('*/*'))
-    return [record for path in locations if (record := game_record(path))]
+    games = [record for path in locations if (record := game_record(path))]
+    # Prototype: Windows 10 Edition (UWP) builds, a third edition (scripts/launcher_uwp.py)
+    return games + (uwp.installed() if uwp.enabled() else [])
 
 
 def install_progress(phase):
     print(json.dumps({'type': 'download-progress', 'phase': phase,
                       'completedBytes': 0, 'totalBytes': 0}), flush=True)
+
+
+def xodus_authentication_failed(line):
+    """Xodus's own words for a Microsoft Store session Microsoft no longer accepts (expired or revoked).
+
+    Xodus keeps the Store session it gets at sign-in and does not renew it. Once Microsoft refuses it, every launch
+    and download fails the same way (Xbox user authentication 400) until the player signs in again.
+    """
+    return ('not logged in:' in line or 'Failed to get exchange MS token' in line or
+            'Failed to authenticate Xbox user' in line and
+            any(status in line for status in ('Status(400', 'Status(401', 'Status(403')))
+
+
+def store_session_rejected(env, action):
+    """Forget the refused Store session Xodus used (its BOM_XODUS_PROFILE scope), so the next Play asks for Store
+    sign-in instead of failing the same way again."""
+    forgotten = accounts.store_forget(env.get('BOM_AUTH_SCOPE') or env.get('BOM_XODUS_PROFILE') or 'default')
+    return RuntimeError('Microsoft no longer accepts this profile\'s saved Microsoft Store sign-in, so ' + action +
+                        ' could not get a license. ' + ('The expired sign-in was removed: choose Play again and sign in '
+                        'with the account that owns Minecraft when Blockintosh asks. ' if forgotten else
+                        'Open Microsoft Store sign-in in Accounts or Profiles and sign in again. ') +
+                        'You do not need to reinstall Blockintosh. Worlds, settings and installed builds were kept.')
 
 
 def acquire_build(source, destination, env):
@@ -125,9 +156,7 @@ def acquire_build(source, destination, env):
         nonlocal authentication_failed, space_failed
         # Older Xodus builds can print a license error and still exit zero.
         # Keep recovery specific without copying service response bodies here.
-        if ('not logged in:' in line or 'Failed to get exchange MS token' in line or
-                'Failed to authenticate Xbox user' in line and
-                any(status in line for status in ('Status(400', 'Status(401', 'Status(403'))):
+        if xodus_authentication_failed(line):
             authentication_failed = True
         if line.startswith('not enough free disk space on '):
             space_failed = True
@@ -142,6 +171,8 @@ def acquire_build(source, destination, env):
         raise RuntimeError('Minecraft download stopped because there is not enough free space in '
                            + str(destination) + '. Free space on that volume and retry. See the download output for the required size.')
     if authentication_failed:
+        if code:
+            raise store_session_rejected(env, 'the download')
         lookup = ('Microsoft rejected the Xbox package lookup for Latest from Microsoft. '
                   'Choose a numbered version in Builds and retry. You can also refresh Store sign-in. '
                   if source in {product[0] for product in PRODUCTS.values()} else '')
@@ -354,6 +385,9 @@ def main():
     parser.add_argument('--runtime', choices=(*SUPPORTED_ENGINES, LEGACY_ENGINE), default=ENGINE)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('profile-list')
+    commands.add_parser('transition-list', help='Snapshots taken when a different Blockintosh build first opened this data')
+    transition_restore = commands.add_parser('transition-restore', help='Put a transition snapshot back')
+    transition_restore.add_argument('--snapshot', required=True)
     metalsharp_install = commands.add_parser('install-metalsharp')
     metalsharp_install.add_argument('--archive', type=Path)
     for command in ('status', 'login', 'worlds', 'xbox-add', 'friends'):
@@ -418,7 +452,8 @@ def main():
     watch.add_argument('--account', required=True)
     watch.add_argument('--edition', choices=('release', 'preview'), default='release')
     news = commands.add_parser('news')
-    news.add_argument('--edition', choices=('release', 'preview'), default='release')
+    news.add_argument('--edition', choices=('release', 'preview', 'uwp'), default='release')
+    news.add_argument('--version', help='for --edition uwp: the build whose changelog to show')
     news.add_argument('--force', action='store_true')
     mods = commands.add_parser('mods-search')
     mods.add_argument('--query', default='')
@@ -466,9 +501,9 @@ def main():
     delete_game = commands.add_parser('delete-build')
     delete_game.add_argument('--game-dir', type=Path, required=True)
     versions = commands.add_parser('catalogue')
-    versions.add_argument('--edition', choices=PRODUCTS, default='release')
+    versions.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
     download = commands.add_parser('download')
-    download.add_argument('--edition', choices=PRODUCTS, default='release')
+    download.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
     download.add_argument('--side-by-side', action='store_true', help='Keep existing shared builds when updating a profile')
     download.add_argument('--product-id', help='Microsoft Store product ID, including a Minecraft bundle')
@@ -512,7 +547,10 @@ def main():
     fex_metalfx_setting.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
     fex_dlss_quality = commands.add_parser('fex-dlss-quality')
     fex_dlss_quality.add_argument('--quality', choices=fex_features.QUALITIES, required=True)
-    fex_dlss_quality.add_argument('--lane', choices=tuple(fex_features.LANES), default='fex')
+    # gptk: Apple's DLSS bridge on GPTK 4 and 3 (launcher_gptk_dlss)
+    fex_dlss_quality.add_argument('--lane', choices=(*fex_features.LANES, 'gptk'), default='fex')
+    uwp_setting = commands.add_parser('uwp-setting', help='Windows 10 Edition (UWP) builds, an experiment')
+    uwp_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     fex_feature = commands.add_parser('fex-feature-setting')
     fex_feature.add_argument('--feature', choices=tuple(fex_features.SETTINGS), required=True)
     fex_feature.add_argument('--enabled', choices=('on', 'off'), required=True)
@@ -535,6 +573,8 @@ def main():
     commands.add_parser('discord-presence', help='Launcher-owned local Discord IPC worker')
     presence_setting = commands.add_parser('presence-setting')
     presence_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
+    achievements_setting = commands.add_parser('achievements-setting')
+    achievements_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     graphics = commands.add_parser('graphics')
     graphics.add_argument('--edition', choices=PRODUCTS, default='release')
     graphics.add_argument('--vsync', choices=('on', 'off'), required=True)
@@ -548,11 +588,22 @@ def main():
         if name == 'export-world':
             command.add_argument('--destination', type=Path, required=True)
     args = parser.parse_args()
+    # Before anything writes: a restorable snapshot if a different Blockintosh build last used this data.
+    try:
+        made = transition.check()
+        if made is not None:
+            print('Saved launcher state and prefix registries from the previous Blockintosh build in ' + str(made) +
+                  '. Restore them in Settings if this build misbehaves.', file=sys.stderr, flush=True)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print('Could not save the previous build\'s launcher state: ' + str(error), file=sys.stderr, flush=True)
     if getattr(args, 'metalfx_nvidia', False) and not getattr(args, 'metalfx', False):
         parser.error('--metalfx-nvidia requires --metalfx')
     if args.command == 'discord-presence':
         import launcher_discord
         launcher_discord.main()
+        return
+    if args.command == 'transition-list':
+        print(json.dumps(transition.snapshots()))
         return
     if args.command == 'profile-list':
         print(json.dumps({**profile_inventory(), 'removedProfiles': lifecycle.removed_profiles()}))
@@ -613,6 +664,7 @@ def main():
                           'metal3Fallback': graphics_backend.metal3_fallback(args.profile),
                           'fexMetalFXScale': fex_metalfx.scale(args.profile),
                           'fexRayTracing': fex_features.enabled(args.profile, 'rtx'),
+                          'uwpAvailable': uwp.available(), 'uwpExperimental': uwp.enabled(),
                           'fexDLSS': fex_features.enabled(args.profile, 'dlss'),
                           'fexDLSSQuality': fex_features.quality(args.profile),
                           'fexMetalFXSharpness': fex_metalfx.sharpness(args.profile),
@@ -622,6 +674,7 @@ def main():
                           'mullionDLSSQuality': fex_features.quality(args.profile, 'mullion'),
                           'mullionMetalFXSharpness': fex_metalfx.sharpness(args.profile, 'mullion'),
                           'gptkDLSS': gptk_metalfx.enabled(args.profile),
+                          'gptkDLSSQuality': gptk_dlss.quality(args.profile),
                           'gptkMetalFXScale': gptk_metalfx.scale(args.profile),
                           'gptkMetalFXSharpness': gptk_metalfx.sharpness(args.profile),
                           'gptk4RayTracing': gptk_metalfx.ray_tracing(args.profile, 'd3dmetal'),
@@ -631,7 +684,8 @@ def main():
                                                        if treatment_cache.backup_root(args.profile).is_dir() else None),
                           'graphicsBackends': graphics_backend.available_backends(),
                           'runtimeCompatibilityRetry': runtime_compat.enabled(),
-                          'xboxPresence': presence.enabled(args.profile), 'prefix': str(prefix),
+                          'xboxPresence': presence.enabled(args.profile),
+                          'xboxAchievements': game_events.achievements_enabled(args.profile), 'prefix': str(prefix),
                           'xodusAvailable': XODUS.is_file(), 'profiles': profiles(),
                           'removedProfiles': lifecycle.removed_profiles(),
                           'selectedProfile': args.profile, 'contentPath': content_path,
@@ -642,7 +696,7 @@ def main():
         print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves),
                           'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves)}))
     elif args.command == 'news':
-        print(json.dumps(launcher_news.latest(args.edition, force=args.force)))
+        print(json.dumps(launcher_news.latest(args.edition, force=args.force, version=args.version)))
     elif args.command == 'mods-search':
         print(json.dumps(launcher_mods.search(args.query, args.type, args.sort, args.page)))
     elif args.command == 'mods-files':
@@ -687,7 +741,8 @@ def main():
         payload = xbox.preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
         print(json.dumps({'available': pictures.fetch_gamerpic(folder, payload or {}, force=args.force)}))
     elif args.command == 'catalogue':
-        print(json.dumps(catalogue(args.edition)))
+        print(json.dumps([{'version': build['version']} for build in uwp.catalogue()] if args.edition == uwp.EDITION
+                         else catalogue(args.edition)))
     elif args.command == 'worlds':
         print(json.dumps(worlds(prefix)))
     else:
@@ -768,6 +823,15 @@ def main():
                       + (', '.join(summary['accounts']) or 'none')
                       + '. Microsoft Store credentials cleared for '
                       + str(len(summary['storeScopes'])) + ' account namespaces.', flush=True)
+                print('Microsoft sign-in window signed out (Blockintosh\'s own web data; your browsers are untouched).'
+                      if not summary['signInWebDataKept'] else
+                      'Some of the Microsoft sign-in window\'s web data could not be removed: delete '
+                      '~/Library/WebKit/blockintosh-engine and ~/Library/HTTPStorages/blockintosh-engine.binarycookies.',
+                      flush=True)
+                if summary['legacySignInsKept']:
+                    print(str(summary['legacySignInsKept']) + ' sign-ins saved by Blockintosh before 0.7.0 could not be '
+                          'removed from the Keychain. Delete "BedrockOnMacOS Xbox" and "Xodus Service" items in '
+                          'Keychain Access to remove them.', flush=True)
                 print('Runtime state cleared from ' + str(summary['prefixes'])
                       + ' Wine prefixes. Worlds, add-ons and archived backups kept for: '
                       + ', '.join(summary['profiles']), flush=True)
@@ -795,9 +859,20 @@ def main():
                           ('automatic' if args.sharpness == 'auto' else args.sharpness + '%') +
                           '. Applies on the next ' + lane_name + ' launch.', flush=True)
             elif args.command == 'fex-dlss-quality':
-                fex_features.save_quality(args.profile, args.quality, args.lane)
+                if args.lane == 'gptk':
+                    gptk_dlss.save_quality(args.profile, args.quality)
+                else:
+                    fex_features.save_quality(args.profile, args.quality, args.lane)
                 print('DLSS quality saved for this profile: ' + args.quality + '. Applies on the next ' +
-                      ('FEX' if args.lane == 'fex' else 'Rosetta Mullion') + ' launch.', flush=True)
+                      {'fex': 'FEX', 'mullion': 'Rosetta Mullion', 'gptk': 'GPTK'}[args.lane] + ' launch.', flush=True)
+            elif args.command == 'transition-restore':
+                safety = transition.restore(args.snapshot)
+                print('Restored launcher state and prefix registries from ' + args.snapshot + '. The state just before '
+                      'this restore is kept as ' + safety.name + '.', flush=True)
+            elif args.command == 'uwp-setting':
+                uwp.set_enabled(args.enabled == 'on')
+                print('Windows 10 Edition (UWP) builds ' + ('are on: choose WIN 10 under Install a build.' if args.enabled == 'on'
+                      else 'are off. Installed Windows 10 Edition builds and their saves are kept.'), flush=True)
             elif args.command == 'fex-feature-setting':
                 fex_features.save(args.profile, args.feature, args.enabled == 'on', args.lane)
                 print(('FEX ' if args.lane == 'fex' else 'Mullion ') + args.feature.upper() +
@@ -844,6 +919,9 @@ def main():
             elif args.command in ('runtime-compatibility', 'preview-compatibility'):
                 runtime_compat.save(args.enabled == 'on')
                 print('Gaming Services compatibility retry ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for all profiles and both editions.', flush=True)
+            elif args.command == 'achievements-setting':
+                game_events.save_achievements(args.profile, args.enabled == 'on')
+                print('Xbox achievements ' + ('turned on' if args.enabled == 'on' else 'turned off') + ' for this profile.', flush=True)
             elif args.command == 'presence-setting':
                 presence.save(args.profile, args.enabled == 'on')
                 print('Xbox presence ' + ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile.', flush=True)
@@ -903,14 +981,23 @@ def main():
                 env = accounts.scope_environment(scope)
                 env['BOM_HIDPI'] = '1' if display.enabled(args.profile) else '0'
                 env['BOM_METAL3_FALLBACK'] = '1' if graphics_backend.metal3_fallback(args.profile) else '0'
-                if scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
+                if not launcher_auth.enabled() and scope != 'default' and (not XODUS.is_file() or b'BOM_XODUS_PROFILE' not in XODUS.read_bytes()):
                     raise RuntimeError('Rebuild native Xodus before using saved-account Store sign-in.')
                 if args.command in ('login', 'account-store-login'):
+                    if launcher_auth.enabled():
+                        identifier = launcher_auth.add_account(lambda event: print(json.dumps(event), flush=True),
+                            replace=args.account if args.command == 'account-store-login' else accounts.resolve(args.profile))
+                        if args.command == 'login' and accounts.resolve(args.profile) != identifier:
+                            accounts.assign(args.profile, identifier)
+                        return
                     subprocess.run([str(XODUS), 'login'], env=env, check=True)
                     store = accounts.store_status(scope)
                     if not store['available'] or not store['saved']:
                         raise RuntimeError('Store credentials were not saved. Complete Microsoft Store sign-in and try again.')
                     print('Microsoft Store credentials saved for the selected account. Acquisition will verify its license.', flush=True)
+                elif args.command == 'download' and args.edition == uwp.EDITION:
+                    # Ownership is verified with the profile's Store account before anything is downloaded.
+                    uwp.download(args.version, XODUS, env)
                 elif args.command == 'download':
                     env = download_options(env, args.edition, args.product_id, args.connections)
                     selected_backend = graphics_backend.require_supported(effective_backend(engine, args.graphics_backend or graphics_backend.read_backend(args.profile), args.profile))
@@ -926,6 +1013,28 @@ def main():
                                                      operation='launch' if args.command == 'play' else args.command)
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
+                    if game_record(args.game_dir.resolve()).get('edition') == uwp.EDITION:
+                        if args.command != 'play':
+                            print('Windows 10 Edition builds set up their own prefix when they start.', flush=True)
+                            return
+                        # The profile's Xbox account, as GDK launches sign in: the Windows-title session in a
+                        # pre-auth file, renewed while the game runs, scrubbed from the prefix afterwards.
+                        uwp_prefix = uwp.prepare_prefix(args.profile, selected_backend)
+                        env, online = xbox.prepare_launch(args.profile, uwp_prefix, ENGINE, env)
+                        # A Store licence only when Microsoft issues one to the profile's Store account now.
+                        licensed = uwp.launch_licence(XODUS, env)
+                        renewal = xbox.title_renewal(args.profile, env) if online else None
+                        try:
+                            code = uwp.play(args.game_dir, args.profile, selected_backend,
+                                            preauth=env.get('WINEGDK_PREAUTH_DEVICE') if online else None,
+                                            licensed=licensed)
+                        finally:
+                            if renewal is not None:
+                                renewal.stop()
+                            if online:
+                                xbox.clear_registry(uwp_prefix, ENGINE)
+                        print('Minecraft for Windows 10 exited (status ' + str(code) + ').', flush=True)
+                        return
                     launcher_installation.verify(args.game_dir)
                     if args.command == 'play':
                         # Configure a new Arke profile before deriving DLSS/DXR launch flags.
@@ -953,6 +1062,9 @@ def main():
                     if args.command in ('setup', 'repair'):
                         command.append('--setup-only')
                     online = False
+                    events = game_events.Session()
+                    renewal = None
+                    uploader = None
                     if args.command == 'play':
                         env['BOM_METAL3_FALLBACK'] = '1' if graphics_backend.metal3_fallback(args.profile) else '0'
                         if arke['changes']:
@@ -964,6 +1076,9 @@ def main():
                         video.configure_launch(args.profile, env)
                         fex_metalfx.configure_launch(args.profile, env, selected_backend)
                         gptk_metalfx.configure_launch(args.profile, env, selected_backend)
+                        gptk_dlss.configure_launch(args.profile, env, not getattr(args, 'metalfx', False) and
+                                                   selected_backend in gptk_metalfx.BACKENDS and
+                                                   gptk_metalfx.enabled(args.profile))
                         treatment_cache.configure_launch(args.profile, env)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)
@@ -976,6 +1091,16 @@ def main():
                         if not args.no_game_mode and engine in (ENGINE, metalsharp.ENGINE):
                             command.append('--game-mode')
                         env, online = xbox.prepare_launch(args.profile, prefix, engine, env)
+                        # Opt-in (BOM_GAME_EVENTS=record): keep what the game reports to Xbox Live.
+                        # Xbox achievements (opt-in per profile): record what the game reports
+                        # and send exactly that, for a Minecraft for Windows sign-in only.
+                        achievements = online and game_events.achievements_enabled(args.profile)
+                        events = game_events.prepare(env, accounts.resolve(args.profile) if online else None,
+                                                     enabled=achievements)
+                        renewal = xbox.title_renewal(args.profile, env) if online else None
+                        uploader = xbox.event_uploader(args.profile, env, events) if achievements else None
+                        if online and not achievements:
+                            print('Xbox achievements: off for this profile (Accounts > Xbox achievements).', flush=True)
                         import launcher_overlay
                         launcher_overlay.configure_launch(args.profile, env)
                         if online:
@@ -983,12 +1108,24 @@ def main():
                     online_presence = presence.session(args.profile, emit=lambda message: print(message, flush=True)) if online else presence.Session()
                     try:
                         if args.command == 'play':
-                            runtime_compat.launch(command, env,
-                                allow_retry=runtime_compat.enabled(), on_staged=online_presence.start)
+                            rejected = []
+                            try:
+                                runtime_compat.launch(command, env,
+                                    allow_retry=runtime_compat.enabled(), on_staged=online_presence.start,
+                                    on_line=lambda line: rejected.append(True) if xodus_authentication_failed(line) else None)
+                            except subprocess.CalledProcessError:
+                                if rejected:
+                                    raise store_session_rejected(env, 'Minecraft') from None
+                                raise
                         else:
                             run_streamed(command, env=env, check=True)
                     finally:
                         online_presence.stop()
+                        if renewal is not None:
+                            renewal.stop()
+                        if uploader is not None:
+                            uploader.stop()
+                        game_events.finish(events, emit=lambda line: print(line, flush=True))
                         if online:
                             xbox.clear_registry(prefix, engine)
             if args.command in arke_settings.CUSTOMIZATION_COMMANDS:

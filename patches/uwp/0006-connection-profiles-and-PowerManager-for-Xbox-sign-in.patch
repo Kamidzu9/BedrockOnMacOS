@@ -1,0 +1,391 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 12:21:09 -0500
+Subject: [PATCH] windows.networking.connectivity, twinapi.appcore: connection
+ profiles and PowerManager for Xbox Live sign-in
+
+Windows 10 Edition's Xbox Live library (xsapi.dll) reads NetworkInformation.GetConnectionProfiles and
+Windows.System.Power.PowerManager as it starts; both failed (E_NOTIMPL, class not registered) and the in-game
+Sign In never reached the web account manager. GetConnectionProfiles now lists the internet connection profile
+when there is one; PowerManager reports the battery and power supply from GetSystemPowerStatus, and accepts its
+change events without raising them.
+---
+ dlls/twinapi.appcore/Makefile.in              |   1 +
+ dlls/twinapi.appcore/main.c                   |   3 +
+ dlls/twinapi.appcore/power_manager.c          | 143 ++++++++++++++++++
+ dlls/twinapi.appcore/private.h                |   1 +
+ dlls/twinapi.appcore/twinapi.appcore.rgs      |   4 +
+ .../Makefile.in                               |   1 +
+ .../network_information.c                     |  16 +-
+ .../profiles.c                                | 120 +++++++++++++++
+ 8 files changed, 287 insertions(+), 2 deletions(-)
+ create mode 100644 dlls/twinapi.appcore/power_manager.c
+ create mode 100644 dlls/windows.networking.connectivity/profiles.c
+
+diff --git a/dlls/twinapi.appcore/Makefile.in b/dlls/twinapi.appcore/Makefile.in
+index b4898e4..837800a 100644
+--- a/dlls/twinapi.appcore/Makefile.in
++++ b/dlls/twinapi.appcore/Makefile.in
+@@ -32,6 +32,7 @@ SOURCES = \
+ 	message_dialog.c \
+ 	mouse.c \
+ 	pointer_visualization.c \
++	power_manager.c \
+ 	resource_context.c \
+ 	resource_loader.c \
+ 	resource_manager.c \
+diff --git a/dlls/twinapi.appcore/main.c b/dlls/twinapi.appcore/main.c
+index c262aad..e29d474 100644
+--- a/dlls/twinapi.appcore/main.c
++++ b/dlls/twinapi.appcore/main.c
+@@ -116,6 +116,9 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
+         IActivationFactory_QueryInterface( core_window_factory, &IID_IActivationFactory, (void **)factory );
+     }
+ 
++    else if (!wcscmp( buffer, L"Windows.System.Power.PowerManager" ))
++        IActivationFactory_QueryInterface( power_manager_factory, &IID_IActivationFactory, (void **)factory );
++
+     else if (!wcscmp( buffer, L"Windows.System.MemoryManager" ))
+         IActivationFactory_QueryInterface( memory_manager_factory, &IID_IActivationFactory, (void **)factory );
+ 
+diff --git a/dlls/twinapi.appcore/power_manager.c b/dlls/twinapi.appcore/power_manager.c
+new file mode 100644
+index 0000000..64af88d
+--- /dev/null
++++ b/dlls/twinapi.appcore/power_manager.c
+@@ -0,0 +1,143 @@
++/* Windows.System.Power.PowerManager: the battery and power supply, from GetSystemPowerStatus. Xbox Live's sign-in
++ * library reads it as it starts. The change events are accepted and never raised. Interfaces are hand-declared as
++ * slot tables, as in store.c. */
++#include "private.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(twinapi);
++
++/* IPowerManagerStatics */
++static const GUID iid_power_manager_statics = { 0x1394825d, 0x62ce, 0x4364, { 0x98, 0xd5, 0xaa, 0x28, 0xc7, 0xfb, 0xd1, 0x5b } };
++
++enum { energy_saver_disabled = 0, energy_saver_off = 1 };
++enum { battery_not_present = 0, battery_discharging = 1, battery_idle = 2, battery_charging = 3 };
++enum { supply_not_present = 0, supply_adequate = 2 };
++
++static SYSTEM_POWER_STATUS power_status(void)
++{
++    SYSTEM_POWER_STATUS status;
++
++    if (!GetSystemPowerStatus( &status ))
++    {
++        memset( &status, 0, sizeof(status) );
++        status.ACLineStatus = 1;
++        status.BatteryFlag = 128;   /* no battery */
++        status.BatteryLifePercent = 255;
++        status.BatteryLifeTime = (DWORD)-1;
++    }
++    return status;
++}
++
++static BOOL has_battery( const SYSTEM_POWER_STATUS *status ) { return !(status->BatteryFlag & 128) && status->BatteryFlag != 255; }
++
++static HRESULT WINAPI pm_QueryInterface( void *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &iid_power_manager_statics ))
++    {
++        *out = iface;
++        return S_OK;
++    }
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++static ULONG WINAPI pm_AddRef( void *iface ) { return 2; }
++static ULONG WINAPI pm_Release( void *iface ) { return 1; }
++static HRESULT WINAPI pm_GetIids( void *iface, ULONG *count, IID **iids ) { return E_NOTIMPL; }
++static HRESULT WINAPI pm_GetRuntimeClassName( void *iface, HSTRING *name )
++{
++    return WindowsCreateString( L"Windows.System.Power.PowerManager", wcslen( L"Windows.System.Power.PowerManager" ), name );
++}
++static HRESULT WINAPI pm_GetTrustLevel( void *iface, TrustLevel *level ) { *level = BaseTrust; return S_OK; }
++
++static HRESULT WINAPI pm_add_event( void *iface, void *handler, EventRegistrationToken *token )
++{
++    TRACE( "iface %p, handler %p: power changes are not reported.\n", iface, handler );
++    if (!token) return E_POINTER;
++    token->value = 1;
++    return S_OK;
++}
++static HRESULT WINAPI pm_remove_event( void *iface, EventRegistrationToken token ) { return S_OK; }
++
++static HRESULT WINAPI pm_get_EnergySaverStatus( void *iface, INT32 *value )
++{
++    SYSTEM_POWER_STATUS status = power_status();
++    if (!value) return E_POINTER;
++    *value = has_battery( &status ) ? energy_saver_off : energy_saver_disabled;
++    return S_OK;
++}
++
++static HRESULT WINAPI pm_get_BatteryStatus( void *iface, INT32 *value )
++{
++    SYSTEM_POWER_STATUS status = power_status();
++    if (!value) return E_POINTER;
++    if (!has_battery( &status )) *value = battery_not_present;
++    else if (status.BatteryFlag & 8) *value = battery_charging;
++    else if (status.ACLineStatus == 1) *value = battery_idle;
++    else *value = battery_discharging;
++    return S_OK;
++}
++
++static HRESULT WINAPI pm_get_PowerSupplyStatus( void *iface, INT32 *value )
++{
++    SYSTEM_POWER_STATUS status = power_status();
++    if (!value) return E_POINTER;
++    *value = status.ACLineStatus == 1 ? supply_adequate : supply_not_present;
++    return S_OK;
++}
++
++static HRESULT WINAPI pm_get_RemainingChargePercent( void *iface, INT32 *value )
++{
++    SYSTEM_POWER_STATUS status = power_status();
++    if (!value) return E_POINTER;
++    *value = has_battery( &status ) && status.BatteryLifePercent <= 100 ? status.BatteryLifePercent : 100;
++    return S_OK;
++}
++
++static HRESULT WINAPI pm_get_RemainingDischargeTime( void *iface, INT64 *value )
++{
++    SYSTEM_POWER_STATUS status = power_status();
++    if (!value) return E_POINTER;
++    /* a TimeSpan, in 100 ns units; Windows reports the largest value while it can't tell */
++    *value = has_battery( &status ) && status.BatteryLifeTime != (DWORD)-1 ? (INT64)status.BatteryLifeTime * 10000000
++                                                                          : 0x7fffffffffffffff;
++    return S_OK;
++}
++
++/* IPowerManagerStatics: 6 EnergySaverStatus, 9 BatteryStatus, 12 PowerSupplyStatus, 15 RemainingChargePercent,
++ * 18 RemainingDischargeTime, each followed by its changed event's add and remove. */
++static const void *const power_manager_vtbl[] =
++{
++    pm_QueryInterface, pm_AddRef, pm_Release, pm_GetIids, pm_GetRuntimeClassName, pm_GetTrustLevel,
++    pm_get_EnergySaverStatus, pm_add_event, pm_remove_event,
++    pm_get_BatteryStatus, pm_add_event, pm_remove_event,
++    pm_get_PowerSupplyStatus, pm_add_event, pm_remove_event,
++    pm_get_RemainingChargePercent, pm_add_event, pm_remove_event,
++    pm_get_RemainingDischargeTime, pm_add_event, pm_remove_event,
++};
++static struct { const void *const *lpVtbl; } power_manager_statics = { power_manager_vtbl };
++
++static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
++    {
++        *out = iface;
++        return S_OK;
++    }
++    return pm_QueryInterface( &power_manager_statics, iid, out );
++}
++static ULONG WINAPI factory_AddRef( IActivationFactory *iface ) { return 2; }
++static ULONG WINAPI factory_Release( IActivationFactory *iface ) { return 1; }
++static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids ) { return E_NOTIMPL; }
++static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name ) { return E_NOTIMPL; }
++static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *level ) { *level = BaseTrust; return S_OK; }
++static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance ) { return E_NOTIMPL; }
++
++static const struct IActivationFactoryVtbl factory_vtbl =
++{
++    factory_QueryInterface, factory_AddRef, factory_Release, factory_GetIids, factory_GetRuntimeClassName,
++    factory_GetTrustLevel, factory_ActivateInstance,
++};
++static IActivationFactory power_manager_factory_obj = { &factory_vtbl };
++IActivationFactory *power_manager_factory = &power_manager_factory_obj;
+diff --git a/dlls/twinapi.appcore/private.h b/dlls/twinapi.appcore/private.h
+index c315267..a5e50f0 100644
+--- a/dlls/twinapi.appcore/private.h
++++ b/dlls/twinapi.appcore/private.h
+@@ -91,6 +91,7 @@ extern IActivationFactory *xboxlive_device_address_factory;   /* xboxlive_addres
+ extern void mouse_device_raw_input( HRAWINPUT input );
+ extern IActivationFactory *pointer_device_factory;   /* mouse.c */
+ extern IActivationFactory *memory_manager_factory;   /* memory_manager.c */
++extern IActivationFactory *power_manager_factory;    /* power_manager.c */
+ extern __x_ABI_CWindows_CDevices_CInput_CIPointerDevice *mouse_pointer_device( void );
+ extern IActivationFactory *core_window_factory;
+ extern IActivationFactory *current_app_factory;
+diff --git a/dlls/twinapi.appcore/twinapi.appcore.rgs b/dlls/twinapi.appcore/twinapi.appcore.rgs
+index c00527e..2548446 100644
+--- a/dlls/twinapi.appcore/twinapi.appcore.rgs
++++ b/dlls/twinapi.appcore/twinapi.appcore.rgs
+@@ -136,6 +136,10 @@ HKLM
+                     {
+                         val 'DllPath' = s '%MODULE%'
+                     }
++                    ForceRemove Windows.System.Power.PowerManager
++                    {
++                        val 'DllPath' = s '%MODULE%'
++                    }
+                     ForceRemove Windows.System.MemoryManager
+                     {
+                         val 'DllPath' = s '%MODULE%'
+diff --git a/dlls/windows.networking.connectivity/Makefile.in b/dlls/windows.networking.connectivity/Makefile.in
+index 9cd5de6..ebc7eaa 100644
+--- a/dlls/windows.networking.connectivity/Makefile.in
++++ b/dlls/windows.networking.connectivity/Makefile.in
+@@ -7,4 +7,5 @@ SOURCES = \
+ 	hostnames.c \
+ 	main.c \
+ 	network_information.c \
++	profiles.c \
+ 	proxy.c
+diff --git a/dlls/windows.networking.connectivity/network_information.c b/dlls/windows.networking.connectivity/network_information.c
+index a43887e..0200fe5 100644
+--- a/dlls/windows.networking.connectivity/network_information.c
++++ b/dlls/windows.networking.connectivity/network_information.c
+@@ -473,10 +473,22 @@ static const struct IConnectionProfile2Vtbl connection_profile2_vtbl =
+ 
+ DEFINE_IINSPECTABLE( network_information_statics, INetworkInformationStatics, struct network_information_statics, IActivationFactory_iface )
+ 
++static HRESULT WINAPI network_information_statics_GetInternetConnectionProfile( INetworkInformationStatics *iface, IConnectionProfile **value );
++extern HRESULT connection_profiles_create( IConnectionProfile *profile, IVectorView_ConnectionProfile **out );
++
++/* Every connection profile: the one with internet access, when there is one (Wine knows no others). Xbox Live's
++ * sign-in library reads the list as it starts. */
+ static HRESULT WINAPI network_information_statics_GetConnectionProfiles( INetworkInformationStatics *iface, IVectorView_ConnectionProfile **value )
+ {
+-    FIXME( "iface %p, value %p stub!\n", iface, value );
+-    return E_NOTIMPL;
++    IConnectionProfile *profile = NULL;
++    HRESULT hr;
++
++    TRACE( "iface %p, value %p\n", iface, value );
++    if (!value) return E_POINTER;
++    if (FAILED(network_information_statics_GetInternetConnectionProfile( iface, &profile ))) profile = NULL;
++    hr = connection_profiles_create( profile, value );
++    if (profile) IConnectionProfile_Release( profile );
++    return hr;
+ }
+ 
+ static HRESULT WINAPI network_information_statics_GetInternetConnectionProfile( INetworkInformationStatics *iface, IConnectionProfile **value )
+diff --git a/dlls/windows.networking.connectivity/profiles.c b/dlls/windows.networking.connectivity/profiles.c
+new file mode 100644
+index 0000000..1251614
+--- /dev/null
++++ b/dlls/windows.networking.connectivity/profiles.c
+@@ -0,0 +1,120 @@
++/* IVectorView<ConnectionProfile*>: what NetworkInformation.GetConnectionProfiles returns. */
++#include "private.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(connectivity);
++
++struct profiles
++{
++    IVectorView_ConnectionProfile IVectorView_ConnectionProfile_iface;
++    LONG ref;
++    UINT32 count;
++    IConnectionProfile *items[1];
++};
++
++static inline struct profiles *impl_from( IVectorView_ConnectionProfile *iface )
++{
++    return CONTAINING_RECORD( iface, struct profiles, IVectorView_ConnectionProfile_iface );
++}
++
++static HRESULT WINAPI vv_QueryInterface( IVectorView_ConnectionProfile *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IVectorView_ConnectionProfile ))
++    {
++        *out = iface;
++        IVectorView_ConnectionProfile_AddRef( iface );
++        return S_OK;
++    }
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI vv_AddRef( IVectorView_ConnectionProfile *iface )
++{
++    return InterlockedIncrement( &impl_from( iface )->ref );
++}
++
++static ULONG WINAPI vv_Release( IVectorView_ConnectionProfile *iface )
++{
++    struct profiles *impl = impl_from( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    UINT32 i;
++
++    if (!ref)
++    {
++        for (i = 0; i < impl->count; i++) IConnectionProfile_Release( impl->items[i] );
++        free( impl );
++    }
++    return ref;
++}
++
++static HRESULT WINAPI vv_GetIids( IVectorView_ConnectionProfile *iface, ULONG *count, IID **iids ) { return E_NOTIMPL; }
++static HRESULT WINAPI vv_GetRuntimeClassName( IVectorView_ConnectionProfile *iface, HSTRING *name ) { return E_NOTIMPL; }
++static HRESULT WINAPI vv_GetTrustLevel( IVectorView_ConnectionProfile *iface, TrustLevel *level ) { *level = BaseTrust; return S_OK; }
++
++static HRESULT WINAPI vv_GetAt( IVectorView_ConnectionProfile *iface, UINT32 index, IConnectionProfile **value )
++{
++    struct profiles *impl = impl_from( iface );
++
++    if (index >= impl->count) { *value = NULL; return E_BOUNDS; }
++    *value = impl->items[index];
++    IConnectionProfile_AddRef( *value );
++    return S_OK;
++}
++
++static HRESULT WINAPI vv_get_Size( IVectorView_ConnectionProfile *iface, UINT32 *value )
++{
++    *value = impl_from( iface )->count;
++    return S_OK;
++}
++
++static HRESULT WINAPI vv_IndexOf( IVectorView_ConnectionProfile *iface, IConnectionProfile *element, UINT32 *index, BOOLEAN *found )
++{
++    struct profiles *impl = impl_from( iface );
++    UINT32 i;
++
++    for (i = 0; i < impl->count; i++)
++        if (impl->items[i] == element) { *index = i; *found = TRUE; return S_OK; }
++    *index = 0;
++    *found = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI vv_GetMany( IVectorView_ConnectionProfile *iface, UINT32 start, UINT32 size, IConnectionProfile **items, UINT32 *actual )
++{
++    struct profiles *impl = impl_from( iface );
++    UINT32 n = 0;
++
++    while (start + n < impl->count && n < size)
++    {
++        items[n] = impl->items[start + n];
++        IConnectionProfile_AddRef( items[n++] );
++    }
++    *actual = n;
++    return S_OK;
++}
++
++static const IVectorView_ConnectionProfileVtbl vv_vtbl =
++{
++    vv_QueryInterface, vv_AddRef, vv_Release, vv_GetIids, vv_GetRuntimeClassName, vv_GetTrustLevel,
++    vv_GetAt, vv_get_Size, vv_IndexOf, vv_GetMany,
++};
++
++HRESULT connection_profiles_create( IConnectionProfile *profile, IVectorView_ConnectionProfile **out )
++{
++    struct profiles *impl;
++
++    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
++    impl->IVectorView_ConnectionProfile_iface.lpVtbl = &vv_vtbl;
++    impl->ref = 1;
++    if (profile)
++    {
++        impl->items[impl->count++] = profile;
++        IConnectionProfile_AddRef( profile );
++    }
++    TRACE( "%u connection profile(s).\n", impl->count );
++    *out = &impl->IVectorView_ConnectionProfile_iface;
++    return S_OK;
++}

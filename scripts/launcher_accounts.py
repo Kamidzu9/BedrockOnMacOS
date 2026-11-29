@@ -182,10 +182,18 @@ def scope_environment(scope):
     env = dict(os.environ)
     env.pop('BOM_XODUS_PROFILE', None)
     if scope != 'default': env['BOM_XODUS_PROFILE'] = scope
+    import launcher_auth
+    if launcher_auth.enabled():
+        env['BOM_AUTH_SCOPE'] = scope
     return env
 
 
 def store_request(action, scope, timeout=5):
+    import launcher_auth
+    if launcher_auth.enabled():
+        if action == 'store-status': return launcher_auth.vault('status', scope)
+        if action == 'store-delete': return launcher_auth.vault('delete', scope)
+        raise RuntimeError('Invalid unified account request.')
     from launcher_profiles import ROOT
     helper = os.environ.get('BOM_CREDENTIAL_HELPER', str(ROOT / 'artifacts/BedrockOnMacOS.app/Contents/MacOS/BedrockCredentials'))
     result = subprocess.run([helper], input=json.dumps({'action': action, 'account': valid_id(scope)}),
@@ -199,7 +207,7 @@ def store_status(scope):
     try:
         payload = store_request('store-status', scope)
         return {'saved': payload.get('saved') is True, 'available': payload.get('available') is True}
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
         return {'saved': False, 'available': False}
 
 
@@ -208,8 +216,16 @@ def store_forget(scope):
     try:
         store_request('store-delete', scope, timeout=20)
         return True
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
         return False
+
+
+def needs_unified_sign_in(account):
+    """Accounts saved before 0.7.0 hold Xodus/Xbox Keychain items the unified
+    broker deliberately never reads. They keep their profiles, worlds and
+    gamertag, and show as signed out until the player signs in once more."""
+    import launcher_auth
+    return launcher_auth.enabled() and account.get('authProvider') != 'blockintosh-v1'
 
 
 def status(profile):
@@ -218,7 +234,16 @@ def status(profile):
     scope = store_scope(profile)
     if scope not in stores: stores[scope] = store_status(scope)
     empty = {'linked': False, 'prepared': False, 'gamertag': None}
-    return {'accounts': [{**a, 'store': stores[a['storeScope']]} for a in accounts()],
+    listed = []
+    for account in accounts():
+        entry = {**account, 'store': stores[account['storeScope']], 'needsSignIn': False}
+        if needs_unified_sign_in(account):
+            entry.update(linked=False, prepared=False, needsSignIn=True)
+        listed.append(entry)
+    xbox = metadata(identifier) if identifier else empty
+    if identifier and needs_unified_sign_in(find_account(identifier)):
+        xbox = {**xbox, 'linked': False, 'prepared': False}
+    return {'accounts': listed,
             'selectedAccount': value['selected'], 'profileAccount': selection(profile),
-            'effectiveAccount': identifier, 'xbox': metadata(identifier) if identifier else empty,
+            'effectiveAccount': identifier, 'xbox': xbox,
             'store': stores[scope]}

@@ -158,8 +158,10 @@ if editor_uri:
         raise SystemExit('Invalid Editor activation URI.')
     command.append(editor_uri)
 import launcher_quit
-# a Cmd+Opt+Q quit kills the game mid-write: keep its options.txt as launched, and forget an earlier request
+# a game killed mid-write (the quit shortcut, a crash, a forced stop) leaves options.txt cut short and Minecraft then
+# resets every setting: recover one already damaged, keep them as launched, and forget an earlier quit request
 launcher_quit.consume(os.environ['WINEPREFIX'])
+launcher_quit.recover_options(Path(os.environ['WINEPREFIX']), emit=lambda message: print(message, flush=True))
 options_snapshot = launcher_quit.snapshot_options(Path(os.environ['WINEPREFIX']))
 from launcher_file_picker import native_file_picker
 with native_file_picker(env) as picker_env:
@@ -180,6 +182,9 @@ with native_file_picker(env) as picker_env:
     import launcher_dll_injection
     injector = launcher_dll_injection.start(Path(os.environ['WINEPREFIX']), game, wine, wine_env,
                                             emit=lambda message: print(message, flush=True))
+    # the profile's DLSS mode for GPTK's DLSS bridge, loaded as soon as the game starts
+    import launcher_gptk_dlss
+    gptk_dlss = launcher_gptk_dlss.start(wine, wine_env, emit=lambda message: print(message, flush=True))
     if (stage / 'mods/arke/arke.dll').is_file():
         import launcher_arke_shutdown
         from launcher_process import run_streamed
@@ -207,14 +212,16 @@ with native_file_picker(env) as picker_env:
     else:
         result = subprocess.run(command, cwd=stage, env=wine_env)
     launcher_dll_injection.stop(injector)
+    launcher_gptk_dlss.stop(gptk_dlss, emit=lambda message: print(message, flush=True))
     if not (stage / 'mods/arke/arke.dll').is_file():
         diagnostics.record_exit('wine', result.returncode, wine_env)
 if launcher_quit.consume(os.environ['WINEPREFIX']):
     print('Minecraft quit with the quit shortcut; its Wine session was stopped.', flush=True)
     # the launch reads the game's exit back from its events: this one was asked for
     diagnostics.record({'type': 'quit-shortcut', 'attempt': wine_env.get('BOM_LAUNCH_ATTEMPT')}, wine_env)
-    launcher_quit.repair_options(options_snapshot, emit=lambda message: print(message, flush=True))
     result = subprocess.CompletedProcess(result.args, 0)
+# every exit, not only the quit shortcut: a crash or forced stop can cut options.txt short too
+launcher_quit.repair_options(options_snapshot, emit=lambda message: print(message, flush=True))
 try:
     launcher_enhancements.end_mod_session(Path(os.environ['WINEPREFIX']), game, mod_session)
 except (OSError, ValueError, RuntimeError) as error:

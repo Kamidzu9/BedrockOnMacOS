@@ -7,7 +7,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGED = (ROOT / 'bundle.json').is_file() or (ROOT.name == 'backend' and ROOT.parent.name == 'Resources')
 if PACKAGED and not (ROOT / 'bundle.json').is_file():
     raise RuntimeError('The bundled runtime manifest is missing. Reinstall Blockintosh.')
-DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support/BedrockOnMacOS')).expanduser().resolve()
+_MANIFEST = json.loads((ROOT / 'bundle.json').read_text()) if PACKAGED else {}
+PACKAGED_UNIFIED_AUTH = _MANIFEST.get('unifiedAuth') is True
+# Production apps (0.7.0+) use unified sign-in with the player's normal data
+# folder. Only the isolated test candidate and source checkouts that opt in
+# with BOM_UNIFIED_AUTH=1 keep their accounts and games apart. A packaged app's
+# folder comes from its manifest alone: the launcher exports BOM_UNIFIED_AUTH
+# to its backend, which must not move a production install's data.
+_ISOLATED = (_MANIFEST.get('unifiedAuthTest') is True if PACKAGED
+             else os.environ.get('BOM_UNIFIED_AUTH') == '1')
+_data_name = 'Blockintosh-UnifiedAuth-Test' if _ISOLATED else 'BedrockOnMacOS'
+DATA = Path(os.environ.get('BOM_DATA_DIR', Path.home() / 'Library/Application Support' / _data_name)).expanduser().resolve()
 # An explicit data location isolates development launches too. Keep their
 # compiled runtime in the checkout, but put downloads and prefixes together.
 USER_STORAGE = PACKAGED or 'BOM_DATA_DIR' in os.environ
@@ -15,7 +25,7 @@ ARTIFACTS = DATA if USER_STORAGE else ROOT / 'artifacts'
 RUNTIME_ROOT = ROOT / 'runtime' if PACKAGED else ROOT / 'artifacts/runtime'
 DIAGNOSTIC = (json.loads((ROOT / 'bundle.json').read_text()).get('diagnosticBuild', False)
               if PACKAGED else os.environ.get('BOM_BUILD_FLAVOR') == 'diagnostic')
-ENGINE_VERSION = 'mcsoda-2e65fdd4d801-freeze3' if DIAGNOSTIC else 'blockintosh-wine-4.0-x86_64'
+ENGINE_VERSION = 'mcsoda-2e65fdd4d801-freeze3' if DIAGNOSTIC else 'blockintosh-wine-6.0-x86_64'
 ENGINE_LOCK = 'mcsoda_diagnostic' if DIAGNOSTIC else 'mcsoda_community'
 
 # Storage/CLI IDs. LEGACY_ENGINE is the former name of ENGINE; it is still

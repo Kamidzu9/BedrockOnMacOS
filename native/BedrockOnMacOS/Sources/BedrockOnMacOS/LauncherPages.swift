@@ -29,7 +29,13 @@ struct BuildsPage: View {
                         HStack(spacing: 6) {
                             LauncherChoice(title: "RELEASE", selected: model.edition == "release") { setEdition("release") }
                             LauncherChoice(title: "PREVIEW", selected: model.edition == "preview") { setEdition("preview") }
+                            if LauncherRelease.isUWPPrototype || model.uwpExperimental {
+                                LauncherChoice(title: "WIN 10", selected: model.edition == "uwp") { setEdition("uwp") }
+                            }
                         }.disabled(!model.canOperate)
+                        if model.uwpAvailable && !model.uwpExperimental && !LauncherRelease.isUWPPrototype {
+                            LauncherNote("Windows 10 Edition (UWP) builds are an experiment: turn them on in Settings → Advanced compatibility.")
+                        }
                         versionList.disabled(!model.canOperate)
                         BuildDownloadOptions(edition: model.edition, latest: model.downloadVersion == "latest")
                         if let progress = model.buildDownload {
@@ -39,6 +45,9 @@ struct BuildsPage: View {
                         } else {
                             Button(action: model.install) { Label("INSTALL BUILD", systemImage: "arrow.down.circle.fill") }
                                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                        }
+                        if model.edition == "uwp" {
+                            LauncherNote("Windows 10 Edition (UWP) builds are experimental. They come from Windows Update after Microsoft confirms your Store account owns Minecraft for Windows, and run on Rosetta with D3DMetal. Profiles with an Xbox account sign in to Xbox in the game; online features are still limited, and the game sees no Store licence.")
                         }
                         LauncherDetails(title: "About installation") {
                             LauncherNote("Builds install beside the ones you have; nothing is replaced. Select one for a profile in Play or Profiles. Downloads require your Microsoft Store account and Minecraft license. The selected profile’s runtime is prepared automatically.")
@@ -219,7 +228,7 @@ private struct VideoSettingsView: View {
             HStack(spacing: 12) {
                 Button("Apply frame pacing") { model.applyVideo(vsync: proposedVSync, fps: proposedFPS) }
                     .buttonStyle(MintButtonStyle()).disabled(!model.videoAvailable)
-                Text(model.selectedBuild?.edition == "preview" ? "Preview" : "Release")
+                Text(model.selectedBuild?.edition == "preview" ? "Preview" : model.selectedBuild?.edition == "uwp" ? "Windows 10 (UWP)" : "Release")
                     .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
             }
             if !model.videoAvailable {
@@ -281,7 +290,7 @@ struct ActivityPage: View {
                         LauncherDetail(title: "Account", value: model.effectiveAccountName)
                         LauncherDetails(title: "Session details") {
                             LauncherNote("Complete launch output is saved to disk. Open launch logs to share the .log and matching .events.jsonl files when reporting a crash. Clear only clears this view.")
-                            LauncherNote(model.engine == LauncherModel.fexEngineID ? "Blockintosh Wine 4.0 · Wine 11.20 · FEX" : "Blockintosh Wine 4.0 · Wine 11.17 · Rosetta")
+                            LauncherNote(model.engine == LauncherModel.fexEngineID ? "Blockintosh Wine 6.0 · Wine 11.22 · FEX" : "Blockintosh Wine 6.0 · Wine 11.22 · Rosetta")
                             LauncherNote("Close Minecraft from its game window. Keep Blockintosh open until the RAM disk is released.")
                         }
                     }
@@ -295,10 +304,18 @@ struct WallpaperSettingsView: View {
     @AppStorage(WallpaperAccess.enabledKey) private var enabled = true
     var body: some View {
         LauncherPanel(title: "LAUNCHER BACKGROUND") {
-            LauncherToggle(title: "Desktop wallpaper", detail: "Use a still snapshot of your current wallpaper with the launcher’s blur. Requires Screen Recording access.", isOn: $enabled)
+            LauncherToggle(title: "Desktop wallpaper", detail: "Show your current wallpaper, including live wallpaper apps, behind the launcher’s blur. Requires Screen Recording access.", isOn: $enabled)
             if enabled {
-                LauncherAction(title: "Allow wallpaper snapshots", symbol: "photo") { WallpaperAccess.requestAccess() }
-                LauncherNote("Only the wallpaper is captured. Snapshots stay in memory and are refreshed while the launcher is visible.")
+                if !WallpaperAccess.granted {
+                    if WallpaperAccess.staleAfterUpdate {
+                        LauncherAction(title: "Fix Screen Recording permission", symbol: "photo") { WallpaperAccess.requestAccess() }
+                        LauncherNote("Blockintosh updated, and macOS treats each update as a new app for Screen Recording. The switch in System Settings may still look on, but it belongs to the previous version. Fix clears that old entry and asks again. Turn Blockintosh on in System Settings, then reopen it.")
+                    } else {
+                        LauncherAction(title: "Allow wallpaper snapshots", symbol: "photo") { WallpaperAccess.requestAccess() }
+                        LauncherNote("Screen Recording access is off, so the launcher shows its default artwork. If Blockintosh already looks on in System Settings, this clears that entry and asks again. After allowing it, reopen Blockintosh if the wallpaper doesn’t appear.")
+                    }
+                }
+                LauncherNote("Only the wallpaper is captured. Snapshots stay in memory. The background only changes when your wallpaper does.")
             }
         }
     }

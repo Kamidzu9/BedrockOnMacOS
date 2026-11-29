@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 17:07:14 -0500
+Subject: [PATCH] twinapi.appcore: composition swap chains on the core window
+
+The 0.x Windows 10 Edition builds are XAML apps that draw into a SwapChainPanel with a composition swap chain
+(IDXGIFactory2::CreateSwapChainForComposition), which D3DMetal doesn't support: the game got no swap chain and
+crashed. The dxgi factory shim now also redirects slot 24 to CreateSwapChainForHwnd on the core window's HWND, with
+an opaque alpha mode. Wine has no XAML compositor and windows.ui.xaml stops drawing the window while a panel holds a
+swap chain, so the game's frames fill the window, as they do on Windows when the panel fills it.
+---
+ dlls/twinapi.appcore/core_gen.c         |  7 ++++
+ dlls/twinapi.appcore/dxgi_core_window.c | 52 ++++++++++++++++++++++++-
+ 2 files changed, 57 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/twinapi.appcore/core_gen.c b/dlls/twinapi.appcore/core_gen.c
+index 93af455..64414e4 100644
+--- a/dlls/twinapi.appcore/core_gen.c
++++ b/dlls/twinapi.appcore/core_gen.c
+@@ -2453,6 +2453,13 @@ static const IActivationFactoryVtbl factory_vtbl =
+     factory_ActivateInstance,
+ };
+ 
++/* the core window's HWND, once there is one (dxgi_core_window.c's composition swap chains) */
++HWND core_window_hwnd(void)
++{
++    struct core_view *view = core_app_instance.view;
++    return view && view->window ? view->window->hwnd : NULL;
++}
++
+ static struct core_view *get_core_view(void)
+ {
+     struct core_view *view = core_app_instance.view;
+diff --git a/dlls/twinapi.appcore/dxgi_core_window.c b/dlls/twinapi.appcore/dxgi_core_window.c
+index 6a485c6..37c8a14 100644
+--- a/dlls/twinapi.appcore/dxgi_core_window.c
++++ b/dlls/twinapi.appcore/dxgi_core_window.c
+@@ -8,6 +8,11 @@
+  * CoreWindow for its HWND and calls the same factory's CreateSwapChainForHwnd (slot 15). All factories of one dxgi
+  * share their vtables, so patching them once covers factories the app makes later or reaches through a device.
+  * Apple's files are not modified; only a function pointer in this process changes. BOM_UWP_DXGI_SHIM=0 turns it off.
++ *
++ * XAML apps (the 0.x Windows 10 Edition builds) draw into a SwapChainPanel with a composition swap chain
++ * (CreateSwapChainForComposition, slot 24), which D3DMetal doesn't support either. Wine has no XAML compositor, and
++ * windows.ui.xaml stops drawing the window while a panel holds a swap chain, so a composition swap chain becomes one
++ * for the core window's HWND: the game's frames fill the window, as they do on Windows when the panel fills it.
+  * See docs/uwp-feasibility.md, section 2, for the measurements behind this.
+  *
+  * This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General
+@@ -28,6 +33,7 @@ typedef HRESULT (STDMETHODCALLTYPE *for_hwnd_fn)(IDXGIFactory2 *, IUnknown *, HW
+ 
+ #define CREATE_FOR_HWND_SLOT 15
+ #define CREATE_FOR_CORE_WINDOW_SLOT 16
++#define CREATE_FOR_COMPOSITION_SLOT 24
+ #define MAX_VTABLES 8
+ 
+ static struct { void **vtbl; for_hwnd_fn for_hwnd; } shimmed[MAX_VTABLES];
+@@ -61,6 +67,47 @@ static HRESULT STDMETHODCALLTYPE for_core_window(IDXGIFactory2 *iface, IUnknown
+     return DXGI_ERROR_INVALID_CALL;
+ }
+ 
++extern HWND core_window_hwnd(void);   /* core_gen.c */
++
++static HRESULT STDMETHODCALLTYPE for_composition(IDXGIFactory2 *iface, IUnknown *device,
++        const DXGI_SWAP_CHAIN_DESC1 *desc, IDXGIOutput *output, IDXGISwapChain1 **swapchain)
++{
++    void **vtbl = *(void ***)iface;
++    DXGI_SWAP_CHAIN_DESC1 window_desc;
++    HWND hwnd = core_window_hwnd();
++    LONG i;
++
++    if (!desc || !swapchain) return DXGI_ERROR_INVALID_CALL;
++    if (!hwnd)
++    {
++        WARN("no core window yet for a composition swap chain.\n");
++        return DXGI_ERROR_INVALID_CALL;
++    }
++    /* a window swap chain is opaque: premultiplied or straight alpha would be refused */
++    window_desc = *desc;
++    if (window_desc.AlphaMode != DXGI_ALPHA_MODE_UNSPECIFIED) window_desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
++    for (i = 0; i < shimmed_count; i++)
++    {
++        if (shimmed[i].vtbl != vtbl) continue;
++        TRACE("composition swap chain %ux%u -> core window HWND %p.\n", desc->Width, desc->Height, hwnd);
++        return shimmed[i].for_hwnd(iface, device, hwnd, &window_desc, NULL, output, swapchain);
++    }
++    return DXGI_ERROR_INVALID_CALL;
++}
++
++static void patch_slot(void **vtbl, int slot, void *function)
++{
++    DWORD old;
++    if (vtbl[slot] == function) return;
++    if (!VirtualProtect(&vtbl[slot], sizeof(void *), PAGE_READWRITE, &old))
++    {
++        WARN("could not unprotect the dxgi factory vtable %p: %lu.\n", vtbl, GetLastError());
++        return;
++    }
++    vtbl[slot] = function;
++    VirtualProtect(&vtbl[slot], sizeof(void *), old, &old);
++}
++
+ static void shim_vtable(IUnknown *object)
+ {
+     void **vtbl = *(void ***)object;
+@@ -75,11 +122,12 @@ static void shim_vtable(IUnknown *object)
+         WARN("could not unprotect the dxgi factory vtable %p: %lu.\n", vtbl, GetLastError());
+         return;
+     }
++    VirtualProtect(&vtbl[CREATE_FOR_CORE_WINDOW_SLOT], sizeof(void *), old, &old);
+     shimmed[shimmed_count].vtbl = vtbl;
+     shimmed[shimmed_count].for_hwnd = (for_hwnd_fn)vtbl[CREATE_FOR_HWND_SLOT];
+     shimmed_count++;
+-    vtbl[CREATE_FOR_CORE_WINDOW_SLOT] = (void *)for_core_window;
+-    VirtualProtect(&vtbl[CREATE_FOR_CORE_WINDOW_SLOT], sizeof(void *), old, &old);
++    patch_slot(vtbl, CREATE_FOR_CORE_WINDOW_SLOT, (void *)for_core_window);
++    patch_slot(vtbl, CREATE_FOR_COMPOSITION_SLOT, (void *)for_composition);
+     FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+ }
+ 

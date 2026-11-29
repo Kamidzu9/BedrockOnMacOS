@@ -8,6 +8,21 @@ struct InstalledBuild: Codable, Identifiable, Hashable {
     let edition: String
     var id: String { path }
 }
+struct TransitionSnapshot: Decodable, Identifiable, Hashable {
+    struct Build: Decodable, Hashable { let version: String?; let build: String?; let signing: String? }
+    let name: String
+    let reason: String?
+    let created: Double?
+    let from: Build?
+    let files: Int
+    var id: String { name }
+    /// the build whose state this snapshot holds
+    var title: String {
+        guard let from, let version = from.version else { return "the previous build" }
+        return version + (from.build.map { " build " + $0 } ?? "")
+    }
+    var date: Date { Date(timeIntervalSince1970: created ?? 0) }
+}
 struct CatalogueBuild: Codable, Identifiable {
     let version: String
     var id: String { version }
@@ -83,6 +98,8 @@ struct SavedXboxAccount: Codable, Identifiable {
     let prepared: Bool
     let store: StoreStatus
     var avatarPath: String? = nil
+    /// Saved before unified sign-in (0.7.0); needs one more Microsoft sign-in.
+    var needsSignIn: Bool? = nil
     var name: String { gamertag ?? "Microsoft account" }
 }
 struct XboxEvent: Decodable {
@@ -104,6 +121,8 @@ struct BackendStatus: Codable {
     var metal3Fallback: Bool? = nil
     var fexMetalFXScale: String? = nil
     var fexRayTracing: Bool? = nil
+    var uwpAvailable: Bool? = nil
+    var uwpExperimental: Bool? = nil
     var fexDLSS: Bool? = nil
     var fexDLSSQuality: String? = nil
     var fexMetalFXSharpness: String? = nil
@@ -113,6 +132,7 @@ struct BackendStatus: Codable {
     var mullionRayTracing: Bool? = nil
     var mullionDLSS: Bool? = nil
     var gptkDLSS: Bool? = nil
+    var gptkDLSSQuality: String? = nil
     var gptkMetalFXScale: String? = nil
     var gptkMetalFXSharpness: String? = nil
     var gptk4RayTracing: Bool? = nil
@@ -121,6 +141,7 @@ struct BackendStatus: Codable {
     var treatmentCacheBackupsPath: String? = nil
     let runtimeCompatibilityRetry: Bool
     let xboxPresence: Bool
+    var xboxAchievements: Bool? = nil
     let xodusAvailable: Bool
     let profiles: [GameProfile]
     let removedProfiles: [RemovedProfile]
@@ -199,6 +220,7 @@ final class LauncherModel: ObservableObject {
     @Published var workspace: String
     @Published private(set) var runtimeCompatibilityRetry = false
     @Published private(set) var xboxPresence = true
+    @Published private(set) var xboxAchievements = false
     @Published private(set) var friends: [XboxFriend] = []
     @Published private(set) var totalFriends = 0
     @Published private(set) var xboxPresenceState: String?
@@ -283,8 +305,13 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var metal3Fallback = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
     @Published private(set) var fexMetalFXScale = "off"
     @Published private(set) var fexRayTracing = false
+    /// Windows 10 Edition (UWP) builds, an experiment turned on in Settings (scripts/launcher_uwp.py)
+    @Published private(set) var uwpAvailable = false
+    @Published private(set) var uwpExperimental = false
+    /// Launcher state saved when a different Blockintosh build first opened this data (scripts/launcher_transition.py)
+    @Published private(set) var transitionSnapshots: [TransitionSnapshot] = []
     @Published private(set) var fexDLSS = false
-    // DLSS's render scale (performance, balanced, quality) and MetalFX sharpening, for FEX's lane and Rosetta's Mullion
+    // DLSS's render scale (ultra_performance, performance, balanced, quality) and MetalFX sharpening, for FEX's lane and Rosetta's Mullion
     @Published private(set) var fexDLSSQuality = "performance"
     @Published private(set) var fexMetalFXSharpness = "auto"
     @Published private(set) var mullionDLSSQuality = "performance"
@@ -295,6 +322,8 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var mullionDLSS = false
     // GPTK 4 and 3: Apple's DLSS-to-MetalFX bridge with an NVIDIA identity
     @Published private(set) var gptkDLSS = false
+    // the DLSS mode Apple's bridge renders at on GPTK; Quality leaves it to the game (launcher_gptk_dlss)
+    @Published private(set) var gptkDLSSQuality = "quality"
     // each GPTK's own DirectX Raytracing preference (GPTK 3 on, GPTK 4 off unless chosen)
     // both GPTKs: MetalFX spatial upscaling by Blockintosh's Metal helper
     @Published private(set) var gptkMetalFXScale = "off"
@@ -470,6 +499,7 @@ final class LauncherModel: ObservableObject {
         task.arguments = ["-u", "-B", workspace + "/scripts/launcher_service.py", "--profile", selectedProfileID, "--runtime", engine] + arguments
         task.currentDirectoryURL = URL(fileURLWithPath: workspace)
         var env = ProcessInfo.processInfo.environment
+        if LauncherRelease.isUnifiedAuth { env["BOM_UNIFIED_AUTH"] = "1" }
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["BOM_CREDENTIAL_HELPER"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/BedrockCredentials").path
         if LauncherRelease.isPackaged {
@@ -580,6 +610,9 @@ final class LauncherModel: ObservableObject {
             metal3Fallback = result.metal3Fallback ?? (ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27)
             fexMetalFXScale = result.fexMetalFXScale ?? "off"
             fexRayTracing = result.fexRayTracing ?? false
+            uwpAvailable = result.uwpAvailable ?? false
+            uwpExperimental = result.uwpExperimental ?? false
+            if !uwpExperimental && !LauncherRelease.isUWPPrototype && edition == "uwp" { edition = "release" }
             fexDLSS = result.fexDLSS ?? false
             fexDLSSQuality = result.fexDLSSQuality ?? "performance"
             fexMetalFXSharpness = result.fexMetalFXSharpness ?? "auto"
@@ -589,6 +622,7 @@ final class LauncherModel: ObservableObject {
             mullionRayTracing = result.mullionRayTracing ?? false
             mullionDLSS = result.mullionDLSS ?? false
             gptkDLSS = result.gptkDLSS ?? false
+            gptkDLSSQuality = result.gptkDLSSQuality ?? "quality"
             gptkMetalFXScale = result.gptkMetalFXScale ?? "off"
             gptkMetalFXSharpness = result.gptkMetalFXSharpness ?? "auto"
             gptk4RayTracing = result.gptk4RayTracing ?? false
@@ -599,6 +633,7 @@ final class LauncherModel: ObservableObject {
             graphicsBackends = result.graphicsBackends
             runtimeCompatibilityRetry = result.runtimeCompatibilityRetry
             xboxPresence = result.xboxPresence
+            xboxAchievements = result.xboxAchievements ?? false
             if selectedPath.isEmpty && !directLaunch { selectedPath = installed.first?.path ?? "" }
             loadSelectedVideoSettings()
             status = running ? "Minecraft is running" : installed.isEmpty ? "Install Minecraft to begin" : "Ready to play"
@@ -676,8 +711,10 @@ final class LauncherModel: ObservableObject {
         try await request(["mods-search", "--query", query, "--type", kind, "--sort", String(sort), "--page", String(page)], as: ModSearchResult.self)
     }
 
-    func news(edition: String, force: Bool = false) async throws -> LauncherNews {
-        try await request(["news", "--edition", edition] + (force ? ["--force"] : []), as: LauncherNews.self)
+    func news(edition: String, version: String? = nil, force: Bool = false) async throws -> LauncherNews {
+        // Windows 10 Edition builds show the changelog for their own version.
+        let versionArguments = edition == "uwp" ? ["--version", version ?? ""] : []
+        return try await request(["news", "--edition", edition] + versionArguments + (force ? ["--force"] : []), as: LauncherNews.self)
     }
 
     func modFiles(project: Int, page: Int) async throws -> ModFilesResult {
@@ -989,6 +1026,8 @@ final class LauncherModel: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // Xbox achievement unlocks become a card over the game, not log noise.
+        let text = AchievementToaster.shared.consume(text)
         log += text
         if log.count > 120_000 { log = String(log.suffix(100_000)) }
         if text.contains("Licensed main image staged on verified RAM disk") { status = "Minecraft is running"; running = true }
@@ -1002,7 +1041,8 @@ final class LauncherModel: ObservableObject {
             task.standardOutput = pipe; task.standardError = pipe
             process = task; busy = true; xboxSigningIn = true
             xboxCode = nil; xboxURL = nil; xboxExpires = nil
-            xboxMessage = "Contacting Microsoft…"; status = "Xbox sign-in"
+            xboxMessage = LauncherRelease.isUnifiedAuth ? "Opening Microsoft sign-in for Store and Xbox…" : "Contacting Microsoft…"
+            status = LauncherRelease.isUnifiedAuth ? "Microsoft sign-in" : "Xbox sign-in"
             try task.run()
             Task {
                 await Task.detached {
@@ -1251,7 +1291,7 @@ final class LauncherModel: ObservableObject {
     }
     func installMetalSharp() {
         guard canOperate else { return }
-        run(["install-metalsharp"], label: "Installing Blockintosh Wine 4.0")
+        run(["install-metalsharp"], label: "Installing Blockintosh Wine 6.0")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }
@@ -1322,9 +1362,9 @@ final class LauncherModel: ObservableObject {
         guard canOperate, supportedRuntime else { return }
         changeArkeSetting(["metal3-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Metal 3 fallback")
     }
-    /// lane: "fex" (FEX's Mullion and VKD3D) or "mullion" (Rosetta's Mullion)
+    /// lane: "fex" (FEX's Mullion and VKD3D), "mullion" (Rosetta's Mullion) or "gptk" (GPTK 4 and 3)
     func setDLSSQuality(_ quality: String, lane: String) {
-        guard canOperate, ["performance", "balanced", "quality"].contains(quality) else { return }
+        guard canOperate, ["ultra_performance", "performance", "balanced", "quality"].contains(quality) else { return }
         changeArkeSetting(["fex-dlss-quality", "--quality", quality, "--lane", lane], label: "Saving DLSS quality")
     }
     func setMetalFXSharpness(_ sharpness: String, lane: String) {
@@ -1387,9 +1427,30 @@ final class LauncherModel: ObservableObject {
         guard canOperate, supportedRuntime else { return }
         run(["display-setting", "--hidpi", enabled ? "on" : "off"], label: "Saving HiDPI display setting")
     }
+    func setUWPExperimental(_ enabled: Bool) {
+        guard canOperate, uwpAvailable else { return }
+        if !enabled && edition == "uwp" { edition = "release"; catalogue = []; downloadVersion = "latest" }
+        run(["uwp-setting", "--enabled", enabled ? "on" : "off"], label: "Saving the Windows 10 Edition option")
+    }
+    func loadTransitionSnapshots() {
+        Task {
+            if let snapshots = try? await request(["transition-list"], as: [TransitionSnapshot].self) {
+                transitionSnapshots = snapshots
+            }
+        }
+    }
+    func restoreTransitionSnapshot(_ snapshot: TransitionSnapshot) {
+        guard canOperate else { return }
+        run(["transition-restore", "--snapshot", snapshot.name], label: "Restoring launcher state from before " + snapshot.title)
+    }
     func setRuntimeCompatibility(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
         run(["runtime-compatibility", "--enabled", enabled ? "on" : "off"], label: "Saving app-wide compatibility option")
+    }
+    func setXboxAchievements(_ enabled: Bool) {
+        guard canOperate, supportedRuntime else { return }
+        xboxAchievements = enabled
+        run(["achievements-setting", "--enabled", enabled ? "on" : "off"], label: "Saving Xbox achievements option")
     }
     func setXboxPresence(_ enabled: Bool) {
         guard canOperate, supportedRuntime else { return }
@@ -1537,7 +1598,7 @@ final class LauncherModel: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "Reset Blockintosh settings?"
-        alert.informativeText = "Launcher preferences, saved Xbox accounts, saved Microsoft Store sign-in and the prepared Wine runtime are erased, and setup starts again from the beginning. Your worlds, add-ons and world backups are kept."
+        alert.informativeText = "Launcher preferences, every saved Microsoft account (including sign-ins saved before 0.7.0), the Microsoft sign-in window's cookies and the prepared Wine runtime are erased, and setup starts again from the beginning. Your web browsers aren't touched. Your worlds, add-ons and world backups are kept."
         alert.addButton(withTitle: "Reset launcher")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }

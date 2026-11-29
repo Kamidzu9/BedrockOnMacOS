@@ -1,50 +1,46 @@
 {
-  "id": "blockintosh-0.6.8-beta-build82",
-  "title": "Blockintosh 0.6.8 Beta · Build 82",
-  "summary": "0.6.8-beta build 82: a proper delete button for mc builds, native dll injection, and Blockintosh Wine 4.0 with newer FEX, Mullion and VKD3D.",
-  "publishedAt": "2026-11-18T15:04:37Z",
+  "id": "blockintosh-0.7.0-beta-build84",
+  "title": "Blockintosh 0.7.0 Beta · Build 84",
+  "summary": "0.7.0-beta build 84: one Microsoft sign-in for the Store and Xbox, passkey sign-in, experimental Xbox achievements, Blockintosh Wine 6.0, and Blockintosh is now signed and notarized by Apple.",
+  "publishedAt": "2026-11-27T23:33:12Z",
   "source": "Blockintosh",
   "sourceUrl": null,
   "blocks": [
     {
       "kind": "heading",
-      "text": "What's new since build 81?"
+      "text": "What's new since build 83?"
     },
     {
       "kind": "bullet",
-      "text": "You can finally delete minecraft builds right from the launcher. Before, the only way was revealing the build in finder and trashing it yourself. Now theres a trash button on every build card in Builds, right next to Reveal. It asks first, and tells you which profiles are using that build."
+      "text": "Blockintosh is now signed with a Developer ID and notarized by Apple. macOS opens it like any other downloaded app: no \"unidentified developer\" warning and no trip to Privacy & Security to allow it. Every release is now built, signed and published automatically from the public source."
     },
     {
       "kind": "bullet",
-      "text": "Deleting a build only removes the game files. Your worlds, packs, enhancements, settings and sign-ins all stay put. Any profile that was using that build just picks another one, and you can reinstall the same version from Builds whenever."
+      "text": "Blockintosh Wine 6.0 for both FEX and Rosetta, now on Wine 11.22. Starting the game no longer freezes for a moment while Wine starts its programs, FEX gets fixes for rare crashes and hangs, and DLSS on FEX's VKD3D renderer is built into the runtime. The runtime and game hosts are notarized by Apple too."
     },
     {
       "kind": "bullet",
-      "text": "New: DLL Injection in Add-ons → Enhancements. It's separate from LeviLamina, so no loader and nothing gets patched. Add your .dll, hit play, and it gets loaded into minecraft once the game is running."
+      "text": "One Microsoft sign-in now covers both the Microsoft Store (your Minecraft license and downloads) and Xbox (online play, friends, Realms). No more separate Store and Xbox sign-ins or device codes."
     },
     {
       "kind": "bullet",
-      "text": "You can flip injection on/off, turn individual dlls on or off, and pick how long to wait after the game starts (right away up to 60 seconds) for dlls that need the game fully loaded first. They load in the order listed."
+      "text": "You need to sign in once more after updating. Your accounts show \"Sign in again\" in Accounts; your profiles, worlds and settings stay exactly where they are. Blockintosh doesn't read or delete your old saved sign-ins."
     },
     {
       "kind": "bullet",
-      "text": "Dlls get copied into your profile for that build, so moving or deleting the original file wont break anything. Only 64-bit (x64) dlls work since minecraft is 64-bit. 32-bit and ARM dlls get turned down with the reason why."
+      "text": "Passkeys work for Microsoft sign-in. Pick \"Face, fingerprint, PIN or security key\" and scan the QR code with the phone that has your passkey (Bluetooth on for both; macOS asks once for Bluetooth access), or plug in a USB security key. A passkey that only lives on this Mac can't be used yet, but the same passkey synced to your iPhone can."
     },
     {
       "kind": "bullet",
-      "text": "Activity shows whether each dll loaded or why it didnt. If a dll fails it never stops the game from launching."
+      "text": "Xbox sign-in now identifies the game as Minecraft for Windows, which is what Blockintosh actually runs. Before, it signed in as the Android version. Sign-in, friends, servers and Realms work the same. If Microsoft won't hand out the Windows sign-in for your account, that launch just uses the old one and the launch log says so."
     },
     {
       "kind": "bullet",
-      "text": "Blockintosh Wine 4.0 is here for both FEX and Rosetta. It brings the newer FEX, Mullion alpha 4, VKD3D 6.0 and WineMetalGL 4.0, all on the newer MetalSharp Wine 8.0 base. Your profiles, worlds and add-ons stay where they are."
+      "text": "Xbox achievements, experimental and off by default. Turn on \"Xbox achievements (experimental)\" in Accounts and Blockintosh sends the game's own Xbox Live events for your account, the way Minecraft for Windows does, and Xbox grants the achievements from them. Blockintosh never makes up or changes events, so the game's own rules for cheats and add-ons still apply. When Xbox grants one, an \"Achievement unlocked\" card pops up over the game with a chime. Minecraft hands its events over in batches, often when you quit, so the card can show up a bit after you did the thing. Running a third-party launcher is still a gray area under Xbox's terms, so it's your call."
     },
     {
       "kind": "bullet",
-      "text": "Mullion and VKD3D have improvements to shader caching and loading, with less work blocking the game while shaders get ready. Ray tracing and DLSS via MetalFX get fixes too. How much it helps depends on your Mac, renderer and world."
-    },
-    {
-      "kind": "bullet",
-      "text": "Fixed keys showing up as \"Button 229\" when a Japanese, Chinese or Korean input method is selected in macOS. Minecraft gets normal key presses again. Full input-method composition in chat still isnt supported."
+      "text": "Fixed the launcher wallpaper going missing after an app update. macOS can keep an old Screen Recording permission tied to the previous build; Blockintosh now spots that, clears its old entry and walks you through allowing it again."
     },
     {
       "kind": "heading",
@@ -52,19 +48,11 @@
     },
     {
       "kind": "bullet",
-      "text": "Shoutout to Injectosh by NaySurGithub for the idea. Blockintosh does it natively now with its own built-in injector, so you dont need a separate app."
+      "text": "Long sessions keep their Minecraft for Windows sign-in: Blockintosh renews it in the background while you play."
     },
     {
       "kind": "bullet",
-      "text": "Only add dlls you trust. A dll runs with full access to the game, and some servers dont allow client mods."
-    },
-    {
-      "kind": "heading",
-      "text": "achievements"
-    },
-    {
-      "kind": "bullet",
-      "text": "We're skipping achievement support for now for user safety. Unlocking them doesnt work with our current Wine setup, and testing a workaround would mean sending real achievement events from your xbox account. We're not comfortable experimenting with peoples accounts, so achievements are staying out of Blockintosh for now."
+      "text": "Reset launcher now signs you out completely: it removes every saved Microsoft account, including sign-ins saved before 0.7.0, and clears the cookies of Blockintosh's own Microsoft sign-in window. Your web browsers aren't touched, and your worlds, add-ons and backups are kept."
     },
     {
       "kind": "heading",
@@ -72,11 +60,11 @@
     },
     {
       "kind": "paragraph",
-      "text": "Requirements havent changed. Apple silicon and macOS 15+ are required for the launcher and FEX. GPTK 4 needs macOS 27+, GPTK 3 needs macOS 15.4+, and Mullion supports macOS 15+. Rosetta gameplay needs Rosetta installed. You need your own Minecraft for Windows license; Minecraft isnt included."
+      "text": "Requirements haven't changed. Apple silicon and macOS 15+ are required for the launcher and FEX. GPTK 4 needs macOS 27+, GPTK 3 needs macOS 15.4+, and Mullion supports macOS 15+. Rosetta gameplay needs Rosetta installed. You need your own Minecraft for Windows license; Minecraft isn't included."
     },
     {
       "kind": "paragraph",
-      "text": "Still a beta, still not notarized. DLL injection has been tested against test programs on both FEX and Rosetta, but not with every mod out there, so results depend on the dll, your Minecraft version and your renderer. Back up important worlds before changing builds, runtimes or client mods."
+      "text": "Still a beta. macOS may ask for Keychain access once after this update; signed updates after it shouldn't ask again. If sign-in gives you trouble, let us know in Discord with your launch log. Back up important worlds before changing builds, runtimes or client mods."
     }
   ]
 }

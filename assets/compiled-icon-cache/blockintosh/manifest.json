@@ -1,0 +1,9 @@
+{
+  "sourceSHA256": "e57c12c56b32d36030b6202a5074530e0773f3e882818aeffefa13d7b78c27b0",
+  "compiledWith": "Xcode 27.3",
+  "sha256": {
+    "blockintosh.icns": "4412a29430fa8ce858b5b4f09678e62104fbbf4f25344ac068c024fb22d335ab",
+    "Assets.car": "2ae04a96134cc3ac069c7eaf2919ec0ee2df45418dc7fee7a0fc5961cb67e575",
+    "app-icon-info.plist": "4003adad9d1bd0262d73e4e6065da42f748af1ed9e78075157ab03e32a7465d1"
+  }
+}

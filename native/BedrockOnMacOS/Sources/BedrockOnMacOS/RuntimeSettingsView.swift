@@ -7,6 +7,11 @@ struct RuntimeSettingsView: View {
     // Rosetta's Mullion: the x86_64 runtime's matched Mullion (backend "dxmt", its former DXMT name)
     private var rosettaMullion: Bool { !fex && model.graphicsBackend == "dxmt" }
     private var gptk: Bool { !fex && ["d3dmetal", "d3dmetal-gptk3"].contains(model.graphicsBackend) }
+    /* A Windows 10 Edition (UWP) build: it runs on Rosetta with GPTK 4 or GPTK 3 only. FEX's Wine can't load its
+     * Windows components (they're x86_64 builds for the Rosetta Wine), and Mullion's DLL search doesn't reach them, so
+     * both stay off; the renderer settings and GDK options below don't apply to its launches either. */
+    private var uwpSelected: Bool { model.selectedBuild?.edition == "uwp" }
+    private let uwpNote = "Windows 10 Edition builds run on Rosetta with GPTK 4 or GPTK 3. FEX and Mullion can’t load their Windows components yet, so with either selected this build starts on GPTK 3. The renderer settings and GDK options here apply to GDK builds."
     private let vkd3dRTXReason = "Experimental on VKD3D: ray-traced worlds through MoltenVK's ray tracing. Use an RTX resource pack and turn on ray tracing in Minecraft's video settings. Applies on the next launch."
     private let vkd3dDLSSReason = "Experimental on VKD3D: DLSS runs on MetalFX's temporal scaler, rendering at half resolution (Performance) for ray tracing's sake. Select DLSS in-game. Applies on the next launch."
     private let mullionRTXDetail = "Expose Mullion’s DXR support for ray-traced worlds. Enable ray tracing in Minecraft with a compatible resource pack. Applies on the next launch."
@@ -38,11 +43,13 @@ struct RuntimeSettingsView: View {
     var body: some View {
         LauncherPanel(title: "RUNTIME") {
             HStack(spacing: 8) {
-                runtimeButton("Rosetta", detail: "Blockintosh Wine 4.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
-                runtimeButton("FEX", detail: "Blockintosh Wine 4.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                runtimeButton("Rosetta", detail: "Blockintosh Wine 6.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
+                runtimeButton("FEX", detail: "Blockintosh Wine 6.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                    .disabled(uwpSelected)
             }
             .padding(.bottom, 6)
-            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 4.0 · Wine 11.20 · FEX" : "Blockintosh Wine 4.0 · Wine 11.17 · Rosetta")
+            if uwpSelected { LauncherNote(uwpNote) }
+            LauncherDetail(title: "Wine", value: fex ? "Blockintosh Wine 6.0 · Wine 11.22 · FEX" : "Blockintosh Wine 6.0 · Wine 11.22 · Rosetta")
             LauncherDetail(title: "Graphics", value: graphicsName)
             if fex {
                 if !fexInstalled {
@@ -54,12 +61,12 @@ struct RuntimeSettingsView: View {
                 HStack(spacing: 8) {
                     rendererButton("VKD3D-Proton", identifier: "fex-vkd3d")
                     rendererButton("Mullion", identifier: "fex-mullion")
-                }
+                }.disabled(uwpSelected)
             } else {
                 HStack(spacing: 8) {
                     rendererButton("GPTK 4", identifier: "d3dmetal")
                     rendererButton("GPTK 3", identifier: "d3dmetal-gptk3")
-                    rendererButton("Mullion", identifier: "dxmt")
+                    rendererButton("Mullion", identifier: "dxmt").disabled(uwpSelected)
                 }
             }
             LauncherNote(graphicsNote)
@@ -75,18 +82,29 @@ struct RuntimeSettingsView: View {
                 }
                 LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
             }
+            .disabled(uwpSelected)
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
                 LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
                     isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
-                    .disabled(!model.canOperate || !model.supportedRuntime)
+                    .disabled(!model.canOperate || !model.supportedRuntime || uwpSelected)
+                LauncherDivider()
+                LauncherToggle(title: "Windows 10 Edition (UWP) builds · Experimental", detail: model.uwpAvailable
+                    ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta and sign in with the profile’s Xbox account."
+                    : "This Blockintosh build doesn’t include the Windows 10 Edition components.",
+                    isOn: Binding(get: { model.uwpExperimental }, set: model.setUWPExperimental))
+                    .disabled(!model.canOperate || !model.uwpAvailable)
+                LauncherDivider()
+                TransitionRestoreView()
                 LauncherDivider()
                 LauncherToggle(title: "Detailed launch logging", detail: "Record module loading in the launch log to diagnose missing or rejected components. Leave off for normal play.", isOn: $model.verboseLogging)
-                    .disabled(fex)
+                    .disabled(fex || uwpSelected)
                 LauncherDivider()
                 LauncherToggle(title: "Input latency tracing", detail: "Record input age and frame timing in the launch log. No keys, text or click positions are saved. Applies on the next launch.", isOn: $model.latencyTrace)
+                    .disabled(uwpSelected)
                 LauncherDivider()
                 LauncherToggle(title: "Use three frame buffers", detail: "Restore the previous buffering. Can raise uncapped FPS but adds a queued frame of delay. Applies on the next launch.", isOn: $model.tripleBuffering)
+                    .disabled(uwpSelected)
                 LauncherNote("Every launch writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
             }
         }
@@ -153,6 +171,9 @@ struct RuntimeSettingsView: View {
             .help("Enable experimental DLSS via MetalFX for GPTK on the next launch.")
         LauncherNote("Enabling DLSS turns spatial upscaling Off. Choosing a spatial factor turns DLSS off. Spatial upscaling works without game-side DLSS support.")
         LauncherDivider()
+        dlssQualityPicker(selection: Binding(get: { model.gptkDLSSQuality }, set: { model.setDLSSQuality($0, lane: "gptk") }),
+                          enabled: model.gptkDLSS)
+        LauncherDivider()
         metalFXPicker(selection: Binding(get: { model.gptkMetalFXScale }, set: model.setGPTKMetalFXScale))
         LauncherDivider()
         sharpeningPicker(selection: Binding(get: { model.gptkMetalFXSharpness }, set: model.setGPTKMetalFXSharpness),
@@ -191,6 +212,7 @@ struct RuntimeSettingsView: View {
                 Text("DLSS quality").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Picker("DLSS quality", selection: selection) {
+                    Text("Ultra Performance").tag("ultra_performance")
                     Text("Performance").tag("performance")
                     Text("Balanced").tag("balanced")
                     Text("Quality").tag("quality")
@@ -198,7 +220,7 @@ struct RuntimeSettingsView: View {
                 .labelsHidden().frame(width: 190)
                 .disabled(!model.canOperate || !enabled)
             }
-            LauncherNote("The resolution DLSS renders at before upscaling: Performance at half, Balanced at 58%, Quality at two thirds of the output. Used whichever mode the game asks for. Applies with DLSS on the next launch.")
+            LauncherNote("The resolution DLSS renders at before upscaling: Ultra Performance at a third, Performance at half, Balanced at 58%, Quality at two thirds of the output. Used whichever mode the game asks for. Applies with DLSS on the next launch.")
         }
     }
 
@@ -253,5 +275,40 @@ struct RuntimeSettingsView: View {
         }.buttonStyle(.plain)
             .disabled(!model.canOperate || !model.graphicsBackends.contains { $0.id == identifier && $0.available })
             .accessibilityValue(selected ? "Selected" : "Not selected")
+    }
+}
+
+
+/// Launcher state (account selection, profiles, settings, prefix registries) saved the first time a different
+/// Blockintosh build opened this data. Restoring keeps a copy of the current state first.
+struct TransitionRestoreView: View {
+    @EnvironmentObject private var model: LauncherModel
+    @State private var pending: TransitionSnapshot?
+
+    var body: some View {
+        LauncherDetails(title: "Restore from before an update") {
+            if model.transitionSnapshots.isEmpty {
+                LauncherNote("When a different Blockintosh build first opens your data, its launcher state and prefix registries are saved here. Worlds and games are never changed by an update.")
+            }
+            ForEach(model.transitionSnapshots.prefix(5)) { snapshot in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("From " + snapshot.title).font(.system(size: 11, weight: .semibold))
+                        Text(snapshot.date.formatted(date: .abbreviated, time: .shortened) + " · " + String(snapshot.files) + " files")
+                            .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                    }
+                    Spacer()
+                    Button("Restore") { pending = snapshot }.disabled(!model.canOperate)
+                }
+            }
+        }
+        .onAppear { model.loadTransitionSnapshots() }
+        .confirmationDialog("Restore launcher state from " + (pending?.title ?? "") + "?",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
+            Button("Restore") { if let pending { model.restoreTransitionSnapshot(pending) }; pending = nil }
+            Button("Cancel", role: .cancel) { pending = nil }
+        } message: {
+            Text("Account selection, profiles, settings and prefix registries go back to how that build left them. Your current state is saved first, so this can be undone. Worlds and games are not touched.")
+        }
     }
 }

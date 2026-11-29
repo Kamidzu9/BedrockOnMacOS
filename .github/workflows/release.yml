@@ -1,0 +1,339 @@
+name: Release
+
+# Builds Blockintosh.app from this commit, signs it with the Developer ID identity, notarizes and staples it,
+# Sparkle-signs the zip, makes deltas from the latest published releases and writes the appcast item.
+#
+# Pushing the tag release.json makes (v<version>-<channel>.<build>, on a commit of main) publishes: it creates the
+# release on multision/blockintosh-releases and pushes the appcast, so players get it.
+# Running it by hand stages everything on a private draft of this repository instead (nothing is public), or
+# publishes with publish: true from main.
+#
+# release.json names the version and build; news/launcher.json is the release notes.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to multision/blockintosh-releases and the update feed (false stages a private draft)
+        type: boolean
+        default: false
+      deltas:
+        description: Number of latest published releases to make Sparkle deltas from
+        default: '4'
+      sdk:
+        description: Xcode SDK to build with (xcrun --sdk)
+        default: macosx
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASES_REPO: multision/blockintosh-releases
+      PYTHONDONTWRITEBYTECODE: '1'
+      BOM_RUST_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Publish or stage
+        env:
+          PUBLISH_INPUT: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_release_trigger.py --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" \
+            --sha "$GITHUB_SHA" --publish-input "$PUBLISH_INPUT" | tee -a "$GITHUB_ENV"
+
+      - name: Release identity
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, sys
+          sys.path.insert(0, 'scripts')
+          from release_publish import identity
+          stem, tag, title = identity(json.load(open('release.json')))
+          print(f'STEM={stem}\nTAG={tag}\nTITLE={title}')
+          PY
+          cat "$GITHUB_ENV"
+          if gh release view "$(grep ^TAG= "$GITHUB_ENV" | cut -d= -f2)" -R "$RELEASES_REPO" > /dev/null 2>&1; then
+            echo "::error::That release already exists on $RELEASES_REPO; bump release.json first."; exit 1
+          fi
+
+      - name: Check secrets
+        env:
+          HAS_SPARKLE: ${{ secrets.SPARKLE_ED_PRIVATE_KEY != '' }}
+          HAS_CERT: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
+          HAS_NOTARY: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD != '' }}
+          HAS_WINE: ${{ secrets.BLOCKINTOSH_WINE_TOKEN != '' || secrets.RELEASES_TOKEN != '' }}
+          HAS_RELEASES: ${{ secrets.RELEASES_TOKEN != '' }}
+        run: |
+          missing=()
+          [ "$HAS_SPARKLE" = true ] || missing+=(SPARKLE_ED_PRIVATE_KEY)
+          [ "$HAS_CERT" = true ] || missing+=(MACOS_CERTIFICATE_P12)
+          [ "$HAS_NOTARY" = true ] || missing+=(APPLE_APP_SPECIFIC_PASSWORD)
+          [ "$HAS_WINE" = true ] || missing+=("BLOCKINTOSH_WINE_TOKEN or RELEASES_TOKEN")
+          if [ "$PUBLISH" = true ] && [ "$HAS_RELEASES" != true ]; then missing+=(RELEASES_TOKEN); fi
+          if [ ${#missing[@]} -gt 0 ]; then echo "::error::Missing secrets: ${missing[*]}"; exit 1; fi
+
+      - name: Toolchain
+        env:
+          SDK: ${{ inputs.sdk || 'macosx' }}
+        run: |
+          set -euo pipefail
+          # The newest installed Xcode. The app icon is prebuilt (assets/compiled-icon-cache) because it needs
+          # Xcode 27's actool.
+          find /Applications -maxdepth 1 -name 'Xcode*.app'
+          sudo xcode-select -s "$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i macos
+          xcrun --sdk "$SDK" --show-sdk-path
+          swift --version
+          brew install mingw-w64 protobuf
+          rustup toolchain install stable --profile minimal
+          cargo +stable --version
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Download the published releases (base app and delta sources)
+        env:
+          DELTAS: ${{ inputs.deltas || '4' }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/previous
+          curl -fsSL "https://raw.githubusercontent.com/$RELEASES_REPO/main/updates/appcast.xml" -o work/appcast.xml
+          curl -fsSL "https://raw.githubusercontent.com/$RELEASES_REPO/main/sparkle-public-key.txt" -o work/sparkle-public-key.txt
+          # The latest published build is the base app; the latest $DELTAS builds get a delta.
+          python3 - "$DELTAS" > work/previous/list.tsv <<'PY'
+          import re, sys
+          appcast = open('work/appcast.xml').read()
+          for item in re.findall(r'<item>.*?</item>', appcast, re.S)[:max(1, int(sys.argv[1]))]:
+              build = re.search(r'<sparkle:version>([^<]+)<', item).group(1)
+              url = re.search(r'<enclosure url="([^"]+\.zip)"', item).group(1)
+              print(build, url.split('/download/')[1].split('/')[0], url.rsplit('/', 1)[1], sep='\t')
+          PY
+          cat work/previous/list.tsv
+          read -r build tag zip < <(head -1 work/previous/list.tsv)
+          echo "BASE_BUILD=$build" >> "$GITHUB_ENV"
+          cd work/previous
+          gh release download "$tag" -R "$RELEASES_REPO" -p "$zip" -p SHA256SUMS.txt --clobber
+          grep " $zip\$" SHA256SUMS.txt | shasum -a 256 -c -
+          ditto -x -k "$zip" "base-$build"
+          rm "$zip" SHA256SUMS.txt
+          test -d "base-$build/Blockintosh.app"
+
+      - name: Download pinned Blockintosh Wine
+        env:
+          WINE_TOKEN: ${{ secrets.BLOCKINTOSH_WINE_TOKEN || secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/wine
+          read -r repo tag arm x64 < <(python3 -c "
+          import json; l = json.load(open('sources.lock.json'))
+          a, x = l['blockintosh_wine_release'], l['blockintosh_wine_release_x86_64']
+          assert a['repository'] == x['repository'] and a['tag'] == x['tag']
+          print(a['repository'], a['tag'], a['asset'], x['asset'])")
+          GH_TOKEN="$WINE_TOKEN" gh release download "$tag" -R "$repo" -p "$arm" -p "$x64" -D work/wine
+          ls -l work/wine
+
+      - name: Stage inputs from the published app
+        run: |
+          set -euo pipefail
+          base="work/previous/base-$BASE_BUILD/Blockintosh.app/Contents"
+          # The Sparkle public key every published app trusts.
+          mkdir -p artifacts/sparkle artifacts/arke-bridge
+          cp work/sparkle-public-key.txt artifacts/sparkle/public-key.txt
+          test "$(plutil -extract SUPublicEDKey raw "$base/Info.plist")" = "$(tr -d '\n' < work/sparkle-public-key.txt)"
+          # The Arke import proxy is built against the third-party Arke 0.1.0 DLL. Packaging takes it only if its
+          # recorded source digests match native/arke_bridge in this commit.
+          cp "$base/Resources/backend/artifacts/arke-bridge/bomarkehk.dll" artifacts/arke-bridge/
+          cp "$base/Resources/backend/arke-bridge-debug.json" artifacts/arke-bridge/
+
+      - name: Build Xodus
+        run: python3 scripts/build-xodus.py
+
+      - name: Build unified sign-in
+        # BlockintoshAuth (the account vault) and blockintosh-engine (the Store engine and its Microsoft sign-in
+        # window). Built ad hoc here: the Sign step gives them Developer ID and their fixed Keychain identifiers.
+        # The engine's package decryption uses OpenSSL, linked in statically: build-static-openssl.py builds the
+        # pinned, checksum-verified release for minimumMacOS (Homebrew has no bottles that old), and
+        # build-unified-auth.py uses it and refuses an engine that links anything outside the system.
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          set -euo pipefail
+          python3 -B scripts/build-static-openssl.py
+          python3 -B scripts/build-unified-auth.py --stage-only
+          python3 -B scripts/build-unified-auth.py --build-staged --ad-hoc
+          cat artifacts/unified-auth/unified-auth-build.json
+
+      - name: GDK runtime
+        # Prebuilt like the app icon: Blockintosh Wine releases leave out the Wine tools build-gdk.py needs.
+        # Packaging takes it only if it matches WineGDK's pin and every patch in patches/gdk.
+        run: python3 -B scripts/gdk_cache.py install
+
+      - name: Windows 10 Edition (UWP) DLLs
+        # Prebuilt like the GDK runtime (scripts/build-uwp-overlay.py needs Blockintosh Wine's source tree); packaging
+        # takes them only if they match every patch in patches/uwp. Players turn the experiment on in Settings.
+        run: python3 -B scripts/uwp_cache.py install
+
+      - name: Build the app
+        env:
+          SDK: ${{ inputs.sdk || 'macosx' }}
+        run: |
+          set -euo pipefail
+          swift package resolve --package-path native/BedrockOnMacOS
+          python3 -B scripts/build-beta-app.py --base-app "work/previous/base-$BASE_BUILD/Blockintosh.app" \
+            --archive-directory work/wine --output work/build/Blockintosh.app --scratch work/scratch \
+            --sdk "$SDK" --icon-cache assets/compiled-icon-cache
+          cat work/build/Blockintosh.validation.json
+          # Free the build caches before signing and deltas.
+          rm -rf work/scratch work/wine upstream/xodus/target/release/{build,deps,incremental} \
+            artifacts/unified-auth/target
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Check it runs on the minimum macOS
+        run: |
+          set -euo pipefail
+          minimum="$(plutil -extract minimumMacOS raw release.json)"
+          test "$(plutil -extract LSMinimumSystemVersion raw work/build/Blockintosh.app/Contents/Info.plist)" = "$minimum"
+          python3 -B scripts/check_minimum_macos.py work/build/Blockintosh.app
+
+      - name: Import the Developer ID identity
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/blockintosh-signing.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          password="$(uuidgen)"
+          certificate="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$certificate"
+          security create-keychain -p "$password" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$password" "$KEYCHAIN"
+          security import "$certificate" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$certificate"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" > /dev/null
+          # shellcheck disable=SC2046  # one argument per existing keychain
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk -v team="($APPLE_TEAM_ID)" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
+          test -n "$identity"
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Sign
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          python3 -I scripts/sign_release_app.py work/build/Blockintosh.app \
+            --identity "$IDENTITY" --team "$APPLE_TEAM_ID" --keychain "$KEYCHAIN"
+
+      - name: Notarize and staple
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/publish
+          cd work
+          ditto -c -k --sequesterRsrc --keepParent build/Blockintosh.app submit.zip
+          xcrun notarytool submit submit.zip --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" --wait --timeout 3h --output-format json | tee result.json
+          rm submit.zip
+          id="$(plutil -extract id raw result.json)"
+          xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" publish/notary-log.json || true
+          cat publish/notary-log.json || true
+          test "$(plutil -extract status raw result.json)" = Accepted
+          # Apple's ticket service sometimes drops the connection right after acceptance.
+          for i in 1 2 3 4 5 6; do xcrun stapler staple build/Blockintosh.app && break; [ "$i" = 6 ] && exit 1; sleep 30; done
+          xcrun stapler validate build/Blockintosh.app
+          spctl -a -vv --type exec build/Blockintosh.app
+          codesign --verify --deep --strict build/Blockintosh.app
+          ditto -c -k --sequesterRsrc --keepParent build/Blockintosh.app "publish/$STEM.zip"
+          (cd publish && shasum -a 256 "$STEM.zip" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Sparkle deltas
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography
+          echo "PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+          prefix="https://github.com/$RELEASES_REPO/releases/download/$TAG/"
+          # One published app at a time, so only one old app is on disk.
+          while IFS=$'\t' read -r build tag zip; do
+            old="work/previous/base-$build"
+            if [ ! -d "$old" ]; then
+              (cd work/previous && gh release download "$tag" -R "$RELEASES_REPO" -p "$zip" -p SHA256SUMS.txt --clobber \
+                && grep " $zip\$" SHA256SUMS.txt | shasum -a 256 -c - && ditto -x -k "$zip" "base-$build" && rm "$zip" SHA256SUMS.txt)
+            fi
+            "$RUNNER_TEMP/venv/bin/python" -B scripts/release_deltas.py --new-app work/build/Blockintosh.app \
+              --old-app "$old/Blockintosh.app" --publish work/publish --stem "$STEM" --download-url-prefix "$prefix" \
+              --ed-key-file "$RUNNER_TEMP/sparkle.key" --append
+            rm -rf "$old"
+          done < work/previous/list.tsv
+          cat work/publish/deltas.xml work/publish/SHA256SUMS.txt
+
+      - name: Appcast and notes
+        run: |
+          set -euo pipefail
+          git clone --depth 1 "https://github.com/$RELEASES_REPO.git" work/releases
+          "$PY" -B scripts/release_publish.py --zip "work/publish/$STEM.zip" --app work/build/Blockintosh.app \
+            --deltas work/publish/deltas.xml --releases work/releases --out work/out --ed-key-file "$RUNNER_TEMP/sparkle.key"
+          git -C work/releases status --short
+          git -C work/releases diff -- updates/appcast.xml | head -40
+
+      - name: Stage on a private draft
+        if: env.PUBLISH != 'true'
+        run: |
+          set -euo pipefail
+          draft="staged-$TAG"
+          gh release delete "$draft" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
+          cp work/out/appcast.xml work/out/release-body.md work/publish/
+          gh release create "$draft" --draft -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Staged: $TITLE" --notes-file work/out/release-body.md work/publish/*
+          echo "Staged on the draft release $draft of $GITHUB_REPOSITORY; nothing was published." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          channel="$(plutil -extract BlockintoshReleaseChannel raw work/build/Blockintosh.app/Contents/Info.plist)"
+          flags=(); [ "$channel" = release ] || flags+=(--prerelease)
+          # Assets first, checked after upload; the feed changes only once they are downloadable.
+          gh release create "$TAG" -R "$RELEASES_REPO" "${flags[@]}" --title "$TITLE" \
+            --notes-file work/out/release-body.md work/publish/*.zip work/publish/*.delta work/publish/SHA256SUMS.txt
+          mkdir -p work/check
+          gh release download "$TAG" -R "$RELEASES_REPO" -D work/check
+          (cd work/check && shasum -a 256 -c SHA256SUMS.txt)
+          cd work/releases
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates
+          git commit -q -m "ship $(python3 -c "import json;r=json.load(open('../../release.json'));print(r['version'],'b'+r['build'])")"
+          git push "https://x-access-token:$GH_TOKEN@github.com/$RELEASES_REPO.git" HEAD:main
+          echo "Published $TITLE: https://github.com/$RELEASES_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/blockintosh-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/sparkle.key"

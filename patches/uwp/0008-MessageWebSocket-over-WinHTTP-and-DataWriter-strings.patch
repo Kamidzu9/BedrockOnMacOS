@@ -1,0 +1,1152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Blockintosh <noreply@blockintosh.invalid>
+Date: Sat, 28 Nov 2026 13:35:22 -0500
+Subject: [PATCH] twinapi.appcore, wintypes: MessageWebSocket over WinHTTP, and
+ DataWriter strings
+
+Windows 10 Edition's Xbox Live library (real-time activity) and the game's services connect with
+Windows.Networking.Sockets.MessageWebSocket, which failed every connection as offline. It now upgrades a WinHTTP
+request (request headers, Control.SupportedProtocols, ws and wss), sends each OutputStream write as one message of
+Control.MessageType, raises MessageReceived with a DataReader over each message and Closed with the close code, and
+closes on Close. Request headers carry the player's authorization and are never logged; the websocket channel logs
+the host, HTTP status, message types and sizes only.
+DataWriter gains UnicodeEncoding, ByteOrder, UnstoredBufferLength, WriteByte, WriteString and MeasureString, which the
+game sends with.
+---
+ dlls/twinapi.appcore/Makefile.in |   3 +-
+ dlls/twinapi.appcore/main.c      |   2 +-
+ dlls/twinapi.appcore/private.h   |   1 +
+ dlls/twinapi.appcore/websocket.c | 938 +++++++++++++++++++++++++++++++
+ dlls/wintypes/storage.c          |  89 ++-
+ 5 files changed, 1015 insertions(+), 18 deletions(-)
+ create mode 100644 dlls/twinapi.appcore/websocket.c
+
+diff --git a/dlls/twinapi.appcore/Makefile.in b/dlls/twinapi.appcore/Makefile.in
+index 837800a..60588b2 100644
+--- a/dlls/twinapi.appcore/Makefile.in
++++ b/dlls/twinapi.appcore/Makefile.in
+@@ -1,6 +1,6 @@
+ EXTRADEFS = -D_CONTRACT_GEN
+ MODULE    = twinapi.appcore.dll
+-IMPORTS   = combase advapi32 user32 gdi32 dxguid uuid
++IMPORTS   = combase advapi32 user32 gdi32 dxguid uuid winhttp
+ 
+ SOURCES = \
+ 	advertising_manager.c \
+@@ -46,6 +46,7 @@ SOURCES = \
+ 	user_gen.c \
+ 	named_policy.c \
+ 	user_statics.c \
++	websocket.c \
+ 	xbox_identity.c \
+ 	xbox_bridge.c \
+ 	xboxlive_address.c
+diff --git a/dlls/twinapi.appcore/main.c b/dlls/twinapi.appcore/main.c
+index e29d474..050d706 100644
+--- a/dlls/twinapi.appcore/main.c
++++ b/dlls/twinapi.appcore/main.c
+@@ -213,7 +213,7 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
+     else if (!wcscmp( buffer, L"Windows.Gaming.XboxLive.Storage.GameSaveProvider" ))
+         IActivationFactory_QueryInterface( game_save_provider_factory, &IID_IActivationFactory, (void **)factory );
+     else if (!wcscmp( buffer, L"Windows.Networking.Sockets.MessageWebSocket" ))
+-        IActivationFactory_QueryInterface( message_websocket_factory, &IID_IActivationFactory, (void **)factory );
++        IActivationFactory_QueryInterface( websocket_factory, &IID_IActivationFactory, (void **)factory );
+ 
+     if (*factory) return S_OK;
+     return CLASS_E_CLASSNOTAVAILABLE;
+diff --git a/dlls/twinapi.appcore/private.h b/dlls/twinapi.appcore/private.h
+index a5e50f0..d14e0a1 100644
+--- a/dlls/twinapi.appcore/private.h
++++ b/dlls/twinapi.appcore/private.h
+@@ -92,6 +92,7 @@ extern void mouse_device_raw_input( HRAWINPUT input );
+ extern IActivationFactory *pointer_device_factory;   /* mouse.c */
+ extern IActivationFactory *memory_manager_factory;   /* memory_manager.c */
+ extern IActivationFactory *power_manager_factory;    /* power_manager.c */
++extern IActivationFactory *websocket_factory;        /* websocket.c */
+ extern __x_ABI_CWindows_CDevices_CInput_CIPointerDevice *mouse_pointer_device( void );
+ extern IActivationFactory *core_window_factory;
+ extern IActivationFactory *current_app_factory;
+diff --git a/dlls/twinapi.appcore/websocket.c b/dlls/twinapi.appcore/websocket.c
+new file mode 100644
+index 0000000..c42187f
+--- /dev/null
++++ b/dlls/twinapi.appcore/websocket.c
+@@ -0,0 +1,938 @@
++/* Windows.Networking.Sockets.MessageWebSocket over WinHTTP's WebSocket API.
++ *
++ * Windows 10 Edition's Xbox Live library (real-time activity) and the game's own services connect with it, send through
++ * a DataWriter on its OutputStream, and read each message through MessageReceived's DataReader. ConnectAsync upgrades a
++ * WinHTTP request on its own thread, which then receives until the connection closes and raises Closed.
++ *
++ * Request headers carry the player's Xbox authorization, so nothing here logs a header or a message: only the host,
++ * HTTP status, message types and sizes. Interfaces are hand-declared slot tables, as in store.c. */
++#include "private.h"
++#include "winhttp.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(websocket);
++
++#define SLOT(o, n) ((*(void ***)(o))[n])
++#define MAX_HANDLERS 16
++#define MAX_MESSAGE (16 * 1024 * 1024)
++
++static const GUID iid_message_websocket = {0x33727d08,0x34d5,0x4746,{0xad,0x7b,0x8d,0xde,0x5b,0xc2,0xef,0x88}};
++static const GUID iid_websocket = {0xf877396f,0x99b1,0x4e18,{0xbc,0x08,0x85,0x0c,0x9a,0xdf,0x15,0x6e}};
++static const GUID iid_websocket_control = {0x2ec4bdc3,0xd9a5,0x455a,{0x98,0x11,0xde,0x24,0xd4,0x53,0x37,0xe9}};
++static const GUID iid_message_websocket_control = {0x8118388a,0xc629,0x4f0a,{0x80,0xfb,0x81,0xfc,0x05,0x53,0x88,0x62}};
++static const GUID iid_buffer_byte_access = {0x905a0fef,0xbc53,0x11df,{0x8c,0x49,0x00,0x1e,0x4f,0xc6,0x86,0xda}};
++static const GUID iid_output_stream = {0x905a0fe6,0xbc53,0x11df,{0x8c,0x49,0x00,0x1e,0x4f,0xc6,0x86,0xda}};
++
++enum { MESSAGE_BINARY = 0, MESSAGE_UTF8 = 1 };                    /* SocketMessageType */
++enum { STATUS_STARTED = 0, STATUS_COMPLETED = 1, STATUS_ERROR = 3 }; /* AsyncStatus */
++
++static HRESULT WINAPI not_impl(void) { return E_NOTIMPL; }
++static HRESULT WINAPI trust_level(void *o, TrustLevel *l) { *l = BaseTrust; return S_OK; }
++
++static BOOL common_iid(REFIID iid)
++{
++    return IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IInspectable) || IsEqualGUID(iid, &IID_IAgileObject);
++}
++
++/* ---------------- async operations: IAsyncAction (ConnectAsync) and IAsyncOperationWithProgress<UINT32, UINT32>
++ * (OutputStream.WriteAsync), each with IAsyncInfo ---------------- */
++struct op
++{
++    const void *const *lpVtbl;
++    const void *const *info_vtbl;
++    LONG ref;
++    SRWLOCK lock;
++    BOOL with_progress;
++    INT32 status;
++    HRESULT error;
++    UINT32 result;
++    IUnknown *handler;
++};
++
++static struct op *op_from_info(void *i) { return CONTAINING_RECORD(i, struct op, info_vtbl); }
++static HRESULT WINAPI op_QI(struct op *op, REFIID iid, void **out)
++{
++    if (IsEqualGUID(iid, &IID_IAsyncInfo)) *out = &op->info_vtbl;
++    else if (common_iid(iid) || IsEqualGUID(iid, &IID_IAsyncAction)) *out = op;
++    else if (op->with_progress) *out = op;   /* IAsyncOperationWithProgress<UINT32, UINT32> */
++    else { *out = NULL; return E_NOINTERFACE; }
++    InterlockedIncrement(&op->ref);
++    return S_OK;
++}
++static ULONG WINAPI op_AddRef(struct op *op) { return InterlockedIncrement(&op->ref); }
++static ULONG WINAPI op_Release(struct op *op)
++{
++    ULONG ref = InterlockedDecrement(&op->ref);
++    if (!ref)
++    {
++        if (op->handler) IUnknown_Release(op->handler);
++        free(op);
++    }
++    return ref;
++}
++
++static void op_invoke(struct op *op)
++{
++    IUnknown *handler;
++    INT32 status;
++
++    AcquireSRWLockExclusive(&op->lock);
++    handler = op->status != STATUS_STARTED ? op->handler : NULL;
++    if (handler) IUnknown_AddRef(handler);
++    status = op->status;
++    ReleaseSRWLockExclusive(&op->lock);
++    if (!handler) return;
++    ((HRESULT (WINAPI *)(void *, void *, INT32))SLOT(handler, 3))(handler, op, status);
++    IUnknown_Release(handler);
++}
++
++static void op_complete(struct op *op, HRESULT hr, UINT32 result)
++{
++    AcquireSRWLockExclusive(&op->lock);
++    op->status = SUCCEEDED(hr) ? STATUS_COMPLETED : STATUS_ERROR;
++    op->error = hr;
++    op->result = result;
++    ReleaseSRWLockExclusive(&op->lock);
++    op_invoke(op);
++}
++
++static HRESULT WINAPI op_put_Completed(struct op *op, IUnknown *handler)
++{
++    AcquireSRWLockExclusive(&op->lock);
++    if (op->handler) { ReleaseSRWLockExclusive(&op->lock); return E_ILLEGAL_DELEGATE_ASSIGNMENT; }
++    if ((op->handler = handler)) IUnknown_AddRef(handler);
++    ReleaseSRWLockExclusive(&op->lock);
++    op_invoke(op);
++    return S_OK;
++}
++static HRESULT WINAPI op_get_Completed(struct op *op, IUnknown **handler)
++{
++    AcquireSRWLockShared(&op->lock);
++    if ((*handler = op->handler)) IUnknown_AddRef(*handler);
++    ReleaseSRWLockShared(&op->lock);
++    return S_OK;
++}
++static HRESULT op_results(struct op *op, UINT32 *result)
++{
++    HRESULT hr;
++    AcquireSRWLockShared(&op->lock);
++    if (op->status == STATUS_COMPLETED) { if (result) *result = op->result; hr = S_OK; }
++    else hr = op->status == STATUS_ERROR ? op->error : E_ILLEGAL_METHOD_CALL;
++    ReleaseSRWLockShared(&op->lock);
++    return hr;
++}
++static HRESULT WINAPI action_GetResults(struct op *op) { return op_results(op, NULL); }
++static HRESULT WINAPI write_GetResults(struct op *op, UINT32 *result) { return op_results(op, result); }
++static HRESULT WINAPI write_put_Progress(struct op *op, IUnknown *handler) { return S_OK; }
++static HRESULT WINAPI write_get_Progress(struct op *op, IUnknown **handler) { *handler = NULL; return S_OK; }
++
++static const void *const action_vtbl[] = { op_QI, op_AddRef, op_Release, not_impl, not_impl, trust_level,
++    op_put_Completed, op_get_Completed, action_GetResults };
++static const void *const write_vtbl[] = { op_QI, op_AddRef, op_Release, not_impl, not_impl, trust_level,
++    write_put_Progress, write_get_Progress, op_put_Completed, op_get_Completed, write_GetResults };
++
++static HRESULT WINAPI info_QI(void *i, REFIID iid, void **out) { return op_QI(op_from_info(i), iid, out); }
++static ULONG WINAPI info_AddRef(void *i) { return op_AddRef(op_from_info(i)); }
++static ULONG WINAPI info_Release(void *i) { return op_Release(op_from_info(i)); }
++static HRESULT WINAPI info_get_Id(void *i, UINT32 *id) { *id = 1; return S_OK; }
++static HRESULT WINAPI info_get_Status(void *i, INT32 *status)
++{
++    struct op *op = op_from_info(i);
++    AcquireSRWLockShared(&op->lock); *status = op->status; ReleaseSRWLockShared(&op->lock);
++    return S_OK;
++}
++static HRESULT WINAPI info_get_ErrorCode(void *i, HRESULT *error)
++{
++    struct op *op = op_from_info(i);
++    AcquireSRWLockShared(&op->lock); *error = op->status == STATUS_ERROR ? op->error : S_OK; ReleaseSRWLockShared(&op->lock);
++    return S_OK;
++}
++static HRESULT WINAPI info_Cancel(void *i) { return S_OK; }
++static HRESULT WINAPI info_Close(void *i) { return S_OK; }
++static const void *const info_vtbl[] = { info_QI, info_AddRef, info_Release, not_impl, not_impl, trust_level,
++    info_get_Id, info_get_Status, info_get_ErrorCode, info_Cancel, info_Close };
++
++static struct op *op_create(BOOL with_progress)
++{
++    struct op *op = calloc(1, sizeof(*op));
++    if (!op) return NULL;
++    op->lpVtbl = with_progress ? write_vtbl : action_vtbl;
++    op->info_vtbl = info_vtbl;
++    op->ref = 1;
++    op->with_progress = with_progress;
++    InitializeSRWLock(&op->lock);
++    return op;
++}
++
++/* ---------------- DataReader over one received message ---------------- */
++struct reader
++{
++    const void *const *lpVtbl;
++    const void *const *closable_vtbl;
++    LONG ref;
++    BYTE *data;
++    UINT32 size, pos;
++    INT32 encoding;   /* UnicodeEncoding: Utf8 0, Utf16LE 1, Utf16BE 2 */
++    INT32 byte_order; /* ByteOrder: LittleEndian 0, BigEndian 1 */
++    UINT32 options;
++};
++static struct reader *reader_from_closable(void *i) { return CONTAINING_RECORD(i, struct reader, closable_vtbl); }
++static HRESULT WINAPI reader_QI(struct reader *r, REFIID iid, void **out)
++{
++    if (IsEqualGUID(iid, &IID_IClosable)) *out = &r->closable_vtbl;
++    else *out = r;   /* IDataReader, which is all a reader is asked for */
++    InterlockedIncrement(&r->ref);
++    return S_OK;
++}
++static ULONG WINAPI reader_AddRef(struct reader *r) { return InterlockedIncrement(&r->ref); }
++static ULONG WINAPI reader_Release(struct reader *r)
++{
++    ULONG ref = InterlockedDecrement(&r->ref);
++    if (!ref) { free(r->data); free(r); }
++    return ref;
++}
++static HRESULT WINAPI reader_get_Unconsumed(struct reader *r, UINT32 *v) { *v = r->size - r->pos; return S_OK; }
++static HRESULT WINAPI reader_get_Encoding(struct reader *r, INT32 *v) { *v = r->encoding; return S_OK; }
++static HRESULT WINAPI reader_put_Encoding(struct reader *r, INT32 v) { r->encoding = v; return S_OK; }
++static HRESULT WINAPI reader_get_ByteOrder(struct reader *r, INT32 *v) { *v = r->byte_order; return S_OK; }
++static HRESULT WINAPI reader_put_ByteOrder(struct reader *r, INT32 v) { r->byte_order = v; return S_OK; }
++static HRESULT WINAPI reader_get_Options(struct reader *r, UINT32 *v) { *v = r->options; return S_OK; }
++static HRESULT WINAPI reader_put_Options(struct reader *r, UINT32 v) { r->options = v; return S_OK; }
++static HRESULT take(struct reader *r, UINT32 count, const BYTE **bytes)
++{
++    if (count > r->size - r->pos) return E_BOUNDS;
++    *bytes = r->data + r->pos;
++    r->pos += count;
++    return S_OK;
++}
++static UINT64 read_number(struct reader *r, const BYTE *p, UINT32 count)
++{
++    UINT64 value = 0;
++    UINT32 i;
++    for (i = 0; i < count; i++)
++        value |= (UINT64)p[r->byte_order ? count - 1 - i : i] << (8 * i);
++    return value;
++}
++static HRESULT WINAPI reader_ReadByte(struct reader *r, BYTE *v)
++{ const BYTE *p; HRESULT hr = take(r, 1, &p); if (SUCCEEDED(hr)) *v = *p; return hr; }
++static HRESULT WINAPI reader_ReadBytes(struct reader *r, UINT32 count, BYTE *v)
++{ const BYTE *p; HRESULT hr = take(r, count, &p); if (SUCCEEDED(hr)) memcpy(v, p, count); return hr; }
++static HRESULT WINAPI reader_ReadBoolean(struct reader *r, boolean *v)
++{ const BYTE *p; HRESULT hr = take(r, 1, &p); if (SUCCEEDED(hr)) *v = !!*p; return hr; }
++#define READ_NUMBER(name, type, count) \
++    static HRESULT WINAPI reader_Read##name(struct reader *r, type *v) \
++    { const BYTE *p; HRESULT hr = take(r, count, &p); if (SUCCEEDED(hr)) *v = (type)read_number(r, p, count); return hr; }
++READ_NUMBER(Int16, INT16, 2) READ_NUMBER(Int32, INT32, 4) READ_NUMBER(Int64, INT64, 8)
++READ_NUMBER(UInt16, UINT16, 2) READ_NUMBER(UInt32, UINT32, 4) READ_NUMBER(UInt64, UINT64, 8)
++static HRESULT WINAPI reader_ReadString(struct reader *r, UINT32 count, HSTRING *v)
++{
++    UINT32 bytes = r->encoding ? count * 2 : count, i;
++    const BYTE *p;
++    WCHAR *text;
++    int length;
++    HRESULT hr;
++
++    if (r->encoding && count > 0x7fffffff) return E_BOUNDS;
++    if (FAILED(hr = take(r, bytes, &p))) return hr;
++    if (!r->encoding)
++    {
++        length = MultiByteToWideChar(CP_UTF8, 0, (const char *)p, bytes, NULL, 0);
++        if (!(text = malloc((length + 1) * sizeof(WCHAR)))) return E_OUTOFMEMORY;
++        MultiByteToWideChar(CP_UTF8, 0, (const char *)p, bytes, text, length);
++    }
++    else
++    {
++        length = count;
++        if (!(text = malloc((length + 1) * sizeof(WCHAR)))) return E_OUTOFMEMORY;
++        for (i = 0; i < count; i++)
++            text[i] = r->encoding == 2 ? (p[2 * i] << 8) | p[2 * i + 1] : p[2 * i] | (p[2 * i + 1] << 8);
++    }
++    hr = WindowsCreateString(text, length, v);
++    free(text);
++    return hr;
++}
++extern HRESULT completed_int_operation( INT32 result, void **out );
++static HRESULT WINAPI reader_LoadAsync(struct reader *r, UINT32 count, void **op)
++{
++    /* the whole message is already here */
++    return completed_int_operation(r->size - r->pos, op);
++}
++static HRESULT WINAPI reader_unsupported(struct reader *r)
++{
++    FIXME("DataReader %p: this read is not supported for WebSocket messages.\n", r);
++    return E_NOTIMPL;
++}
++/* IDataReader: 6 UnconsumedBufferLength, 7-8 UnicodeEncoding, 9-10 ByteOrder, 11-12 InputStreamOptions, 13 ReadByte,
++ * 14 ReadBytes, 15 ReadBuffer, 16 ReadBoolean, 17 ReadGuid, 18-20 ReadInt16/32/64, 21-23 ReadUInt16/32/64,
++ * 24 ReadSingle, 25 ReadDouble, 26 ReadString, 27 ReadDateTime, 28 ReadTimeSpan, 29 LoadAsync, 30 DetachBuffer,
++ * 31 DetachStream */
++static const void *const reader_vtbl[] = { reader_QI, reader_AddRef, reader_Release, not_impl, not_impl, trust_level,
++    reader_get_Unconsumed, reader_get_Encoding, reader_put_Encoding, reader_get_ByteOrder, reader_put_ByteOrder,
++    reader_get_Options, reader_put_Options, reader_ReadByte, reader_ReadBytes, reader_unsupported, reader_ReadBoolean,
++    reader_unsupported, reader_ReadInt16, reader_ReadInt32, reader_ReadInt64, reader_ReadUInt16, reader_ReadUInt32,
++    reader_ReadUInt64, reader_unsupported, reader_unsupported, reader_ReadString, reader_unsupported,
++    reader_unsupported, reader_LoadAsync, reader_unsupported, reader_unsupported };
++static HRESULT WINAPI reader_closable_QI(void *i, REFIID iid, void **out) { return reader_QI(reader_from_closable(i), iid, out); }
++static ULONG WINAPI reader_closable_AddRef(void *i) { return reader_AddRef(reader_from_closable(i)); }
++static ULONG WINAPI reader_closable_Release(void *i) { return reader_Release(reader_from_closable(i)); }
++static HRESULT WINAPI reader_Close(void *i) { return S_OK; }
++static const void *const reader_closable_vtbl[] = { reader_closable_QI, reader_closable_AddRef, reader_closable_Release,
++    not_impl, not_impl, trust_level, reader_Close };
++
++/* ---------------- MessageReceived and Closed event arguments ---------------- */
++struct message_args { const void *const *lpVtbl; LONG ref; INT32 type; BYTE *data; UINT32 size; };
++static HRESULT WINAPI margs_QI(struct message_args *a, REFIID iid, void **out)
++{ *out = a; InterlockedIncrement(&a->ref); return S_OK; }
++static ULONG WINAPI margs_AddRef(struct message_args *a) { return InterlockedIncrement(&a->ref); }
++static ULONG WINAPI margs_Release(struct message_args *a)
++{
++    ULONG ref = InterlockedDecrement(&a->ref);
++    if (!ref) { free(a->data); free(a); }
++    return ref;
++}
++static HRESULT WINAPI margs_get_MessageType(struct message_args *a, INT32 *v) { *v = a->type; return S_OK; }
++static HRESULT WINAPI margs_GetDataReader(struct message_args *a, void **out)
++{
++    struct reader *r = calloc(1, sizeof(*r));
++    if (!r) return E_OUTOFMEMORY;
++    if (a->size && !(r->data = malloc(a->size))) { free(r); return E_OUTOFMEMORY; }
++    memcpy(r->data, a->data, a->size);
++    r->size = a->size;
++    r->lpVtbl = reader_vtbl;
++    r->closable_vtbl = reader_closable_vtbl;
++    r->ref = 1;
++    *out = r;
++    return S_OK;
++}
++static HRESULT WINAPI margs_GetDataStream(struct message_args *a, void **out)
++{
++    FIXME("MessageWebSocket: GetDataStream is not supported; use GetDataReader.\n");
++    *out = NULL;
++    return E_NOTIMPL;
++}
++static const void *const margs_vtbl[] = { margs_QI, margs_AddRef, margs_Release, not_impl, not_impl, trust_level,
++    margs_get_MessageType, margs_GetDataReader, margs_GetDataStream };
++
++struct closed_args { const void *const *lpVtbl; LONG ref; UINT16 code; HSTRING reason; };
++static HRESULT WINAPI cargs_QI(struct closed_args *a, REFIID iid, void **out)
++{ *out = a; InterlockedIncrement(&a->ref); return S_OK; }
++static ULONG WINAPI cargs_AddRef(struct closed_args *a) { return InterlockedIncrement(&a->ref); }
++static ULONG WINAPI cargs_Release(struct closed_args *a)
++{
++    ULONG ref = InterlockedDecrement(&a->ref);
++    if (!ref) { WindowsDeleteString(a->reason); free(a); }
++    return ref;
++}
++static HRESULT WINAPI cargs_get_Code(struct closed_args *a, UINT16 *v) { *v = a->code; return S_OK; }
++static HRESULT WINAPI cargs_get_Reason(struct closed_args *a, HSTRING *v) { return WindowsDuplicateString(a->reason, v); }
++static const void *const cargs_vtbl[] = { cargs_QI, cargs_AddRef, cargs_Release, not_impl, not_impl, trust_level,
++    cargs_get_Code, cargs_get_Reason };
++
++/* ---------------- IVector<HSTRING>: Control.SupportedProtocols ---------------- */
++struct protocols { const void *const *lpVtbl; HSTRING items[8]; UINT32 count; };
++struct websocket;
++static struct websocket *ws_from_protocols(struct protocols *p);
++static ULONG ws_addref(struct websocket *ws);
++static ULONG ws_release(struct websocket *ws);
++static HRESULT WINAPI proto_QI(struct protocols *p, REFIID iid, void **out) { *out = p; ws_addref(ws_from_protocols(p)); return S_OK; }
++static ULONG WINAPI proto_AddRef(struct protocols *p) { return ws_addref(ws_from_protocols(p)); }
++static ULONG WINAPI proto_Release(struct protocols *p) { return ws_release(ws_from_protocols(p)); }
++static HRESULT WINAPI proto_GetAt(struct protocols *p, UINT32 i, HSTRING *v)
++{ if (i >= p->count) return E_BOUNDS; return WindowsDuplicateString(p->items[i], v); }
++static HRESULT WINAPI proto_get_Size(struct protocols *p, UINT32 *v) { *v = p->count; return S_OK; }
++static HRESULT WINAPI proto_IndexOf(struct protocols *p, HSTRING v, UINT32 *i, boolean *found)
++{
++    INT32 order;
++    for (*i = 0; *i < p->count; (*i)++)
++        if (SUCCEEDED(WindowsCompareStringOrdinal(p->items[*i], v, &order)) && !order) { *found = TRUE; return S_OK; }
++    *i = 0; *found = FALSE;
++    return S_OK;
++}
++static HRESULT WINAPI proto_Append(struct protocols *p, HSTRING v)
++{
++    if (p->count == ARRAY_SIZE(p->items)) return E_OUTOFMEMORY;
++    TRACE("subprotocol %s\n", debugstr_hstring(v));
++    return WindowsDuplicateString(v, &p->items[p->count++]);
++}
++static HRESULT WINAPI proto_RemoveAtEnd(struct protocols *p)
++{ if (!p->count) return E_BOUNDS; WindowsDeleteString(p->items[--p->count]); return S_OK; }
++static HRESULT WINAPI proto_Clear(struct protocols *p)
++{ while (p->count) WindowsDeleteString(p->items[--p->count]); return S_OK; }
++static HRESULT WINAPI proto_unsupported(struct protocols *p) { FIXME("SupportedProtocols: unsupported change.\n"); return E_NOTIMPL; }
++/* IVector<HSTRING>: 6 GetAt, 7 Size, 8 GetView, 9 IndexOf, 10 SetAt, 11 InsertAt, 12 RemoveAt, 13 Append,
++ * 14 RemoveAtEnd, 15 Clear, 16 GetMany, 17 ReplaceAll */
++static const void *const protocols_vtbl[] = { proto_QI, proto_AddRef, proto_Release, not_impl, not_impl, trust_level,
++    proto_GetAt, proto_get_Size, proto_unsupported, proto_IndexOf, proto_unsupported, proto_unsupported,
++    proto_unsupported, proto_Append, proto_RemoveAtEnd, proto_Clear, proto_unsupported, proto_unsupported };
++
++/* ---------------- the socket ---------------- */
++struct handlers { IUnknown *handler[MAX_HANDLERS]; INT64 token[MAX_HANDLERS]; };
++
++struct websocket
++{
++    const void *const *message_vtbl;   /* IMessageWebSocket (default interface) */
++    const void *const *websocket_vtbl; /* IWebSocket */
++    const void *const *closable_vtbl;  /* IClosable */
++    const void *const *control_vtbl;   /* IMessageWebSocketControl */
++    const void *const *base_control_vtbl; /* IWebSocketControl */
++    const void *const *information_vtbl;  /* IWebSocketInformation */
++    const void *const *output_vtbl;    /* IOutputStream */
++    const void *const *output_closable_vtbl;
++    struct protocols protocols;
++    LONG ref;
++    CRITICAL_SECTION cs;
++    WCHAR *headers;                    /* "Name: value\r\n"..., never logged */
++    INT32 message_type;
++    UINT32 max_message_size, outbound_buffer;
++    struct handlers received, closed;
++    INT64 next_token;
++    HSTRING protocol;                  /* the one the server chose */
++    HINTERNET session, connection, socket;
++    BOOL connecting, shut_down;
++};
++
++#define WS_FROM(field) static struct websocket *ws_from_##field(void *i) { return CONTAINING_RECORD(i, struct websocket, field##_vtbl); }
++WS_FROM(message) WS_FROM(websocket) WS_FROM(closable) WS_FROM(control) WS_FROM(base_control) WS_FROM(information)
++WS_FROM(output) WS_FROM(output_closable)
++static struct websocket *ws_from_protocols(struct protocols *p) { return CONTAINING_RECORD(p, struct websocket, protocols); }
++
++static ULONG ws_addref(struct websocket *ws) { return InterlockedIncrement(&ws->ref); }
++static void handlers_clear(struct handlers *h)
++{
++    int i;
++    for (i = 0; i < MAX_HANDLERS; i++) if (h->handler[i]) { IUnknown_Release(h->handler[i]); h->handler[i] = NULL; }
++}
++static ULONG ws_release(struct websocket *ws)
++{
++    ULONG ref = InterlockedDecrement(&ws->ref);
++    if (!ref)
++    {
++        if (ws->socket) WinHttpCloseHandle(ws->socket);
++        if (ws->connection) WinHttpCloseHandle(ws->connection);
++        if (ws->session) WinHttpCloseHandle(ws->session);
++        handlers_clear(&ws->received);
++        handlers_clear(&ws->closed);
++        proto_Clear(&ws->protocols);
++        WindowsDeleteString(ws->protocol);
++        if (ws->headers) SecureZeroMemory(ws->headers, wcslen(ws->headers) * sizeof(WCHAR));
++        free(ws->headers);
++        DeleteCriticalSection(&ws->cs);
++        free(ws);
++    }
++    return ref;
++}
++
++static HRESULT ws_qi(struct websocket *ws, REFIID iid, void **out)
++{
++    if (common_iid(iid) || IsEqualGUID(iid, &iid_message_websocket)) *out = &ws->message_vtbl;
++    else if (IsEqualGUID(iid, &iid_websocket)) *out = &ws->websocket_vtbl;
++    else if (IsEqualGUID(iid, &IID_IClosable)) *out = &ws->closable_vtbl;
++    else
++    {
++        FIXME("MessageWebSocket: %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    ws_addref(ws);
++    return S_OK;
++}
++
++#define WS_IUNKNOWN(field) \
++    static HRESULT WINAPI field##_QI(void *i, REFIID iid, void **out) { return ws_qi(ws_from_##field(i), iid, out); } \
++    static ULONG WINAPI field##_AddRef(void *i) { return ws_addref(ws_from_##field(i)); } \
++    static ULONG WINAPI field##_Release(void *i) { return ws_release(ws_from_##field(i)); }
++WS_IUNKNOWN(message) WS_IUNKNOWN(websocket) WS_IUNKNOWN(closable)
++
++static HRESULT add_handler(struct websocket *ws, struct handlers *h, IUnknown *handler, EventRegistrationToken *token)
++{
++    int i;
++    if (!handler || !token) return E_POINTER;
++    EnterCriticalSection(&ws->cs);
++    for (i = 0; i < MAX_HANDLERS && h->handler[i]; i++) ;
++    if (i == MAX_HANDLERS) { LeaveCriticalSection(&ws->cs); return E_OUTOFMEMORY; }
++    h->handler[i] = handler;
++    IUnknown_AddRef(handler);
++    token->value = h->token[i] = ++ws->next_token;
++    LeaveCriticalSection(&ws->cs);
++    return S_OK;
++}
++static HRESULT remove_handler(struct websocket *ws, struct handlers *h, EventRegistrationToken token)
++{
++    IUnknown *handler = NULL;
++    int i;
++    EnterCriticalSection(&ws->cs);
++    for (i = 0; i < MAX_HANDLERS; i++)
++        if (h->handler[i] && h->token[i] == token.value) { handler = h->handler[i]; h->handler[i] = NULL; break; }
++    LeaveCriticalSection(&ws->cs);
++    if (handler) IUnknown_Release(handler);
++    return S_OK;
++}
++/* TypedEventHandler::Invoke(sender, args), slot 3 */
++static void raise(struct websocket *ws, struct handlers *h, void *sender, void *args)
++{
++    IUnknown *copy[MAX_HANDLERS];
++    int i, n = 0;
++    EnterCriticalSection(&ws->cs);
++    for (i = 0; i < MAX_HANDLERS; i++)
++        if (h->handler[i]) { copy[n] = h->handler[i]; IUnknown_AddRef(copy[n]); n++; }
++    LeaveCriticalSection(&ws->cs);
++    for (i = 0; i < n; i++)
++    {
++        ((HRESULT (WINAPI *)(void *, void *, void *))SLOT(copy[i], 3))(copy[i], sender, args);
++        IUnknown_Release(copy[i]);
++    }
++}
++
++/* IMessageWebSocket: 6 Control, 7 Information, 8-9 MessageReceived */
++static HRESULT WINAPI message_get_Control(void *i, void **v)
++{ struct websocket *ws = ws_from_message(i); ws_addref(ws); *v = &ws->control_vtbl; return S_OK; }
++static HRESULT WINAPI message_get_Information(void *i, void **v)
++{ struct websocket *ws = ws_from_message(i); ws_addref(ws); *v = &ws->information_vtbl; return S_OK; }
++static HRESULT WINAPI message_add_Received(void *i, IUnknown *h, EventRegistrationToken *t)
++{ struct websocket *ws = ws_from_message(i); return add_handler(ws, &ws->received, h, t); }
++static HRESULT WINAPI message_remove_Received(void *i, EventRegistrationToken t)
++{ struct websocket *ws = ws_from_message(i); return remove_handler(ws, &ws->received, t); }
++static const void *const message_vtbl[] = { message_QI, message_AddRef, message_Release, not_impl, not_impl, trust_level,
++    message_get_Control, message_get_Information, message_add_Received, message_remove_Received };
++
++static void raise_closed(struct websocket *ws, UINT16 code, const WCHAR *reason)
++{
++    struct closed_args *args = calloc(1, sizeof(*args));
++    if (!args) return;
++    args->lpVtbl = cargs_vtbl;
++    args->ref = 1;
++    args->code = code;
++    WindowsCreateString(reason, reason ? wcslen(reason) : 0, &args->reason);
++    TRACE("socket %p closed, code %u.\n", ws, code);
++    raise(ws, &ws->closed, &ws->websocket_vtbl, args);
++    cargs_Release(args);
++}
++
++static void receive_loop(struct websocket *ws)
++{
++    WINHTTP_WEB_SOCKET_BUFFER_TYPE type;
++    UINT32 size = 0, capacity = 65536;
++    BYTE *buffer = malloc(capacity), *bigger;
++    USHORT code = 1006;
++    WCHAR reason[124] = {0};
++    char reason_utf8[124];
++    DWORD got, error = ERROR_SUCCESS, reason_size = 0;
++
++    while (buffer)
++    {
++        if (size == capacity)
++        {
++            if (capacity >= MAX_MESSAGE || !(bigger = realloc(buffer, capacity * 2))) { error = ERROR_NOT_ENOUGH_MEMORY; break; }
++            buffer = bigger;
++            capacity *= 2;
++        }
++        if ((error = WinHttpWebSocketReceive(ws->socket, buffer + size, capacity - size, &got, &type))) break;
++        if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE)
++        {
++            if (!WinHttpWebSocketQueryCloseStatus(ws->socket, &code, reason_utf8, sizeof(reason_utf8) - 1, &reason_size))
++            {
++                reason_utf8[reason_size] = 0;
++                MultiByteToWideChar(CP_UTF8, 0, reason_utf8, -1, reason, ARRAY_SIZE(reason) - 1);
++            }
++            EnterCriticalSection(&ws->cs);
++            if (!ws->shut_down) { ws->shut_down = TRUE; WinHttpWebSocketShutdown(ws->socket, code, NULL, 0); }
++            LeaveCriticalSection(&ws->cs);
++            break;
++        }
++        size += got;
++        if (type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE || type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
++        {
++            struct message_args *args = calloc(1, sizeof(*args));
++            if (args)
++            {
++                args->lpVtbl = margs_vtbl;
++                args->ref = 1;
++                args->type = type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE ? MESSAGE_UTF8 : MESSAGE_BINARY;
++                args->data = buffer;
++                args->size = size;
++                TRACE("socket %p: %s message, %u bytes.\n", ws, args->type == MESSAGE_UTF8 ? "text" : "binary", size);
++                raise(ws, &ws->received, &ws->message_vtbl, args);
++                margs_Release(args);   /* frees the buffer */
++            }
++            else free(buffer);
++            size = 0;
++            capacity = 65536;
++            buffer = malloc(capacity);
++        }
++    }
++    free(buffer);
++    if (error) WARN("socket %p: receive ended, error %lu.\n", ws, error);
++    raise_closed(ws, code, reason);
++}
++
++struct connect_args { struct websocket *ws; struct op *op; WCHAR *url; };
++
++static HRESULT http_status_error(DWORD status) { return 0x80190000 | (status & 0xffff); }   /* HTTP_E_STATUS_* */
++
++static DWORD WINAPI connect_thread(void *arg)
++{
++    struct connect_args *args = arg;
++    struct websocket *ws = args->ws;
++    URL_COMPONENTS url = { sizeof(url) };
++    WCHAR *host = NULL, *path = NULL, *headers = NULL, protocol[256];
++    HINTERNET request = NULL;
++    DWORD status = 0, size = sizeof(status), length;
++    HRESULT hr = S_OK;
++    UINT32 i;
++
++    url.dwHostNameLength = url.dwUrlPathLength = url.dwExtraInfoLength = ~0u;
++    if (!WinHttpCrackUrl(args->url, 0, 0, &url)) { hr = HRESULT_FROM_WIN32(GetLastError()); goto done; }
++    host = calloc(url.dwHostNameLength + 1, sizeof(WCHAR));
++    path = calloc(url.dwUrlPathLength + url.dwExtraInfoLength + 2, sizeof(WCHAR));
++    if (!host || !path) { hr = E_OUTOFMEMORY; goto done; }
++    memcpy(host, url.lpszHostName, url.dwHostNameLength * sizeof(WCHAR));
++    memcpy(path, url.lpszUrlPath, url.dwUrlPathLength * sizeof(WCHAR));
++    memcpy(path + url.dwUrlPathLength, url.lpszExtraInfo, url.dwExtraInfoLength * sizeof(WCHAR));
++    if (!*path) wcscpy(path, L"/");
++    TRACE("socket %p: connecting to %s.\n", ws, debugstr_w(host));
++
++    EnterCriticalSection(&ws->cs);
++    length = (ws->headers ? wcslen(ws->headers) : 0) + 64;
++    for (i = 0; i < ws->protocols.count; i++) length += WindowsGetStringLen(ws->protocols.items[i]) + 2;
++    if ((headers = calloc(length, sizeof(WCHAR))))
++    {
++        if (ws->headers) wcscpy(headers, ws->headers);
++        if (ws->protocols.count)
++        {
++            wcscat(headers, L"Sec-WebSocket-Protocol: ");
++            for (i = 0; i < ws->protocols.count; i++)
++            {
++                if (i) wcscat(headers, L", ");
++                wcscat(headers, WindowsGetStringRawBuffer(ws->protocols.items[i], NULL));
++            }
++            wcscat(headers, L"\r\n");
++        }
++    }
++    LeaveCriticalSection(&ws->cs);
++    if (!headers) { hr = E_OUTOFMEMORY; goto done; }
++
++    if (!(ws->session = WinHttpOpen(L"Blockintosh", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, NULL, NULL, 0))
++            || !(ws->connection = WinHttpConnect(ws->session, host, url.nPort, 0))
++            || !(request = WinHttpOpenRequest(ws->connection, L"GET", path, NULL, NULL, NULL,
++                                              url.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0))
++            || !WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0)
++            || !WinHttpSendRequest(request, *headers ? headers : WINHTTP_NO_ADDITIONAL_HEADERS, *headers ? -1 : 0,
++                                   NULL, 0, 0, 0)
++            || !WinHttpReceiveResponse(request, NULL)
++            || !WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status,
++                                    &size, NULL))
++    {
++        hr = HRESULT_FROM_WIN32(GetLastError());
++        goto done;
++    }
++    TRACE("socket %p: HTTP status %lu.\n", ws, status);
++    if (status != 101) { hr = http_status_error(status); goto done; }
++    size = sizeof(protocol);
++    if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, L"Sec-WebSocket-Protocol", protocol, &size, NULL))
++        WindowsCreateString(protocol, size / sizeof(WCHAR), &ws->protocol);
++    if (!(ws->socket = WinHttpWebSocketCompleteUpgrade(request, 0))) hr = HRESULT_FROM_WIN32(GetLastError());
++
++done:
++    if (request) WinHttpCloseHandle(request);
++    if (headers) SecureZeroMemory(headers, wcslen(headers) * sizeof(WCHAR));
++    free(headers); free(host); free(path); free(args->url);
++    if (FAILED(hr)) WARN("socket %p: connection failed, hr %#lx.\n", ws, hr);
++    EnterCriticalSection(&ws->cs);
++    if (FAILED(hr))
++    {
++        if (ws->connection) WinHttpCloseHandle(ws->connection);
++        if (ws->session) WinHttpCloseHandle(ws->session);
++        ws->connection = ws->session = NULL;
++    }
++    ws->connecting = FALSE;
++    LeaveCriticalSection(&ws->cs);
++    op_complete(args->op, hr, 0);
++    op_Release(args->op);
++    if (SUCCEEDED(hr)) receive_loop(ws);
++    ws_release(ws);
++    free(args);
++    return 0;
++}
++
++/* IWebSocket: 6 OutputStream, 7 ConnectAsync, 8 SetRequestHeader, 9-10 Closed, 11 Close(code, reason) */
++static HRESULT WINAPI websocket_get_OutputStream(void *i, void **v)
++{ struct websocket *ws = ws_from_websocket(i); ws_addref(ws); *v = &ws->output_vtbl; return S_OK; }
++
++static HRESULT WINAPI websocket_ConnectAsync(void *i, IUriRuntimeClass *uri, void **out)
++{
++    struct websocket *ws = ws_from_websocket(i);
++    struct connect_args *args;
++    const WCHAR *text;
++    HSTRING absolute;
++    HANDLE thread;
++    UINT32 length;
++    HRESULT hr;
++
++    if (!uri || !out) return E_POINTER;
++    EnterCriticalSection(&ws->cs);
++    if (ws->connecting || ws->socket) { LeaveCriticalSection(&ws->cs); return E_ILLEGAL_METHOD_CALL; }
++    ws->connecting = TRUE;
++    LeaveCriticalSection(&ws->cs);
++    if (FAILED(hr = IUriRuntimeClass_get_AbsoluteUri(uri, &absolute))) goto failed;
++    text = WindowsGetStringRawBuffer(absolute, &length);
++    if (!(args = calloc(1, sizeof(*args))) || !(args->url = calloc(length + 2, sizeof(WCHAR))) || !(args->op = op_create(FALSE)))
++    {
++        if (args) { free(args->url); free(args); }
++        WindowsDeleteString(absolute);
++        hr = E_OUTOFMEMORY;
++        goto failed;
++    }
++    /* WinHTTP knows http and https; a WebSocket upgrade is a GET on the same ports */
++    if (!wcsnicmp(text, L"wss://", 6)) { wcscpy(args->url, L"https://"); wcscat(args->url, text + 6); }
++    else if (!wcsnicmp(text, L"ws://", 5)) { wcscpy(args->url, L"http://"); wcscat(args->url, text + 5); }
++    else wcscpy(args->url, text);
++    WindowsDeleteString(absolute);
++    args->ws = ws;
++    ws_addref(ws);
++    op_AddRef(args->op);
++    *out = args->op;
++    if (!(thread = CreateThread(NULL, 0, connect_thread, args, 0, NULL)))
++    {
++        hr = HRESULT_FROM_WIN32(GetLastError());
++        op_complete(args->op, hr, 0);
++        op_Release(args->op);
++        free(args->url); free(args);
++        ws_release(ws);
++        return S_OK;   /* the operation reports the failure */
++    }
++    CloseHandle(thread);
++    return S_OK;
++failed:
++    EnterCriticalSection(&ws->cs);
++    ws->connecting = FALSE;
++    LeaveCriticalSection(&ws->cs);
++    return hr;
++}
++
++static HRESULT WINAPI websocket_SetRequestHeader(void *i, HSTRING name, HSTRING value)
++{
++    struct websocket *ws = ws_from_websocket(i);
++    UINT32 name_length, value_length, old = 0;
++    const WCHAR *n = WindowsGetStringRawBuffer(name, &name_length), *v = WindowsGetStringRawBuffer(value, &value_length);
++    WCHAR *headers;
++
++    if (!name_length || wcspbrk(n, L"\r\n:") || wcspbrk(v, L"\r\n")) return E_INVALIDARG;
++    EnterCriticalSection(&ws->cs);
++    if (ws->headers) old = wcslen(ws->headers);
++    if (!(headers = realloc(ws->headers, (old + name_length + value_length + 5) * sizeof(WCHAR))))
++    {
++        LeaveCriticalSection(&ws->cs);
++        return E_OUTOFMEMORY;
++    }
++    headers[old] = 0;
++    wcscat(headers, n); wcscat(headers, L": "); wcscat(headers, v); wcscat(headers, L"\r\n");
++    ws->headers = headers;
++    LeaveCriticalSection(&ws->cs);
++    TRACE("socket %p: header %s set.\n", ws, debugstr_w(n));   /* never the value */
++    return S_OK;
++}
++static HRESULT WINAPI websocket_add_Closed(void *i, IUnknown *h, EventRegistrationToken *t)
++{ struct websocket *ws = ws_from_websocket(i); return add_handler(ws, &ws->closed, h, t); }
++static HRESULT WINAPI websocket_remove_Closed(void *i, EventRegistrationToken t)
++{ struct websocket *ws = ws_from_websocket(i); return remove_handler(ws, &ws->closed, t); }
++
++static HRESULT close_socket(struct websocket *ws, UINT16 code, HSTRING reason)
++{
++    char text[123];
++    int length = 0;
++
++    EnterCriticalSection(&ws->cs);
++    if (ws->socket && !ws->shut_down)
++    {
++        if (reason) length = WideCharToMultiByte(CP_UTF8, 0, WindowsGetStringRawBuffer(reason, NULL),
++                                                 WindowsGetStringLen(reason), text, sizeof(text), NULL, NULL);
++        ws->shut_down = TRUE;
++        /* the receive thread sees the server's close frame and raises Closed */
++        WinHttpWebSocketShutdown(ws->socket, code, length ? text : NULL, length);
++    }
++    LeaveCriticalSection(&ws->cs);
++    return S_OK;
++}
++static HRESULT WINAPI websocket_Close(void *i, UINT16 code, HSTRING reason) { return close_socket(ws_from_websocket(i), code, reason); }
++static const void *const websocket_vtbl[] = { websocket_QI, websocket_AddRef, websocket_Release, not_impl, not_impl,
++    trust_level, websocket_get_OutputStream, websocket_ConnectAsync, websocket_SetRequestHeader, websocket_add_Closed,
++    websocket_remove_Closed, websocket_Close };
++
++static HRESULT WINAPI closable_Close(void *i) { return close_socket(ws_from_closable(i), 1000, NULL); }
++static const void *const closable_vtbl[] = { closable_QI, closable_AddRef, closable_Release, not_impl, not_impl,
++    trust_level, closable_Close };
++
++/* Control: IMessageWebSocketControl (6-7 MaxMessageSize, 8-9 MessageType) and IWebSocketControl
++ * (6-7 OutboundBufferSizeInBytes, 8-9 ServerCredential, 10-11 ProxyCredential, 12 SupportedProtocols) */
++static HRESULT control_qi(struct websocket *ws, REFIID iid, void **out)
++{
++    if (common_iid(iid) || IsEqualGUID(iid, &iid_message_websocket_control)) *out = &ws->control_vtbl;
++    else if (IsEqualGUID(iid, &iid_websocket_control)) *out = &ws->base_control_vtbl;
++    else
++    {
++        FIXME("MessageWebSocketControl: %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    ws_addref(ws);
++    return S_OK;
++}
++static HRESULT WINAPI control_QI(void *i, REFIID iid, void **out) { return control_qi(ws_from_control(i), iid, out); }
++static ULONG WINAPI control_AddRef(void *i) { return ws_addref(ws_from_control(i)); }
++static ULONG WINAPI control_Release(void *i) { return ws_release(ws_from_control(i)); }
++static HRESULT WINAPI control_get_MaxMessageSize(void *i, UINT32 *v) { *v = ws_from_control(i)->max_message_size; return S_OK; }
++static HRESULT WINAPI control_put_MaxMessageSize(void *i, UINT32 v) { ws_from_control(i)->max_message_size = v; return S_OK; }
++static HRESULT WINAPI control_get_MessageType(void *i, INT32 *v) { *v = ws_from_control(i)->message_type; return S_OK; }
++static HRESULT WINAPI control_put_MessageType(void *i, INT32 v)
++{
++    if (v != MESSAGE_BINARY && v != MESSAGE_UTF8) return E_INVALIDARG;
++    ws_from_control(i)->message_type = v;
++    return S_OK;
++}
++static const void *const control_vtbl[] = { control_QI, control_AddRef, control_Release, not_impl, not_impl, trust_level,
++    control_get_MaxMessageSize, control_put_MaxMessageSize, control_get_MessageType, control_put_MessageType };
++
++static HRESULT WINAPI base_control_QI(void *i, REFIID iid, void **out) { return control_qi(ws_from_base_control(i), iid, out); }
++static ULONG WINAPI base_control_AddRef(void *i) { return ws_addref(ws_from_base_control(i)); }
++static ULONG WINAPI base_control_Release(void *i) { return ws_release(ws_from_base_control(i)); }
++static HRESULT WINAPI base_control_get_Outbound(void *i, UINT32 *v) { *v = ws_from_base_control(i)->outbound_buffer; return S_OK; }
++static HRESULT WINAPI base_control_put_Outbound(void *i, UINT32 v) { ws_from_base_control(i)->outbound_buffer = v; return S_OK; }
++static HRESULT WINAPI base_control_get_Credential(void *i, void **v) { *v = NULL; return S_OK; }
++static HRESULT WINAPI base_control_put_Credential(void *i, void *v)
++{
++    FIXME("WebSocketControl: server and proxy credentials are not supported.\n");
++    return S_OK;
++}
++static HRESULT WINAPI base_control_get_Protocols(void *i, void **v)
++{
++    struct websocket *ws = ws_from_base_control(i);
++    ws_addref(ws);
++    *v = &ws->protocols;
++    return S_OK;
++}
++static const void *const base_control_vtbl[] = { base_control_QI, base_control_AddRef, base_control_Release, not_impl,
++    not_impl, trust_level, base_control_get_Outbound, base_control_put_Outbound, base_control_get_Credential,
++    base_control_put_Credential, base_control_get_Credential, base_control_put_Credential, base_control_get_Protocols };
++
++/* IWebSocketInformation: 6 LocalAddress, 7 BandwidthStatistics, 8 Protocol */
++static HRESULT WINAPI information_QI(void *i, REFIID iid, void **out)
++{
++    struct websocket *ws = ws_from_information(i);
++    *out = i;
++    ws_addref(ws);
++    return S_OK;
++}
++static ULONG WINAPI information_AddRef(void *i) { return ws_addref(ws_from_information(i)); }
++static ULONG WINAPI information_Release(void *i) { return ws_release(ws_from_information(i)); }
++static HRESULT WINAPI information_get_LocalAddress(void *i, void **v) { *v = NULL; return S_OK; }
++static HRESULT WINAPI information_get_Bandwidth(void *i, BYTE *statistics) { memset(statistics, 0, 40); return S_OK; }
++static HRESULT WINAPI information_get_Protocol(void *i, HSTRING *v)
++{
++    struct websocket *ws = ws_from_information(i);
++    HRESULT hr;
++    EnterCriticalSection(&ws->cs);
++    hr = WindowsDuplicateString(ws->protocol, v);
++    LeaveCriticalSection(&ws->cs);
++    return hr;
++}
++static const void *const information_vtbl[] = { information_QI, information_AddRef, information_Release, not_impl,
++    not_impl, trust_level, information_get_LocalAddress, information_get_Bandwidth, information_get_Protocol };
++
++/* IOutputStream: 6 WriteAsync(IBuffer), 7 FlushAsync; each write is one message of Control.MessageType */
++static HRESULT WINAPI output_QI(void *i, REFIID iid, void **out)
++{
++    struct websocket *ws = ws_from_output(i);
++    if (IsEqualGUID(iid, &IID_IClosable)) *out = &ws->output_closable_vtbl;
++    else if (common_iid(iid) || IsEqualGUID(iid, &iid_output_stream)) *out = &ws->output_vtbl;
++    else { *out = NULL; return E_NOINTERFACE; }
++    ws_addref(ws);
++    return S_OK;
++}
++static ULONG WINAPI output_AddRef(void *i) { return ws_addref(ws_from_output(i)); }
++static ULONG WINAPI output_Release(void *i) { return ws_release(ws_from_output(i)); }
++static HRESULT WINAPI output_WriteAsync(void *i, IUnknown *buffer, void **out)
++{
++    struct websocket *ws = ws_from_output(i);
++    struct op *op;
++    IUnknown *access = NULL;
++    BYTE *bytes = NULL;
++    UINT32 length = 0;
++    HINTERNET socket;
++    HRESULT hr = S_OK;
++    DWORD error;
++
++    if (!buffer || !out) return E_POINTER;
++    if (!(op = op_create(TRUE))) return E_OUTOFMEMORY;
++    /* IBuffer: 7 get_Length; IBufferByteAccess: 3 Buffer */
++    if (FAILED(hr = ((HRESULT (WINAPI *)(void *, UINT32 *))SLOT(buffer, 7))(buffer, &length))
++            || FAILED(hr = IUnknown_QueryInterface(buffer, &iid_buffer_byte_access, (void **)&access))
++            || FAILED(hr = ((HRESULT (WINAPI *)(void *, BYTE **))SLOT(access, 3))(access, &bytes)))
++        goto done;
++    EnterCriticalSection(&ws->cs);
++    socket = ws->shut_down ? NULL : ws->socket;
++    LeaveCriticalSection(&ws->cs);
++    if (!socket) { hr = HRESULT_FROM_WIN32(ERROR_INVALID_OPERATION); goto done; }
++    error = WinHttpWebSocketSend(socket, ws->message_type == MESSAGE_UTF8 ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE
++                                 : WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, bytes, length);
++    if (error) hr = HRESULT_FROM_WIN32(error);
++    else TRACE("socket %p: sent a %u-byte %s message.\n", ws, length, ws->message_type == MESSAGE_UTF8 ? "text" : "binary");
++done:
++    if (access) IUnknown_Release(access);
++    if (FAILED(hr)) WARN("socket %p: send failed, hr %#lx.\n", ws, hr);
++    op_complete(op, hr, SUCCEEDED(hr) ? length : 0);
++    *out = op;
++    return S_OK;
++}
++static HRESULT WINAPI output_FlushAsync(void *i, void **out)
++{
++    /* sends are not buffered: IAsyncOperation<boolean> true */
++    return completed_int_operation(TRUE, out);
++}
++static const void *const output_vtbl[] = { output_QI, output_AddRef, output_Release, not_impl, not_impl, trust_level,
++    output_WriteAsync, output_FlushAsync };
++static HRESULT WINAPI output_closable_QI(void *i, REFIID iid, void **out) { return output_QI(&ws_from_output_closable(i)->output_vtbl, iid, out); }
++static ULONG WINAPI output_closable_AddRef(void *i) { return ws_addref(ws_from_output_closable(i)); }
++static ULONG WINAPI output_closable_Release(void *i) { return ws_release(ws_from_output_closable(i)); }
++static HRESULT WINAPI output_Close(void *i) { return S_OK; }   /* the socket stays open */
++static const void *const output_closable_vtbl[] = { output_closable_QI, output_closable_AddRef, output_closable_Release,
++    not_impl, not_impl, trust_level, output_Close };
++
++/* ---------------- factory ---------------- */
++static HRESULT WINAPI factory_QI(IActivationFactory *iface, REFIID iid, void **out)
++{
++    if (common_iid(iid) || IsEqualGUID(iid, &IID_IActivationFactory)) { *out = iface; return S_OK; }
++    FIXME("MessageWebSocket factory: %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++static ULONG WINAPI factory_AddRef(IActivationFactory *iface) { return 2; }
++static ULONG WINAPI factory_Release(IActivationFactory *iface) { return 1; }
++static HRESULT WINAPI factory_GetIids(IActivationFactory *iface, ULONG *c, IID **i) { return E_NOTIMPL; }
++static HRESULT WINAPI factory_GetRuntimeClassName(IActivationFactory *iface, HSTRING *n) { return E_NOTIMPL; }
++static HRESULT WINAPI factory_GetTrustLevel(IActivationFactory *iface, TrustLevel *l) { *l = BaseTrust; return S_OK; }
++static HRESULT WINAPI factory_ActivateInstance(IActivationFactory *iface, IInspectable **instance)
++{
++    struct websocket *ws = calloc(1, sizeof(*ws));
++
++    if (!ws) return E_OUTOFMEMORY;
++    ws->message_vtbl = message_vtbl;
++    ws->websocket_vtbl = websocket_vtbl;
++    ws->closable_vtbl = closable_vtbl;
++    ws->control_vtbl = control_vtbl;
++    ws->base_control_vtbl = base_control_vtbl;
++    ws->information_vtbl = information_vtbl;
++    ws->output_vtbl = output_vtbl;
++    ws->output_closable_vtbl = output_closable_vtbl;
++    ws->protocols.lpVtbl = protocols_vtbl;
++    ws->ref = 1;
++    ws->message_type = MESSAGE_BINARY;
++    ws->max_message_size = MAX_MESSAGE;
++    ws->outbound_buffer = 65536;
++    InitializeCriticalSection(&ws->cs);
++    TRACE("created socket %p.\n", ws);
++    *instance = (IInspectable *)&ws->message_vtbl;
++    return S_OK;
++}
++static const IActivationFactoryVtbl factory_vtbl = { factory_QI, factory_AddRef, factory_Release, factory_GetIids,
++    factory_GetRuntimeClassName, factory_GetTrustLevel, factory_ActivateInstance };
++static IActivationFactory factory = { &factory_vtbl };
++IActivationFactory *websocket_factory = &factory;
+diff --git a/dlls/wintypes/storage.c b/dlls/wintypes/storage.c
+index aaef090..24e8158 100644
+--- a/dlls/wintypes/storage.c
++++ b/dlls/wintypes/storage.c
+@@ -261,6 +261,8 @@ struct data_writer
+     IBuffer *buffer;
+     byte *data;
+     BOOL storing;
++    UnicodeEncoding encoding;
++    ByteOrder byte_order;
+ };
+ 
+ static HRESULT data_writer_async_complete(struct data_writer *impl);
+@@ -399,38 +401,82 @@ static HRESULT WINAPI data_writer_GetTrustLevel(IDataWriter *iface, TrustLevel *
+ 
+ static HRESULT WINAPI data_writer_get_UnstoredBufferLength(IDataWriter *iface, UINT32 *value)
+ {
+-    FIXME("iface %p, value %p stub!\n", iface, value);
+-    return E_NOTIMPL;
++    struct data_writer *impl = impl_from_IDataWriter(iface);
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    *value = 0;
++    if (impl->buffer) IBuffer_get_Length(impl->buffer, value);
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI data_writer_get_UnicodeEncoding(IDataWriter *iface, UnicodeEncoding *value)
+ {
+-    FIXME("iface %p, value %p stub!\n", iface, value);
+-    return E_NOTIMPL;
++    TRACE("iface %p, value %p.\n", iface, value);
++    *value = impl_from_IDataWriter(iface)->encoding;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI data_writer_put_UnicodeEncoding(IDataWriter *iface, UnicodeEncoding value)
+ {
+-    FIXME("iface %p, value %u stub!\n", iface, value);
+-    return E_NOTIMPL;
++    TRACE("iface %p, value %u.\n", iface, value);
++    if (value != UnicodeEncoding_Utf8 && value != UnicodeEncoding_Utf16LE && value != UnicodeEncoding_Utf16BE)
++        return E_INVALIDARG;
++    impl_from_IDataWriter(iface)->encoding = value;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI data_writer_get_ByteOrder(IDataWriter *iface, ByteOrder *value)
+ {
+-    FIXME("iface %p, value %p stub!\n", iface, value);
+-    return E_NOTIMPL;
++    TRACE("iface %p, value %p.\n", iface, value);
++    *value = impl_from_IDataWriter(iface)->byte_order;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI data_writer_put_ByteOrder(IDataWriter *iface, ByteOrder value)
+ {
+-    FIXME("iface %p, value %u stub!\n", iface, value);
+-    return E_NOTIMPL;
++    TRACE("iface %p, value %u.\n", iface, value);
++    if (value != ByteOrder_LittleEndian && value != ByteOrder_BigEndian) return E_INVALIDARG;
++    impl_from_IDataWriter(iface)->byte_order = value;
++    return S_OK;
+ }
+ 
++static HRESULT WINAPI data_writer_WriteBytes(IDataWriter *iface, UINT32 value_size, BYTE *value);
++
+ static HRESULT WINAPI data_writer_WriteByte(IDataWriter *iface, BYTE value)
+ {
+-    FIXME("iface %p, value %u stub!\n", iface, value);
+-    return E_NOTIMPL;
++    TRACE("iface %p, value %u.\n", iface, value);
++    return data_writer_WriteBytes(iface, 1, &value);
++}
++
++/* A string in the writer's UnicodeEncoding: its bytes (NULL to measure only) and their count. */
++static HRESULT encode_string(struct data_writer *impl, HSTRING value, BYTE **bytes, UINT32 *size)
++{
++    UINT32 length, i;
++    const WCHAR *text = WindowsGetStringRawBuffer(value, &length);
++    int count;
++
++    if (impl->encoding == UnicodeEncoding_Utf8)
++    {
++        count = length ? WideCharToMultiByte(CP_UTF8, 0, text, length, NULL, 0, NULL, NULL) : 0;
++        if (length && !count) return HRESULT_FROM_WIN32(GetLastError());
++        *size = count;
++        if (!bytes) return S_OK;
++        if (!(*bytes = malloc(max(count, 1)))) return E_OUTOFMEMORY;
++        if (count) WideCharToMultiByte(CP_UTF8, 0, text, length, (char *)*bytes, count, NULL, NULL);
++        return S_OK;
++    }
++    if (length > 0x7fffffff) return E_OUTOFMEMORY;
++    *size = length * 2;
++    if (!bytes) return S_OK;
++    if (!(*bytes = malloc(max(*size, 1)))) return E_OUTOFMEMORY;
++    for (i = 0; i < length; i++)
++    {
++        BYTE low = text[i] & 0xff, high = text[i] >> 8;
++        (*bytes)[2 * i] = impl->encoding == UnicodeEncoding_Utf16BE ? high : low;
++        (*bytes)[2 * i + 1] = impl->encoding == UnicodeEncoding_Utf16BE ? low : high;
++    }
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI data_writer_WriteBytes(IDataWriter *iface, UINT32 value_size, BYTE *value)
+@@ -535,16 +581,27 @@ static HRESULT WINAPI data_writer_WriteTimeSpan(IDataWriter *iface, TimeSpan val
+     return E_NOTIMPL;
+ }
+ 
++/* Both return the string's length in bytes, in the writer's UnicodeEncoding. */
+ static HRESULT WINAPI data_writer_WriteString(IDataWriter *iface, HSTRING value, UINT32 *code_unit_count)
+ {
+-    FIXME("iface %p, value %p, code_unit_count %p stub!\n", iface, value, code_unit_count);
+-    return E_NOTIMPL;
++    struct data_writer *impl = impl_from_IDataWriter(iface);
++    BYTE *bytes = NULL;
++    UINT32 size;
++    HRESULT hr;
++
++    TRACE("iface %p, value %p, code_unit_count %p.\n", iface, value, code_unit_count);
++
++    if (FAILED(hr = encode_string(impl, value, &bytes, &size))) return hr;
++    if (size) hr = data_writer_WriteBytes(iface, size, bytes);
++    free(bytes);
++    if (SUCCEEDED(hr) && code_unit_count) *code_unit_count = size;
++    return hr;
+ }
+ 
+ static HRESULT WINAPI data_writer_MeasureString(IDataWriter *iface, HSTRING value, UINT32 *code_unit_count)
+ {
+-    FIXME("iface %p, value %p, code_unit_count %p stub!\n", iface, value, code_unit_count);
+-    return E_NOTIMPL;
++    TRACE("iface %p, value %p, code_unit_count %p.\n", iface, value, code_unit_count);
++    return encode_string(impl_from_IDataWriter(iface), value, NULL, code_unit_count);
+ }
+ 
+ static HRESULT data_writer_async_complete(struct data_writer *impl)

@@ -1,0 +1,686 @@
+diff --git a/crates/xodus-cli/src/commands.rs b/crates/xodus-cli/src/commands.rs
+index dc75156..3708868 100644
+--- a/crates/xodus-cli/src/commands.rs
++++ b/crates/xodus-cli/src/commands.rs
+@@ -9,3 +9,4 @@ pub mod logout;
+ pub mod run;
+ pub mod splicense;
+ pub mod streaming;
++pub mod xbox_identity;
+diff --git a/crates/xodus-cli/src/commands/login.rs b/crates/xodus-cli/src/commands/login.rs
+index 281ef9c..94ce2d6 100644
+--- a/crates/xodus-cli/src/commands/login.rs
++++ b/crates/xodus-cli/src/commands/login.rs
+@@ -5,18 +5,24 @@ use xodus::models::{secrets, soap};
+ use xodus::tokens::TokenManager;
+ 
+ use crate::webview;
++use crate::xbox_link::{self, Redirect, XboxLink};
+ 
+ const CLIENT_ID: &str = "000000004424da1f";
+ const LOGIN_MARKET: &str = "en-US";
+ const USER_AUTH_SCOPE: &str = "scope=service::user.auth.xboxlive.com::MBI_SSL&api-version=2.0";
+ 
+-pub async fn run(client: &reqwest::Client, tokens: &TokenManager) -> ExitCode {
++pub async fn run(
++    client: &reqwest::Client,
++    tokens: &TokenManager,
++    xbox: Option<XboxLink>,
++) -> ExitCode {
+     let token = tokens.get_device_sts_token().unwrap();
+     let secrets::Token::Legacy(token) = token else {
+         eprintln!("Invalid STS token");
+         return ExitCode::FAILURE;
+     };
+-    let handler = LoginHandler::new(client.clone(), token, tokens.clone());
++    let mut handler = LoginHandler::new(client.clone(), token, tokens.clone());
++    handler.xbox = xbox;
+     let output = webview::run_sessions(handler)
+         .expect("failed to login")
+         .flatten();
+@@ -52,6 +58,11 @@ struct LoginHandler {
+     client_id: String,
+     finish: bool,
+     tokens: TokenManager,
++    /// The optional Xbox OAuth leg, run after the Store tokens are issued.
++    xbox: Option<XboxLink>,
++    /// Store tokens held back while the Xbox leg runs, so that leg can never
++    /// cost the user their Store sign-in.
++    issued: Option<soap::BodyContent>,
+ }
+ 
+ impl LoginHandler {
+@@ -66,9 +77,31 @@ impl LoginHandler {
+             client_id: CLIENT_ID.to_string(),
+             finish: false,
+             tokens,
++            xbox: None,
++            issued: None,
+         }
+     }
+ 
++    fn open_xbox_leg(&self, runtime: &mut webview::RuntimeCommands, silent: bool) {
++        let Some(link) = self.xbox.as_ref() else {
++            return;
++        };
++        runtime.open_session(webview::plain_request(
++            "Xbox sign-in",
++            xbox_link::authorize_url(&link.challenge, &link.state, silent),
++        ));
++    }
++
++    fn complete_with_store(
++        &mut self,
++        result: Result<String, String>,
++    ) -> webview::HandlerControl<Option<soap::BodyContent>> {
++        if let Some(link) = self.xbox.as_mut() {
++            link.finish(result);
++        }
++        webview::HandlerControl::Complete(self.issued.take())
++    }
++
+     fn exchange_user_token(
+         &self,
+         prop: DAProperty,
+@@ -163,16 +196,58 @@ impl webview::SessionHandler for LoginHandler {
+                         username: data.username,
+                     })
+                     .unwrap();
++                if self.xbox.as_ref().is_some_and(XboxLink::pending) {
++                    self.issued = Some(da);
++                    self.open_xbox_leg(runtime, true);
++                    return Ok(webview::HandlerControl::Continue);
++                }
+                 Ok(webview::HandlerControl::Complete(Some(da)))
+             }
+         }
+     }
+ 
++    fn on_redirect(
++        &mut self,
++        session_id: webview::SessionId,
++        url: String,
++        runtime: &mut webview::RuntimeCommands,
++    ) -> Result<webview::HandlerControl<Self::Output>, Box<dyn std::error::Error>> {
++        if self.issued.is_none() {
++            return Ok(webview::HandlerControl::Continue);
++        }
++        let Some(link) = self.xbox.as_mut().filter(|link| link.pending()) else {
++            return Ok(webview::HandlerControl::Continue);
++        };
++        match xbox_link::parse_redirect(&url, &link.state) {
++            None => Ok(webview::HandlerControl::Continue),
++            Some(Redirect::Code(code)) => {
++                runtime.close_session(session_id);
++                Ok(self.complete_with_store(Ok(code)))
++            }
++            Some(Redirect::Error(error))
++                if !link.interactive && xbox_link::retry_interactively(&error) =>
++            {
++                link.interactive = true;
++                runtime.close_session(session_id);
++                self.open_xbox_leg(runtime, false);
++                Ok(webview::HandlerControl::Continue)
++            }
++            Some(Redirect::Error(error)) => {
++                runtime.close_session(session_id);
++                Ok(self.complete_with_store(Err(error)))
++            }
++        }
++    }
++
+     fn on_closed(
+         &mut self,
+         _session_id: webview::SessionId,
+         _runtime: &mut webview::RuntimeCommands,
+     ) -> Result<webview::HandlerControl<Self::Output>, Box<dyn std::error::Error>> {
++        if self.issued.is_some() {
++            // Closed during the Xbox leg: the Store sign-in already succeeded.
++            return Ok(self.complete_with_store(Err("cancelled".to_string())));
++        }
+         Ok(webview::HandlerControl::Complete(None))
+     }
+ }
+diff --git a/crates/xodus-cli/src/commands/xbox_identity.rs b/crates/xodus-cli/src/commands/xbox_identity.rs
+new file mode 100644
+index 0000000..9d0ceff
+--- /dev/null
++++ b/crates/xodus-cli/src/commands/xbox_identity.rs
+@@ -0,0 +1,26 @@
++//! The signed-in Store account's Xbox identity, for matching it to an Xbox
++//! sign-in. Only the XUID and gamertag are printed, never a token.
++
++use std::process::ExitCode;
++
++use xodus::models::secrets::Token;
++use xodus::tokens::TokenManager;
++
++pub async fn run(client: &reqwest::Client, tokens: &TokenManager) -> ExitCode {
++    let (Ok(Token::Legacy(device)), Ok(Token::Legacy(user))) =
++        (tokens.get_device_sts_token(), tokens.get_user_sts_token())
++    else {
++        eprintln!("not logged in");
++        return ExitCode::FAILURE;
++    };
++    let xsts = xodus::api::xbox::run(client, device, user, "http://xboxlive.com").await;
++    let Some(xuid) = xsts.xuid() else {
++        eprintln!("Xbox did not return an XUID for this account");
++        return ExitCode::FAILURE;
++    };
++    println!(
++        "{}",
++        serde_json::json!({"xuid": xuid, "gamertag": xsts.gamertag()})
++    );
++    ExitCode::SUCCESS
++}
+diff --git a/crates/xodus-cli/src/main.rs b/crates/xodus-cli/src/main.rs
+index 36e4030..ea28d3f 100644
+--- a/crates/xodus-cli/src/main.rs
++++ b/crates/xodus-cli/src/main.rs
+@@ -10,6 +10,7 @@ mod commands;
+ mod license;
+ mod package;
+ mod webview;
++mod xbox_link;
+ 
+ #[derive(Subcommand)]
+ enum SubCommand {
+@@ -52,7 +53,22 @@ enum SubCommand {
+     },
+     #[command(about = "Verify extracted game files against cached package inventory without signing in")]
+     VerifyInstall { source: String },
+-    Login,
++    Login {
++        #[arg(
++            long,
++            requires_all = ["xbox_code_challenge", "xbox_state"],
++            help = "Inherited descriptor that receives the Xbox OAuth code, if linking Xbox in the same window"
++        )]
++        xbox_link_fd: Option<i32>,
++        #[arg(long, requires = "xbox_link_fd", help = "PKCE S256 challenge for the Xbox OAuth leg")]
++        xbox_code_challenge: Option<String>,
++        #[arg(long, requires = "xbox_link_fd", help = "OAuth state for the Xbox leg")]
++        xbox_state: Option<String>,
++    },
++    #[command(
++        about = "Print the signed-in account's Xbox XUID and gamertag as JSON (no tokens)"
++    )]
++    XboxIdentity,
+     Logout {
+         #[arg(long, default_value_t = false, help = "Remove device license")]
+         device: bool,
+@@ -194,7 +210,30 @@ async fn main() -> ExitCode {
+             .await
+         }
+         SubCommand::VerifyInstall { .. } => unreachable!(),
+-        SubCommand::Login => commands::login::run(&client, &tokens).await,
++        SubCommand::Login {
++            xbox_link_fd,
++            xbox_code_challenge,
++            xbox_state,
++        } => {
++            let xbox = match (xbox_link_fd, xbox_code_challenge, xbox_state) {
++                (Some(fd), Some(challenge), Some(state)) => {
++                    if !xbox_link::valid_token(&challenge) || !xbox_link::valid_token(&state) {
++                        eprintln!("The Xbox link challenge or state is malformed");
++                        return ExitCode::FAILURE;
++                    }
++                    match xbox_link::open_fd(fd) {
++                        Ok(file) => Some(xbox_link::XboxLink::new(file, challenge, state)),
++                        Err(err) => {
++                            eprintln!("{err}");
++                            return ExitCode::FAILURE;
++                        }
++                    }
++                }
++                _ => None,
++            };
++            commands::login::run(&client, &tokens, xbox).await
++        }
++        SubCommand::XboxIdentity => commands::xbox_identity::run(&client, &tokens).await,
+         SubCommand::Logout { device } => commands::logout::run(&tokens, device).await,
+         SubCommand::Extract {
+             path,
+diff --git a/crates/xodus-cli/src/webview.rs b/crates/xodus-cli/src/webview.rs
+index 7f7241a..b4b3145 100644
+--- a/crates/xodus-cli/src/webview.rs
++++ b/crates/xodus-cli/src/webview.rs
+@@ -36,8 +36,22 @@ pub trait SessionHandler {
+     ) -> HandlerResult<HandlerControl<Self::Output>> {
+         Ok(HandlerControl::Continue)
+     }
++
++    /// A main-frame navigation to the OAuth desktop redirect. Only those
++    /// are reported: every other navigation continues without the handler.
++    fn on_redirect(
++        &mut self,
++        _session_id: SessionId,
++        _url: String,
++        _runtime: &mut RuntimeCommands,
++    ) -> HandlerResult<HandlerControl<Self::Output>> {
++        Ok(HandlerControl::Continue)
++    }
+ }
+ 
++/// Where login.live.com sends an OAuth result for desktop clients.
++const DESKTOP_REDIRECT: &str = "https://login.live.com/oauth20_desktop.srf";
++
+ pub struct WebviewRequest {
+     title: String,
+     url: String,
+@@ -65,6 +79,7 @@ enum CustomEvent {
+     HostGetContext(SessionId, String),
+     Finish(SessionId),
+     IpcCallback(SessionId, DAProperty),
++    Redirect(SessionId, String),
+ }
+ 
+ struct RuntimeState<T: SessionHandler> {
+@@ -171,6 +186,12 @@ pub fn finalize_request(url: String) -> WebviewRequest {
+     WebviewRequest::new("Xodus login", url, host_headers())
+ }
+ 
++/// An ordinary page in the same webview data store, so it shares the
++/// login.live.com session the hosted sign-in left behind.
++pub fn plain_request(title: impl Into<String>, url: String) -> WebviewRequest {
++    WebviewRequest::new(title, url, HeaderMap::new())
++}
++
+ pub fn run_sessions<T>(handler: T) -> HandlerResult<Option<T::Output>>
+ where
+     T: SessionHandler,
+@@ -223,6 +244,13 @@ where
+                     let _ = webview.evaluate_script(&format!(r#"window["CloudExperienceHost.Bridge.dispatchMessage"](JSON.stringify({{"type": "callback", "value": {{ "name": "CloudExperienceHost.getContext", "args": ["CloudExperienceHost", "TokenBroker", "TokenBroker", "{{\"PrivatePropertyBag\":1,\"PasswordlessConnect\":1,\"PreferAssociate\":1,\"ChromelessUI\":0}}"], "context": "{ctx}"}}}}))"#));
+                 }
+             }
++            Event::UserEvent(CustomEvent::Redirect(session_id, url)) => {
++                if state.active_session == Some(session_id) {
++                    apply_handler_result(&proxy, target, &mut state, move |handler, runtime| {
++                        handler.on_redirect(session_id, url, runtime)
++                    });
++                }
++            }
+             Event::UserEvent(CustomEvent::IpcCallback(session_id, data)) => {
+                 apply_handler_result(
+                     &proxy,
+@@ -352,6 +380,8 @@ fn create_session<T: SessionHandler>(
+     window.set_title(&request.title);
+ 
+     let proxy_ipc = proxy.clone();
++    let proxy_nav = proxy.clone();
++    let proxy_load = proxy.clone();
+     let builder = WebViewBuilder::new()
+             .with_url(&request.url)
+             .with_user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64; MSAppHost/3.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.3538.102 Safari/537.36 Edge/18.26100")
+@@ -387,11 +417,24 @@ fn create_session<T: SessionHandler>(
+                     }
+                 }
+             })
++            .with_navigation_handler(move |url| {
++                // Server redirects reach the navigation delegate too. The
++                // desktop redirect page is blank, so it is never loaded.
++                if url.starts_with(DESKTOP_REDIRECT) {
++                    proxy_nav.send_event(CustomEvent::Redirect(session_id, url)).ok();
++                    return false;
++                }
++                true
++            })
+             .with_on_page_load_handler(move |event, url| {
+                 if matches!(event, PageLoadEvent::Finished) && url.starts_with("https://login.live.com/ppsecure/post.srf")
+                 {
+                     proxy.send_event(CustomEvent::Finish(session_id)).ok();
+                 }
++                // A fallback for a redirect the delegate was not asked about.
++                if url.starts_with(DESKTOP_REDIRECT) {
++                    proxy_load.send_event(CustomEvent::Redirect(session_id, url)).ok();
++                }
+             });
+ 
+     #[cfg(target_os = "linux")]
+diff --git a/crates/xodus-cli/src/xbox_link.rs b/crates/xodus-cli/src/xbox_link.rs
+new file mode 100644
+index 0000000..a795b75
+--- /dev/null
++++ b/crates/xodus-cli/src/xbox_link.rs
+@@ -0,0 +1,321 @@
++//! Links the Xbox Live OAuth client in the same sign-in window as the Store.
++//!
++//! After the Store sign-in, the webview's login.live.com session can authorize
++//! the legacy Xbox client WineGDK refreshes against, with no second password.
++//! The leg asks for an authorization code with PKCE. The launcher keeps the
++//! verifier and only passes the challenge and `state` here, so this process
++//! sees a single-use code and nothing it could redeem by itself.
++//!
++//! The code goes to a file descriptor the launcher inherits to us, never to
++//! argv, stdout or the log. This leg can never fail the Store sign-in: an Xbox
++//! failure is reported on the descriptor and the Store tokens are kept.
++
++use std::fs::File;
++use std::io::Write;
++
++use reqwest::Url;
++
++pub const CLIENT_ID: &str = "0000000048183522";
++pub const SCOPE: &str = "service::user.auth.xboxlive.com::MBI_SSL";
++pub const REDIRECT_URI: &str = "https://login.live.com/oauth20_desktop.srf";
++const AUTHORIZE: &str = "https://login.live.com/oauth20_authorize.srf";
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum Redirect {
++    Code(String),
++    Error(String),
++}
++
++/// A `state` or PKCE challenge as the launcher generates them: unpadded
++/// base64url, long enough to be unguessable, short enough for a URL.
++pub fn valid_token(value: &str) -> bool {
++    (32..=128).contains(&value.len())
++        && value
++            .bytes()
++            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
++}
++
++pub fn authorize_url(challenge: &str, state: &str, silent: bool) -> String {
++    let mut url = Url::parse(AUTHORIZE).expect("static URL");
++    {
++        let mut query = url.query_pairs_mut();
++        query
++            .append_pair("client_id", CLIENT_ID)
++            .append_pair("response_type", "code")
++            .append_pair("scope", SCOPE)
++            .append_pair("redirect_uri", REDIRECT_URI)
++            .append_pair("code_challenge", challenge)
++            .append_pair("code_challenge_method", "S256")
++            .append_pair("state", state);
++        if silent {
++            query.append_pair("prompt", "none");
++        }
++    }
++    url.into()
++}
++
++/// Reads the result off a navigation to the desktop redirect.
++///
++/// Returns `None` for any other URL, including look-alikes on other hosts or
++/// paths, so ordinary sign-in navigations pass through untouched. A redirect
++/// whose `state` is not ours is reported as an error, never as a code.
++pub fn parse_redirect(url: &str, expected_state: &str) -> Option<Redirect> {
++    let parsed = Url::parse(url).ok()?;
++    if parsed.scheme() != "https"
++        || parsed.host_str() != Some("login.live.com")
++        || parsed.port().is_some()
++        || parsed.path() != "/oauth20_desktop.srf"
++    {
++        return None;
++    }
++    // login.live.com puts the result in the query for the code flow, but a
++    // fragment is accepted too so a changed response mode cannot leak past.
++    let mut pairs: Vec<(String, String)> = parsed
++        .query_pairs()
++        .map(|(k, v)| (k.into_owned(), v.into_owned()))
++        .collect();
++    if let Some(fragment) = parsed.fragment() {
++        if let Ok(fragment) = Url::parse(&format!("https://fragment.invalid/?{fragment}")) {
++            pairs.extend(
++                fragment
++                    .query_pairs()
++                    .map(|(k, v)| (k.into_owned(), v.into_owned())),
++            );
++        }
++    }
++    let get = |name: &str| {
++        pairs
++            .iter()
++            .find(|(k, _)| k == name)
++            .map(|(_, v)| v.clone())
++    };
++    let code = get("code");
++    let error = get("error");
++    if code.is_none() && error.is_none() {
++        // The redirect page itself with nothing on it yet.
++        return None;
++    }
++    if get("state").as_deref() != Some(expected_state) {
++        return Some(Redirect::Error("state_mismatch".to_string()));
++    }
++    if let Some(error) = error {
++        let error: String = error
++            .chars()
++            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
++            .take(64)
++            .collect();
++        return Some(Redirect::Error(if error.is_empty() {
++            "unknown".to_string()
++        } else {
++            error
++        }));
++    }
++    match code {
++        Some(code) if !code.is_empty() && code.len() <= 4096 && !code.contains('\0') => {
++            Some(Redirect::Code(code))
++        }
++        _ => Some(Redirect::Error("invalid_code".to_string())),
++    }
++}
++
++/// Whether a silent attempt that ended with `error` may be retried once with
++/// the account picker/consent page in the same window.
++pub fn retry_interactively(error: &str) -> bool {
++    matches!(
++        error,
++        "login_required" | "consent_required" | "interaction_required" | "account_selection_required"
++    )
++}
++
++pub struct XboxLink {
++    out: Option<File>,
++    pub challenge: String,
++    pub state: String,
++    pub interactive: bool,
++}
++
++impl XboxLink {
++    pub fn new(out: File, challenge: String, state: String) -> Self {
++        Self {
++            out: Some(out),
++            challenge,
++            state,
++            interactive: false,
++        }
++    }
++
++    pub fn pending(&self) -> bool {
++        self.out.is_some()
++    }
++
++    /// Writes the one result line and closes the descriptor.
++    pub fn finish(&mut self, result: Result<String, String>) {
++        let Some(mut out) = self.out.take() else {
++            return;
++        };
++        let value = match result {
++            Ok(code) => serde_json::json!({
++                "status": "code",
++                "code": code,
++                "state": self.state,
++                "interactive": self.interactive,
++            }),
++            Err(error) => serde_json::json!({
++                "status": "error",
++                "error": error,
++                "interactive": self.interactive,
++            }),
++        };
++        let _ = writeln!(out, "{value}");
++        let _ = out.flush();
++    }
++}
++
++impl Drop for XboxLink {
++    fn drop(&mut self) {
++        self.finish(Err("not_reached".to_string()));
++    }
++}
++
++/// Takes ownership of an inherited descriptor. Rejects stdio so the code can
++/// never be written to a terminal or a captured log by mistake.
++#[cfg(unix)]
++pub fn open_fd(fd: i32) -> Result<File, String> {
++    use std::os::fd::FromRawFd;
++    if fd <= 2 {
++        return Err("the Xbox link descriptor must not be stdin, stdout or stderr".into());
++    }
++    // SAFETY: only borrowed for the duration of the check.
++    if rustix::io::fcntl_getfd(unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }).is_err() {
++        return Err("the Xbox link descriptor is not open".into());
++    }
++    // SAFETY: the launcher passed this descriptor to us for this purpose,
++    // it is open (checked above) and nothing else in this process owns it.
++    Ok(unsafe { File::from_raw_fd(fd) })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const STATE: &str = "s7Hc3QwYc1m0aGNkTzJ0b3VoZ0lSd2xpQUlvaw";
++
++    #[test]
++    fn authorize_url_carries_pkce_and_state() {
++        let url = Url::parse(&authorize_url("c".repeat(43).as_str(), STATE, true)).unwrap();
++        let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
++        assert_eq!(url.host_str(), Some("login.live.com"));
++        assert_eq!(q["client_id"], CLIENT_ID);
++        assert_eq!(q["response_type"], "code");
++        assert_eq!(q["scope"], SCOPE);
++        assert_eq!(q["redirect_uri"], REDIRECT_URI);
++        assert_eq!(q["code_challenge_method"], "S256");
++        assert_eq!(q["state"], STATE);
++        assert_eq!(q["prompt"], "none");
++        let interactive = authorize_url("c".repeat(43).as_str(), STATE, false);
++        assert!(!interactive.contains("prompt="));
++    }
++
++    #[test]
++    fn a_code_with_our_state_is_returned() {
++        let url = format!("https://login.live.com/oauth20_desktop.srf?code=M.C5_BAY.2.U.abc&state={STATE}&lc=1033");
++        assert_eq!(
++            parse_redirect(&url, STATE),
++            Some(Redirect::Code("M.C5_BAY.2.U.abc".into()))
++        );
++    }
++
++    #[test]
++    fn a_foreign_state_never_yields_a_code() {
++        let url = "https://login.live.com/oauth20_desktop.srf?code=M.C5.abc&state=someone-else";
++        assert_eq!(
++            parse_redirect(url, STATE),
++            Some(Redirect::Error("state_mismatch".into()))
++        );
++        let url = "https://login.live.com/oauth20_desktop.srf?code=M.C5.abc";
++        assert_eq!(
++            parse_redirect(url, STATE),
++            Some(Redirect::Error("state_mismatch".into()))
++        );
++    }
++
++    #[test]
++    fn errors_are_reduced_to_a_safe_name() {
++        let url = format!("https://login.live.com/oauth20_desktop.srf?error=login_required&error_description=Silent+authentication&state={STATE}");
++        assert_eq!(
++            parse_redirect(&url, STATE),
++            Some(Redirect::Error("login_required".into()))
++        );
++        let url = format!("https://login.live.com/oauth20_desktop.srf?error=%3Cscript%3E&state={STATE}");
++        assert_eq!(
++            parse_redirect(&url, STATE),
++            Some(Redirect::Error("script".into()))
++        );
++    }
++
++    #[test]
++    fn fragments_are_read_too() {
++        let url = format!("https://login.live.com/oauth20_desktop.srf#code=M.C5.f&state={STATE}");
++        assert_eq!(parse_redirect(&url, STATE), Some(Redirect::Code("M.C5.f".into())));
++    }
++
++    #[test]
++    fn other_urls_pass_through() {
++        for url in [
++            "https://login.live.com/oauth20_authorize.srf?code=x&state=y",
++            "https://login.live.com.evil.test/oauth20_desktop.srf?code=x",
++            "http://login.live.com/oauth20_desktop.srf?code=x",
++            "https://login.live.com:444/oauth20_desktop.srf?code=x",
++            "https://login.live.com/oauth20_desktop.srf",
++            "https://login.live.com/oauth20_desktop.srf?lc=1033",
++            "not a url",
++        ] {
++            assert_eq!(parse_redirect(url, STATE), None, "{url}");
++        }
++    }
++
++    #[test]
++    fn only_interaction_errors_are_retried() {
++        assert!(retry_interactively("login_required"));
++        assert!(retry_interactively("consent_required"));
++        assert!(!retry_interactively("access_denied"));
++        assert!(!retry_interactively("state_mismatch"));
++    }
++
++    #[test]
++    fn tokens_must_look_generated() {
++        assert!(valid_token(STATE));
++        assert!(!valid_token("short"));
++        assert!(!valid_token(&"a".repeat(129)));
++        assert!(!valid_token("has spaces and enough length to pass the check"));
++    }
++
++    #[test]
++    fn the_result_is_written_once_and_a_drop_reports_not_reached() {
++        let dir = tempfile::tempdir().unwrap();
++        let path = dir.path().join("out");
++        {
++            let mut link = XboxLink::new(File::create(&path).unwrap(), "c".repeat(43), STATE.into());
++            link.finish(Ok("M.C5.abc".into()));
++            link.finish(Err("late".into()));
++        }
++        let line = std::fs::read_to_string(&path).unwrap();
++        assert_eq!(line.lines().count(), 1);
++        let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
++        assert_eq!(v["status"], "code");
++        assert_eq!(v["state"], STATE);
++
++        {
++            let _link = XboxLink::new(File::create(&path).unwrap(), "c".repeat(43), STATE.into());
++        }
++        let v: serde_json::Value =
++            serde_json::from_str(std::fs::read_to_string(&path).unwrap().trim()).unwrap();
++        assert_eq!(v["error"], "not_reached");
++    }
++
++    #[test]
++    fn stdio_is_refused() {
++        assert!(open_fd(1).is_err());
++        assert!(open_fd(2).is_err());
++    }
++}
+diff --git a/crates/xodus/src/models/xbox.rs b/crates/xodus/src/models/xbox.rs
+index b7cd989..cb1ee45 100644
+--- a/crates/xodus/src/models/xbox.rs
++++ b/crates/xodus/src/models/xbox.rs
+@@ -55,6 +55,15 @@ impl XstsResponse {
+             .first()
+             .map(|claim| claim.uhs.as_str())
+     }
++
++    /// The account's XUID, when the relying party returns it.
++    pub fn xuid(&self) -> Option<&str> {
++        self.display_claims.xui.first().and_then(|claim| claim.xid.as_deref())
++    }
++
++    pub fn gamertag(&self) -> Option<&str> {
++        self.display_claims.xui.first().and_then(|claim| claim.gtg.as_deref())
++    }
+ }
+ 
+ #[derive(Debug, Serialize)]

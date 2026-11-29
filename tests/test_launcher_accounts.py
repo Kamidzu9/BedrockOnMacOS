@@ -16,6 +16,11 @@ import launcher_service as service
 
 class AccountTests(unittest.TestCase):
     def setUp(self):
+        # These tests assume a macOS that allows every renderer (GPTK 4 needs 27); tests of other versions patch it
+        # again themselves. Without this the default renderer depends on the Mac running the tests.
+        mac_ver = patch('platform.mac_ver', return_value=('27.0.1', (), 'arm64'))
+        mac_ver.start()
+        self.addCleanup(mac_ver.stop)
         integrity = patch.object(service.launcher_installation, 'verify')
         integrity.start(); self.addCleanup(integrity.stop)
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
@@ -95,11 +100,15 @@ class AccountTests(unittest.TestCase):
 
     def test_logout_adopts_legacy_then_cleans_all_prefixes_without_store_delete(self):
         self.linked('default'); profiles.create_profile('Second')
-        with patch.object(xbox, 'clear_registry') as clear, patch.object(xbox, 'credential') as credential:
+        import launcher_uwp
+        uwp_prefix = Path('/nonexistent/uwp/prefixes/default')
+        with patch.object(xbox, 'clear_registry') as clear, patch.object(xbox, 'credential') as credential, \
+                patch.object(launcher_uwp, 'prefixes', return_value=[uwp_prefix]):
             xbox.sign_out('default')
         # Two profiles times every storage ID in profiles.ENGINES, so a prefix
-        # left under the former engine name is scrubbed too.
-        self.assertEqual(clear.call_count, 2 * len(profiles.ENGINES))
+        # left under the former engine name is scrubbed too, and every Windows 10 Edition prefix.
+        self.assertEqual(clear.call_count, 2 * len(profiles.ENGINES) + 1)
+        self.assertEqual(clear.call_args_list[-1].args[0], uwp_prefix)
         credential.assert_called_once_with('delete', 'default')
         self.assertFalse(accounts.accounts())
         self.assertIsNone(accounts.resolve('default'))

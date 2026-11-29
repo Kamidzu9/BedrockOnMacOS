@@ -7,12 +7,12 @@ from pathlib import Path
 from launcher_paths import DATA, PACKAGED, RUNTIME_ROOT, ROOT
 
 ENGINE = 'metalsharp-fex'
-VERSION = '4.0'
+VERSION = '6.0'
 INTEGRATION = 'blockintosh-wine-' + VERSION
 RUNTIME_NAME = 'blockintosh-wine-' + VERSION
 DEVELOPMENT_RUNTIME_NAME = 'blockintosh-wine-' + VERSION + '-arm64'
 ARCHIVE = 'Blockintosh-Wine-' + VERSION + '-arm64.zip'
-SHA256 = '9e00b4c05075fde1ca77e81d5e5f93267d9d57f98990c470d47c991be6bd18b7'
+SHA256 = 'eef81153485b9a924fa0b519c22e56073facbec7237b70a81faa03808abbef6e'
 URL = 'https://github.com/aaf2tbz/blockintosh-wine/releases/download/v' + VERSION + '/' + ARCHIVE
 
 

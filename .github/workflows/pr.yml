@@ -1,0 +1,134 @@
+name: PR checks
+
+# What a pull request into main must pass. Nothing here needs a secret, so pull requests from forks run it too.
+# It also runs on main after a merge, which catches a bad merge and seeds the caches pull requests reuse.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Workflows, Python and release metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
+
+      - name: Python compiles
+        run: python -m compileall -q scripts tests
+
+      - name: Release metadata
+        # release.json, the pins and the news must parse, and the news title must name the release.json build,
+        # or the Release workflow refuses to publish it.
+        run: |
+          python - <<'PY'
+          import json, sys
+          sys.path.insert(0, 'scripts')
+          from release_publish import identity
+          release = json.load(open('release.json'))
+          json.load(open('sources.lock.json'))
+          news = json.load(open('news/launcher.json'))
+          stem, tag, title = identity(release)
+          if news['title'] != title:
+              raise SystemExit(f"news/launcher.json is titled {news['title']!r}; release.json makes {title!r}")
+          print('Release metadata OK:', tag)
+          PY
+
+      - name: GDK runtime matches its sources
+        # Release CI packages assets/compiled-gdk; it must be rebuilt whenever patches/gdk or WineGDK's pin changes.
+        run: python -B scripts/gdk_cache.py check
+
+      - name: UWP DLLs match their sources
+        # Release CI packages assets/compiled-uwp; it must be rebuilt whenever patches/uwp changes.
+        run: python -B scripts/uwp_cache.py check
+
+  tests:
+    name: Regression tests
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      BOM_RUST_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Python dependencies
+        run: python -m pip install --quiet -r scripts/requirements-auth.txt
+
+      - name: Cache Xodus
+        uses: actions/cache@v6
+        with:
+          path: |
+            upstream
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: xodus-${{ runner.os }}-${{ hashFiles('sources.lock.json', 'scripts/prepare-sources.py', 'scripts/build-xodus.py', 'patches/xodus/**') }}
+
+      - name: Build Xodus and the Metal helper
+        # Some tests check the built Xodus CLI and the Metal helper the launcher injects.
+        run: |
+          brew install protobuf
+          rustup toolchain install stable --profile minimal
+          python scripts/build-xodus.py
+          python scripts/build-metal-frame-pacing.py
+
+      - name: Run the regression suite
+        run: TMPDIR="$RUNNER_TEMP" python -B -m unittest discover -s tests
+
+  native:
+    name: Native build
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: native/BedrockOnMacOS/.build
+          key: swift-${{ runner.os }}-${{ hashFiles('native/BedrockOnMacOS/Package.swift', 'native/BedrockOnMacOS/Package.resolved') }}
+
+      - name: Launcher (release)
+        run: |
+          sudo xcode-select -s "$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
+          xcodebuild -version
+          swift build --package-path native/BedrockOnMacOS -c release
+
+      - name: Windows modules (DLL injector, GPTK DLSS quality)
+        run: |
+          brew install mingw-w64
+          python3 scripts/build-dll-injector.py --output "$RUNNER_TEMP/dll/blockintosh-injector.exe"
+
+      - name: Icon cache matches its source
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          sys.path.insert(0, 'scripts')
+          from build_icons import source_hash
+          record = json.load(open('assets/compiled-icon-cache/blockintosh/manifest.json'))
+          if record['sourceSHA256'] != source_hash('native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources/blockintosh.icon'):
+              raise SystemExit('blockintosh.icon changed: run scripts/build-icon-cache.py on a Mac with Xcode 27 and commit it.')
+          print('Icon cache matches the icon source')
+          PY

@@ -1,0 +1,182 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: keep a Windows-title session on the Windows title
+
+When device.json carries xbox_title windows-896928775 (the launcher's
+Minecraft for Windows tokens), never mint Android-title SISU tokens in Wine.
+A missing or expired service token is first reloaded from the pre-auth file,
+which the launcher renews while the game runs; an unknown relying party gets
+the title-less user token as before.
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/XUser.c b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+index 4d87f6f..a9d151e 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/XUser.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+@@ -245,6 +245,116 @@ static HRESULT LoadHostOAuth( struct x_user *impl, LPCSTR refresh_token )
+     return hr;
+ }
+ 
++/* Windows-title sessions: the launcher renews the service tokens in the
++ * pre-auth file while the game runs. Replace one cached token with the file's
++ * copy when it is newer and still valid. */
++static void ReloadCachedService( IJsonObject *root, LPCWSTR prefix, HSTRING *token, UINT64 *uhs,
++                                 CHAR *rp, SIZE_T rp_size, time_t *expiry )
++{
++    WCHAR key[32];
++    HSTRING tok = NULL, uhs_s = NULL, rp_s = NULL, exp_s = NULL;
++    LPSTR mb = NULL; UINT32 ml = 0;
++    time_t when;
++
++    swprintf( key, ARRAY_SIZE(key), L"%ls_token", prefix );
++    (void)GetJsonStringValue( root, key, &tok );
++    swprintf( key, ARRAY_SIZE(key), L"%ls_uhs", prefix );
++    (void)GetJsonStringValue( root, key, &uhs_s );
++    swprintf( key, ARRAY_SIZE(key), L"%ls_rp", prefix );
++    (void)GetJsonStringValue( root, key, &rp_s );
++    swprintf( key, ARRAY_SIZE(key), L"%ls_expiry_epoch", prefix );
++    (void)GetJsonStringValue( root, key, &exp_s );
++    when = exp_s ? HSTRINGToEpoch( exp_s ) : 0;
++    if (tok && uhs_s && rp_s && when > *expiry && when > time( NULL ) + 60)
++    {
++        HSTRING copy = NULL;
++        if (SUCCEEDED( WindowsDuplicateString( tok, &copy ) ))
++        {
++            if (*token) WindowsDeleteString( *token );
++            *token = copy;
++            *expiry = when;
++            if (SUCCEEDED( HSTRINGToMultiByte( uhs_s, &mb, &ml ) ) && mb)
++            { *uhs = strtoull( mb, NULL, 10 ); free( mb ); mb = NULL; }
++            if (SUCCEEDED( HSTRINGToMultiByte( rp_s, &mb, &ml ) ) && mb)
++            { lstrcpynA( rp, mb, rp_size ); free( mb ); mb = NULL; }
++        }
++    }
++    if (tok) WindowsDeleteString( tok );
++    if (uhs_s) WindowsDeleteString( uhs_s );
++    if (rp_s) WindowsDeleteString( rp_s );
++    if (exp_s) WindowsDeleteString( exp_s );
++}
++
++static void ReloadWindowsTitleServices( struct x_user *impl )
++{
++    const char *path = getenv( "WINEGDK_PREAUTH_DEVICE" );
++    IJsonObject *root = NULL;
++    HSTRING xtok = NULL, xexp = NULL, title_s = NULL;
++    DWORD size, read = 0;
++    HANDLE file;
++    LPSTR data;
++    time_t when;
++
++    if (!impl->windows_title || !path || !*path) return;
++    file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
++    if (file == INVALID_HANDLE_VALUE) return;
++    size = GetFileSize( file, NULL );
++    data = (size && size < 65536) ? calloc( 1, size + 1 ) : NULL;
++    if (data && ReadFile( file, data, size, &read, NULL ) && read == size &&
++        SUCCEEDED( ParseJsonObject( data, size, &root ) ) && root)
++    {
++        /* Only a file that is still a Windows-title payload may replace tokens. */
++        if (SUCCEEDED( GetJsonStringValue( root, L"xbox_title", &title_s ) ) && title_s &&
++            !wcscmp( WindowsGetStringRawBuffer( title_s, NULL ), L"windows-896928775" ))
++        {
++            ReloadCachedService( root, L"mp", &impl->mp_token, &impl->mp_uhs, impl->mp_rp,
++                                 sizeof(impl->mp_rp), &impl->mp_expiry );
++            ReloadCachedService( root, L"realms", &impl->realms_token, &impl->realms_uhs, impl->realms_rp,
++                                 sizeof(impl->realms_rp), &impl->realms_expiry );
++            ReloadCachedService( root, L"lic", &impl->lic_token, &impl->lic_uhs, impl->lic_rp,
++                                 sizeof(impl->lic_rp), &impl->lic_expiry );
++            ReloadCachedService( root, L"sisu", &impl->sisu_token, &impl->sisu_uhs, impl->sisu_rp,
++                                 sizeof(impl->sisu_rp), &impl->sisu_expiry );
++            /* Same user, so the xbl token keeps its user hash. */
++            (void)GetJsonStringValue( root, L"xbl_token", &xtok );
++            (void)GetJsonStringValue( root, L"xbl_token_expiry_epoch", &xexp );
++            when = xexp ? HSTRINGToEpoch( xexp ) : 0;
++            if (xtok && when > impl->xsts_token_expiry && when > time( NULL ) + 60)
++            {
++                HSTRING copy = NULL;
++                if (SUCCEEDED( WindowsDuplicateString( xtok, &copy ) ))
++                {
++                    if (impl->xsts_token) WindowsDeleteString( impl->xsts_token );
++                    impl->xsts_token = copy;
++                    impl->xsts_token_expiry = when;
++                }
++            }
++        }
++        if (title_s) WindowsDeleteString( title_s );
++        if (xtok) WindowsDeleteString( xtok );
++        if (xexp) WindowsDeleteString( xexp );
++        IJsonObject_Release( root );
++    }
++    free( data );
++    CloseHandle( file );
++}
++
++static HRESULT CachedServiceToken( struct x_user *impl, LPCSTR rp, HSTRING *token, UINT64 *uhs )
++{
++    time_t now = time( NULL );
++    if (impl->xsts_token && impl->xsts_token_expiry > now + 30 && !strcmp( rp, "http://xboxlive.com" ))
++    { *uhs = impl->local_id.value; return WindowsDuplicateString( impl->xsts_token, token ); }
++    if (impl->mp_token && impl->mp_expiry > now + 30 && !strcmp( impl->mp_rp, rp ))
++    { *uhs = impl->mp_uhs; return WindowsDuplicateString( impl->mp_token, token ); }
++    if (impl->realms_token && impl->realms_expiry > now + 30 && !strcmp( impl->realms_rp, rp ))
++    { *uhs = impl->realms_uhs; return WindowsDuplicateString( impl->realms_token, token ); }
++    if (impl->lic_token && impl->lic_expiry > now + 30 && !strcmp( impl->lic_rp, rp ))
++    { *uhs = impl->lic_uhs; return WindowsDuplicateString( impl->lic_token, token ); }
++    if (impl->sisu_token && impl->sisu_expiry > now + 30 && !strcmp( impl->sisu_rp, rp ))
++    { *uhs = impl->sisu_uhs; return WindowsDuplicateString( impl->sisu_token, token ); }
++    return E_FAIL;
++}
++
+ static HRESULT LoadDefaultUser( XUserHandle *user, LPCSTR client_id )
+ {
+     struct x_user *impl;
+@@ -460,6 +570,17 @@ static HRESULT LoadDefaultUser( XUserHandle *user, LPCSTR client_id )
+                                         achievements_expiry;
+                                 }
+                             }
++                            {
++                                HSTRING title_s = NULL;
++                                if (SUCCEEDED( GetJsonStringValue( root, L"xbox_title", &title_s ) ) && title_s)
++                                {
++                                    impl->windows_title = !wcscmp( WindowsGetStringRawBuffer( title_s, NULL ),
++                                                                   L"windows-896928775" );
++                                    WindowsDeleteString( title_s );
++                                }
++                                if (impl->windows_title)
++                                    TRACE( "pre-auth: Minecraft for Windows title tokens\n" );
++                            }
+                             /* SISU cache for the PlayFab RP */
+                             if (stok && sisu_uhs_s && sisu_rp_s)
+                             {
+@@ -1415,7 +1536,18 @@ static HRESULT CALLBACK XUserGetTokenAndSignatureProvider( XAsyncOp operation, c
+                     }
+                 }
+ 
+-                if (FAILED( dowork_hr ))
++                /* Windows-title session: take the launcher's renewed copy of the
++                 * service tokens instead of minting. Never fall through to the
++                 * Android-title SISU mint below, which would mix two titles in
++                 * one session; an unknown RP gets the title-less user token. */
++                if (FAILED( dowork_hr ) && user_impl->windows_title)
++                {
++                    ReloadWindowsTitleServices( user_impl );
++                    dowork_hr = CachedServiceToken( user_impl, rp, &xsts_token, &token_uhs );
++                    if (SUCCEEDED( dowork_hr ))
++                        TRACE( "reusing renewed Windows-title token for %s\n", rp );
++                }
++                if (FAILED( dowork_hr ) && !user_impl->windows_title)
+                 {
+                     HSTRING device_token = NULL;
+                     /* The launcher's pre-auth oauth_token lasts ~1h; once it
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/XUser.h b/dlls/xgameruntime/GDKComponent/System/User/XUser.h
+index 6ce2e5e..b2ecca0 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/XUser.h
++++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.h
+@@ -99,6 +99,9 @@ struct x_user
+     HSTRING lic_token;
+     UINT64 lic_uhs;
+     time_t lic_expiry;
++    /* device.json says these tokens are Minecraft for Windows' (xbox_title
++     * windows-896928775); never mint Android-title tokens for this session. */
++    BOOLEAN windows_title;
+     CHAR lic_rp[256];
+ };
+ 
