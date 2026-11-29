@@ -44,9 +44,10 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
     - `XUserAddByIdWithUiAsync` returns the signed-in account when its Xbox ID matches the one the game's PlayFab link
       names, and refuses another (error 0020 while it was a stub).
 
-  The game then requests Xbox tokens for its PlayFab title (`b980a380.minecraft.playfabapi.com`) and Xbox Live.
-  mcd2-crossover (Wanzho, MIT) documents what may follow: PlayFab request bodies (errors 0063/0064, fixed there in
-  an `XCurl.dll` shim) and 0060.
+  The game then requests Xbox tokens for its PlayFab title (`b980a380.minecraft.playfabapi.com`) and Xbox Live,
+  signs in with the profile's account and reaches its menu (tested on Rosetta with GPTK 4, November 2026).
+  mcd2-crossover (Wanzho, MIT) documents errors seen further on under CrossOver: PlayFab request bodies (0063/0064,
+  fixed there in an `XCurl.dll` shim) and 0060.
 
   The launch folder leaves the game's own `xgameruntime.dll` out, so only the prefix's WineGDK copy loads. The Gaming
   Runtime library also loads it from system32 by full path, and a copy beside the game had made two runtimes. PlayFab
