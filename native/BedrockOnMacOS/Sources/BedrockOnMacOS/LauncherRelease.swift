@@ -5,6 +5,11 @@ enum LauncherRelease {
         Bundle.main.object(forInfoDictionaryKey: "BlockintoshUnifiedAuth") as? Bool == true ||
         ProcessInfo.processInfo.environment["BOM_UNIFIED_AUTH"] == "1"
     }
+    /// A Development app using unified sign-in on the player's normal data folder, as production apps do, instead of a
+    /// source checkout's isolated test folder (scripts/launcher_paths.py).
+    static var unifiedAuthSharesData: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "BlockintoshUnifiedAuthSharedData") as? Bool == true
+    }
     /// Prototype builds offer Minecraft for Windows 10 (UWP) builds as a third edition (scripts/launcher_uwp.py)
     static var isUWPPrototype: Bool { Bundle.main.object(forInfoDictionaryKey: "BlockintoshUWPPrototype") as? Bool ?? false }
     static var isFeatureDebug: Bool { Bundle.main.object(forInfoDictionaryKey: "BlockintoshFeatureDebugBuild") as? Bool ?? false }
