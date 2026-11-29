@@ -418,8 +418,11 @@ STEAM_SIGN_IN_WAIT = 300
 
 def _steam_user(wine, env):
     """The signed-in Steam account's ID in this prefix (Steam's own ActiveProcess key), or 0."""
-    result = subprocess.run([str(wine), 'reg', 'query', 'HKCU\\Software\\Valve\\Steam\\ActiveProcess', '/v', 'ActiveUser'],
-                            env=env, capture_output=True, text=True, timeout=60)
+    try:
+        result = subprocess.run([str(wine), 'reg', 'query', 'HKCU\\Software\\Valve\\Steam\\ActiveProcess', '/v', 'ActiveUser'],
+                                env=env, capture_output=True, text=True, timeout=45)
+    except subprocess.TimeoutExpired:
+        return 0   # Wine is busy while Steam starts (or updates itself); ask again
     found = re.search(r'ActiveUser\s+REG_DWORD\s+0x([0-9a-fA-F]+)', result.stdout)
     return int(found.group(1), 16) if found else 0
 
@@ -444,6 +447,15 @@ def start_steam(record, env, backend):
           'there if it asks: Steam keeps that sign-in in Blockintosh\'s prefix for this game.', flush=True)
     process = subprocess.Popen([str(wine), client, '-silent'], env=steam_env, cwd=str(Path(client).parent),
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        return _wait_for_steam(process, wine, steam_env)
+    except BaseException:
+        stop_steam(process, env, backend)
+        raise
+
+
+def _wait_for_steam(process, wine, steam_env):
+    import time
     deadline = time.monotonic() + STEAM_SIGN_IN_WAIT
     waiting = False
     while time.monotonic() < deadline:

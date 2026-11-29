@@ -29,12 +29,19 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
   - XPersistentLocalStorage `{f4faf4d4}`/`{d29411df}`/`{41a4e10c}`, a real folder in the prefix.
 
   Their layouts follow Dungeons2_linux_fix (multision). With them, the game signs in with the profile's Xbox account
-  (XUserAdd succeeds), creates its window and renderer, and continues. `{0651aae2-4012-4077-bf84-8b9097090e2c}` is
-  still unidentified and unanswered; the game goes on without it.
+  (XUserAdd succeeds) and creates its window and renderer. `{0651aae2-4012-4077-bf84-8b9097090e2c}` is XGameInvite's
+  class: the game asks for it after XGameRuntimeIsFeatureAvailable says invites are there, so `patches/gdk/0009`
+  reports XGameInvite as unavailable, as Dungeons2_linux_fix does.
+
+  **Where it stops.** After sign-in, title ID and sandbox, D3D12 and Media Foundation start, and the game then shuts
+  down by itself with status 1. No Gaming Runtime call fails, nothing is written to debug output, Unreal writes no log
+  or crash report, and `steam_api64` hasn't loaded by then. On FEX with Mullion the game also raises access
+  violations it handles itself (Mullion's flight record). The next step is to find what decides that exit.
 
   The launch folder leaves the game's own `xgameruntime.dll` out, so only the prefix's WineGDK copy loads. The Gaming
   Runtime library also loads it from system32 by full path, and a copy beside the game had made two runtimes. PlayFab
-  signs in with the Steam session (Dungeons2_linux_fix notes it), so the Steam client runs for this edition.
+  signs in with the Steam session (Dungeons2_linux_fix notes it), so the Steam client runs for this edition. Steam
+  connects in the prefix, but the game hasn't loaded its Steam API before it stops.
   WineGDK's XUser signs in with Minecraft for Windows' MSA client ID (`0000000048183522`); Dungeons II's own is
   `00000000497C1B94`.
 - **Steam editions.** The launch runs the installation's own Steam client in the game's prefix first, waits for it to

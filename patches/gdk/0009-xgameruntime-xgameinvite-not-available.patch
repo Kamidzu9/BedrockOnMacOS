@@ -1,0 +1,25 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: XGameInvite is not available
+
+XGameRuntimeIsFeatureAvailable answered TRUE for every feature. A title told
+XGameInvite is there queries its runtime class {0651aae2-4012-4077-bf84-8b9097090e2c},
+which this runtime does not serve, and Minecraft Dungeons II shut down after
+that. Report XGameInvite as unavailable, as Dungeons2_linux_fix does.
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameRuntimeFeature.c b/dlls/xgameruntime/GDKComponent/System/XGameRuntimeFeature.c
+index d9ec844..6608ea0 100644
+--- a/dlls/xgameruntime/GDKComponent/System/XGameRuntimeFeature.c
++++ b/dlls/xgameruntime/GDKComponent/System/XGameRuntimeFeature.c
+@@ -65,8 +65,11 @@ static ULONG WINAPI x_game_runtime_feature_Release( IXGameRuntimeFeatureImpl *if
+ 
+ static BOOLEAN WINAPI x_game_runtime_feature_XGameRuntimeIsFeatureAvailable( IXGameRuntimeFeatureImpl *iface, XGameRuntimeFeature feature )
+ {
+-    // Always assume the feature is available, regardless of what game it is, for compatibility reasons.
++    // Assume a feature is available, for compatibility, unless this runtime has nothing behind it: a title told
++    // XGameInvite is there queries its runtime class ({0651aae2-4012-4077-bf84-8b9097090e2c}), gets E_NOTIMPL, and
++    // Minecraft Dungeons II then shut down. Answering FALSE lets the title go on without invites.
+     TRACE( "iface %p feature %d.\n", iface, feature );
++    if (feature == XGameInvite) return FALSE;
+     return TRUE;
+ }
+ 
