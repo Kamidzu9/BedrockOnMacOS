@@ -6,9 +6,11 @@ licence (Xodus `license`). The package is Microsoft's file, unmodified. Its SHA-
 HTTPS (pinned to Microsoft Root Certificate Authority 2011, which macOS doesn't trust by default), and every block is
 checked against the package's own AppxBlockMap.xml.
 
-Builds run on Rosetta with D3DMetal (GPTK 3 or 4). Blockintosh Wine 6.0's own DLLs are used, plus the WinRT and
-kernel DLLs built from wine-uwp with Blockintosh's patches (patches/uwp, scripts/build-uwp-overlay.py), loaded ahead of
-the runtime's own through D3DMetal's DLL directory, so nothing in Wine or the prefix is replaced. The game signs in with
+Builds run on Rosetta with D3DMetal (GPTK 3 or 4), or on FEX with Mullion. Blockintosh Wine 6.0's own DLLs are used,
+plus the WinRT and kernel DLLs built from wine-uwp with Blockintosh's patches (patches/uwp,
+scripts/build-uwp-overlay.py), loaded ahead of the runtime's own, so nothing in Wine or the prefix is replaced: on
+Rosetta through D3DMetal's DLL directory (x86_64 DLLs), on FEX through a linked copy of the arm64 runtime whose
+aarch64-windows folder holds the ARM64X builds (fex_runtime). The game signs in with
 the profile's real Xbox account, and sees a Store licence only when Microsoft's licensing service issues one to the
 profile's Store account just before the launch: nothing is made up. See docs/uwp-feasibility.md and
 docs/uwp-account-bridge.md.
@@ -53,8 +55,23 @@ STATE = DATA / 'uwp'
 OVERLAY = ROOT / 'artifacts/uwp-build'
 SETTINGS = DATA / 'launcher-settings.json'
 SETTING = 'uwpExperimental'
-BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
+# Rosetta: GPTK 4 and GPTK 3 (the UWP DLLs through D3DMetal's DLL folder), and Mullion (a linked runtime copy, below)
+BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
+GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
 DEFAULT_BACKEND = 'd3dmetal-gptk3'
+# FEX: Mullion, with D3D11 allowed (the Windows 10 Edition builds render with D3D11; VKD3D-Proton is D3D12 only).
+FEX_BACKENDS = ('fex-mullion',)
+FEX_DEFAULT_BACKEND = 'fex-mullion'
+FEX_OVERLAY = OVERLAY / 'aarch64-windows'
+# Renderers whose Wine searches its own lib/wine first, so the UWP DLLs come from a linked copy of the runtime that
+# holds them as builtins (linked_runtime): Rosetta's Mullion and FEX's.
+LINKED_BACKENDS = {'dxmt': 'rosetta', 'fex-mullion': 'fex'}
+RUNTIME_LANES = {
+    'rosetta': {'bundle': 'Blockintosh Wine x86_64.app', 'pe': 'x86_64-windows', 'unix': 'x86_64-unix',
+                'record': 'overlay.json', 'architecture': 'x86_64'},
+    'fex': {'bundle': 'Blockintosh Wine.app', 'pe': 'aarch64-windows', 'unix': 'aarch64-unix',
+            'record': 'overlay-aarch64.json', 'architecture': 'arm64'},
+}
 UPDATE_ID = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
 VERSION = re.compile(r'\d+(?:\.\d+){3}')
 USER_AGENT = 'Blockintosh'
@@ -62,7 +79,67 @@ USER_AGENT = 'Blockintosh'
 
 def available():
     """This build carries the UWP DLLs (assets/compiled-uwp, installed by scripts/uwp_cache.py)."""
+    return rosetta_available() or fex_available()
+
+
+def rosetta_available():
     return (OVERLAY / 'x86_64-windows/twinapi.appcore.dll').is_file()
+
+
+def fex_available():
+    """This build carries the ARM64X UWP DLLs FEX's Wine loads (scripts/build-uwp-overlay.py --arch arm64)."""
+    return (FEX_OVERLAY / 'twinapi.appcore.dll').is_file() and (OVERLAY / 'overlay-aarch64.json').is_file()
+
+
+def is_fex(backend):
+    return backend in FEX_BACKENDS
+
+
+def lane_of(backend):
+    return 'fex' if is_fex(backend) else 'rosetta'
+
+
+def resolve_backend(backend, *, announce=False):
+    """The renderer a Windows 10 Edition launch uses for the profile's selection."""
+    def say(message):
+        if announce:
+            print(message, flush=True)
+    if backend in BACKENDS and rosetta_available():
+        return backend
+    if backend in ('fex-mullion', 'fex-vkd3d') and fex_available():
+        if backend == 'fex-vkd3d':
+            say('Windows 10 Edition renders with D3D11, which VKD3D-Proton doesn\'t provide; using FEX with Mullion.')
+        return FEX_DEFAULT_BACKEND
+    if backend in ('fex-mullion', 'fex-vkd3d'):
+        say('This build has no FEX Windows 10 Edition components; using Rosetta with GPTK 3 instead.')
+    elif backend and backend != DEFAULT_BACKEND:
+        say('Windows 10 Edition runs on GPTK 4, GPTK 3 or Mullion; using GPTK 3 instead of ' + backend + '.')
+    return DEFAULT_BACKEND
+
+
+def engine_for(backend):
+    """The runtime ID that owns the backend's prefix (its wineserver stops it; launcher_xbox)."""
+    if is_fex(backend):
+        import launcher_metalsharp
+        return launcher_metalsharp.ENGINE
+    return ENGINE
+
+
+def installed_runtime(lane):
+    """The installed Blockintosh Wine 6.0 runtime of the lane, as the app ships it."""
+    if lane == 'fex':
+        import launcher_metalsharp
+        return launcher_metalsharp.installed_root()
+    return engine_root(ENGINE)
+
+
+def overlay_folder(backend):
+    return OVERLAY / RUNTIME_LANES[lane_of(backend)]['pe']
+
+
+def overlay_record(backend):
+    record = OVERLAY / RUNTIME_LANES[lane_of(backend)]['record']
+    return record.read_text() if record.is_file() else ''
 
 
 def _settings():
@@ -447,13 +524,140 @@ def runtime_folder(backend):
     return folder
 
 
-def launch_environment(backend, prefix):
+# The bundle's own code, copied: macOS honours FEX wine's restricted entitlements (cross-architecture support) only
+# inside its signed bundle with the provisioning profile, and Wine finds its lib/wine from where these really are.
+BUNDLE_COPIES = ('MacOS', '_CodeSignature', 'Info.plist', 'embedded.provisionprofile', 'CodeResources')
+# Wine's loaders in lib/wine/<unix>: Wine resolves its location through realpath, so these are real copies too.
+LOADER_COPIES = ('ntdll.so', 'wine', 'wine.app')
+
+
+def _mirror(source, destination, keep=()):
+    """destination as a folder of links to source's entries, except keep. Relative links are copied as they are, so
+    they resolve inside the copy (Contents/bin -> MacOS)."""
+    destination.mkdir(parents=True)
+    for item in source.iterdir():
+        if item.name not in keep:
+            (destination / item.name).symlink_to(os.readlink(item) if item.is_symlink() else item)
+
+
+def linked_runtime(lane):
+    """The lane's Blockintosh Wine 6.0 runtime with the UWP DLLs as its own builtins (lib/wine/<pe>).
+
+    FEX's Wine and Rosetta's under Mullion search their own lib/wine ahead of anything else that can name them (no
+    D3DMetal-style folder searched first, and FEX's core DLLs are ARM64X system DLLs the prefix can't override). This
+    is a copy of the runtime made of links, except what Wine resolves its own location from (the bundle's executables
+    and signature, ntdll.so and the loaders beside it, copied as they are) and the UWP DLLs. Rebuilt when the runtime
+    or the UWP DLLs change; nothing in the installed runtime changes."""
+    import launcher_metalsharp
+    layout = RUNTIME_LANES[lane]
+    engine = installed_runtime(lane)
+    launcher_metalsharp.require_integration(engine, layout['architecture'])
+    contents = engine / layout['bundle'] / 'Contents'
+    if not contents.is_dir():
+        raise RuntimeError('The ' + lane + ' runtime has an unexpected layout: ' + str(engine))
+    overlay_dir = OVERLAY / layout['pe']
+    if not (overlay_dir / 'twinapi.appcore.dll').is_file() or not (OVERLAY / layout['record']).is_file():
+        raise RuntimeError('The Windows 10 Edition DLLs for ' + lane + ' are missing from this build: ' + str(overlay_dir))
+    unix_dir, pe_dir = 'lib/wine/' + layout['unix'], 'lib/wine/' + layout['pe']
+    stamp_value = json.dumps({'runtime': str(engine), 'record': (engine / '.blockintosh-runtime.json').read_text(),
+                              'ntdll': hashlib.sha256((contents / unix_dir / 'ntdll.so').read_bytes()).hexdigest(),
+                              'overlay': (OVERLAY / layout['record']).read_text()}, sort_keys=True)
+    root = STATE / 'runtime' / (lane + '-engine')
+    stamp = STATE / 'runtime' / (lane + '-engine.json')
+    if root.is_dir() and stamp.is_file() and stamp.read_text() == stamp_value:
+        return root
+    if root.exists() or root.is_symlink():
+        shutil.rmtree(root)
+    stamp.unlink(missing_ok=True)
+    staging = root.with_name(root.name + '.staging')
+    if staging.exists():
+        shutil.rmtree(staging)
+    copy = staging / layout['bundle'] / 'Contents'
+    _mirror(engine, staging, keep={layout['bundle']})
+    _mirror(contents, copy, keep={*BUNDLE_COPIES, 'lib'})
+    for name in BUNDLE_COPIES:
+        source = contents / name
+        if source.is_dir():
+            shutil.copytree(source, copy / name, symlinks=True)
+        elif source.is_file():
+            shutil.copy2(source, copy / name)
+    _mirror(contents / 'lib', copy / 'lib', keep={'wine'})
+    _mirror(contents / 'lib/wine', copy / 'lib/wine', keep={layout['unix'], layout['pe']})
+    _mirror(contents / unix_dir, copy / unix_dir, keep=set(LOADER_COPIES))
+    for name in LOADER_COPIES:
+        source = contents / unix_dir / name
+        if source.is_dir():
+            shutil.copytree(source, copy / unix_dir / name, symlinks=True)
+        elif source.is_file():
+            shutil.copy2(source, copy / unix_dir / name)
+    overlay = {dll.name: dll for dll in overlay_dir.glob('*.dll')}
+    _mirror(contents / pe_dir, copy / pe_dir, keep=set(overlay))
+    for name, dll in overlay.items():
+        (copy / pe_dir / name).symlink_to(dll.resolve())
+    staging.rename(root)
+    stamp.write_text(stamp_value)
+    return root
+
+
+def fex_runtime():
+    return linked_runtime('fex')
+
+
+def wine_for(backend):
+    if backend in LINKED_BACKENDS:
+        return linked_runtime(LINKED_BACKENDS[backend]) / 'bin/wine'
+    return engine_root(ENGINE) / 'bin/wine'
+
+
+def base_environment():
+    return {key: value for key, value in os.environ.items() if not key.startswith(('WINE', 'DYLD_'))}
+
+
+def fex_environment(prefix):
+    """FEX with Mullion, as GDK launches on FEX set it up (scripts/launch-experiment.py), with D3D11 allowed."""
     import launcher_graphics as graphics
-    plan = graphics.runtime_plan(backend)
+    import launcher_metalsharp
+    environment = base_environment()
+    plan = graphics.apply_environment(FEX_DEFAULT_BACKEND, environment)
+    if not environment.get('WINEDLLPATH'):
+        environment.pop('WINEDLLPATH', None)
+    engine = fex_runtime()
+    # Mullion, the bundled renderer, is found beside this copy's lib/wine (lib/mullion, DXMT_RUNTIME_DIR by default).
+    overrides = [item for item in plan['overrides'] if not item.startswith('d3d11')]
+    environment.update(WINEPREFIX=str(prefix), WINEMSYNC='1', FEX_TSOENABLED='1',
+                       BOM_CPU_RUNTIME=launcher_metalsharp.ENGINE, BOM_GRAPHICS_BACKEND=FEX_DEFAULT_BACKEND,
+                       GST_PLUGIN_SYSTEM_PATH_1_0=str(engine / 'lib/gstreamer-1.0'),
+                       GST_PLUGIN_SCANNER=str(engine / 'libexec/gstreamer-1.0/gst-plugin-scanner'),
+                       GST_PLUGIN_SCANNER_1_0=str(engine / 'libexec/gstreamer-1.0/gst-plugin-scanner'),
+                       WINEDLLOVERRIDES=';'.join(overrides + ['winemenubuilder.exe=d', 'mscoree,mshtml=d']),
+                       WINEDEBUG=os.environ.get('BOM_UWP_WINEDEBUG', '-all,err+twinapi'))
+    return environment
+
+
+def rosetta_mullion_environment(prefix):
+    """Rosetta's Mullion, as GDK launches use it (its own lib/dxmt prepended for the renderer's DLLs); the UWP DLLs are
+    the linked x86_64 runtime's own builtins (wine_for)."""
+    import launcher_graphics as graphics
+    environment = base_environment()
+    plan = graphics.apply_environment('dxmt', environment)
+    environment.update(WINEPREFIX=str(prefix), BOM_GRAPHICS_BACKEND='dxmt',
+                       WINEDLLOVERRIDES=';'.join(plan['overrides'] + ['winemenubuilder.exe=d', 'mscoree,mshtml=d']),
+                       WINEDEBUG=os.environ.get('BOM_UWP_WINEDEBUG', '-all,err+twinapi'))
+    return environment
+
+
+def launch_environment(backend, prefix):
+    if is_fex(backend):
+        return fex_environment(prefix)
+    if backend == 'dxmt':
+        return rosetta_mullion_environment(prefix)
+    import launcher_graphics as graphics
+    # no ray tracing for Windows 10 Edition: GPTK offers DirectX Raytracing only when asked (dxr)
+    plan = graphics.runtime_plan(backend, dxr=False)
     if not plan['available']:
         raise RuntimeError('This build\'s D3DMetal is incomplete: ' + ', '.join(plan['missing'][:3]))
     folder = runtime_folder(backend)
-    environment = {key: value for key, value in os.environ.items() if not key.startswith(('WINE', 'DYLD_'))}
+    environment = base_environment()
     environment.update(plan['environment'])
     environment.update(WINEPREFIX=str(prefix), D3DMETAL_RUNTIME_DIR=str(folder),
                        WINEDLLPATH_PREPEND=str(folder / 'wine'),
@@ -463,38 +667,56 @@ def launch_environment(backend, prefix):
     return environment
 
 
-def register(wine, environment):
-    names = sorted(dll.name for dll in (OVERLAY / 'x86_64-windows').glob('*.dll')
+def register(wine, environment, backend=DEFAULT_BACKEND):
+    names = sorted(dll.name for dll in overlay_folder(backend).glob('*.dll')
                    if dll.stem.startswith(('twinapi.', 'windows.', 'wintypes', 'cryptowinrt', 'threadpoolwinrt',
                                            'coremessaging', 'msxml', 'wpnapps')))
     subprocess.run([str(wine), 'regsvr32', '/s', *names], env=environment, check=False, timeout=600,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def prefix_for(profile):
-    return STATE / 'prefixes' / re.sub(r'[^A-Za-z0-9._-]', '_', profile)
+PREFIX_FOLDERS = {'prefixes': ENGINE, 'prefixes-fex': 'metalsharp-fex'}
+
+
+def prefix_for(profile, backend=None):
+    """The profile's prefix for the backend's lane: Rosetta's x86_64 Wine and FEX's arm64 Wine keep separate ones."""
+    folder = 'prefixes-fex' if is_fex(backend) else 'prefixes'
+    return STATE / folder / re.sub(r'[^A-Za-z0-9._-]', '_', profile)
 
 
 def prefixes():
     """Every Windows 10 Edition prefix, for scrubbing sign-in leftovers (launcher_xbox.sign_out)."""
-    folder = STATE / 'prefixes'
-    return sorted(path for path in folder.iterdir() if (path / 'system.reg').is_file()) if folder.is_dir() else []
+    return [path for path, _ in prefixes_with_engines()]
+
+
+def prefixes_with_engines():
+    """(prefix, the runtime ID whose wineserver stops it) for every Windows 10 Edition prefix."""
+    found = []
+    for name, engine in PREFIX_FOLDERS.items():
+        folder = STATE / name
+        if folder.is_dir():
+            found += [(path, engine) for path in sorted(folder.iterdir()) if (path / 'system.reg').is_file()]
+    return found
 
 
 def prepare_prefix(profile, backend=None):
     """The profile's Windows 10 Edition prefix, created or brought up to date with these UWP DLLs."""
-    backend = backend if backend in BACKENDS else DEFAULT_BACKEND
-    prefix = prefix_for(profile)
+    backend = resolve_backend(backend)
+    prefix = prefix_for(profile, backend)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     environment = launch_environment(backend, prefix)
-    wine = engine_root(ENGINE) / 'bin/wine'
+    wine = wine_for(backend)
     stamp = prefix / '.blockintosh-uwp-overlay'
-    overlay_id = (OVERLAY / 'overlay.json').read_text() if (OVERLAY / 'overlay.json').is_file() else ''
+    overlay_id = overlay_record(backend)
     if not stamp.is_file() or stamp.read_text() != overlay_id:
         print('Preparing the Windows 10 Edition prefix (the first time takes a few minutes)…', flush=True)
         subprocess.run([str(wine), 'wineboot', '-u'], env=environment, check=True, timeout=900,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        register(wine, environment)
+        register(wine, environment, backend)
+        # Wine saves a new prefix's registry (system.reg) when its wineserver exits; the Xbox sign-in step that
+        # follows stops and edits that file, so wait for it here.
+        subprocess.run([str(Path(wine).parent / 'wineserver'), '-w'], env=environment, check=False, timeout=120,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         stamp.write_text(overlay_id)
     return prefix
 
@@ -521,7 +743,42 @@ def launch_licence(xodus, env):
         return False
 
 
-def play(game, profile, backend=None, preauth=None, licensed=False):
+def renderer_settings(profile, environment, prefix, wine, backend):
+    """The profile's MetalFX spatial upscaling and sharpening for the renderer, as GDK launches use them: GPTK's own
+    (launcher_metalfx: Blockintosh's Metal helper upscales what D3DMetal presents), or the Mullion lane's (Rosetta's or
+    FEX's, launcher_fex_metalfx: Mullion upscales, through its per-launch configuration in this lane's state folder).
+    Ray tracing and DLSS stay off: the Windows 10 Edition builds have no RTX renderer, and DLSS needs Minecraft's own
+    RTX path. The session restarts when the display's input scale changes (Wine reads it when it starts)."""
+    import launcher_graphics as graphics
+    if backend in GPTK_BACKENDS:
+        import launcher_metalfx as gptk
+        gptk.configure_launch(profile, environment, backend)
+        factor = environment.get('BOM_METALFX_SPATIAL_FACTOR')
+        if factor:
+            # the Metal helper upscales the frames D3DMetal presents through Metal 3 command buffers
+            environment['D3DM_MTL4'] = '0'
+        print('MetalFX spatial upscaling: ' + (factor + 'x; automatic input resolution = output / ' + factor + '; sharpening '
+              + '%g%%' % (100 * float(environment.get('BOM_METALFX_SHARPNESS') or 0)) if factor else 'off') + '.', flush=True)
+    else:
+        import launcher_fex_features as features
+        import launcher_fex_metalfx as metalfx
+        lane = features.lane_for(backend)
+        environment[metalfx.ENVIRONMENT] = metalfx.scale(profile, lane)
+        environment[metalfx.SHARPNESS_ENVIRONMENT] = metalfx.sharpness(profile, lane)
+        if is_fex(backend) and environment[metalfx.ENVIRONMENT] == 'off' and metalfx.fanless_macbook_air():
+            environment[metalfx.ENVIRONMENT] = metalfx.FANLESS_FEX_SCALE
+            print('Fanless MacBook Air detected: using FEX MetalFX spatial upscaling at 1.5x.', flush=True)
+        environment[features.ENVIRONMENT['rtx']] = '0'
+        environment[features.ENVIRONMENT['dlss']] = '0'
+        folder = STATE / 'launch' / lane_of(backend)
+        if folder.exists():
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True)
+        metalfx.prepare(backend, folder, environment)
+    graphics.prepare_session(wine, prefix, environment, backend)
+
+
+def play(game, profile, backend=None, preauth=None, licensed=False, metal_hud=False):
     """Run a Windows 10 Edition build. preauth is the Windows-title sign-in (WINEGDK_PREAUTH_DEVICE) that
     launcher_xbox.prepare_launch made for the profile's account; without it the game stays signed out. licensed is
     launch_licence's answer for this launch; the 0.x builds quit without a licence."""
@@ -530,54 +787,67 @@ def play(game, profile, backend=None, preauth=None, licensed=False):
     build = record(game)
     if build is None:
         raise RuntimeError('Select an installed Windows 10 Edition build.')
-    if backend not in BACKENDS:
-        # FEX's Wine can't load the x86_64 UWP DLLs and Mullion's DLL search doesn't reach them (docs/uwp-feasibility.md)
-        if backend:
-            print('Windows 10 Edition runs on Rosetta with GPTK 4 or GPTK 3; using GPTK 3 instead of ' + backend + '.',
-                  flush=True)
-        backend = DEFAULT_BACKEND
+    backend = resolve_backend(backend, announce=True)
     prefix = prepare_prefix(profile, backend)
     environment = launch_environment(backend, prefix)
-    wine = engine_root(ENGINE) / 'bin/wine'
+    wine = wine_for(backend)
     if preauth:
         install_gdk_runtime(prefix)
         environment['WINEGDK_PREAUTH_DEVICE'] = preauth
         environment['WINEDLLOVERRIDES'] += ';xgameruntime=n,b'
+    renderer_settings(profile, environment, prefix, wine, backend)
+    environment.pop('MTL_HUD_ENABLED', None)
+    if metal_hud:
+        environment['MTL_HUD_ENABLED'] = '1'   # Apple's performance HUD, as the profile's setting asks
     environment.pop('BLOCKINTOSH_STORE_LICENCE', None)
     if licensed:
         environment['BLOCKINTOSH_STORE_LICENCE'] = 'verified'   # read by twinapi.appcore (patches/uwp 0009)
-    runner = hosted(wine, environment, profile, game)
+    command = hosted(wine, environment, profile, game, game / build['executable'], backend)
     print('Starting Minecraft for Windows 10 ' + build['version'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if preauth else 'offline: no Xbox account for this profile') +
           (', with the Store licence verified for this account' if licensed else ', with no Store licence') + ').',
           flush=True)
     import launcher_quit
     launcher_quit.consume(prefix)   # forget an earlier quit request
-    code = run_streamed([str(runner), str(game / build['executable'])], env=environment, cwd=str(game))
+    code = run_streamed(command, env=environment, cwd=str(game))
     if launcher_quit.consume(prefix):
         print('Minecraft quit with the quit shortcut; its Wine session was stopped.', flush=True)
         return 0
     return code
 
 
-def hosted(wine, environment, profile, game):
-    """The program that runs the game: the native Windows 10 Edition host (its own Dock app with Game Mode, as GDK
-    builds have), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up + Y), or plain Wine when the
-    host isn't built (a source checkout without scripts/build-game-host.py)."""
+def hosted(wine, environment, profile, game, executable_path, backend=DEFAULT_BACKEND):
+    """The command that runs the game: the lane's native Windows 10 Edition host (its own Dock app with Game Mode, as
+    GDK builds have) as the game's own process, with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up +
+    Y). Each host is pinned to its installed runtime's ntdll; a launch on a linked runtime copy (Mullion, FEX) points it
+    at that copy's identical ntdll (BOM_GAME_HOST_NTDLL), so Wine there loads the UWP DLLs beside it. The host is the
+    first process because Blockintosh Wine 6.0 arm64 starts children with posix_spawn, which doesn't route them into
+    BOM_GAME_HOST_EXEC. Without the host (a checkout that hasn't built it, or a Mac that can't sign the FEX one),
+    Wine runs the game."""
     import launcher_game_host
     import launcher_overlay
     import launcher_video
-    try:
-        host = launcher_game_host.executable(wine, launcher_game_host.UWP_BUNDLE)
-    except RuntimeError as error:
-        print('Running under plain Wine: ' + str(error).split('\n')[0], flush=True)
-        return wine
-    environment['BOM_GAME_HOST_EXEC'] = str(host)
+    lane = lane_of(backend)
     environment['BOM_WINE_EXEC'] = str(wine)   # the quit shortcut stops the prefix with this Wine's wineserver
     environment['BOM_GAME_DIR'] = str(game)    # libBlockintoshMetal's overlay and quit shortcuts start only for a game
+    environment.pop('BOM_GAME_HOST_NTDLL', None)
+    try:
+        host = launcher_game_host.executable(installed_runtime(lane) / 'bin/wine', launcher_game_host.UWP_FEX_BUNDLE
+                                             if lane == 'fex' else launcher_game_host.UWP_BUNDLE)
+    except RuntimeError as error:
+        print('Running under Blockintosh Wine directly: ' + str(error).split('\n')[0], flush=True)
+        launcher_overlay.configure_launch(profile, environment)
+        if launcher_video.HELPER.is_file():
+            environment['DYLD_INSERT_LIBRARIES'] = str(launcher_video.HELPER)
+        return [str(wine), str(executable_path)]
+    environment['BOM_GAME_HOST_EXEC'] = str(host)
+    if backend in LINKED_BACKENDS:
+        environment['BOM_GAME_HOST_NTDLL'] = str(Path(wine).parent.parent / 'lib/wine' /
+                                                 RUNTIME_LANES[lane]['unix'] / 'ntdll.so')
     launcher_game_host.prepare_session(wine, environment)
     launcher_overlay.configure_launch(profile, environment)
     if launcher_video.HELPER.is_file():
         environment['DYLD_INSERT_LIBRARIES'] = str(launcher_video.HELPER)
-    print('Native Minecraft for Windows 10 game host: Game Mode support declared; Cmd+Opt+Q quits.', flush=True)
-    return host
+    print('Native Minecraft for Windows 10 game host' + (' (FEX)' if lane == 'fex' else '') +
+          ': Game Mode support declared; Cmd+Opt+Q quits.', flush=True)
+    return [str(host), str(executable_path)]

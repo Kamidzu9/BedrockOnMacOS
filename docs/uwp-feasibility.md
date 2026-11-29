@@ -328,15 +328,41 @@ for. Expect these limits:
   |---|---|---|---|
   | Rosetta · GPTK 4 (`d3dmetal`) | works | runs | runs (menus ignore the mouse position) |
   | Rosetta · GPTK 3 (`d3dmetal-gptk3`) | works | runs | as above |
-  | Rosetta · Mullion (`dxmt`) | fails | fails | fails |
-  | FEX · VKD3D-Proton, FEX · Mullion | not possible | not possible | not possible |
+  | Rosetta · Mullion (`dxmt`) | fails (DLL search) | works on the linked runtime (0.14.0.1, 2026-11-29) | fails (DLL search) |
+  | FEX · Mullion (`fex-mullion`, D3D11 allowed) | — | works (0.14.0.1, 2026-11-29) | — |
+  | FEX · VKD3D-Proton | D3D12 only: launches use FEX · Mullion | | |
 
-  Mullion fails fast at start: its DLL search (`WINEDLLPATH_PREPEND`, `DXMT_RUNTIME_DIR`) never puts the UWP DLLs ahead
-  of Wine's own, so Wine's `windows.devices.enumeration` and the rest load instead. Only D3DMetal's slot
+  Mullion failed fast at start: its DLL search (`WINEDLLPATH_PREPEND`, `DXMT_RUNTIME_DIR`) never puts the UWP DLLs ahead
+  of Wine's own, so Wine's `windows.devices.enumeration` and the rest loaded instead. It now runs on a linked copy of
+  the x86_64 runtime whose own `x86_64-windows` holds the UWP DLLs (`launcher_uwp.linked_runtime('rosetta')`, the
+  same as FEX's below), with its host pointed at that copy's ntdll. Only D3DMetal's slot
   (`$D3DMETAL_RUNTIME_DIR/wine` with the d3dmetal backend active) is searched first. FEX's Wine ships only
-  `aarch64-windows` and `i386-windows` builtins, so the x86_64 UWP DLLs can't load at all; that needs ARM64X builds of
-  the patches (they compile; see section 1). The launcher disables FEX, Mullion and the renderer settings while a
-  Windows 10 Edition build is selected, and a launch with either selected uses GPTK 3 and says so.
+  `aarch64-windows` and `i386-windows` builtins, so the x86_64 UWP DLLs can't load there.
+- **FEX runs the ARM64X build, with the 6.0 runtime as shipped.** `scripts/build-uwp-overlay.py --arch arm64` builds the same 32 modules from the arm64
+  6.0 tree (Wine `4baf68bd` with `wine.patch`) with llvm-mingw 20261020 as ARM64X (aarch64 + arm64ec) into
+  `artifacts/uwp-build/aarch64-windows`, import-checked against the runtime (record: `overlay-aarch64.json`). FEX's Wine
+  searches its own `lib/wine` before `WINEDLLPATH` and has no searched-first folder like D3DMetal's, so
+  `launcher_uwp.fex_runtime()` makes a copy of the arm64 runtime out of links, with the UWP DLLs as its
+  `aarch64-windows` builtins. The wine executables, `ntdll.so` and the process loader `aarch64-unix/wine.app` are real
+  copies, because Wine resolves its own location through realpath, and `MacOS/`, `Info.plist` and
+  `embedded.provisionprofile` too: macOS only honours wine's restricted entitlements (cross-architecture support)
+  inside its signed bundle. FEX launches use Mullion with D3D11 allowed (`d3d11,d3d10core=d` dropped), in their own
+  prefixes (`uwp/prefixes-fex`). 0.14.0.1 runs signed in to Xbox with the Store licence verified.
+- **Its FEX game host.** `MinecraftUWPFEXGameHost.app` ("Minecraft for Windows 10", arm64) is built with the app
+  (`build-game-host.py --architecture arm64 --uwp-only`) and pinned to the installed runtime's ntdll like the other
+  hosts. A launch sets `BOM_GAME_HOST_NTDLL` to the linked copy's ntdll, which is the same file byte for byte, so
+  the pinned digest still holds and Wine there finds the UWP DLLs. The host runs as the game's own process
+  (`host <exe>`), not behind `start.exe /exec` as GDK launches on FEX do. Blockintosh Wine 6.0 arm64 starts child
+  processes with `posix_spawn` (`spawn_wineloader`), which never routes them into `BOM_GAME_HOST_EXEC`; only the exec
+  path (`loader_exec`) did, so a 6.0 GDK launch on FEX also ends up in `wine.app` rather than its host. Like Wine's
+  FEX hosts, this one needs the cross-architecture entitlement with Blockintosh Wine's provisioning profile (Wine
+  execs hosts with 4K pages). `build-game-host.py` signs it that way when the Mac has a Developer ID identity, and
+  release signing (`sign_release_app.py`) does the same with the profile from the bundled arm64 runtime.
+- **Renderer settings.** These builds offer only MetalFX spatial upscaling, its sharpening and the Metal HUD, from
+  the renderer lane's own preferences that GDK builds also use. GPTK's (`launcher_metalfx`) has the Metal helper
+  upscale D3DMetal's frames (Metal 3). Rosetta Mullion's and FEX's (`launcher_fex_metalfx`) have Mullion upscale
+  through a per-launch configuration in `uwp/launch/<lane>`. Ray tracing and DLSS stay off on every renderer: GPTK
+  isn't offered DXR (`dxr=False`), Mullion's RTX and NVAPI/NGX are disabled, and Runtime settings shows neither.
 - **Its own game host.** The game runs in `MinecraftUWPGameHost.app` ("Minecraft for Windows 10"), the native host the
   other editions have (Dock identity, Game Mode), with Blockintosh's overlay and quit shortcuts (Cmd+Opt+Q, D-Pad Up +
   Y). Release builds compile it while the app is assembled (`build-game-host.py --uwp-only`), since the Wine archive

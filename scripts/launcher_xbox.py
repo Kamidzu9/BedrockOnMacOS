@@ -280,8 +280,8 @@ def sign_out(identifier):
         for engine, path in record['prefixes'].items():
             clear_registry(Path(path), engine)
     import launcher_uwp
-    for path in launcher_uwp.prefixes():
-        clear_registry(path, ENGINE)
+    for path, engine in launcher_uwp.prefixes_with_engines():
+        clear_registry(path, engine)
     accounts.save(accounts.state())  # Adopt legacy references before changing metadata.
     preauth.DATA = account_folder(identifier)
     preauth._purge_account_preauth()

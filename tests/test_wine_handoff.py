@@ -92,17 +92,14 @@ class HandoffTests(unittest.TestCase):
                         self.assertEqual(exit_code.exception.code, expected)
                 self.assertEqual(len(launched), 1)
                 command, options = launched[0]
-                self.assertEqual(command[0], str(native_wine if game_mode and fex else
-                                                 game_host if game_mode else wine))
-                if game_mode and fex:
-                    self.assertEqual(command[1:3], ['start.exe', '/exec'])
-                    self.assertTrue(command[3].startswith('Z:\\'))
-                    self.assertEqual(options['env']['BOM_GAME_HOST_CHAIN'], '1')
+                # the verified host is the game's own process on FEX too: Blockintosh Wine 6.0's posix_spawn never
+                # routes a start.exe child into it
+                self.assertEqual(command[0], str(game_host if game_mode else wine))
+                self.assertNotIn('start.exe', command)
+                self.assertNotIn('BOM_GAME_HOST_TARGET', options['env'])
+                if game_mode:
                     self.assertEqual(options['env']['BOM_GAME_HOST_EXEC'], str(game_host))
-                    self.assertEqual(options['env']['BOM_GAME_HOST_TARGET'], command[3])
-                    self.assertEqual(options['env']['WINELOADERNOEXEC'], '1')
-                else:
-                    self.assertNotIn('start.exe', command)
+                    self.assertFalse(command[-1].startswith('Z:\\'))   # the staged image's own path, as on Rosetta
                 self.assertEqual(options['env']['DYLD_INSERT_LIBRARIES'], str(helper))
                 self.assertEqual(options['env']['BOM_FILE_PICKER_DIR'], 'Z:\\fixture-picker')
                 self.assertEqual(options['env']['BOM_METAL_MAX_FPS'], '120')

@@ -323,12 +323,19 @@ def package(destination, runtime_source, python_source):
                       and not path.is_relative_to(fex_runtime) and not path.is_relative_to(engine)]
     for nested in sorted(nested_bundles, key=lambda path: len(path.parts), reverse=True):
         run(['/usr/bin/codesign', '--force', '--sign', '-', nested], capture_output=True)
+    # relocate_libraries ad-hoc signed every Mach-O; restore Xodus's stable Keychain identity.
+    from build_signing import sign_keychain_client
+    sign_keychain_client(destination / 'upstream/xodus/target/release/xodus-cli')
     # Hosts pin the final ntdll digest and resolve it relative to their own executable.
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', engine,
          '--output-root', destination / 'artifacts', '--relative-runtime'])
     from build_runtime import stage_signed_fex_hosts
     stage_signed_fex_hosts(ROOT / 'artifacts', destination / 'artifacts', fex_runtime,
                            launcher_metalsharp.DEVELOPMENT_RUNTIME_NAME)
+    # Windows 10 Edition on FEX: its host isn't in the Wine archive either (signed with Wine's profile here when this
+    # Mac has a Developer ID identity, otherwise by sign_release_app.py).
+    run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', fex_runtime, '--architecture', 'arm64',
+         '--uwp-only', '--output-root', destination / 'artifacts', '--relative-runtime'])
     (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': ENGINE_VERSION, 'graphics': 'gptk-4.0-3',
         'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
         'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')

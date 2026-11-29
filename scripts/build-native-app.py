@@ -15,6 +15,7 @@ from build_icons import compile_icon
 from build_provenance import inputs as build_inputs, require_current
 from build_updater import configure_updater
 from build_runtime import prune_optional_game_shims, stage_fex_runtime
+from build_signing import sign_keychain_client
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -148,7 +149,7 @@ if not compiled_icon.is_file() or not (bundle / 'Resources/Assets.car').is_file(
     raise RuntimeError('Icon Composer compilation did not produce the required app icon assets.')
 # Retain the filename consumed by game-host and direct-launch bundles.
 shutil.copy2(compiled_icon, bundle / 'Resources/BedrockOnMacOS.icns')
-subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(bundle / 'MacOS/BedrockCredentials')], check=True)
+sign_keychain_client(bundle / 'MacOS/BedrockCredentials')
 info = {'CFBundleIdentifier': 'dev.bedrockonmacos.launcher', 'CFBundleName': 'Blockintosh',
         'CFBundleDisplayName': 'Blockintosh', 'CFBundleExecutable': 'BedrockOnMacOS',
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'BedrockOnMacOS.icns', 'CFBundleShortVersionString': release['version'],
@@ -205,6 +206,13 @@ if args.development:
                 shutil.copytree(args.runtime_source / relative, target, symlinks=True,
                                 ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
+    # Windows 10 Edition on FEX: its own host, against the installed FEX runtime (signed like Wine's FEX hosts when
+    # this Mac has a Developer ID identity; launcher_uwp runs plain Wine without it).
+    import launcher_metalsharp
+    fex_engine = launcher_metalsharp.installed_root()
+    if (fex_engine / 'lib/wine/aarch64-unix/ntdll.so').is_file():
+        subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--architecture', 'arm64', '--uwp-only',
+                        '--engine-root', str(fex_engine)], env=env, check=True)
 elif args.test_base_app:
     if args.development or args.metadata_only or output == args.test_base_app.resolve():
         raise RuntimeError('A test candidate requires a separate output and a full packaged build.')
@@ -225,6 +233,7 @@ elif args.test_base_app:
     if b'BOM_XODUS_PACKAGE_PRODUCT' not in xodus.read_bytes():
         raise RuntimeError('Rebuild Xodus with Minecraft bundle support before creating a test candidate.')
     shutil.copy2(xodus, backend / 'upstream/xodus/target/release/xodus-cli')
+    sign_keychain_client(backend / 'upstream/xodus/target/release/xodus-cli')
     import launcher_metalsharp
     metalsharp = launcher_metalsharp.installed_root()
     fex_destination = backend / 'runtime' / launcher_metalsharp.RUNTIME_NAME

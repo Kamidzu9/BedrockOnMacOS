@@ -15,6 +15,7 @@ RUNTIME = ENGINE / 'lib/wine/x86_64-unix/ntdll.so'
 BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 RESOURCES = ROOT / 'native/MinecraftGameHost/Resources'
 UWP_BUNDLE_NAME = 'MinecraftUWPGameHost.app'
+UWP_FEX_BUNDLE_NAME = 'MinecraftUWPFEXGameHost.app'
 
 
 # A FEX host for a MetalSharp Wine signed with the cross-architecture entitlement (Blockintosh Wine): that
@@ -24,12 +25,32 @@ UWP_BUNDLE_NAME = 'MinecraftUWPGameHost.app'
 FEX_SIGNING = {key: os.environ.get('BOM_FEX_HOST_' + key) for key in ('SIGN_IDENTITY', 'PROFILE', 'BUNDLE_ID')}
 
 
+def profile_app_id(profile):
+    decoded = plistlib.loads(subprocess.run(['security', 'cms', '-D', '-i', str(profile)],
+                                            check=True, capture_output=True).stdout)
+    return decoded['Entitlements']['com.apple.application-identifier']
+
+
+def derive_fex_signing(engine):
+    """Without BOM_FEX_HOST_*: sign like the runtime's own loaders when this Mac can, with its Developer ID identity
+    (build_signing.identity) and the provisioning profile inside the runtime's Blockintosh Wine.app, whose App ID's
+    bundle ID the host takes. Unsigned, an arm64 host can't run under that Wine (it execs hosts with 4K pages)."""
+    if all(FEX_SIGNING.values()):
+        return
+    profile = Path(engine).resolve() / 'Blockintosh Wine.app/Contents/embedded.provisionprofile'
+    if not profile.is_file():
+        return
+    from build_signing import identity
+    signer = identity()
+    if signer == '-':
+        return
+    FEX_SIGNING.update(SIGN_IDENTITY=signer, PROFILE=str(profile), BUNDLE_ID=profile_app_id(profile).split('.', 1)[1])
+
+
 def sign_fex_host(bundle):
     import tempfile
     profile = Path(FEX_SIGNING['PROFILE'])
-    decoded = plistlib.loads(subprocess.run(['security', 'cms', '-D', '-i', str(profile)],
-                                            check=True, capture_output=True).stdout)
-    appid = decoded['Entitlements']['com.apple.application-identifier']
+    appid = profile_app_id(profile)
     if not appid.endswith('.' + FEX_SIGNING['BUNDLE_ID']):
         raise SystemExit(f'Profile App ID {appid} does not match {FEX_SIGNING["BUNDLE_ID"]}.')
     team = appid.split('.', 1)[0]
@@ -111,7 +132,8 @@ def main():
     parser.add_argument('--relative-runtime', action='store_true')
     parser.add_argument('--architecture', choices=('x86_64', 'arm64'), default='x86_64')
     parser.add_argument('--uwp-only', action='store_true',
-                        help='build only the Windows 10 Edition host (release assembly, whose Wine archive has the others)')
+                        help='build only the Windows 10 Edition host (release assembly, whose Wine archive has the others); '
+                             'with --architecture arm64, the FEX one')
     args = parser.parse_args()
     args.engine_root = args.engine_root.resolve()
     args.output_root = args.output_root.resolve()
@@ -122,9 +144,16 @@ def main():
     suffix = 'FEX' if args.architecture == 'arm64' else ''
     identity = '.fex' if suffix else ''
     if args.architecture == 'x86_64':
-        # Windows 10 Edition runs on Rosetta only; its own app, so the Dock and Game Mode show that edition.
+        # Windows 10 Edition has its own app, so the Dock and Game Mode show that edition.
         build_bundle(args.output_root / UWP_BUNDLE_NAME, 'Minecraft for Windows 10', 'dev.bedrockonmacos.minecraft.uwp',
                      'bedrockcontainer', digest, engine=args.engine_root, relative=args.relative_runtime)
+    else:
+        # FEX: pinned to this runtime's ntdll; a launch points it at the identical ntdll of the linked runtime copy
+        # that holds the ARM64X UWP DLLs (BOM_GAME_HOST_NTDLL, launcher_uwp.fex_runtime). Signed like Wine's FEX hosts.
+        derive_fex_signing(args.engine_root)
+        build_bundle(args.output_root / UWP_FEX_BUNDLE_NAME, 'Minecraft for Windows 10', 'dev.bedrockonmacos.minecraft.uwp.fex',
+                     'bedrockcontainer', digest, engine=args.engine_root, relative=args.relative_runtime,
+                     architecture='arm64')
     if args.uwp_only:
         return
     build_bundle(args.output_root / ('Minecraft' + suffix + 'GameHost.app'), 'Minecraft Bedrock', 'dev.bedrockonmacos.minecraft' + identity,

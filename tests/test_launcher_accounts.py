@@ -102,13 +102,16 @@ class AccountTests(unittest.TestCase):
         self.linked('default'); profiles.create_profile('Second')
         import launcher_uwp
         uwp_prefix = Path('/nonexistent/uwp/prefixes/default')
+        fex_prefix = Path('/nonexistent/uwp/prefixes-fex/default')
+        found = [(uwp_prefix, launcher_uwp.ENGINE), (fex_prefix, 'metalsharp-fex')]
         with patch.object(xbox, 'clear_registry') as clear, patch.object(xbox, 'credential') as credential, \
-                patch.object(launcher_uwp, 'prefixes', return_value=[uwp_prefix]):
+                patch.object(launcher_uwp, 'prefixes_with_engines', return_value=found):
             xbox.sign_out('default')
         # Two profiles times every storage ID in profiles.ENGINES, so a prefix
-        # left under the former engine name is scrubbed too, and every Windows 10 Edition prefix.
-        self.assertEqual(clear.call_count, 2 * len(profiles.ENGINES) + 1)
-        self.assertEqual(clear.call_args_list[-1].args[0], uwp_prefix)
+        # left under the former engine name is scrubbed too, and every Windows 10 Edition prefix, each stopped by
+        # its own lane's wineserver (Rosetta's or FEX's).
+        self.assertEqual(clear.call_count, 2 * len(profiles.ENGINES) + 2)
+        self.assertEqual([call.args for call in clear.call_args_list[-2:]], found)
         credential.assert_called_once_with('delete', 'default')
         self.assertFalse(accounts.accounts())
         self.assertIsNone(accounts.resolve('default'))

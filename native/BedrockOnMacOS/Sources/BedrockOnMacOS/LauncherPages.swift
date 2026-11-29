@@ -47,7 +47,7 @@ struct BuildsPage: View {
                                 .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                         }
                         if model.edition == "uwp" {
-                            LauncherNote("Windows 10 Edition (UWP) builds are experimental. They come from Windows Update after Microsoft confirms your Store account owns Minecraft for Windows, and run on Rosetta with D3DMetal. Profiles with an Xbox account sign in to Xbox in the game; online features are still limited, and the game sees no Store licence.")
+                            LauncherNote("Windows 10 Edition (UWP) builds are experimental. They come from Windows Update after Microsoft confirms your Store account owns Minecraft for Windows, and run on Rosetta with GPTK or Mullion" + (model.uwpFEXAvailable ? ", or on FEX with Mullion" : "") + ". Profiles with an Xbox account sign in to Xbox in the game; online features are still limited. The game is told it is licensed only when Microsoft issues your Store account a licence at launch.")
                         }
                         LauncherDetails(title: "About installation") {
                             LauncherNote("Builds install beside the ones you have; nothing is replaced. Select one for a profile in Play or Profiles. Downloads require your Microsoft Store account and Minecraft license. The selected profile’s runtime is prepared automatically.")

@@ -105,9 +105,109 @@ class UWPTests(unittest.TestCase):
             with patch.object(uwp, 'record', return_value=build), patch.object(uwp, 'prepare_prefix', return_value=self.folder), \
                     patch.object(uwp, 'launch_environment', return_value={'WINEDLLOVERRIDES': '', 'BLOCKINTOSH_STORE_LICENCE': 'verified'}), \
                     patch('launcher_process.run_streamed', side_effect=lambda command, env, cwd: seen.update(env) or 0), \
-                    patch.object(uwp, 'hosted', return_value='wine'), patch('builtins.print'):
+                    patch.object(uwp, 'renderer_settings'), patch.object(uwp, 'wine_for', return_value=Path('/wine')), \
+                    patch.object(uwp, 'hosted', return_value=['wine', 'game.exe']), patch('builtins.print'):
                 uwp.play(game, 'default', licensed=licensed)
             self.assertEqual(seen.get('BLOCKINTOSH_STORE_LICENCE'), 'verified' if licensed else None)
+
+    def test_fex_launch_runs_in_its_host_against_the_linked_runtime(self):
+        import launcher_game_host, launcher_metalsharp, launcher_overlay
+        wine = Path('/data/uwp/runtime/fex-engine/bin/wine')
+        exe = Path('/games/build/Minecraft.Win10.DX11.exe')
+        env = {}
+        with patch.object(launcher_game_host, 'executable', return_value=Path('/host/MinecraftGameHost')) as executable, \
+                patch.object(launcher_game_host, 'prepare_session'), \
+                patch.object(launcher_metalsharp, 'installed_root', return_value=Path('/runtime')), \
+                patch.object(launcher_overlay, 'configure_launch'), patch('builtins.print'):
+            command = uwp.hosted(wine, env, 'default', exe.parent, exe, 'fex-mullion')
+        # the host is checked against the installed runtime it is pinned to, then loads the copy's identical ntdll
+        self.assertEqual(executable.call_args[0], (Path('/runtime/bin/wine'), launcher_game_host.UWP_FEX_BUNDLE))
+        self.assertEqual(command, ['/host/MinecraftGameHost', str(exe)])   # the game's own process, no start.exe
+        self.assertEqual(env['BOM_GAME_HOST_NTDLL'], '/data/uwp/runtime/fex-engine/lib/wine/aarch64-unix/ntdll.so')
+        self.assertEqual((env['BOM_GAME_HOST_EXEC'], env['BOM_WINE_EXEC']), ('/host/MinecraftGameHost', str(wine)))
+        # no host: the copy's Wine runs the game
+        env = {}
+        with patch.object(launcher_game_host, 'executable', side_effect=RuntimeError('missing')), \
+                patch.object(launcher_metalsharp, 'installed_root', return_value=Path('/runtime')), \
+                patch.object(launcher_overlay, 'configure_launch'), patch('builtins.print'):
+            self.assertEqual(uwp.hosted(wine, env, 'default', exe.parent, exe, 'fex-mullion'), [str(wine), str(exe)])
+        self.assertNotIn('BOM_GAME_HOST_NTDLL', env)
+
+    def test_fex_launch_uses_the_profile_metalfx_with_ray_tracing_and_dlss_off(self):
+        import launcher_fex_metalfx as metalfx, launcher_fex_features as features, launcher_graphics as graphics
+        env = {'MULLION_CONFIG': 'inherited'}
+        settings = {'fexMetalFXScale': '1.5', 'fexMetalFXSharpness': '25', 'fexRayTracing': True, 'fexDLSS': True}
+        with patch.object(uwp, 'STATE', self.folder), patch.object(graphics, 'read_settings', return_value=settings), \
+                patch.object(metalfx, 'fanless_macbook_air', return_value=False), \
+                patch.object(graphics, 'prepare_session') as session, patch('builtins.print'):
+            uwp.renderer_settings('default', env, self.folder / 'prefix', Path('/wine'), 'fex-mullion')
+        self.assertEqual(env[metalfx.ENVIRONMENT], '1.5')
+        self.assertEqual((env[features.ENVIRONMENT['rtx']], env[features.ENVIRONMENT['dlss']]), ('0', '0'))
+        self.assertIn('d3d11.metalSpatialUpscale=True', env['MULLION_CONFIG'])
+        self.assertIn('d3d11.metalSpatialUpscaleFactor = 1.5', (self.folder / 'launch/fex/.blockintosh-graphics/mullion.conf').read_text())
+        self.assertEqual(env['BOM_METALFX_SHARPNESS'], '0.25')
+        self.assertIn('nvngx,_nvngx,nvapi64=d', env['WINEDLLOVERRIDES'])
+        # the session restarts when the display's input scale changes
+        session.assert_called_once_with(Path('/wine'), self.folder / 'prefix', env, 'fex-mullion')
+
+    def test_rosetta_mullion_runs_on_the_linked_x86_64_runtime_with_its_metalfx(self):
+        import launcher_game_host, launcher_overlay, launcher_fex_metalfx as metalfx, launcher_graphics as graphics
+        overlay = self.folder / 'uwp-build'
+        (overlay / 'x86_64-windows').mkdir(parents=True)
+        (overlay / 'x86_64-windows/twinapi.appcore.dll').write_bytes(b'MZ')
+        with patch.object(uwp, 'OVERLAY', overlay):
+            self.assertEqual(uwp.resolve_backend('dxmt'), 'dxmt')   # no longer started on GPTK 3
+        self.assertEqual(uwp.prefix_for('p', 'dxmt').parent.name, 'prefixes')   # Rosetta's prefix, shared with GPTK
+        with patch.object(uwp, 'linked_runtime', return_value=Path('/data/uwp/runtime/rosetta-engine')) as linked:
+            self.assertEqual(uwp.wine_for('dxmt'), Path('/data/uwp/runtime/rosetta-engine/bin/wine'))
+        linked.assert_called_once_with('rosetta')
+        # the Mullion lane's own MetalFX preference; ray tracing and DLSS off
+        env = {}
+        settings = {'mullionMetalFXScale': '1.75', 'mullionRayTracing': True, 'mullionDLSS': True, 'fexMetalFXScale': 'off'}
+        with patch.object(uwp, 'STATE', self.folder), patch.object(graphics, 'read_settings', return_value=settings), \
+                patch.object(graphics, 'prepare_session'), patch('builtins.print'):
+            uwp.renderer_settings('default', env, self.folder / 'prefix', Path('/wine'), 'dxmt')
+        self.assertEqual((env[metalfx.ENVIRONMENT], env['BOM_FEX_RTX'], env['BOM_FEX_DLSS']), ('1.75', '0', '0'))
+        self.assertIn('metalSpatialUpscaleFactor = 1.75', (self.folder / 'launch/rosetta/.blockintosh-graphics/mullion.conf').read_text())
+        # its host loads the linked copy's ntdll
+        wine = Path('/data/uwp/runtime/rosetta-engine/bin/wine')
+        env = {}
+        with patch.object(launcher_game_host, 'executable', return_value=Path('/host/MinecraftGameHost')) as executable, \
+                patch.object(launcher_game_host, 'prepare_session'), patch.object(launcher_overlay, 'configure_launch'), \
+                patch.object(uwp, 'engine_root', return_value=Path('/runtime')), patch('builtins.print'):
+            uwp.hosted(wine, env, 'default', Path('/games/build'), Path('/games/build/game.exe'), 'dxmt')
+        self.assertEqual(executable.call_args[0], (Path('/runtime/bin/wine'), launcher_game_host.UWP_BUNDLE))
+        self.assertEqual(env['BOM_GAME_HOST_NTDLL'], '/data/uwp/runtime/rosetta-engine/lib/wine/x86_64-unix/ntdll.so')
+
+    def test_gptk_launch_uses_the_gptk_metalfx_without_ray_tracing(self):
+        import launcher_graphics as graphics
+        env = {'D3DM_MTL4': '1'}
+        settings = {'gptkMetalFXScale': '2', 'gptkMetalFXSharpness': 'auto', 'gptkDLSS': True}
+        with patch.object(graphics, 'read_settings', return_value=settings), \
+                patch.object(graphics, 'prepare_session') as session, patch('builtins.print'):
+            uwp.renderer_settings('default', env, self.folder / 'prefix', Path('/wine'), 'd3dmetal')
+        self.assertEqual((env['BOM_METALFX_SPATIAL_FACTOR'], env['BOM_METALFX_SHARPNESS'], env['D3DM_MTL4']), ('2', '0.15', '0'))
+        self.assertIn('d3d11.metalSpatialUpscaleFactor=2', env['D3DMETAL_METALFX_CONFIG'])
+        session.assert_called_once_with(Path('/wine'), self.folder / 'prefix', env, 'd3dmetal')
+        # the GPTK launch environment never offers DirectX Raytracing to these builds
+        with patch.object(graphics, 'runtime_plan', return_value={'available': False, 'missing': ['x']}) as plan:
+            with self.assertRaises(RuntimeError):
+                uwp.launch_environment('d3dmetal', self.folder)
+        self.assertIs(plan.call_args.kwargs['dxr'], False)
+
+    def test_launch_shows_the_metal_hud_when_asked(self):
+        game = self.folder / 'game'
+        game.mkdir()
+        build = {'version': '0.14.0.1', 'executable': 'Minecraft.Win10.DX11.exe'}
+        for hud in (False, True):
+            seen = {}
+            with patch.object(uwp, 'record', return_value=build), patch.object(uwp, 'prepare_prefix', return_value=self.folder), \
+                    patch.object(uwp, 'launch_environment', return_value={'WINEDLLOVERRIDES': '', 'MTL_HUD_ENABLED': '1'}), \
+                    patch('launcher_process.run_streamed', side_effect=lambda command, env, cwd: seen.update(env) or 0), \
+                    patch.object(uwp, 'renderer_settings'), patch.object(uwp, 'wine_for', return_value=Path('/wine')), \
+                    patch.object(uwp, 'hosted', return_value=['wine', 'game.exe']), patch('builtins.print'):
+                uwp.play(game, 'default', metal_hud=hud)
+            self.assertEqual(seen.get('MTL_HUD_ENABLED'), '1' if hud else None)
 
     def test_launch_runs_in_the_windows_10_host_with_overlay_and_quit(self):
         import launcher_game_host, launcher_overlay, launcher_quit
@@ -115,8 +215,10 @@ class UWPTests(unittest.TestCase):
         with patch.object(launcher_game_host, 'executable', return_value=Path('/host/MinecraftGameHost')) as executable, \
                 patch.object(launcher_game_host, 'prepare_session') as session, \
                 patch.object(launcher_overlay, 'configure_launch') as overlay, patch('builtins.print'):
-            self.assertEqual(uwp.hosted(Path('/wine/bin/wine'), env, 'default', Path('/games/build')), Path('/host/MinecraftGameHost'))
+            self.assertEqual(uwp.hosted(Path('/wine/bin/wine'), env, 'default', Path('/games/build'),
+                                        Path('/games/build/game.exe')), ['/host/MinecraftGameHost', '/games/build/game.exe'])
         self.assertEqual(executable.call_args[0][1], launcher_game_host.UWP_BUNDLE)
+        self.assertNotIn('BOM_GAME_HOST_NTDLL', env)   # GPTK runs the installed runtime itself
         self.assertEqual((env['BOM_GAME_HOST_EXEC'], env['BOM_WINE_EXEC'], env['BOM_GAME_DIR']),
                          ('/host/MinecraftGameHost', '/wine/bin/wine', '/games/build'))
         session.assert_called_once()
@@ -125,7 +227,8 @@ class UWPTests(unittest.TestCase):
         env = {}
         with patch.object(launcher_game_host, 'executable', side_effect=RuntimeError('missing\nrebuild')), \
                 patch('builtins.print'):
-            self.assertEqual(uwp.hosted('wine', env, 'default', Path('/games/build')), 'wine')
+            self.assertEqual(uwp.hosted('wine', env, 'default', Path('/games/build'), Path('/games/build/game.exe')),
+                             ['wine', '/games/build/game.exe'])
         self.assertNotIn('BOM_GAME_HOST_EXEC', env)
         # the quit shortcut's marker makes it a normal exit
         build = {'version': '0.16.1.0', 'executable': 'Minecraft.Win10.DX11.exe'}
@@ -134,7 +237,8 @@ class UWPTests(unittest.TestCase):
             return 137
         with patch.object(uwp, 'record', return_value=build), patch.object(uwp, 'prepare_prefix', return_value=self.folder), \
                 patch.object(uwp, 'launch_environment', return_value={'WINEDLLOVERRIDES': ''}), \
-                patch.object(uwp, 'hosted', return_value='host'), \
+                patch.object(uwp, 'renderer_settings'), patch.object(uwp, 'wine_for', return_value=Path('/wine')), \
+                patch.object(uwp, 'hosted', return_value=['host', 'game.exe']), \
                 patch('launcher_process.run_streamed', side_effect=quit_by_shortcut), patch('builtins.print'):
             self.assertEqual(uwp.play(self.folder / 'build', 'default'), 0)
         self.assertFalse(launcher_quit.marker(self.folder).exists())
@@ -181,6 +285,52 @@ class UWPTests(unittest.TestCase):
             (ready / 'system.reg').write_text('WINE REGISTRY Version 2\n')
             uwp.prefix_for('empty').mkdir()
             self.assertEqual(uwp.prefixes(), [ready])
+
+    def test_fex_prefixes_are_kept_apart_and_stopped_by_fex(self):
+        with patch.object(uwp, 'STATE', self.folder):
+            rosetta, fex = uwp.prefix_for('p', 'd3dmetal-gptk3'), uwp.prefix_for('p', 'fex-mullion')
+            self.assertEqual(rosetta.parent, self.folder / 'prefixes')
+            self.assertEqual(fex.parent, self.folder / 'prefixes-fex')
+            for prefix in (rosetta, fex):
+                prefix.mkdir(parents=True)
+                (prefix / 'system.reg').write_text('WINE REGISTRY Version 2\n')
+            self.assertEqual(uwp.prefixes_with_engines(), [(rosetta, uwp.ENGINE), (fex, 'metalsharp-fex')])
+            self.assertEqual(uwp.engine_for('fex-mullion'), 'metalsharp-fex')
+            self.assertEqual(uwp.engine_for('d3dmetal'), uwp.ENGINE)
+
+    def test_backend_follows_the_profile_lane_when_its_dlls_are_present(self):
+        overlay = self.folder / 'uwp-build'
+        with patch.object(uwp, 'OVERLAY', overlay), patch.object(uwp, 'FEX_OVERLAY', overlay / 'aarch64-windows'):
+            # Rosetta only: GPTK 4, GPTK 3 and Mullion run; FEX starts on GPTK 3
+            (overlay / 'x86_64-windows').mkdir(parents=True)
+            (overlay / 'x86_64-windows/twinapi.appcore.dll').write_bytes(b'MZ')
+            self.assertFalse(uwp.fex_available())
+            for backend in ('d3dmetal', 'd3dmetal-gptk3', 'dxmt'):
+                self.assertEqual(uwp.resolve_backend(backend), backend)
+            for backend in ('fex-mullion', 'fex-vkd3d', None):
+                self.assertEqual(uwp.resolve_backend(backend), uwp.DEFAULT_BACKEND, backend)
+            # with the ARM64X DLLs, FEX runs them on Mullion (D3D11), whichever FEX renderer is selected
+            (overlay / 'aarch64-windows').mkdir()
+            (overlay / 'aarch64-windows/twinapi.appcore.dll').write_bytes(b'MZ')
+            (overlay / 'overlay-aarch64.json').write_text('{}')
+            self.assertTrue(uwp.fex_available())
+            for backend in ('fex-mullion', 'fex-vkd3d'):
+                self.assertEqual(uwp.resolve_backend(backend), 'fex-mullion', backend)
+            self.assertEqual(uwp.resolve_backend('dxmt'), 'dxmt')
+
+    def test_fex_launch_allows_d3d11_and_runs_the_linked_runtime(self):
+        plan = {'overrides': ['d3d11,d3d10core=d'], 'environment': {}, 'components': [], 'missing': []}
+        def apply(backend, env, *args, **kwargs):
+            self.assertEqual(backend, 'fex-mullion')
+            env.update(GRAPHICS_BACKEND='dxmt', WINEDLLPATH='')
+            return plan
+        with patch('launcher_graphics.apply_environment', side_effect=apply), \
+                patch.object(uwp, 'fex_runtime', return_value=self.folder / 'engine'):
+            env = uwp.launch_environment('fex-mullion', self.folder / 'prefix')
+        self.assertNotIn('d3d11', env['WINEDLLOVERRIDES'])
+        self.assertNotIn('WINEDLLPATH', env)
+        self.assertEqual((env['GRAPHICS_BACKEND'], env['BOM_CPU_RUNTIME'], env['WINEMSYNC']), ('dxmt', 'metalsharp-fex', '1'))
+        self.assertEqual(env['WINEPREFIX'], str(self.folder / 'prefix'))
 
     def test_experiment_setting_keeps_other_settings(self):
         settings = self.folder / 'launcher-settings.json'

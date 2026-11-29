@@ -126,22 +126,13 @@ if env.get('BOM_GAME_HOST_EXEC'):
     host = launcher_game_host.executable(wine, game=game)
     if str(host) != env['BOM_GAME_HOST_EXEC'] or env.get('BOM_WINE_DEBUGGER') or env.get('BOM_STARTUP_TRACE'):
         raise SystemExit('Invalid Game Mode host launch configuration.')
-    if env.get('BOM_CPU_RUNTIME') == 'metalsharp-fex':
-        # Wine can route the initial EXE through start.exe /exec. Hosting that
-        # bootstrap gives it a second Dock app alongside the real game. Run
-        # start.exe in ordinary Wine and let the scoped loader patch route its
-        # CreateProcess child into the one verified native game host. /exec
-        # waits for the child and propagates its exit status to the RAM owner.
-        # The shell wrapper strips DYLD_INSERT_LIBRARIES on macOS. Use its
-        # native loader so the game retains the verified Metal helper.
-        runner = str(wine.parent.parent / 'lib/wine/aarch64-unix/wine')
-        if not Path(runner).is_file():
-            raise SystemExit('Missing the native Blockintosh Wine launcher.')
-        bootstrap = ['start.exe', '/exec']
-        env['BOM_GAME_HOST_CHAIN'] = '1'
-        env['WINELOADERNOEXEC'] = '1'
-    else:
-        runner = str(host)
+    # The verified native host is the game's own process on both runtimes. FEX launches used to run start.exe
+    # /exec in Wine's native loader and let Wine exec its CreateProcess child into the host (loader_exec).
+    # Blockintosh Wine 6.0 arm64 starts children with posix_spawn (spawn_wineloader), which never routes them
+    # into BOM_GAME_HOST_EXEC, so that child stayed in Wine's generic wine.app: no Game Mode host, no Dock
+    # identity. Started directly, the host runs the game in place (no start.exe and no second Dock app), keeps
+    # DYLD_INSERT_LIBRARIES for the Metal helper, and its exit status is the game's.
+    runner = str(host)
     print('Native Minecraft game host: Game Mode support declared; use macOS fullscreen.', flush=True)
 command = [runner, *bootstrap]
 if env.get("BOM_WINE_DEBUGGER") and env.get("BOM_WINE_DEBUG_COMMANDS"):

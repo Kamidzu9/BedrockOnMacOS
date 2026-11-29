@@ -10,8 +10,10 @@ BUNDLE = ROOT / 'artifacts/MinecraftGameHost.app'
 PREVIEW_BUNDLE = ROOT / 'artifacts/MinecraftPreviewGameHost.app'
 FEX_BUNDLE = ROOT / 'artifacts/MinecraftFEXGameHost.app'
 FEX_PREVIEW_BUNDLE = ROOT / 'artifacts/MinecraftPreviewFEXGameHost.app'
-# Windows 10 Edition (Rosetta only), built with the app rather than shipped in the Wine archive
+# Windows 10 Edition on Rosetta, built with the app rather than shipped in the Wine archive
 UWP_BUNDLE = ROOT / 'artifacts/MinecraftUWPGameHost.app'
+# Windows 10 Edition on FEX: run against the linked runtime copy that holds the ARM64X UWP DLLs (launcher_uwp)
+UWP_FEX_BUNDLE = ROOT / 'artifacts/MinecraftUWPFEXGameHost.app'
 
 
 def prepare_session(wine, env):

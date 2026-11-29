@@ -21,3 +21,6 @@ subprocess.run(["cargo", "+" + env.get("BOM_RUST_TOOLCHAIN", "nightly"), "build"
                 "--release", "--locked", "--manifest-path",
                 str(ROOT / "upstream/xodus/Cargo.toml"), "-p", "xodus-cli"],
                env=env, check=True)
+sys.path.insert(0, str(ROOT / "scripts"))
+from build_signing import sign_keychain_client
+sign_keychain_client(ROOT / "upstream/xodus/target/release/xodus-cli")
