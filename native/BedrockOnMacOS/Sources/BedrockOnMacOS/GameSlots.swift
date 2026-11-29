@@ -1,7 +1,8 @@
+import AppKit
 import SwiftUI
 
-/* The games in the sidebar. Blockintosh runs Minecraft: Bedrock Edition; Minecraft Dungeons and Minecraft Dungeons II
- * have their slots ready, with their key art and icons, before Blockintosh can run them. */
+/* The games in the sidebar: Minecraft: Bedrock Edition, and Minecraft Dungeons and Minecraft Dungeons II, which run from
+ * the player's own installation once it is located (scripts/launcher_dungeons.py). */
 
 enum LauncherGame: String, CaseIterable, Identifiable {
     case bedrock, dungeons, dungeons2
@@ -39,12 +40,59 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .dungeons2: .dungeons2KeyArt
         }
     }
-    /// Only Bedrock runs yet; the others show their Play tab alone.
+    /// Bedrock has the launcher's own tabs; a Dungeons game shows its Play tab alone.
     var isPlayable: Bool { self == .bedrock }
     var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : [.play] }
 }
 
-/// A game Blockintosh can't run yet: its key art, and a Play bar that says so.
+/// A located Dungeons installation, as scripts/launcher_dungeons.py reports it.
+struct DungeonsInstall: Decodable, Equatable {
+    let game: String
+    let name: String
+    let path: String
+    var gdk: Bool? = nil
+    var steam: Bool? = nil
+    var missing: Bool? = nil
+    var problem: String? = nil
+    var usable: Bool { missing != true }
+}
+
+extension LauncherModel {
+    func refreshDungeons() async {
+        guard let found = try? await request(["dungeons-status"], as: [String: DungeonsInstall?].self) else { return }
+        dungeonsInstalls = found.compactMapValues { $0 }
+    }
+
+    /// LOCATE: the folder the game is installed in (a Steam or Xbox PC installation, or a copy of one).
+    func locateDungeons(_ game: LauncherGame) {
+        guard canOperate else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Locate"
+        panel.message = "Choose the folder " + game.accessibilityName + " is installed in. Blockintosh runs it from there and doesn’t change it."
+        if let current = dungeonsInstalls[game.rawValue] { panel.directoryURL = URL(fileURLWithPath: current.path) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do {
+                let found = try await request(["dungeons-locate", "--game", game.rawValue, "--folder", url.path], as: DungeonsInstall.self)
+                dungeonsInstalls[game.rawValue] = found
+                log += "\nLocated " + found.name + ": " + found.path + "\n"
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    func playDungeons(_ game: LauncherGame) {
+        guard canOperate, dungeonsInstalls[game.rawValue]?.usable == true else { return }
+        var arguments = ["dungeons-play", "--game", game.rawValue, "--engine", engine, "--graphics-backend", graphicsBackend]
+        if metalHUD { arguments.append("--metal-hud") }
+        run(arguments, label: "Starting " + game.accessibilityName)
+    }
+}
+
+/// A Dungeons game: its key art, and a Play bar that locates the installation, then plays it.
 struct GameSlotPage: View {
     @EnvironmentObject private var model: LauncherModel
     let game: LauncherGame
@@ -66,17 +114,43 @@ struct GameSlotPage: View {
             .accessibilityLabel(game.accessibilityName + " key art")
             playBar
         }
+        .task { await model.refreshDungeons() }
     }
+
+    private var install: DungeonsInstall? { model.dungeonsInstalls[game.rawValue] }
 
     private var playBar: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(game.accessibilityName).font(.system(size: 13, weight: .semibold))
-                Text("Blockintosh can’t run " + game.accessibilityName + " yet.").font(.system(size: 10))
-                    .foregroundStyle(LauncherTheme.muted)
+                Group {
+                    if let install, install.usable {
+                        Text(install.path).truncationMode(.middle).help(install.path)
+                    } else if let install {
+                        Text(install.problem ?? "The located folder is gone.")
+                    } else {
+                        Text("Locate the folder it’s installed in: your Steam or Xbox PC installation.")
+                    }
+                }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                if install != nil {
+                    Button("Change folder") { model.locateDungeons(game) }
+                        .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                        .disabled(!model.canOperate)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Button {} label: { Text("COMING SOON").frame(width: 236, height: 52) }
-                .buttonStyle(PlayButtonStyle()).disabled(true)
+            if let install, install.usable {
+                Button { model.playDungeons(game) } label: {
+                    HStack(spacing: 10) {
+                        if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
+                        Text(model.busy ? "WORKING" : "PLAY")
+                    }.frame(width: 236, height: 52)
+                }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                    .help("Launch " + game.accessibilityName + " from your installation")
+            } else {
+                Button { model.locateDungeons(game) } label: { Text("LOCATE").frame(width: 236, height: 52) }
+                    .buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                    .help("Choose the folder " + game.accessibilityName + " is installed in")
+            }
             HStack(spacing: 10) {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(model.effectiveAccountName).font(.system(size: 12, weight: .semibold)).lineLimit(1)

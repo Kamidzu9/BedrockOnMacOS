@@ -194,6 +194,10 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
             run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', destination,
                  '--output-root', backend / 'artifacts', '--relative-runtime', '--uwp-only', '--architecture', arch],
                 env=host_env)
+            # Minecraft Dungeons and Dungeons II hosts, each once its icon is in the compiled-icon cache
+            run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', destination,
+                 '--output-root', backend / 'artifacts', '--relative-runtime', '--dungeons', '--architecture', arch],
+                env=host_env)
             uwp_host = backend / 'artifacts' / ('MinecraftUWPFEXGameHost.app' if arch == 'arm64' else 'MinecraftUWPGameHost.app')
             uwp_host = uwp_host / 'Contents/MacOS/MinecraftGameHost'
             configuration = plistlib.loads((uwp_host.parent.parent / 'Resources/WineRuntime.plist').read_bytes())

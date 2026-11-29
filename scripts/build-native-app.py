@@ -225,12 +225,15 @@ if args.development:
                 shutil.copytree(args.runtime_source / relative, target, symlinks=True,
                                 ignore=shutil.ignore_patterns('prefix', '.DS_Store'))
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py')], env=env, check=True)
+        subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--dungeons'], env=env, check=True)
     # Windows 10 Edition on FEX: its own host, against the installed FEX runtime (signed like Wine's FEX hosts when
     # this Mac has a Developer ID identity; launcher_uwp runs plain Wine without it).
     import launcher_metalsharp
     fex_engine = launcher_metalsharp.installed_root()
     if (fex_engine / 'lib/wine/aarch64-unix/ntdll.so').is_file():
         subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--architecture', 'arm64', '--uwp-only',
+                        '--engine-root', str(fex_engine)], env=env, check=True)
+        subprocess.run([sys.executable, str(ROOT / 'scripts/build-game-host.py'), '--architecture', 'arm64', '--dungeons',
                         '--engine-root', str(fex_engine)], env=env, check=True)
 elif args.test_base_app:
     if args.development or args.metadata_only or output == args.test_base_app.resolve():

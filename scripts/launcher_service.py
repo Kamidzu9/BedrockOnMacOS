@@ -34,6 +34,7 @@ import launcher_installation
 import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
+import launcher_dungeons as dungeons
 import launcher_accounts as accounts
 import launcher_game_events as game_events
 import launcher_profile_lifecycle as lifecycle
@@ -581,6 +582,18 @@ def main():
     graphics.add_argument('--edition', choices=PRODUCTS, default='release')
     graphics.add_argument('--vsync', choices=('on', 'off'), required=True)
     graphics.add_argument('--fps', type=int, choices=range(0, 1001), metavar='0..1000', required=True)
+    # Minecraft Dungeons and Dungeons II from the player's own installation (scripts/launcher_dungeons.py)
+    commands.add_parser('dungeons-status')
+    dungeons_locate = commands.add_parser('dungeons-locate')
+    dungeons_locate.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_locate.add_argument('--folder', type=Path, required=True)
+    dungeons_forget = commands.add_parser('dungeons-forget')
+    dungeons_forget.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_play = commands.add_parser('dungeons-play')
+    dungeons_play.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_play.add_argument('--engine', choices=SUPPORTED_ENGINES)
+    dungeons_play.add_argument('--graphics-backend', choices=graphics_backend.SELECTABLE_BACKENDS)
+    dungeons_play.add_argument('--metal-hud', action='store_true')
     content = commands.add_parser('import-content')
     content.add_argument('--files', type=Path, nargs='+', required=True)
     content.add_argument('--edition', choices=PRODUCTS, default='release')
@@ -747,6 +760,13 @@ def main():
                          else catalogue(args.edition)))
     elif args.command == 'worlds':
         print(json.dumps(worlds(prefix)))
+    elif args.command == 'dungeons-status':
+        print(json.dumps(dungeons.status()))
+    elif args.command == 'dungeons-locate':
+        print(json.dumps(dungeons.locate(args.game, args.folder)))
+    elif args.command == 'dungeons-forget':
+        dungeons.forget(args.game)
+        print(json.dumps(dungeons.status()))
     else:
         DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (DATA / 'operation.lock').open('a') as lock:
@@ -758,7 +778,13 @@ def main():
                 raise RuntimeError('Close the current Minecraft session first.')
             if args.command in ('play', 'setup', 'repair', 'download'):
                 require_runtime(engine, args.graphics_backend or graphics_backend.read_backend(args.profile))
-            if args.command == 'arke-prepare':
+            if args.command == 'dungeons-play':
+                backend = dungeons.resolve_backend(args.game, engine, args.graphics_backend or graphics_backend.read_backend(args.profile))
+                require_runtime(engine, backend)
+                code = dungeons.play(args.game, args.profile, engine, backend, metal_hud=args.metal_hud)
+                if code:
+                    raise SystemExit(code)
+            elif args.command == 'arke-prepare':
                 game = args.game_dir.resolve()
                 if game_record(game) is None:
                     raise RuntimeError('Select an installed Minecraft build first.')

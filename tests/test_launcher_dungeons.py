@@ -1,0 +1,104 @@
+"""Minecraft Dungeons and Dungeons II run from the player's own installation, which Blockintosh never changes."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import launcher_dungeons as dungeons
+
+CONFIG = ('<?xml version="1.0" encoding="utf-8"?><Game configVersion="1"><Identity Name="%s" Publisher="CN=Microsoft" '
+          'Version="1.1.3.0" /><TitleId>6B9DE498</TitleId></Game>')
+
+
+def installation(root, identity=None, agility=False, steam=False):
+    binaries = root / 'Dungeons/Binaries/Win64'
+    binaries.mkdir(parents=True)
+    (binaries / 'Dungeons-Win64-Shipping.exe').write_bytes(b'MZ game')
+    (binaries / 'xgameruntime.dll').write_bytes(b'the game folder\'s own')
+    (root / 'Dungeons.exe').write_bytes(b'MZ bootstrap')
+    (root / 'Dungeons/Content').mkdir()
+    (root / 'Engine').mkdir()
+    if identity:
+        (root / 'MicrosoftGame.config').write_text(CONFIG % identity)
+    if agility:
+        (binaries / 'D3D12').mkdir()
+    if steam:
+        folder = root / 'Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64'
+        folder.mkdir(parents=True)
+        (folder / 'steam_api64.dll').write_bytes(b'MZ')
+    return root
+
+
+class DungeonsTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        for name, value in (('STATE', self.folder / 'data'), ('LOCATIONS', self.folder / 'data/locations.json')):
+            scope = patch.object(dungeons, name, value)
+            scope.start(); self.addCleanup(scope.stop)
+
+    def test_locate_finds_the_installation_from_inside_it_and_remembers_it(self):
+        root = installation(self.folder / 'Minecraft Dungeons II', 'Microsoft.MinecraftDungeons2', agility=True)
+        record = dungeons.locate('dungeons2', root / 'Dungeons/Binaries/Win64')
+        self.assertEqual((record['path'], record['gdk'], record['steam']), (str(root.resolve()), True, False))
+        self.assertEqual(json.loads(dungeons.LOCATIONS.read_text()), {'dungeons2': str(root.resolve())})
+        self.assertEqual(dungeons.status()['dungeons2']['path'], str(root.resolve()))
+        self.assertIsNone(dungeons.status()['dungeons'])
+        dungeons.forget('dungeons2')
+        self.assertIsNone(dungeons.status()['dungeons2'])
+
+    def test_the_wrong_game_or_an_empty_folder_is_refused(self):
+        second = installation(self.folder / 'two', 'Microsoft.MinecraftDungeons2')
+        with self.assertRaisesRegex(RuntimeError, 'holds Minecraft Dungeons II'):
+            dungeons.locate('dungeons', second)
+        steam_first = installation(self.folder / 'one', steam=True)   # Steam's Dungeons: no MicrosoftGame.config
+        self.assertTrue(dungeons.locate('dungeons', steam_first)['steam'])
+        with self.assertRaisesRegex(RuntimeError, 'holds Minecraft Dungeons,'):
+            dungeons.locate('dungeons2', steam_first)
+        with self.assertRaisesRegex(RuntimeError, 'has no Minecraft Dungeons II'):
+            dungeons.locate('dungeons2', self.folder)
+        self.assertFalse(dungeons.LOCATIONS.exists() and 'dungeons2' in json.loads(dungeons.LOCATIONS.read_text()))
+
+    def test_a_vanished_installation_is_reported(self):
+        root = installation(self.folder / 'gone', 'Microsoft.MinecraftDungeons2')
+        dungeons.locate('dungeons2', root)
+        (root / dungeons.SHIPPING).unlink()
+        self.assertTrue(dungeons.status()['dungeons2']['missing'])
+
+    def test_the_launch_mirror_swaps_only_blockintoshs_files_and_leaves_the_installation_alone(self):
+        root = installation(self.folder / 'game', 'Microsoft.MinecraftDungeons2', agility=True)
+        record = dungeons.inspect('dungeons2', root)
+        before = sorted((path.relative_to(root), path.read_bytes() if path.is_file() else None) for path in root.rglob('*'))
+        gdk = self.folder / 'xgameruntime.dll'
+        gdk.write_bytes(b'WineGDK')
+        native = self.folder / 'd3d12.dll'
+        native.write_bytes(b'VKD3D')
+        with patch.object(dungeons, 'GDK_DLL', gdk):
+            mirror, replaced = dungeons.mirror('dungeons2', record, {'native': {'d3d12.dll': str(native)}})
+        binaries = mirror / dungeons.SHIPPING.parent
+        self.assertEqual((binaries / 'xgameruntime.dll').read_bytes(), b'WineGDK')
+        self.assertEqual((mirror / 'xgameruntime.dll').read_bytes(), b'WineGDK')
+        self.assertEqual((binaries / 'd3d12.dll').read_bytes(), b'VKD3D')
+        self.assertEqual((binaries / 'Dungeons-Win64-Shipping.exe').resolve(), (root / dungeons.SHIPPING).resolve())
+        self.assertTrue((mirror / 'Dungeons/Content').is_symlink() and (mirror / 'Engine').is_symlink())
+        self.assertFalse((mirror / 'Dungeons').is_symlink())   # what the game writes beside itself stays in the mirror
+        self.assertEqual(replaced, ['xgameruntime.dll', 'd3d12.dll'])
+        after = sorted((path.relative_to(root), path.read_bytes() if path.is_file() else None) for path in root.rglob('*'))
+        self.assertEqual(before, after)
+
+    def test_renderers_follow_each_games_direct3d(self):
+        with patch('launcher_metalsharp.ENGINE', 'metalsharp-fex'), patch('builtins.print'):
+            self.assertEqual(dungeons.resolve_backend('dungeons', 'metalsharp-fex', 'fex-vkd3d'), 'fex-mullion')
+            self.assertEqual(dungeons.resolve_backend('dungeons2', 'metalsharp-fex', 'fex-vkd3d'), 'fex-vkd3d')
+            self.assertEqual(dungeons.resolve_backend('dungeons2', 'mcsoda-x64', 'd3dmetal'), 'd3dmetal')
+            self.assertEqual(dungeons.resolve_backend('dungeons', 'mcsoda-x64', 'fex-vkd3d'), dungeons.DEFAULT_BACKEND)
+        self.assertEqual(dungeons.lane_of('fex-mullion'), 'fex')
+        self.assertEqual(dungeons.lane_of('dxmt'), 'rosetta')
+
+
+if __name__ == '__main__':
+    unittest.main()

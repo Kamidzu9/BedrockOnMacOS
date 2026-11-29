@@ -21,13 +21,15 @@ class EntitlementTests(unittest.TestCase):
         self.assertEqual(entitlements_for(BACKEND + '/artifacts/unified-auth/BlockintoshAuth'), [])
 
     def test_rosetta_game_hosts_get_wine_exceptions(self):
-        for name in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app', 'MinecraftUWPGameHost.app'):
+        for name in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app', 'MinecraftUWPGameHost.app',
+                     'MinecraftDungeonsGameHost.app', 'MinecraftDungeons2GameHost.app'):
             self.assertEqual(entitlements_for(BACKEND + '/artifacts/' + name), WINE)
 
     def test_fex_windows_10_host_gets_wine_exceptions_and_cross_architecture(self):
         # built with the app, unlike the Wine archive's FEX hosts, which keep their own signature
-        self.assertEqual(entitlements_for(BACKEND + '/artifacts/MinecraftUWPFEXGameHost.app'),
-                         [*WINE, 'com.apple.developer.cross-architecture-support'])
+        for name in ('MinecraftUWPFEXGameHost.app', 'MinecraftDungeonsFEXGameHost.app', 'MinecraftDungeons2FEXGameHost.app'):
+            self.assertEqual(entitlements_for(BACKEND + '/artifacts/' + name),
+                             [*WINE, 'com.apple.developer.cross-architecture-support'])
 
     def test_python_interpreters_get_python_exceptions(self):
         framework = BACKEND + '/python/Python.framework/Versions/3.13'

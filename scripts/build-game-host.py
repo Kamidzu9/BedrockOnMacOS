@@ -132,12 +132,47 @@ def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, 
     print(bundle)
 
 
+# Minecraft Dungeons and Dungeons II: their own Dock apps per lane, named as launcher_dungeons.HOST_NAMES names them
+DUNGEONS_HOSTS = (('dungeons', 'Minecraft Dungeons', 'dev.bedrockonmacos.dungeons', 'dungeonscontainer'),
+                  ('dungeons2', 'Minecraft Dungeons II', 'dev.bedrockonmacos.dungeons2', 'dungeons2container'))
+
+
+def icon_compilable(name, env):
+    """An icon that this build can compile: in the compiled-icon cache for its current source, or with actool."""
+    from build_icons import source_hash
+    cache = env.get('BOM_COMPILED_ICON_CACHE')
+    if cache:
+        record = Path(cache) / name / 'manifest.json'
+        import json
+        return record.is_file() and json.loads(record.read_text()).get('sourceSHA256') == source_hash(RESOURCES / (name + '.icon'))
+    return subprocess.run(['xcrun', '--find', 'actool'], capture_output=True).returncode == 0
+
+
+def build_dungeons_hosts(args, digest):
+    import launcher_dungeons
+    lane = 'fex' if args.architecture == 'arm64' else 'rosetta'
+    if args.architecture == 'arm64':
+        derive_fex_signing(args.engine_root)
+    for game, name, identifier, icon in DUNGEONS_HOSTS:
+        bundle = args.output_root / launcher_dungeons.HOST_NAMES[(game, lane)]
+        if not icon_compilable(icon, os.environ):
+            # The launcher runs the game under Wine directly without its host.
+            print('Skipped ' + bundle.name + ': ' + icon + '.icon needs compiling first (scripts/build-icon-cache.py '
+                  '--icon ' + icon + ' on a Mac with Xcode 27, then commit assets/compiled-icon-cache).', flush=True)
+            continue
+        build_bundle(bundle, name, identifier + ('.fex' if lane == 'fex' else ''), icon, digest, engine=args.engine_root,
+                     relative=args.relative_runtime, architecture=args.architecture)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine-root', type=Path, default=ENGINE)
     parser.add_argument('--output-root', type=Path, default=ROOT / 'artifacts')
     parser.add_argument('--relative-runtime', action='store_true')
     parser.add_argument('--architecture', choices=('x86_64', 'arm64'), default='x86_64')
+    parser.add_argument('--dungeons', action='store_true',
+                        help='build only the Minecraft Dungeons and Dungeons II hosts for the architecture '
+                             '(scripts/launcher_dungeons.py), each when its icon can be compiled')
     parser.add_argument('--uwp-only', action='store_true',
                         help='build only the Windows 10 Edition host (release assembly, whose Wine archive has the others); '
                              'with --architecture arm64, the FEX one')
@@ -150,6 +185,9 @@ def main():
     digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
     suffix = 'FEX' if args.architecture == 'arm64' else ''
     identity = '.fex' if suffix else ''
+    if args.dungeons:
+        build_dungeons_hosts(args, digest)
+        return
     if args.architecture == 'x86_64':
         # Windows 10 Edition has its own app, so the Dock and Game Mode show that edition.
         build_bundle(args.output_root / UWP_BUNDLE_NAME, 'Minecraft for Windows 10', 'dev.bedrockonmacos.minecraft.uwp',

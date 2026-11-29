@@ -336,6 +336,10 @@ def package(destination, runtime_source, python_source):
     # Mac has a Developer ID identity, otherwise by sign_release_app.py).
     run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', fex_runtime, '--architecture', 'arm64',
          '--uwp-only', '--output-root', destination / 'artifacts', '--relative-runtime'])
+    # Minecraft Dungeons and Dungeons II hosts on both lanes, each once its icon can be compiled
+    for root, architecture in ((engine, 'x86_64'), (fex_runtime, 'arm64')):
+        run([sys.executable, ROOT / 'scripts/build-game-host.py', '--engine-root', root, '--architecture', architecture,
+             '--dungeons', '--output-root', destination / 'artifacts', '--relative-runtime'])
     (destination / 'bundle.json').write_text(json.dumps({**release, 'engine': ENGINE_VERSION, 'graphics': 'gptk-4.0-3',
         'pythonVersion': details['version'], 'signingStatus': 'ad-hoc; Developer ID and notarization pending',
         'redistributionStatus': 'see THIRD_PARTY_NOTICES.md and docs/beta-release.md'}, indent=2) + '\n')
