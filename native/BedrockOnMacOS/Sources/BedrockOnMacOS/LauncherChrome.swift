@@ -232,7 +232,7 @@ struct PlayButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 21, weight: .heavy)).tracking(1.5)
             .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.55))
-            .shadow(color: .black.opacity(enabled ? 0.45 : 0), radius: 0, x: 1, y: 2)
+            .shadow(color: .black.opacity(enabled ? LauncherGlass.shadow(0.45) : 0), radius: LauncherGlass.on ? 2 : 0, x: LauncherGlass.on ? 0 : 1, y: LauncherGlass.on ? 1 : 2)
             .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 5) } }
             .launcherGlass(cornerRadius: 26, tint: enabled ? LauncherTheme.green.opacity(0.85) : nil, interactive: enabled)
             .offset(y: configuration.isPressed && !LauncherGlass.on ? 2 : 0)

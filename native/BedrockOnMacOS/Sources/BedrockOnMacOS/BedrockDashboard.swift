@@ -61,7 +61,7 @@ struct BedrockDashboard: View {
                         .padding(.horizontal, 10).padding(.vertical, 5).background(Color.black.opacity(0.45))
                 }
                 BuildWordmark(edition: edition).frame(maxWidth: 440, maxHeight: 110)
-                    .shadow(color: .black.opacity(0.5), radius: 8, y: 3)
+                    .shadow(color: .black.opacity(LauncherGlass.shadow(0.5)), radius: LauncherGlass.on ? 6 : 8, y: LauncherGlass.on ? 2 : 3)
                 Spacer(minLength: 0)
                 if model.busy && !model.running && model.buildDownload == nil {
                     Text(model.status).font(.system(size: 11, weight: .medium)).lineLimit(2)

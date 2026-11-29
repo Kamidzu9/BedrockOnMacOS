@@ -15,24 +15,25 @@ enum LauncherTheme {
     static var greenLight: Color { LauncherAccent.current.light } // its top bevel
     static var greenDark: Color { LauncherAccent.current.dark }   // its bottom bevel
     // Flat greys, or, in Liquid Glass mode (LauncherGlass), see-through tints of them over the wallpaper.
-    static var sidebar: Color { LauncherGlass.tint(Color(red: 0.122, green: 0.122, blue: 0.125), 0.30) }      // #1F1F20
+    static var sidebar: Color { LauncherGlass.tint(Color(red: 0.122, green: 0.122, blue: 0.125), 0.10) }      // #1F1F20
     static var sidebarItem: Color { LauncherGlass.tint(Color(red: 0.165, green: 0.165, blue: 0.169), 0.0) }   // #2A2A2B
-    static var sidebarSelected: Color { LauncherGlass.tint(Color(red: 0.235, green: 0.235, blue: 0.239), 0.0, glass: Color.white.opacity(0.14)) }
-    static var header: Color { LauncherGlass.tint(Color(red: 0.149, green: 0.149, blue: 0.153), 0.28) }       // #262627
-    static var content: Color { LauncherGlass.tint(Color(red: 0.192, green: 0.196, blue: 0.200), 0.32) }      // #313233
-    static var bar: Color { LauncherGlass.tint(Color(red: 0.137, green: 0.137, blue: 0.141), 0.30) }
-    static var button: Color { LauncherGlass.tint(Color(red: 0.282, green: 0.286, blue: 0.290), 0.0, glass: Color.white.opacity(0.10)) } // #48494A
+    static var sidebarSelected: Color { LauncherGlass.tint(Color(red: 0.235, green: 0.235, blue: 0.239), 0.0, glass: Color.white.opacity(0.10)) }
+    static var header: Color { LauncherGlass.tint(Color(red: 0.149, green: 0.149, blue: 0.153), 0.10) }       // #262627
+    static var content: Color { LauncherGlass.tint(Color(red: 0.192, green: 0.196, blue: 0.200), 0.10) }      // #313233
+    static var bar: Color { LauncherGlass.tint(Color(red: 0.137, green: 0.137, blue: 0.141), 0.10) }
+    static var button: Color { LauncherGlass.tint(Color(red: 0.282, green: 0.286, blue: 0.290), 0.0, glass: Color.white.opacity(0.06)) } // #48494A
     static let onAccent = Color.white
     static let canvas = adaptive(.white, NSColor(srgbRed: 0.192, green: 0.196, blue: 0.200, alpha: 1))
     private static let frameSolid = adaptive(NSColor(srgbRed: 0.89, green: 0.90, blue: 0.91, alpha: 1), NSColor(srgbRed: 0.149, green: 0.149, blue: 0.153, alpha: 1))
     private static let surfaceSolid = adaptive(NSColor(srgbRed: 0.97, green: 0.975, blue: 0.98, alpha: 1), NSColor(srgbRed: 0.118, green: 0.118, blue: 0.122, alpha: 1))
-    static var frame: Color { LauncherGlass.on ? Color.black.opacity(0.22) : frameSolid }
-    static var surface: Color { LauncherGlass.on ? Color.black.opacity(0.28) : surfaceSolid }
+    static var frame: Color { LauncherGlass.on ? Color.black.opacity(0.10) : frameSolid }
+    static var surface: Color { LauncherGlass.on ? Color.black.opacity(0.10) : surfaceSolid }
     static let muted = adaptive(NSColor(srgbRed: 0.34, green: 0.35, blue: 0.37, alpha: 1), NSColor(srgbRed: 0.69, green: 0.69, blue: 0.70, alpha: 1))
     static let wallpaperSecondary = Color.primary.opacity(0.80)
     static let border = adaptive(NSColor.black.withAlphaComponent(0.10), NSColor.white.withAlphaComponent(0.07))
     static let rail = adaptive(NSColor.white.withAlphaComponent(0.48), NSColor(srgbRed: 0.122, green: 0.122, blue: 0.125, alpha: 1))
-    static let textShadow = adaptive(.clear, NSColor.black.withAlphaComponent(0.35))
+    private static let textShadowSolid = adaptive(.clear, NSColor.black.withAlphaComponent(0.35))
+    static var textShadow: Color { LauncherGlass.on ? Color.black.opacity(0.12) : textShadowSolid }
     static let brandSurface = adaptive(NSColor(srgbRed: 0.85, green: 0.92, blue: 0.90, alpha: 1), NSColor(srgbRed: 0.075, green: 0.095, blue: 0.095, alpha: 1))
     static let badgeFill = Color(red: 0.75, green: 0.56, blue: 0.44)
     static let sand = adaptive(NSColor(srgbRed: 0.48, green: 0.27, blue: 0.14, alpha: 1), NSColor(srgbRed: 0.75, green: 0.56, blue: 0.44, alpha: 1))
@@ -40,7 +41,8 @@ enum LauncherTheme {
 }
 
 /// Liquid Glass mode, switched in the theme menu and kept in the app's preferences: the wallpaper shows behind the
-/// window, and its chrome, panels and buttons are glass (Apple's Liquid Glass on macOS 26+, a frosted material before).
+/// window, and its chrome, panels and buttons are glass, about 90% transparent with soft shadows (Apple's clear Liquid
+/// Glass on macOS 26+, a light frosted material before).
 enum LauncherGlass {
     static let key = "launcherGlass"
     static var on: Bool { UserDefaults.standard.bool(forKey: key) }
@@ -48,6 +50,8 @@ enum LauncherGlass {
     static func tint(_ solid: Color, _ opacity: Double, glass: Color? = nil) -> Color {
         on ? (glass ?? solid.opacity(opacity)) : solid
     }
+    /// Shadows soften to about a third in glass mode.
+    static func shadow(_ opacity: Double) -> Double { on ? opacity * 0.35 : opacity }
     /// Glass rounds what the flat look keeps square.
     static func radius(_ flat: CGFloat, glass: CGFloat = 16) -> CGFloat { on ? glass : flat }
 }
@@ -58,10 +62,11 @@ extension View {
         if LauncherGlass.on {
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             if #available(macOS 26.0, *) {
-                let glass: Glass = tint.map { Glass.regular.tint($0) } ?? .regular
+                // clear glass: the most transparent Liquid Glass
+                let glass: Glass = tint.map { Glass.clear.tint($0) } ?? .clear
                 self.glassEffect(interactive ? glass.interactive() : glass, in: shape)
             } else {
-                self.background(.ultraThinMaterial, in: shape)
+                self.background { shape.fill(.ultraThinMaterial).opacity(0.35) }
                     .background(tint?.opacity(0.5) ?? .clear, in: shape)
             }
         } else {
@@ -282,7 +287,7 @@ struct LauncherBackdrop: View {
 struct BedrockMark: View {
     var body: some View {
         LauncherAssetImage(.navigationLogo, template: true).foregroundStyle(LauncherTheme.text)
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 1)
+            .shadow(color: .black.opacity(LauncherGlass.shadow(0.12)), radius: 12, y: 1)
     }
 }
 
