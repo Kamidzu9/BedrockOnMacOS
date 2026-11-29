@@ -215,7 +215,8 @@
     "0004-bedrock-xsapi-initialization.patch": "b3024a0575b4e6cb690a1649c1d227b224d764c908e07089d9dc0ad28a20ba19",
     "0005-missing-server-certificate.patch": "6b2f20c19ac33a1f2c9d4d62e02dcc3a64614fbb65e07827b313afb86d435472",
     "0006-xgameevent-record-title-events.patch": "f9bbd472e7d76509d15da7683987a7ca71bd92f3d29d8328f904ec62e82ad837",
-    "0007-windows-title-session.patch": "30ad11ffe5ec7d3399d401d9cf11abd3c598ca20544414c43313a3d04df224ad"
+    "0007-windows-title-session.patch": "30ad11ffe5ec7d3399d401d9cf11abd3c598ca20544414c43313a3d04df224ad",
+    "0008-xgameruntime-xerror-protocol-persistent-local-storage.patch": "9b578278e8acdfc91d1a2c647ea2c296e61ada4d0e1cf57e9a06dd4bfea5b53d"
   },
   "launcher_python": {
     "archive": "python-3.13.16-arm64-sequoia.tar.gz",
