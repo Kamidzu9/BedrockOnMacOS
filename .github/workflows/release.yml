@@ -157,6 +157,34 @@ jobs:
           cp "$base/Resources/backend/artifacts/arke-bridge/bomarkehk.dll" artifacts/arke-bridge/
           cp "$base/Resources/backend/arke-bridge-debug.json" artifacts/arke-bridge/
 
+      - name: Import the Developer ID identity
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/blockintosh-signing.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          password="$(uuidgen)"
+          certificate="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$certificate"
+          security create-keychain -p "$password" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$password" "$KEYCHAIN"
+          security import "$certificate" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$certificate"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" > /dev/null
+          # shellcheck disable=SC2046  # one argument per existing keychain
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk -v team="($APPLE_TEAM_ID)" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
+          test -n "$identity"
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+          # The build signs the Keychain clients (xodus-cli, BedrockCredentials) with it, so their Keychain access
+          # survives updates; release builds refuse an ad-hoc signature there.
+          echo "BOM_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
       - name: Build Xodus
         run: python3 scripts/build-xodus.py
 
@@ -206,31 +234,6 @@ jobs:
           minimum="$(plutil -extract minimumMacOS raw release.json)"
           test "$(plutil -extract LSMinimumSystemVersion raw work/build/Blockintosh.app/Contents/Info.plist)" = "$minimum"
           python3 -B scripts/check_minimum_macos.py work/build/Blockintosh.app
-
-      - name: Import the Developer ID identity
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          KEYCHAIN="$RUNNER_TEMP/blockintosh-signing.keychain-db"
-          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
-          password="$(uuidgen)"
-          certificate="$RUNNER_TEMP/developer-id.p12"
-          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$certificate"
-          security create-keychain -p "$password" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$password" "$KEYCHAIN"
-          security import "$certificate" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          rm -f "$certificate"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" > /dev/null
-          # shellcheck disable=SC2046  # one argument per existing keychain
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          identity="$(security find-identity -v -p codesigning "$KEYCHAIN" \
-            | awk -v team="($APPLE_TEAM_ID)" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
-          test -n "$identity"
-          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
 
       - name: Sign
         env:
