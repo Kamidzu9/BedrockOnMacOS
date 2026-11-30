@@ -123,12 +123,14 @@ struct LeviModLibrary: View {
         .onChange(of: query) { limit = 12 }
     }
 
+    /// a mod's card: its logo, name, description and stats, how it fits this build, then its action and its page,
+    /// all centred on the card's middle line
     private func row(_ mod: LeviModLibraryData.Mod) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            ModLibraryLogo(url: mod.logo).frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(10, 4)))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+        HStack(alignment: .center, spacing: 14) {
+            ModLibraryLogo(url: mod.logo).frame(width: 52, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(12, 4)))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(mod.name).font(.system(size: 13, weight: .bold)).lineLimit(1)
                     if let owner = mod.owner {
                         Text(owner).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
@@ -136,48 +138,59 @@ struct LeviModLibrary: View {
                 }
                 Text(mod.description).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    if let stars = mod.stars, stars > 0 { Label("\(stars)", systemImage: "star") }
-                    if let downloads = mod.downloads, downloads > 0 { Label(Self.count(downloads), systemImage: "arrow.down.circle") }
-                    if let range = mod.leviLamina { Label("LeviLamina " + range, systemImage: "puzzlepiece.extension").lineLimit(1) }
-                    ForEach(mod.tags.prefix(2), id: \.self) { Text($0) }
-                }.font(.system(size: 9, weight: .semibold)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
-                Text(stateNote(mod)).font(.system(size: 10)).foregroundStyle(mod.fits == "fits" ? LauncherTheme.mint : LauncherTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 6) {
+                HStack(spacing: 12) {
+                    if let stars = mod.stars, stars > 0 { meta("star.fill", "\(stars)") }
+                    if let downloads = mod.downloads, downloads > 0 { meta("arrow.down.circle.fill", Self.count(downloads)) }
+                    if !mod.tags.isEmpty { meta("tag.fill", mod.tags.prefix(2).joined(separator: ", ")) }
+                }
+                HStack(spacing: 5) {
+                    Circle().fill(mod.fits == "fits" ? LauncherTheme.mint : LauncherTheme.muted.opacity(0.7)).frame(width: 6, height: 6)
+                    Text(stateNote(mod)).font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(mod.fits == "fits" ? LauncherTheme.mint : LauncherTheme.muted).lineLimit(1)
+                }.help(mod.leviLamina.map { "Its newest version needs LeviLamina " + $0 } ?? "")
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
                 action(mod)
                 if let page = mod.url.flatMap(URL.init(string:)), page.scheme == "https", page.host == "levimc.org" {
-                    Button { NSWorkspace.shared.open(page) } label: { Image(systemName: "arrow.up.right.square") }
-                        .buttonStyle(.plain).foregroundStyle(LauncherTheme.muted).help("Open " + mod.name + " on levimc.org")
+                    Button { NSWorkspace.shared.open(page) } label: { Image(systemName: "arrow.up.forward.square") }
+                        .buttonStyle(LauncherIconButtonStyle())
+                        .help("Open " + mod.name + " on levimc.org").accessibilityLabel("Open " + mod.name + " on levimc.org")
                 }
-            }
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            }.fixedSize()
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(15, 4)))
             .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(15, 4)).strokeBorder(LauncherTheme.text.opacity(0.04)))
             .accessibilityElement(children: .contain)
     }
 
+    /// one of a card's stats: a small icon centred on its text
+    private func meta(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .center, spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 8, weight: .semibold)).frame(width: 10)
+            Text(text).lineLimit(1)
+        }.font(.system(size: 10, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
+    }
+
     @ViewBuilder private func action(_ mod: LeviModLibraryData.Mod) -> some View {
         if let installed = mod.installed {
             if installed.updateAvailable == true, let latest = installed.latest {
-                Button { install(mod) } label: { Label("UPDATE TO \(latest)", systemImage: "arrow.down.circle.fill").fixedSize() }
+                Button { install(mod) } label: { Label("UPDATE TO \(latest)", systemImage: "arrow.down.circle.fill") }
                     .buttonStyle(MintButtonStyle()).disabled(!canChange)
             } else {
-                Text("INSTALLED" + (installed.version.map { " · " + $0 } ?? "")).font(.system(size: 9, weight: .heavy)).tracking(0.8)
-                    .foregroundStyle(LauncherTheme.mint).fixedSize()
+                Label("INSTALLED", systemImage: "checkmark.circle.fill").font(.system(size: 10, weight: .heavy)).tracking(0.6)
+                    .foregroundStyle(LauncherTheme.mint).padding(.horizontal, 6)
+                    .help(installed.version.map { mod.name + " " + $0 + " is installed" } ?? "")
             }
         } else if mod.fits == "switch", let loader = mod.loaderVersions?.first {
-            Button { switchLoader(loader) } label: { Label("USE LEVILAMINA \(loader)", systemImage: "arrow.triangle.2.circlepath").fixedSize() }
+            Button { switchLoader(loader) } label: { Label("USE \(loader)", systemImage: "arrow.triangle.2.circlepath") }
                 .buttonStyle(MintButtonStyle()).disabled(!canChange)
-                .help("This mod needs LeviLamina \(mod.leviLamina ?? loader). Switching keeps your other mods; check they support it too.")
+                .help("Switch LeviLamina to \(loader), which \(mod.name) needs. Your other mods stay installed; check they support it too.")
         } else if mod.fits == "fits" || mod.fits == "older" {
-            Button { install(mod) } label: { Label("INSTALL", systemImage: "arrow.down.circle.fill").fixedSize() }
+            Button { install(mod) } label: { Label("INSTALL", systemImage: "arrow.down.circle.fill") }
                 .buttonStyle(MintButtonStyle()).disabled(!canChange)
         } else {
             Text("NOT FOR THIS BUILD").font(.system(size: 9, weight: .heavy)).tracking(0.8)
-                .foregroundStyle(LauncherTheme.muted).fixedSize()
+                .foregroundStyle(LauncherTheme.muted).padding(.horizontal, 6)
         }
     }
 
@@ -185,7 +198,7 @@ struct LeviModLibrary: View {
         let loader = library?.leviLamina ?? "the installed version"
         switch mod.fits {
         case "fits": return "Works with LeviLamina \(loader)" + (mod.requires?.isEmpty == false ? " · installs what it needs" : "")
-        case "switch": return "Needs LeviLamina \(mod.loaderVersions?.first ?? ""), available for this build"
+        case "switch": return "Needs LeviLamina \(mod.loaderVersions?.first ?? "") · you have \(loader)"
         case "older": return "Its newest version needs another LeviLamina; Blockintosh installs the newest one that works with \(loader)"
         default: return "Made for Minecraft " + (mod.gameVersions?.first ?? "another version")
         }
