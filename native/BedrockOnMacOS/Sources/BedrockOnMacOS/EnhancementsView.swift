@@ -13,6 +13,9 @@ struct EnhancementSnapshot: Decodable {
         var installedOn: [String]? = nil
         var enabled: Bool? = nil
         var preset: String? = nil
+        /// LeviLamina: the release installed when none is chosen, and whether it is newer than the installed one
+        var recommended: String? = nil
+        var updateAvailable: Bool? = nil
     }
     struct Pack: Decodable, Identifiable {
         let id: String
@@ -82,6 +85,31 @@ struct EnhancementSnapshot: Decodable {
     }
     var dllInjection: DLLInjection? = nil
 }
+/// the LeviLamina releases one build can use (enhancement-levilamina-versions): each is made for one Minecraft build,
+/// as its manifest's client runtime data names it
+struct LeviLaminaVersions: Decodable {
+    struct Release: Decodable, Identifiable {
+        let version: String
+        let gameVersion: String
+        var published: String? = nil
+        var prerelease: Bool? = nil
+        var verified: Bool? = nil
+        var id: String { version }
+    }
+    struct SupportedGame: Decodable {
+        let gameVersion: String
+        let newest: String
+    }
+    let gameVersion: String
+    var installed: String? = nil
+    var recommended: String? = nil
+    let releases: [Release]
+    var detail: String? = nil
+    var supportedGames: [SupportedGame]? = nil
+    var total: Int? = nil
+    var error: String? = nil
+}
+
 /// a recent .zip in Downloads holding LeviLamina mods
 struct ModCandidate: Decodable, Identifiable {
     let path: String
@@ -118,8 +146,15 @@ struct EnhancementsView: View {
     // the preset chosen next replaces the installed one (Change preset…)
     @State private var replacingPreset = false
     @State private var removingDLL: EnhancementSnapshot.DLLInjection.DLL?
+    // LeviLamina's version picker: the releases for this build, the one chosen to install, a switch to confirm
+    @State private var leviVersions: LeviLaminaVersions?
+    @State private var leviChoice: String?
+    @State private var switchingLevi: String?
+    // reloads the status once the picker found releases the status didn't know about yet
+    @State private var statusRefresh = 0
     private var context: String { model.selectedProfileID + "|" + model.engine + "|" + model.selectedPath }
-    private var loadKey: String { context + "|\(model.busy)|\(retry)" }
+    private var loadKey: String { context + "|\(model.busy)|\(retry)|\(statusRefresh)" }
+    private var leviKey: String { context + "|\(model.busy)|\(retry)|\(selectedID == "levilamina")" }
     private var canChange: Bool { model.canOperate && model.selectedBuild != nil && snapshot != nil }
 
     private let previewSnapshot: EnhancementSnapshot?
@@ -187,7 +222,34 @@ struct EnhancementsView: View {
                 snapshot = nil; message = error.localizedDescription
             }
         }
-        .onChange(of: context) { snapshot = nil; removing = nil; pack = ""; fog = 1; emissivity = 1; roughness = 1 }
+        .task(id: leviKey) {
+            // LeviLamina's releases for this build, checked on GitHub when the copy on disk is a few hours old
+            guard previewSnapshot == nil, !model.busy, model.selectedBuild != nil, selectedID == "levilamina" else { return }
+            let current = context
+            do {
+                let next = try await model.request(["enhancement-levilamina-versions", "--game-dir", model.selectedPath],
+                                                   as: LeviLaminaVersions.self)
+                try Task.checkCancellation()
+                guard current == context else { return }
+                leviVersions = next
+                if let choice = leviChoice, !next.releases.contains(where: { $0.version == choice }) { leviChoice = nil }
+                // newer releases than the status knew: read it again (it now uses the same index)
+                if let item = snapshot?.items.first(where: { $0.id == "levilamina" }), item.recommended != next.recommended {
+                    statusRefresh += 1
+                }
+            } catch {
+                guard !Task.isCancelled, current == context else { return }
+                leviVersions = nil
+            }
+        }
+        .onChange(of: context) { snapshot = nil; removing = nil; pack = ""; fog = 1; emissivity = 1; roughness = 1; leviVersions = nil; leviChoice = nil }
+        .confirmationDialog("Switch LeviLamina to \(switchingLevi ?? "")?", isPresented: Binding(get: { switchingLevi != nil }, set: { if !$0 { switchingLevi = nil } })) {
+            if let version = switchingLevi {
+                Button(leviIsNewer(version) ? "Upgrade" : "Downgrade") { installLevi(version, replace: true) }
+            }
+        } message: {
+            Text("LeviLamina \(switchingLevi ?? "") replaces \(selected?.version ?? "the installed version") on this build. Your mods, their settings and LeviLamina’s config are kept; a mod made for another LeviLamina version may need its own update.")
+        }
         .onChange(of: model.busy) { if !$0 { operationID = nil } }
         .confirmationDialog("Remove \(removing.map { title($0.id) } ?? "enhancement")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             if let removing {
@@ -496,7 +558,7 @@ struct EnhancementsView: View {
     private var management: some View {
         LauncherPanel(title: "MANAGE ENHANCEMENT", badge: selected?.installed == true ? "Installed" : nil) {
             Text(title(selectedID)).font(.system(size: 17, weight: .semibold))
-            LauncherNote(selectedID == "levilamina" ? "Load compatible Bedrock client mods. Supports Minecraft 1.26.60 Release." :
+            LauncherNote(selectedID == "levilamina" ? "Load compatible Bedrock client mods. Each LeviLamina release is made for one Minecraft Release build." :
                          selectedID == "betterrtx" ? "Install a .rtpack preset made for your Minecraft version." :
                          selectedID == "dll-injection" ? "Load 64-bit .dll mods into Minecraft after it starts. Works on any build." :
                          "Tune compatible resource packs with original files kept as backups.")
@@ -520,6 +582,7 @@ struct EnhancementsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else if item.installed {
                     if item.id == "levilamina" {
+                        leviVersionPicker(item)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
                                 installModButton(item)
@@ -563,8 +626,9 @@ struct EnhancementsView: View {
                             Label("SWITCH TO \(other.version) TO USE LEVILAMINA", systemImage: "arrow.triangle.2.circlepath")
                         }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                     } else {
+                    if item.id == "levilamina" { leviVersionPicker(item) }
                     HStack(spacing: 8) {
-                        Button { change(item.id) } label: {
+                        Button { item.id == "levilamina" ? installLevi(leviChoice ?? leviVersions?.recommended, replace: false) : change(item.id) } label: {
                             Label(item.id == "betterrtx" ? "INSTALL PRESET…" : "INSTALL", systemImage: "arrow.down.circle.fill")
                         }.buttonStyle(MintButtonStyle()).disabled(!canChange || !item.canInstall)
                         // BetterRTX's on/off sits beside its preset button; off until a preset is installed
@@ -860,6 +924,63 @@ struct EnhancementsView: View {
         panel.message = "Choose a BetterRTX .rtpack preset made for Minecraft \(model.selectedBuild?.version ?? "this build"). It installs into this profile automatically. Get presets from bedrock.graphics."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         change("betterrtx", source: url)
+    }
+    /// LeviLamina's version: which release to install, or another one in place of the installed one (an upgrade or a
+    /// downgrade), from the releases made for this build
+    @ViewBuilder private func leviVersionPicker(_ item: EnhancementSnapshot.Item) -> some View {
+        let releases = leviVersions?.releases ?? []
+        let recommended = leviVersions?.recommended ?? item.recommended
+        if item.installed {
+            LauncherDetail(title: "LeviLamina", value: item.version ?? "Installed")
+        }
+        if !releases.isEmpty {
+            let current = item.installed ? item.version : (leviChoice ?? recommended)
+            LauncherMenu(title: item.installed ? "Change version" : "Version", value: current.map { leviLabel($0, recommended: recommended, installed: item.version) } ?? "Choose a version") {
+                ForEach(releases) { release in
+                    LauncherMenuOption(leviLabel(release.version, recommended: recommended, installed: item.installed ? item.version : nil),
+                                       selected: release.version == current) {
+                        if item.installed {
+                            if release.version != item.version { switchingLevi = release.version }
+                        } else {
+                            leviChoice = release.version
+                        }
+                    }
+                }
+            }.disabled(!canChange).accessibilityLabel(item.installed ? "Change LeviLamina version" : "LeviLamina version")
+            if item.installed, item.updateAvailable == true, let recommended {
+                LauncherNote("LeviLamina \(recommended) is available for Minecraft \(leviVersions?.gameVersion ?? "this build"). Choose it above to upgrade; your mods are kept.")
+            } else {
+                LauncherNote("\(releases.count) LeviLamina release\(releases.count == 1 ? "" : "s") made for Minecraft \(leviVersions?.gameVersion ?? "this build"), from LeviLamina’s GitHub releases. Downloads are checked against their published SHA-256.")
+            }
+        } else if leviVersions == nil, model.selectedBuild != nil, snapshot != nil {
+            HStack(spacing: 8) { ProgressView().controlSize(.mini); LauncherNote("Checking LeviLamina releases…") }
+        }
+        if let error = leviVersions?.error {
+            LauncherNote("Couldn’t check for new LeviLamina releases (\(error)). Showing the releases Blockintosh already knows.")
+        }
+    }
+    private func leviLabel(_ version: String, recommended: String?, installed: String?) -> String {
+        let release = leviVersions?.releases.first { $0.version == version }
+        var tags: [String] = []
+        if version == installed { tags.append("Installed") }
+        if version == recommended { tags.append("Recommended") }
+        if release?.prerelease == true { tags.append("Pre-release") }
+        return ([version] + tags).joined(separator: " · ")
+    }
+    /// whether a LeviLamina version is newer than the installed one (numbers compared part by part)
+    private func leviIsNewer(_ version: String) -> Bool {
+        guard let installed = selected?.version else { return true }
+        return version.compare(installed, options: .numeric) == .orderedDescending
+    }
+    private func installLevi(_ version: String?, replace: Bool) {
+        guard canChange else { return }
+        var args = ["enhancement-install", "--game-dir", model.selectedPath, "--id", "levilamina"]
+        if let version { args += ["--loader-version", version] }
+        if replace { args.append("--replace") }
+        operationID = "levilamina"
+        operationTitle = replace ? (version.map(leviIsNewer) ?? true ? "Upgrading" : "Downgrading") : "Installing"
+        switchingLevi = nil
+        model.run(args, label: operationTitle + " LeviLamina" + (version.map { " " + $0 } ?? ""))
     }
     private func change(_ id: String, remove: Bool = false, source: URL? = nil) {
         guard canChange else { return }
