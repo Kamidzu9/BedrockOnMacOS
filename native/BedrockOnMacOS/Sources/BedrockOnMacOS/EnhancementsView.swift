@@ -64,17 +64,6 @@ struct EnhancementSnapshot: Decodable {
         var id: String { folder }
     }
     var mods: [InstalledMod]? = nil
-    /// a world played while LeviLamina's mods were loaded on this build
-    struct ModdedWorld: Decodable, Identifiable {
-        let id: String
-        let name: String
-        let path: String
-        let modified: Double
-        let lastModded: Double
-        let sessions: Int
-        let mods: [String]
-    }
-    var moddedWorlds: [ModdedWorld]? = nil
     /// player-chosen DLLs loaded into Minecraft once it is running (separate from LeviLamina)
     struct DLLInjection: Decodable {
         struct DLL: Decodable, Identifiable {
@@ -183,6 +172,7 @@ struct EnhancementsView: View {
                 if selectedID == "betterrtx" || selectedID == "vanillartx-tuner" {
                     DashboardSection(title: "WORLDS IT APPLIES TO") { worldPreviews }
                 }
+                // LeviLamina's own section: the LeviMC mod library (it replaced the worlds played with mods)
                 if selectedID == "levilamina", snapshot != nil {
                     DashboardSection(title: "MOD LIBRARY") {
                         LeviModLibrary(loaderInstalled: selected?.installed == true, canChange: canChange, retry: retry,
@@ -194,9 +184,6 @@ struct EnhancementsView: View {
                                        },
                                        switchLoader: { switchingLevi = $0 })
                     }
-                }
-                if selectedID == "levilamina", selected?.installed == true {
-                    DashboardSection(title: "WORLDS PLAYED WITH MODS") { moddedWorldPreviews }
                 }
                 if let message {
                     LauncherPanel(title: "COULDN’T CHECK ENHANCEMENTS") {
@@ -520,45 +507,6 @@ struct EnhancementsView: View {
                 Button("Reset") { values.wrappedValue = WorldTuning(pack: values.wrappedValue.pack) }.font(.system(size: 11))
             }
         }.disabled(!canChange)
-    }
-    /// the worlds played while LeviLamina's mods were loaded, newest first, two columns of cards like the RTX worlds
-    @ViewBuilder private var moddedWorldPreviews: some View {
-        let worlds = snapshot?.moddedWorlds ?? []
-        VStack(alignment: .leading, spacing: 12) {
-            if worlds.isEmpty {
-                LauncherNote(snapshot == nil ? "Checking this profile’s worlds…" : "No world played with mods yet. Worlds you play with LeviLamina on this build appear here.")
-            } else {
-                LauncherNote("Worlds played with LeviLamina on this build, with the mods that were loaded.")
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(0..<2, id: \.self) { column in
-                        VStack(spacing: 12) {
-                            ForEach(Array(worlds.enumerated()).filter { $0.offset % 2 == column }.map(\.element)) { world in
-                                moddedWorldCard(world)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .top)
-                    }
-                }
-            }
-        }
-    }
-    private func moddedWorldCard(_ world: EnhancementSnapshot.ModdedWorld) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            WorldArtwork(path: world.path).frame(height: 150).frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(12, 4)))
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(world.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Spacer(minLength: 0)
-                // last played, as Recent activity shows it
-                Text(Date(timeIntervalSince1970: world.modified), style: .relative)
-                    .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
-            }
-            Label(world.mods.isEmpty ? "LeviLamina only" : world.mods.joined(separator: ", "), systemImage: "puzzlepiece.extension")
-                .font(.system(size: 11)).foregroundStyle(LauncherTheme.muted).lineLimit(2)
-            Text("\(world.sessions) modded session\(world.sessions == 1 ? "" : "s") · last \(Date(timeIntervalSince1970: world.lastModded).formatted(.relative(presentation: .named)))")
-                .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
-        }.padding(12)
-            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(16, 4)))
-            .accessibilityElement(children: .combine)
     }
     /// what the ray tracing enhancements need to show, in their own Manage panel (LeviLamina has no such need)
     @ViewBuilder private var graphicsRequirement: some View {
