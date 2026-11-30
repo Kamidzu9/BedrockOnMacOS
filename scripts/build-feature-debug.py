@@ -121,7 +121,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         for file in (ROOT / 'scripts').glob('*.py'):
             if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py', 'dungeons-handoff.py'):
                 shutil.copy2(file, backend / 'scripts' / file.name)
-        for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
+        for name in ('sources.lock.json', 'levilamina-index.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
             (backend / name).unlink(missing_ok=True)
             shutil.copy2(ROOT / name, backend / name)
         def replace(source, target):
