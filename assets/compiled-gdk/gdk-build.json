@@ -16,7 +16,10 @@
     "0013-xgameruntime-store-licence-token-through-the-launcher.patch": "998dc54feff2041590d6d578ec67ed34e7ec45300da49ff4e93970625b810df5",
     "0014-xgameruntime-xgamesave-in-the-prefix.patch": "88f1751e780fab795897e3ae3646809ed3f2ddc52b69ecad63affe90d22808d9",
     "0015-xgameruntime-preferred-multiplayer-udp-port.patch": "f370688e8ccae2e34d26490d638fcdad591e07375fc29d227f5d22d3bc27857b",
-    "0016-xgameruntime-xgameinvite-registration.patch": "3be396bd8065a4c9017e58e872f61c20d6d42589f06d3aa71265c52d72ed53d5"
+    "0016-xgameruntime-xgameinvite-registration.patch": "3be396bd8065a4c9017e58e872f61c20d6d42589f06d3aa71265c52d72ed53d5",
+    "0017-xgameruntime-xstore-game-licence-from-the-launcher.patch": "2ab1bfd049a77e06efad61b4ddb54dd5ca05d76d156c87aac251cb7337d7a9f0",
+    "0018-xgameruntime-playfab-relying-party-from-the-launcher.patch": "f46c1ccc56f697441515963ad2834f4d01b8e172e8d077c9ca4d390bb05c0787",
+    "0019-xgameruntime-xgamesave-earlier-interface.patch": "8c19ed9c412e0662e08f744a52ea13294bf09aabc6d19f050b6012c469d08aed"
   },
-  "sha256": "be936dd523e062941a3ea7e357a19f2328df355df350a43ca4d0960e82fb8ff0"
+  "sha256": "a9be5d10d49cd22dec3f7bea54ce5206cc42c17c12fc87861cdbe64446324f8b"
 }

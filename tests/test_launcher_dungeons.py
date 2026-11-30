@@ -199,5 +199,44 @@ class DungeonsTests(unittest.TestCase):
             self.assertIn('ResolutionSizeX=1104', settings.read_text())
 
 
+    def test_legends_is_found_by_the_executable_its_microsoftgame_config_names(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root).resolve()
+            (root / 'MicrosoftGame.config').write_text(
+                '<?xml version="1.0"?><Game configVersion="1"><Identity Name="Microsoft.BadgerWin10" Publisher="CN=x" Version="1.0.0.0"/>'
+                '<MSAAppId>000000004C2D1A7B</MSAAppId><TitleId>61B2E8AE</TitleId>'
+                '<ExecutableList><Executable Name="Bin\\Legends.exe" TargetDeviceFamily="PC" Id="Game"/></ExecutableList></Game>')
+            (root / 'Bin').mkdir()
+            (root / 'Bin/Legends.exe').write_bytes(b'MZ')
+            self.assertEqual(dungeons.find_root(root / 'Bin'), root)
+            self.assertEqual(dungeons.kind_of(root), 'legends')
+            self.assertEqual(dungeons.shipping_of(root), Path('Bin/Legends.exe'))
+            self.assertEqual(dungeons.xbox_title(root), ('000000004C2D1A7B', 0x61B2E8AE))
+            with self.assertRaises(RuntimeError):
+                dungeons.inspect('dungeons2', root)
+
+    def test_a_config_naming_a_missing_or_outside_executable_is_not_legends(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / 'MicrosoftGame.config').write_text(
+                '<Game><Identity Name="Microsoft.BadgerWin10"/><ExecutableList><Executable Name="..\\x.exe"/>'
+                '<Executable Name="Missing.exe"/></ExecutableList></Game>')
+            self.assertIsNone(dungeons.find_root(root))
+
+
+    def test_d3d12_leaves_a_gptk_override_list_for_legends_own_stand_in(self):
+        self.assertEqual(dungeons.gptk_without_d3d12('d3d11,d3d12,d3d12core,dxgi=b'), 'd3d11,d3d12core,dxgi=b')
+        self.assertEqual(dungeons.gptk_without_d3d12('d3d12=b'), '')
+        self.assertEqual(dungeons.gptk_without_d3d12('d3d12core=d'), 'd3d12core=d')
+        with patch.object(dungeons, 'LEGENDS_COMPAT', Path(__file__)), \
+             patch('launcher_graphics.apply_environment', return_value={'overrides': ['d3d11,d3d12,d3d12core,dxgi=b']}):
+            env, plan = dungeons.environment('legends', 'd3dmetal', Path('/prefix'))
+            self.assertIn('d3d12=n,b', env['WINEDLLOVERRIDES'].split(';'))
+            self.assertIn('d3d11,d3d12core,dxgi=b', env['WINEDLLOVERRIDES'].split(';'))
+            self.assertEqual(plan['backend'], 'd3dmetal')
+            env, plan = dungeons.environment('dungeons2', 'd3dmetal', Path('/prefix'))
+            self.assertNotIn('d3d12=n,b', env['WINEDLLOVERRIDES'].split(';'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-/* The games in the sidebar: Minecraft: Bedrock Edition, and Minecraft Dungeons and Minecraft Dungeons II, which run from
- * the player's own installation once it is located (scripts/launcher_dungeons.py). */
+/* The games in the sidebar: Minecraft: Bedrock Edition, and Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends,
+ * which run from the player's own installation once it is located or downloaded (scripts/launcher_dungeons.py). */
 
 enum LauncherGame: String, CaseIterable, Identifiable {
-    case bedrock, dungeons, dungeons2
+    case bedrock, dungeons, dungeons2, legends
     var id: String { rawValue }
     /// The sidebar's two lines, as the Minecraft Launcher names its games.
     var overline: String { self == .bedrock ? "MINECRAFT:" : "MINECRAFT" }
@@ -14,6 +14,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: "BEDROCK EDITION"
         case .dungeons: "DUNGEONS"
         case .dungeons2: "DUNGEONS II"
+        case .legends: "LEGENDS"
         }
     }
     /// The header's line above the tabs.
@@ -23,6 +24,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: "Minecraft: Bedrock Edition"
         case .dungeons: "Minecraft Dungeons"
         case .dungeons2: "Minecraft Dungeons II"
+        case .legends: "Minecraft Legends"
         }
     }
     var icon: LauncherAsset {
@@ -30,6 +32,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: .bedrockSidebarBlock
         case .dungeons: .dungeonsBlock
         case .dungeons2: .dungeons2Block
+        case .legends: .legendsBlock
         }
     }
     /// Key art for the Play tab's hero. It carries the game's own logo, so the page shows no wordmark over it.
@@ -38,9 +41,10 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: nil
         case .dungeons: .dungeonsKeyArt
         case .dungeons2: .dungeons2KeyArt
+        case .legends: .legendsKeyArt
         }
     }
-    /// Bedrock has the launcher's own tabs; a Dungeons game shows its Play tab alone.
+    /// Bedrock has the launcher's own tabs; Dungeons, Dungeons II and Legends show their Play tab alone.
     var isPlayable: Bool { self == .bedrock }
     var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : [.play] }
 }

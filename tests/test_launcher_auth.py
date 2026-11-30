@@ -334,6 +334,21 @@ class NativeValidationTests(unittest.TestCase):
                 self.assertNotIn('synthetic-refresh', result.stdout + result.stderr)
 
 
+    def test_another_games_title_is_registered_for_its_sign_in(self):
+        import launcher_auth
+        try:
+            self.assertEqual(launcher_auth.register_title('legends-test', '000000004c2d1a7b', 0x61B2E8AE, 'Legends'), 'legends-test')
+            self.assertEqual(launcher_auth.XBOX_TITLES['legends-test'], ('000000004C2D1A7B', 0x61B2E8AE, 'Legends'))
+            self.assertEqual(launcher_auth.xbox_title_for(0x61B2E8AE), 'legends-test')
+            self.assertEqual(launcher_auth.TITLE_RELYING_PARTIES['legends-test'], launcher_auth.WINDOWS_TITLE_RELYING_PARTIES)
+            for client, title in (('nothex0000000000', 1), ('000000004C2D1A7B', 0), (None, None)):
+                with self.assertRaises(RuntimeError):
+                    launcher_auth.register_title('legends-bad', client, title, 'Legends')
+        finally:
+            launcher_auth.XBOX_TITLES.pop('legends-test', None)
+            launcher_auth.TITLE_RELYING_PARTIES.pop('legends-test', None)
+
+
 if __name__ == '__main__': unittest.main()
 
 

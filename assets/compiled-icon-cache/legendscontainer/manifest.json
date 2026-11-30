@@ -1,0 +1,9 @@
+{
+  "sourceSHA256": "5071590ed3de1f0d229ab101fe406a91b67895cb064625ad62627888755d3562",
+  "compiledWith": "Xcode 27.3",
+  "sha256": {
+    "legendscontainer.icns": "c6f652eb2d2f61f11d0400a2de25ab18368e36795adf02e233f878982f23e158",
+    "Assets.car": "540b468998e4c02c8586893b61c06ddddb811a7db2cd9ddf5847f71b64188df5",
+    "app-icon-info.plist": "7b70e588976a6bad1580797f3fc879b4a474770b3add84d0cdd89904a98f701b"
+  }
+}

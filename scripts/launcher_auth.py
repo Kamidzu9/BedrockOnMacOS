@@ -463,6 +463,22 @@ TITLE_RELYING_PARTIES = {
 }
 
 
+# Xbox's default relying party for PlayFab (title.mgt.xboxlive.com's default endpoints), which Minecraft Legends' own
+# PlayFab title logs in with; Minecraft has its own (WINDOWS_TITLE_RELYING_PARTIES['sisu'])
+PLAYFAB_RP = 'http://playfab.xboxlive.com/'
+
+
+def register_title(key, client_id, title_id, name, relying_parties=None):
+    """Another GDK game's own Xbox app and title, read from its MicrosoftGame.config (Minecraft Legends), for this
+    process: its sign-in and renewal then vouch for that title. Minecraft's relying parties unless others are named."""
+    if (not isinstance(client_id, str) or len(client_id) != 16 or not all(c in '0123456789abcdefABCDEF' for c in client_id)
+            or not isinstance(title_id, int) or not 0 < title_id <= 0xFFFFFFFF):
+        raise RuntimeError(name + ' names no valid Xbox app and title in its MicrosoftGame.config.')
+    XBOX_TITLES[key] = (client_id.upper(), title_id, name)
+    TITLE_RELYING_PARTIES[key] = dict(relying_parties or WINDOWS_TITLE_RELYING_PARTIES)
+    return key
+
+
 def xbox_title_for(title_id):
     """The XBOX_TITLES key for a title ID (Minecraft for Windows when it isn't one of them)."""
     return next((key for key, value in XBOX_TITLES.items() if value[1] == title_id), 'minecraft')

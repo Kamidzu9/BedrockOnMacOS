@@ -27,8 +27,9 @@ import urllib.request
 
 from launcher_paths import ARTIFACTS, DATA, ROOT
 
-# Each game's Windows.Desktop Store product (an MSIXVC package, Microsoft.Lovika / Microsoft.MinecraftDungeons2)
-PRODUCTS = {'dungeons': '9P8MK4NC0LJB', 'dungeons2': '9P5786PJB9RP'}
+# Each game's Windows.Desktop Store product (an MSIXVC package: Microsoft.Lovika, Microsoft.MinecraftDungeons2,
+# Microsoft.BadgerWin10 for Minecraft Legends - Windows)
+PRODUCTS = {'dungeons': '9P8MK4NC0LJB', 'dungeons2': '9P5786PJB9RP', 'legends': '9N98Z825TNFW'}
 # Game Pass memberships, as the Store names them in a product's entitlement keys
 PASSES = {'CFQ7TTC0KGQ8': 'PC Game Pass', 'CFQ7TTC0KHS0': 'Xbox Game Pass Ultimate',
           'CFQ7TTC0P85B': 'Xbox Game Pass Premium', 'CFQ7TTC0K5DJ': 'Xbox Game Pass Essential',

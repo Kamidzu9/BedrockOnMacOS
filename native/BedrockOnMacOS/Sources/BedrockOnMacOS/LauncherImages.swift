@@ -105,6 +105,8 @@ enum LauncherAsset: String, CaseIterable {
     case dungeons2Block = "dungeons2-block.png"
     case dungeonsKeyArt = "dungeons-key-art.webp"
     case dungeons2KeyArt = "dungeons2-key-art.webp"
+    case legendsBlock = "legends-block.png"
+    case legendsKeyArt = "legends-key-art.webp"
 }
 
 struct LauncherAssetImage: View {
