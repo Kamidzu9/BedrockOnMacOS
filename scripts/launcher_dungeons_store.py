@@ -9,7 +9,10 @@ account has. A Game Pass licence lasts while the membership does, and each launc
 The account is read from the Microsoft Store's collections service (collections.mp.microsoft.com) with a
 licensing.xboxlive.com token from the profile's unified sign-in:
 
-- owned: the account's games include the product, or one of the bundles the Store lists as granting it;
+- owned: the account's games include the product, or one of the bundles the Store lists as granting it. That token
+  is Minecraft's title's, and the service answers it with Minecraft's own products alone, so a game bought there
+  (Minecraft Legends, Dungeons) isn't listed. Microsoft's licensing service is asked too (bought_licence): it lists the
+  game's product when the account's Store sign-in is licensed for it, and a purchase's licence never ends;
 - Game Pass: asking for a pass the Store lists as granting the game returns the account's active, recurring
   entitlement (PC Game Pass CFQ7TTC0KGQ8, Game Pass Premium CFQ7TTC0P85B, ...).
 
@@ -17,6 +20,7 @@ The download keeps the package's executables encrypted, as Xodus leaves every St
 Xodus (run), which asks for the licence and decrypts them onto a RAM disk; scripts/dungeons-handoff.py puts them in the
 launch folder (launcher_dungeons.mirror) and runs the game. The downloaded files themselves are never decrypted on disk.
 """
+import base64
 import datetime
 import json
 import os
@@ -133,6 +137,55 @@ def _active(item, now=None):
     return stamp > (now or datetime.datetime.now(datetime.timezone.utc))
 
 
+# A licence ending after this year is a purchase (9999, or 2125 for Minecraft Dungeons); a Game Pass licence ends
+# with the membership
+PURCHASE_YEAR = 2100
+
+
+def _licence_claims(token):
+    """The products a licence token lists (licensableProducts), read locally. The token is a credential: only these
+    claims are returned, and nothing here logs it."""
+    parts = token.split('.')
+    if len(parts) != 3:
+        return []
+    try:
+        body = json.loads(base64.urlsafe_b64decode(parts[1] + '=' * (-len(parts[1]) % 4)))
+        claim = body.get('LicenseTokenClaim')
+        if isinstance(claim, str):
+            try:
+                claim = json.loads(claim)
+            except ValueError:
+                claim = json.loads(base64.b64decode(claim + '=' * (-len(claim) % 4)))
+        products = claim.get('licensableProducts') if isinstance(claim, dict) else None
+    except (ValueError, TypeError, AttributeError):
+        return []
+    return [{'productId': p.get('productId'), 'endDate': str(p.get('endDate') or '')}
+            for p in products or [] if isinstance(p, dict)]
+
+
+def bought_licence(game, profile):
+    """Whether Microsoft's licensing service licenses the game's product to the profile's account for good. False
+    when it can't be asked: the collections answer stands."""
+    import launcher_accounts as accounts
+    import launcher_auth
+    product = PRODUCTS[game]
+    identifier = accounts.resolve(profile)
+    if not identifier:
+        return False
+    try:
+        token = launcher_auth.license_token(identifier, product, [product])
+    except (RuntimeError, OSError, KeyError, ValueError):
+        return False
+    for claim in _licence_claims(token):
+        try:
+            year = int(claim['endDate'][:4])
+        except ValueError:
+            continue
+        if claim['productId'] == product and year >= PURCHASE_YEAR:
+            return True
+    return False
+
+
 def owned(items, granting):
     """Whether the account's games include the product or a bundle granting it, bought (not through a pass)."""
     return any(item.get('productId') in granting and not item.get('recurrenceId') and _active(item) for item in items)
@@ -153,7 +206,7 @@ def access(game, profile):
     # PC Game Pass first: it's the one that includes PC games by name
     passes.sort(key=lambda name: (name != 'PC Game Pass', name))
     return {'game': game, 'name': dungeons.GAMES[game]['name'], 'product': details['product'],
-            'owned': owned(games, set(details['granting'])), 'gamePass': bool(passes), 'passes': passes,
+            'owned': owned(games, set(details['granting'])) or bought_licence(game, profile), 'gamePass': bool(passes), 'passes': passes,
             'size': details['size'], 'storeURL': store_page(game), 'folder': str(default_folder(game))}
 
 

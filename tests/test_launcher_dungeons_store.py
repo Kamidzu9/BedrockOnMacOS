@@ -1,4 +1,5 @@
 """Minecraft Dungeons from the Microsoft Store: what the account can install, the download, and the licensed launch."""
+import base64
 import datetime
 import importlib.util
 import json
@@ -63,10 +64,49 @@ class AccessTests(unittest.TestCase):
             return []
         with patch.object(store, '_fetch', return_value=CATALOG), \
              patch.object(store, '_authorization', return_value='XBL3.0 x=uhs;token'), \
-             patch.object(store, '_items', side_effect=items):
+             patch.object(store, '_items', side_effect=items), \
+             patch.object(store, 'bought_licence', return_value=False):
             found = store.access('dungeons', 'default')
         self.assertEqual((found['owned'], found['gamePass'], found['passes']), (False, True, ['PC Game Pass']))
         self.assertEqual(found['storeURL'], 'https://apps.microsoft.com/detail/9P8MK4NC0LJB')
+
+    @staticmethod
+    def licence(products, encode_claim=False):
+        claim = json.dumps({'licensableProducts': products, 'tokenVersion': 1})
+        if encode_claim:
+            claim = base64.b64encode(claim.encode()).decode()
+        body = base64.urlsafe_b64encode(json.dumps({'LicenseTokenClaim': claim}).encode()).decode().rstrip('=')
+        return 'header.' + body + '.signature'
+
+    def test_a_bought_game_the_collection_doesnt_list_is_owned_by_its_licence(self):
+        # Minecraft's title token: the collection lists Minecraft alone (as for Minecraft Legends bought on the Store)
+        def items(authorization, query, pages=20):
+            return [{'productId': '9NBLGGH2JHXJ', 'status': 'Active', 'endDate': '9999-12-31T00:00:00+00:00'}]
+        token = self.licence([{'productId': '9P8MK4NC0LJB', 'skuId': '0010', 'endDate': '9999-12-31T23:59:59.9999999+00:00'}])
+        with patch.object(store, '_fetch', return_value=CATALOG), \
+             patch.object(store, '_authorization', return_value='XBL3.0 x=uhs;token'), \
+             patch.object(store, '_items', side_effect=items), \
+             patch('launcher_accounts.resolve', return_value='account'), \
+             patch('launcher_auth.license_token', return_value=token) as asked:
+            found = store.access('dungeons', 'default')
+        self.assertTrue(found['owned'])
+        asked.assert_called_once_with('account', '9P8MK4NC0LJB', ['9P8MK4NC0LJB'])
+
+    def test_only_a_lasting_licence_for_the_games_own_product_counts(self):
+        def licensed(products, encode_claim=False, error=None):
+            with patch('launcher_accounts.resolve', return_value='account'), \
+                 patch('launcher_auth.license_token', return_value=self.licence(products, encode_claim), side_effect=error):
+                return store.bought_licence('legends', 'default')
+        legends = {'productId': '9N98Z825TNFW', 'skuId': '0010'}
+        self.assertTrue(licensed([{**legends, 'endDate': '9999-12-31T23:59:59.9999999+00:00'}]))
+        self.assertTrue(licensed([{**legends, 'endDate': '2125-12-27T00:00:00+00:00'}], encode_claim=True))
+        self.assertFalse(licensed([{**legends, 'endDate': '2026-12-29T00:00:00+00:00'}]))   # a Game Pass licence
+        self.assertFalse(licensed([{**legends, 'productId': '9MV69L4JSD31', 'endDate': '9999-12-31T00:00:00+00:00'}]))
+        self.assertFalse(licensed([]))
+        self.assertFalse(licensed([], error=RuntimeError('Microsoft did not issue a licence token.')))
+        self.assertEqual(store._licence_claims('not a token'), [])
+        with patch('launcher_accounts.resolve', return_value=None):
+            self.assertFalse(store.bought_licence('legends', 'default'))
 
     def test_reading_the_account_needs_a_signed_in_unified_account(self):
         with patch('launcher_accounts.resolve', return_value=None):
