@@ -35,6 +35,8 @@ import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_dungeons as dungeons
+import launcher_dungeons_mods as dungeon_mods
+import launcher_nexus as nexus
 import launcher_accounts as accounts
 import launcher_game_events as game_events
 import launcher_profile_lifecycle as lifecycle
@@ -591,6 +593,30 @@ def main():
     dungeons_steam.add_argument('--folder', type=Path, required=True)
     dungeons_forget = commands.add_parser('dungeons-forget')
     dungeons_forget.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    # Mods for both games: CurseForge for Dungeons, Nexus Mods for Dungeons II (scripts/launcher_dungeons_mods.py)
+    mod_games = tuple(dungeons.GAMES)
+    for name in ('dungeons-mods-search', 'dungeons-mods-detail', 'dungeons-mods-files', 'dungeons-mods-installed',
+                 'dungeons-mods-install', 'dungeons-mods-remove', 'dungeons-mods-import'):
+        command = commands.add_parser(name)
+        command.add_argument('--game', choices=mod_games, required=True)
+        if name == 'dungeons-mods-search':
+            command.add_argument('--query', default='')
+            command.add_argument('--sort', choices=('popular', 'updated', 'downloads', 'newest'), default='popular')
+            command.add_argument('--page', type=int, default=0)
+        if name in ('dungeons-mods-detail', 'dungeons-mods-files', 'dungeons-mods-install'):
+            command.add_argument('--project', type=int, required=True)
+        if name in ('dungeons-mods-files', 'dungeons-mods-install'):
+            command.add_argument('--page', type=int, default=0)
+        if name == 'dungeons-mods-install':
+            command.add_argument('--file', type=int, required=True)
+        if name == 'dungeons-mods-remove':
+            command.add_argument('--mod', required=True)
+        if name == 'dungeons-mods-import':
+            command.add_argument('--files', type=Path, nargs='+', required=True)
+    # an nxm:// link from Nexus' Mod Manager Download, in BOM_NXM_URL (its download key stays out of the arguments)
+    commands.add_parser('dungeons-mods-nxm')
+    for name in ('nexus-account', 'nexus-validate', 'nexus-forget'):
+        commands.add_parser(name)
     dungeons_play = commands.add_parser('dungeons-play')
     dungeons_play.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_play.add_argument('--engine', choices=SUPPORTED_ENGINES)
@@ -771,6 +797,20 @@ def main():
     elif args.command == 'dungeons-forget':
         dungeons.forget(args.game)
         print(json.dumps(dungeons.status()))
+    elif args.command == 'dungeons-mods-search':
+        print(json.dumps(dungeon_mods.search(args.game, args.query, args.sort, args.page)))
+    elif args.command == 'dungeons-mods-detail':
+        print(json.dumps(dungeon_mods.details(args.game, args.project)))
+    elif args.command == 'dungeons-mods-files':
+        print(json.dumps(dungeon_mods.files(args.game, args.project, args.page)))
+    elif args.command == 'dungeons-mods-installed':
+        print(json.dumps({'mods': dungeon_mods.installed(args.game), 'running': dungeon_mods.game_running(args.game)}))
+    elif args.command == 'nexus-account':
+        print(json.dumps(nexus.status()))
+    elif args.command == 'nexus-validate':
+        print(json.dumps(nexus.validate()))
+    elif args.command == 'nexus-forget':
+        print(json.dumps(nexus.forget()))
     else:
         DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (DATA / 'operation.lock').open('a') as lock:
@@ -963,6 +1003,17 @@ def main():
                         print('Imported:', destination, flush=True)
             elif args.command == 'mods-install':
                 launcher_mods.install(prefix, args.project, args.file, args.page, args.edition)
+            elif args.command == 'dungeons-mods-install':
+                dungeon_mods.install(args.game, args.project, args.file, args.page)
+            elif args.command == 'dungeons-mods-remove':
+                dungeon_mods.remove(args.game, args.mod)
+            elif args.command == 'dungeons-mods-import':
+                dungeon_mods.import_local(args.game, args.files)
+            elif args.command == 'dungeons-mods-nxm':
+                link = os.environ.get('BOM_NXM_URL', '')
+                if not link:
+                    raise RuntimeError('No Nexus Mods link was given.')
+                nexus.install_link(link)
             elif args.command == 'enhancement-install':
                 enhancements.install(prefix, game, selected_game['version'], args.id, args.source, replace=args.replace)
             elif args.command == 'enhancement-remove':
