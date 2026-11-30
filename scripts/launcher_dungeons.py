@@ -46,6 +46,9 @@ SHIPPING = Path('Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe')
 # Dungeons' Xbox PC / Microsoft Store build (Win64\Dungeons.exe, as its MicrosoftGame.config names it)
 SHIPPINGS = (SHIPPING, Path('Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe'),
              Path('Dungeons/Binaries/Win64/Dungeons.exe'))
+# Minecraft Legends' executable, at the top of both its builds: the Xbox PC one (whose MicrosoftGame.config names it)
+# and Steam's, which has no MicrosoftGame.config
+LEGENDS_EXECUTABLE = Path('MinecraftLegends.Windows.exe')
 
 
 def config_executable(root):
@@ -71,7 +74,8 @@ def config_executable(root):
 def shipping_of(root):
     """The installation's executable, relative to it: an Unreal layout's, else the one its MicrosoftGame.config names
     (Minecraft Legends), else Steam's Unreal layout."""
-    return next((path for path in SHIPPINGS if (Path(root) / path).is_file()), None) or config_executable(root) or SHIPPING
+    return (next((path for path in (*SHIPPINGS, LEGENDS_EXECUTABLE) if (Path(root) / path).is_file()), None)
+            or config_executable(root) or SHIPPING)
 STATE = DATA / 'dungeons'
 LOCATIONS = STATE / 'locations.json'
 GDK_DLL = ROOT / 'artifacts/gdk-build/xgameruntime.dll'
@@ -104,7 +108,7 @@ def find_root(folder):
     if folder.is_file():
         folder = folder.parent
     for candidate in (folder, *list(folder.parents)[:5]):
-        if any((candidate / path).is_file() for path in SHIPPINGS):
+        if any((candidate / path).is_file() for path in (*SHIPPINGS, LEGENDS_EXECUTABLE)):
             return candidate.resolve()
         if identity(candidate) in KNOWN_IDENTITIES and config_executable(candidate):
             return candidate.resolve()
@@ -144,6 +148,8 @@ def kind_of(root):
     for game, details in GAMES.items():
         if name in details['identities']:
             return game
+    if (Path(root) / LEGENDS_EXECUTABLE).is_file():
+        return 'legends'   # Steam's Minecraft Legends: no MicrosoftGame.config
     return 'dungeons2' if (Path(root) / shipping_of(root).parent / 'D3D12').is_dir() else 'dungeons'
 
 
