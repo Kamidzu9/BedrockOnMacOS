@@ -179,6 +179,9 @@ info['UTImportedTypeDeclarations'] = [
      'UTTypeConformsTo': ['public.zip-archive'],
      'UTTypeTagSpecification': {'public.filename-extension': [extension]}}
     for extension, identifier in zip(extensions, identifiers)]
+# nxm:// links: Nexus Mods' Mod Manager Download for Minecraft Dungeons II mods (scripts/launcher_nexus.py)
+info['CFBundleURLTypes'] = [{'CFBundleURLName': 'Nexus Mods download', 'CFBundleURLSchemes': ['nxm'],
+                             'CFBundleTypeRole': 'Viewer'}]
 if args.diagnostic:
     info.update(CFBundleIdentifier='dev.bedrockonmacos.launcher.debug', CFBundleName='Blockintosh Debug', CFBundleDisplayName='Blockintosh Debug', BlockintoshDiagnosticBuild=True)
 (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))

@@ -138,7 +138,7 @@ struct LauncherHeader: View {
                 HStack(spacing: 0) {
                     ForEach(page.isGameTab ? game.tabs : [page]) { tab in
                         Button { navigate(tab) } label: {
-                            Text(tab.tabTitle).font(.system(size: 15, weight: page == tab ? .semibold : .regular))
+                            Text(page.isGameTab ? game.tabTitle(tab) : tab.tabTitle).font(.system(size: 15, weight: page == tab ? .semibold : .regular))
                                 .foregroundStyle(page == tab ? Color.white : Color.white.opacity(0.72))
                                 .padding(.bottom, 9)
                                 .overlay(alignment: .bottom) {
@@ -151,7 +151,7 @@ struct LauncherHeader: View {
                                 .background(Color.white.opacity(0.001))
                                 .contentShape(Rectangle())
                         }.buttonStyle(SidebarItemStyle())
-                            .accessibilityLabel(tab.tabTitle).accessibilityAddTraits(page == tab ? .isSelected : [])
+                            .accessibilityLabel(page.isGameTab ? game.tabTitle(tab) : tab.tabTitle).accessibilityAddTraits(page == tab ? .isSelected : [])
                     }
                 }
                 .padding(.leading, -15).padding(.top, -8)

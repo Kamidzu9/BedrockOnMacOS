@@ -40,9 +40,13 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .dungeons2: .dungeons2KeyArt
         }
     }
-    /// Bedrock has the launcher's own tabs; a Dungeons game shows its Play tab alone.
+    /// Bedrock has the launcher's own tabs; a Dungeons game shows its Play and Mods tabs (DungeonsModsPage).
     var isPlayable: Bool { self == .bedrock }
-    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : [.play] }
+    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : [.play, .mods] }
+    /// The header's name for a tab: a Dungeons game's add-ons are its Mods.
+    func tabTitle(_ tab: LauncherPage) -> String { tab == .mods && self != .bedrock ? "Mods" : tab.tabTitle }
+    /// Where a Dungeons game's mods come from.
+    var modProvider: String { self == .dungeons2 ? "NEXUS MODS" : "CURSEFORGE" }
 }
 
 /// A located Dungeons installation, as scripts/launcher_dungeons.py reports it.

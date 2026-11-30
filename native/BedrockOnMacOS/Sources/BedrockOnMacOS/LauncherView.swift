@@ -165,7 +165,9 @@ struct LauncherView: View {
     }
 
     @ViewBuilder private var pageContent: some View {
-        if !classic && game != .bedrock && page.isGameTab {
+        if !classic && game != .bedrock && page == .mods {
+            DungeonsModsPage(game: game).environmentObject(model)
+        } else if !classic && game != .bedrock && page.isGameTab {
             GameSlotPage(game: game).environmentObject(model)
         } else {
             pageSwitch

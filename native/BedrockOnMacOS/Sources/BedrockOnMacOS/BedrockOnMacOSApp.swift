@@ -52,13 +52,20 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
             if let model, !pendingURLs.isEmpty {
                 let urls = pendingURLs
                 pendingURLs = []
-                model.importFiles(urls)
+                open(urls, in: model)
             }
         }
     }
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let model { model.importFiles(urls) }
+        if let model { open(urls, in: model) }
         else { pendingURLs += urls }
+    }
+    /// Files to import, and nxm:// links from Nexus Mods' Mod Manager Download (Minecraft Dungeons II mods)
+    private func open(_ urls: [URL], in model: LauncherModel) {
+        let links = urls.filter { $0.scheme?.lowercased() == "nxm" }
+        for link in links { model.installNexusLink(link) }
+        let files = urls.filter { $0.scheme?.lowercased() != "nxm" }
+        if !files.isEmpty { model.importFiles(files) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Installing an update quits the launcher on the user's own instruction;

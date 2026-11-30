@@ -646,13 +646,16 @@ private struct PackIcon: View {
         }.accessibilityHidden(true)
     }
 }
-private struct ModThumbnail: View {
+struct ModThumbnail: View {
     let url: String?
     var fit = false
     var placeholder = true
+    /// Image hosts: CurseForge's CDN, and Nexus Mods' for Minecraft Dungeons II (DungeonsModsPage)
+    var hosts = ["forgecdn.net"]
     private var imageURL: URL? {
         guard let url, let parsed = URL(string: url), parsed.scheme == "https", parsed.user == nil, parsed.password == nil,
-              let host = parsed.host, host == "forgecdn.net" || host.hasSuffix(".forgecdn.net") else { return nil }
+              parsed.port == nil || parsed.port == 443,
+              let host = parsed.host, hosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
         return parsed
     }
     var body: some View {
@@ -673,7 +676,7 @@ private struct ModThumbnail: View {
         }.background(LauncherTheme.surface).accessibilityHidden(true).allowsHitTesting(false)
     }
 }
-private struct ModTab: View {
+struct ModTab: View {
     let title: String
     let selected: Bool
     let action: () -> Void
@@ -686,11 +689,11 @@ private struct ModTab: View {
             .launcherAnimation(value: selected)
     }
 }
-private struct ModLoading: View {
+struct ModLoading: View {
     let label: String
     var body: some View { ProgressView(label).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted).frame(maxWidth: .infinity).padding(.vertical, 36) }
 }
-private struct ModError: View {
+struct ModError: View {
     let message: String
     let retry: () -> Void
     var body: some View {
@@ -701,7 +704,7 @@ private struct ModError: View {
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-private struct ModPaging: View {
+struct ModPaging: View {
     let page: Int
     let hasNext: Bool
     let loading: Bool
@@ -725,7 +728,7 @@ private func modWebsite(_ value: String?) -> URL? {
           url.host == "curseforge.com" || url.host == "www.curseforge.com" else { return nil }
     return url
 }
-private func modDate(_ value: String?) -> String? {
+func modDate(_ value: String?) -> String? {
     guard let value else { return nil }
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -733,7 +736,7 @@ private func modDate(_ value: String?) -> String? {
     return date.formatted(date: .abbreviated, time: .omitted)
 }
 
-private func modDescription(_ text: String) -> AttributedString {
+func modDescription(_ text: String) -> AttributedString {
     var attributed = AttributedString(text)
     if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
         for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {

@@ -342,6 +342,11 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     /// Located Minecraft Dungeons installations, by game ID (dungeons, dungeons2; GameSlots.swift)
     @Published var dungeonsInstalls: [String: DungeonsInstall] = [:]
+    /// Each Dungeons game's installed mods, and whether the game is running (DungeonsModsPage.swift)
+    @Published var dungeonsMods: [String: [InstalledDungeonsMod]] = [:]
+    @Published var dungeonsGameRunning: [String: Bool] = [:]
+    /// Whose Nexus Mods API key is in Keychain (the key itself never leaves Keychain and the backend)
+    @Published var nexusAccount: NexusAccount?
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
     /// Play on GPTK with Arke on asks first (Arke renders incorrectly there): the pending launch is The Editor's when true
     // Storage/CLI ID of the runtime, matching launcher_paths.ENGINE. The former
@@ -495,7 +500,7 @@ final class LauncherModel: ObservableObject {
         throw NSError(domain: "Launcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "Install Python 3 to use this development launcher."])
     }
 
-    private func command(_ arguments: [String]) throws -> Process {
+    private func command(_ arguments: [String], environment extra: [String: String] = [:]) throws -> Process {
         guard FileManager.default.fileExists(atPath: workspace + "/scripts/launcher_service.py") else {
             throw NSError(domain: "Launcher", code: 2, userInfo: [NSLocalizedDescriptionKey: LauncherRelease.isPackaged ? "The bundled launcher backend is missing. Reinstall Blockintosh." : "Choose the BedrockOnMacOS source folder in Settings."])
         }
@@ -517,6 +522,8 @@ final class LauncherModel: ObservableObject {
             env.removeValue(forKey: "PYTHONPATH")
             env.removeValue(forKey: "VIRTUAL_ENV")
         }
+        // values that stay out of the arguments, such as a Nexus Mods download link's key (dungeons-mods-nxm)
+        env.merge(extra) { _, new in new }
         task.environment = env
         return task
     }
@@ -832,10 +839,10 @@ final class LauncherModel: ObservableObject {
         try await request(["catalogue", "--edition", edition], as: [CatalogueBuild].self)
     }
 
-    func run(_ arguments: [String], label: String) {
+    func run(_ arguments: [String], label: String, environment: [String: String] = [:]) {
         guard !busy else { return }
         guard ["play", "setup", "repair", "download"].contains(arguments.first ?? "") else {
-            runOperation(arguments, label: label)
+            runOperation(arguments, label: label, environment: environment)
             return
         }
         busy = true; status = "Checking runtime requirements…"
@@ -856,10 +863,10 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    private func runOperation(_ arguments: [String], label: String) {
+    private func runOperation(_ arguments: [String], label: String, environment: [String: String] = [:]) {
         guard !busy else { return }
         do {
-            let task = try command(arguments)
+            let task = try command(arguments, environment: environment)
             let pipe = Pipe()
             outputPipe = pipe
             task.standardOutput = pipe
