@@ -138,12 +138,17 @@ The proxy's `project/*` and download routes already pass any game's projects thr
 Blockintosh refuses a catalog without that `gameId`, so before the route is deployed the tab says the update is
 waiting, rather than showing Bedrock add-ons.
 
-To deploy, in the worker's project:
-1. Copy `dungeons-search.js` beside the worker's entry file.
-2. In the fetch handler, before the other routes, add `if (url.pathname === '/dungeons/search') return dungeonsSearch(url, env.<KEY BINDING>, ctx);`.
-3. Run `npx wrangler deploy`.
-4. Check it with `curl 'https://cf-proxy.djkiid-mason.workers.dev/dungeons/search?pageSize=2'`. It should show
-   `"gameId": 69271` and Dungeons mods.
+The worker (`cf-proxy`) was made in the Cloudflare dashboard for Prism, Bedrock add-ons, so it is one script edited
+there. To deploy:
+1. In Cloudflare, open Workers & Pages → `cf-proxy`, and note the CurseForge key's name under Settings → Variables
+   and Secrets.
+2. Open **Edit code**. Paste everything after the opening comment of `dungeons-search.js` at the end of the script.
+   Its names all start with `dungeons`/`DUNGEONS_`, so nothing clashes.
+3. Add the route at the top of the fetch handler. The file's comment shows it for both module syntax
+   (`env.<KEY>`, `ctx`) and service-worker syntax (a global `<KEY>`, `event`).
+4. **Deploy**. Bedrock's routes are unchanged, so Prism keeps working.
+5. Check `https://cf-proxy.djkiid-mason.workers.dev/dungeons/search?pageSize=2`. It should show `"gameId":69271` and
+   Dungeons mods.
 
 ### Minecraft Dungeons II: Nexus Mods
 
