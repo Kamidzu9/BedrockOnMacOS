@@ -436,3 +436,128 @@ struct GameSlotPage: View {
         .overlay(alignment: .top) { Rectangle().fill(Color.black.opacity(0.5)).frame(height: 1) }
     }
 }
+
+/// The classic look's Play page for Dungeons, Dungeons II and Legends: the classic dashboard's hero (the game's name,
+/// a Play button and its details) over the window's background, which is the game's key art unless the desktop
+/// wallpaper is shown (LauncherView).
+struct ClassicGamePage: View {
+    @EnvironmentObject private var model: LauncherModel
+    @Environment(\.colorScheme) private var colorScheme
+    let game: LauncherGame
+    private var install: DungeonsInstall? { model.dungeonsInstalls[game.rawValue] }
+
+    private var source: String {
+        guard let install else { return "NOT INSTALLED" }
+        if !install.usable { return "FOLDER MISSING" }
+        if let store = install.store { return store == "gamepass" ? "XBOX GAME PASS" : "MICROSOFT STORE" }
+        return install.steam == true ? "STEAM" : "YOUR FOLDER"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 9) {
+                Text(game.accessibilityName).font(.system(size: 42, weight: .bold)).tracking(-0.9)
+                    .foregroundStyle(LauncherTheme.text).lineLimit(1).minimumScaleFactor(0.6)
+                    .shadow(color: LauncherTheme.textShadow, radius: 3, y: 1)
+                HStack(spacing: 18) {
+                    primary
+                    if install != nil {
+                        Button { model.uninstallDungeons(game) } label: { Image(systemName: "trash") }
+                            .buttonStyle(LauncherIconButtonStyle()).disabled(!model.canOperate)
+                            .accessibilityLabel("Uninstall " + game.accessibilityName)
+                            .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
+                                                        : "Stop using this installation; its folder isn't changed")
+                    }
+                    stat("INSTALLED FROM", value: source, symbol: "shippingbox")
+                    stat("ACCOUNT", value: model.effectiveAccountName.uppercased(), symbol: "person.crop.circle")
+                    stat("PROFILE", value: model.selectedProfileName.uppercased(), symbol: "square.stack.3d.up")
+                    Spacer(minLength: 0)
+                }
+                detail
+            }
+            .padding(.horizontal, 40).padding(.top, 94).padding(.bottom, 24)
+            .launcherEntrance()
+        }.scrollIndicators(.hidden)
+        // a soft band across the top, so the hero reads over any key art (Dungeons II carries its logo up there)
+        .background {
+            let wash = colorScheme == .dark ? Color.black : Color.white
+            LinearGradient(stops: [.init(color: wash.opacity(0.72), location: 0), .init(color: wash.opacity(0.55), location: 0.3),
+                                   .init(color: .clear, location: 0.55)], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .task { await model.refreshDungeons() }
+    }
+
+    @ViewBuilder private var primary: some View {
+        if !model.dungeonsLoaded {
+            LauncherLoadingButton(title: "CHECKING", symbol: "magnifyingglass")
+        } else if model.dungeonsDownloadGame == game.rawValue, let progress = model.dungeonsDownload {
+            BuildDownloadIndicator(progress: progress)
+        } else if let install, install.usable {
+            Button { model.playDungeons(game) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "play.circle.fill").font(.system(size: 13))
+                    Text(model.busy ? "WORKING" : "PLAY")
+                }.padding(.vertical, 3)
+            }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                .help("Launch " + game.accessibilityName + " from your installation")
+        } else {
+            HStack(spacing: 10) {
+                Button { model.downloadDungeons(game) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 13))
+                        Text(model.busy ? "WORKING" : "DOWNLOAD")
+                    }.padding(.vertical, 3)
+                }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                    .help("Download " + game.accessibilityName + " from the Microsoft Store or with Xbox Game Pass")
+                Button { model.locateDungeons(game) } label: { Image(systemName: "folder") }
+                    .buttonStyle(LauncherIconButtonStyle()).disabled(!model.canOperate)
+                    .accessibilityLabel("Locate installation")
+                    .help("Locate your Steam or Xbox PC installation")
+            }
+        }
+    }
+
+    /// what the installation is, and how to point Blockintosh at another one
+    @ViewBuilder private var detail: some View {
+        Group {
+            if let install, install.usable {
+                Text(install.path).truncationMode(.middle).help(install.path)
+            } else if let install {
+                Text(install.problem ?? "The located folder is gone.")
+            } else {
+                Text("Download it from the Microsoft Store or with Xbox Game Pass, or locate your Steam or Xbox PC installation.")
+            }
+        }.font(.system(size: 11)).foregroundStyle(LauncherTheme.wallpaperSecondary).lineLimit(1)
+            .shadow(color: LauncherTheme.textShadow, radius: 2, y: 1)
+            .padding(.top, 4)
+        if let install {
+            HStack(spacing: 14) {
+                Button("Change folder") { model.locateDungeons(game) }
+                if install.steam == true {
+                    Button(install.steamClient == nil ? "Locate Steam" : "Change Steam folder") {
+                        Task { await model.locateSteam(for: game) }
+                    }.help(install.steamClient.map { "Steam: " + $0 } ?? "Steam for Windows wasn’t found beside this installation")
+                }
+            }
+            .buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+            .disabled(!model.canOperate)
+        }
+        if model.busy && !model.running && model.dungeonsDownload == nil {
+            Text(model.status).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func stat(_ title: String, value: String, symbol: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 8, weight: .heavy)).foregroundStyle(LauncherTheme.text.opacity(0.90))
+                Text(value).font(.system(size: 8, weight: .bold)).foregroundStyle(LauncherTheme.wallpaperSecondary)
+                    .lineLimit(1).truncationMode(.tail)
+            }
+        }.shadow(color: LauncherTheme.textShadow, radius: 2, y: 1)
+            .accessibilityElement(children: .combine)
+    }
+}

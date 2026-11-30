@@ -33,8 +33,9 @@ struct LauncherView: View {
     @AppStorage(LauncherLook.key) private var classic = false
     private var accent: Color { classic ? LauncherTheme.mint : LauncherAccent(rawValue: accentName)?.text ?? LauncherTheme.mint }
 
-    init(initialPage: LauncherPage = .play, wallpaperImage: NSImage? = nil) {
+    init(initialPage: LauncherPage = .play, initialGame: LauncherGame = .bedrock, wallpaperImage: NSImage? = nil) {
         _page = State(initialValue: initialPage)
+        _game = State(initialValue: initialGame)
         self.wallpaperImage = wallpaperImage
     }
 
@@ -100,9 +101,10 @@ struct LauncherView: View {
                         navigate(model.installed.isEmpty ? .builds : .play)
                     }.launcherTransition()
                 } else if classic {
-                    // the classic look: the wallpaper behind icon rails at either side of the page
+                    // the classic look: the wallpaper behind icon rails at either side of the page; for Dungeons,
+                    // Dungeons II and Legends their key art, unless the desktop wallpaper is shown
                     if let wallpaperImage { LauncherWallpaperSurface(image: wallpaperImage) }
-                    else { LauncherWallpaperBackdrop() }
+                    else { LauncherWallpaperBackdrop(fallback: game == .bedrock ? nil : game.keyArt.flatMap(LauncherImages.asset)) }
                     HStack(spacing: 0) {
                         navigationRail
                         ZStack {
@@ -177,6 +179,8 @@ struct LauncherView: View {
     @ViewBuilder private var pageContent: some View {
         if game.hasMods && page == .mods {
             DungeonsModsPage(game: game).environmentObject(model)
+        } else if classic && game != .bedrock && page == .play {
+            ClassicGamePage(game: game).environmentObject(model)
         } else if game != .bedrock && page.isGameTab {
             GameSlotPage(game: game).environmentObject(model)
         } else {
@@ -199,11 +203,14 @@ struct LauncherView: View {
         }
     }
 
-    // The classic look's rails: the games and their pages on the left, profiles on the right.
+    // The classic look's rails: the selected game's pages on the left, the games on the right.
     private var navigationRail: some View {
         VStack(spacing: 0) {
-            gameSwitcher.padding(.top, 46)
-            Spacer(minLength: 20)
+            Button { navigate(.play) } label: {
+                BedrockMark().frame(width: 34, height: 34)
+            }.buttonStyle(.plain).help("Blockintosh · Home").accessibilityLabel("Home")
+                .padding(.top, 52)
+            Spacer(minLength: 40)
             // the selected game's pages: Bedrock's all, a Dungeons game's Play and Mods, Legends' Play, then the
             // launcher's own (Accounts, Activity, Settings)
             VStack(spacing: 10) {
@@ -213,7 +220,7 @@ struct LauncherView: View {
                 }.padding(6).background(LauncherTheme.frame, in: Capsule())
             }
             .animation(LauncherMotion.animation(reduceMotion: reduceMotion), value: game)
-            Spacer(minLength: 20)
+            Spacer(minLength: 40)
         }
         .frame(width: 100)
         .frame(maxHeight: .infinity)
@@ -239,7 +246,7 @@ struct LauncherView: View {
                 }.buttonStyle(RailButtonStyle()).help(entry.accessibilityName).accessibilityLabel(entry.accessibilityName)
                     .accessibilityAddTraits(game == entry ? .isSelected : [])
             }
-        }.padding(5).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }.padding(5).background(LauncherTheme.frame, in: Capsule())
     }
 
     private func railButton(_ item: LauncherPage) -> some View {
@@ -267,19 +274,8 @@ struct LauncherView: View {
             AccountNotificationButton(inbox: model.notificationInbox) { navigate(.accounts) }
                 .padding(.top, 38)
             Spacer(minLength: 60)
-            VStack(spacing: 5) {
-                ForEach(model.profiles.prefix(5)) { profile in
-                    Button { model.switchProfile(profile.id) } label: {
-                        PlayerPortrait(name: profile.name, imagePath: profile.id == model.selectedProfileID ? model.playerImagePath : nil, skin: profile.id == model.selectedProfileID && model.showingSkin, size: 32, online: profile.id == model.selectedProfileID)
-                    }.buttonStyle(RailButtonStyle()).disabled(!model.canOperate)
-                        .help("Switch to " + profile.name).accessibilityLabel("Profile: " + profile.name)
-                }
-                Button { navigate(.profiles) } label: {
-                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(LauncherTheme.muted).frame(width: 32, height: 32)
-                        .background(LauncherTheme.surface, in: Circle())
-                }.buttonStyle(RailButtonStyle()).help("Manage profiles").accessibilityLabel("Manage profiles")
-            }.padding(6).background(LauncherTheme.frame, in: Capsule())
+            // the games, where the profiles were (profiles switch from the Play page and Profiles)
+            gameSwitcher
             Spacer(minLength: 60)
             Text(LauncherRelease.label).font(.system(size: 8, weight: .medium, design: .monospaced))
                 .foregroundStyle(LauncherTheme.muted).padding(.bottom, 26)

@@ -148,10 +148,14 @@ enum WallpaperSnapshot {
 }
 
 struct LauncherWallpaperBackdrop: View {
+    /// art shown in place of the bundled background while no desktop wallpaper is captured (the classic look's game
+    /// key art), less blurred so it reads as the game's
+    var fallback: NSImage? = nil
     @State private var image: NSImage?
     var body: some View {
         ZStack {
-            LauncherWallpaperSurface(image: image ?? LauncherWallpaperFallback.image)
+            LauncherWallpaperSurface(image: image ?? fallback ?? LauncherWallpaperFallback.image,
+                                     softness: image == nil && fallback != nil ? 0.3 : 1)
             WallpaperObserver(image: $image).frame(width: 0, height: 0)
         }.accessibilityHidden(true).allowsHitTesting(false)
     }
@@ -159,6 +163,8 @@ struct LauncherWallpaperBackdrop: View {
 
 struct LauncherWallpaperSurface: View {
     let image: NSImage?
+    /// how much of the usual blur to apply (1: a desktop wallpaper's)
+    var softness: CGFloat = 1
     @Environment(\.colorScheme) private var colorScheme
     private var wash: Color { colorScheme == .dark ? .black : .white }
     var body: some View {
@@ -169,7 +175,7 @@ struct LauncherWallpaperSurface: View {
                     ZStack {
                         Image(nsImage: image).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                            .blur(radius: min(18, geometry.size.width * 0.012)).opacity(0.78)
+                            .blur(radius: min(18, geometry.size.width * 0.012) * softness).opacity(0.78)
                         wash.opacity(colorScheme == .dark ? WallpaperContrast.dimming(for: image) : WallpaperContrast.lightening(for: image))
                     }
                     // Crossfade real wallpaper changes instead of popping.
