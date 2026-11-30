@@ -185,7 +185,10 @@ Ask for an **SSO application slug** as well. Only Nexus staff issue it, and with
 
 Validation (November 2026):
 - 20 tests in `tests/test_launcher_dungeons_mods.py`, plus the Dungeons and add-on tests.
-- Live checks: the Nexus catalog, a mod page and its files through `launcher_service.py`, and the unchanged proxy's
-  missing Dungeons search.
+- Live checks through the backend:
+  - The Nexus catalog, a mod page and its files.
+  - After the proxy update was deployed (November 2026), the CurseForge catalog: 58 Dungeons mods, every sort,
+    search and paging, The Warden's page and its installable `TheWarden.zip`.
+  - Bedrock's add-ons are unchanged.
 - `tests/dungeons_mods_probe.swift` renders the tab with a fixture backend into `artifacts/dungeons-mods-preview`.
-- Installing from Nexus and the deployed proxy route need the player's key and the worker update.
+- Installing from Nexus needs the player's key.
