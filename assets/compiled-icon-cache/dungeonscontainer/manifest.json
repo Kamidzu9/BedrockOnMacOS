@@ -1,0 +1,9 @@
+{
+  "sourceSHA256": "0288182b6f83485e32300a152917f4ed5cdb0d96ea78dbc13690f914c6332140",
+  "compiledWith": "Xcode 27.1",
+  "sha256": {
+    "dungeonscontainer.icns": "adf9abfd13d95b96dc5e0ff710d17b4298511c8aef85dfd4819a2b78d9ca02cb",
+    "Assets.car": "385f340217215226cc8682d9cc573880ab9946ed15db6a1a986dff19576cf0b7",
+    "app-icon-info.plist": "ac4ca712a0598f3524845aa8fe3511d58f1ff417f8f412293370e483ed7026c4"
+  }
+}
