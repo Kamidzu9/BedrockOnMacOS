@@ -219,7 +219,15 @@
     "0008-xgameruntime-xerror-protocol-persistent-local-storage.patch": "9b578278e8acdfc91d1a2c647ea2c296e61ada4d0e1cf57e9a06dd4bfea5b53d",
     "0009-xgameruntime-xgameinvite-not-available.patch": "88665118f3f62ecb771679b811d62a5390682242cd02b5656956268fe956befe",
     "0010-xgameruntime-leave-the-title-thread-apartment.patch": "2f3c4034eedd2fde0ef5c7581b6a8e692355ea1bc53c9ff11ae8730690ddcc9c",
-    "0011-xgameruntime-queued-user-and-connectivity-events.patch": "698abc8a4d0188c16ac7e026f4a6c15c3c08d339efcc11237ead3ffd0baf62dd"
+    "0011-xgameruntime-queued-user-and-connectivity-events.patch": "698abc8a4d0188c16ac7e026f4a6c15c3c08d339efcc11237ead3ffd0baf62dd",
+    "0012-xgameruntime-minecraft-services-relying-party.patch": "18e5df07c509793506cd2ba628d08b074eaeb121e4074c97e34b3b345fded9f8",
+    "0013-xgameruntime-store-licence-token-through-the-launcher.patch": "998dc54feff2041590d6d578ec67ed34e7ec45300da49ff4e93970625b810df5",
+    "0014-xgameruntime-xgamesave-in-the-prefix.patch": "88f1751e780fab795897e3ae3646809ed3f2ddc52b69ecad63affe90d22808d9",
+    "0015-xgameruntime-preferred-multiplayer-udp-port.patch": "f370688e8ccae2e34d26490d638fcdad591e07375fc29d227f5d22d3bc27857b",
+    "0016-xgameruntime-xgameinvite-registration.patch": "3be396bd8065a4c9017e58e872f61c20d6d42589f06d3aa71265c52d72ed53d5",
+    "0017-xgameruntime-xstore-game-licence-from-the-launcher.patch": "2ab1bfd049a77e06efad61b4ddb54dd5ca05d76d156c87aac251cb7337d7a9f0",
+    "0018-xgameruntime-playfab-relying-party-from-the-launcher.patch": "f46c1ccc56f697441515963ad2834f4d01b8e172e8d077c9ca4d390bb05c0787",
+    "0019-xgameruntime-xgamesave-earlier-interface.patch": "8c19ed9c412e0662e08f744a52ea13294bf09aabc6d19f050b6012c469d08aed"
   },
   "launcher_python": {
     "archive": "python-3.13.16-arm64-sequoia.tar.gz",

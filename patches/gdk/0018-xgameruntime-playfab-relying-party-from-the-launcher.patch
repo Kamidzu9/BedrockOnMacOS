@@ -1,0 +1,51 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: PlayFab relying party from the launcher
+
+Windows takes the relying party for a title's PlayFab requests from the
+title's Xbox endpoint list; the runtime always answered with Minecraft's
+(https://b980a380.minecraft.playfabapi.com/). Minecraft Legends logs in to its
+own PlayFab title (1401D) with Xbox's default, http://playfab.xboxlive.com/,
+and stayed in its menu without that login. With WINEGDK_PLAYFAB_RP set (the
+launcher sets it for Legends only), *.playfabapi.com uses it; without it,
+Minecraft's as before.
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/XUser.c b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+--- a/dlls/xgameruntime/GDKComponent/System/User/XUser.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+@@ -1118,6 +1118,27 @@
+     return minecraft_services_rp[0] ? minecraft_services_rp : NULL;
+ }
+ 
++/* WINEGDK_PLAYFAB_RP: the relying party for *.playfabapi.com, which Windows takes from the title's endpoint list.
++ * Minecraft's is its own (b980a380.minecraft.playfabapi.com); Minecraft Legends logs in to its PlayFab title
++ * (1401D) with Xbox's default one, http://playfab.xboxlive.com/. The launcher sets it for that game only. */
++static char playfab_rp[128];
++
++static BOOL CALLBACK load_playfab_rp( INIT_ONCE *once, void *param, void **context )
++{
++    DWORD length = GetEnvironmentVariableA( "WINEGDK_PLAYFAB_RP", playfab_rp, sizeof(playfab_rp) );
++    if (!length || length >= sizeof(playfab_rp) ||
++        (strncmp( playfab_rp, "http://", 7 ) && strncmp( playfab_rp, "https://", 8 )))
++        playfab_rp[0] = 0;
++    return TRUE;
++}
++
++static LPCSTR playfab_relying_party( void )
++{
++    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
++    InitOnceExecuteOnce( &once, load_playfab_rp, NULL, NULL );
++    return playfab_rp[0] ? playfab_rp : "https://b980a380.minecraft.playfabapi.com/";
++}
++
+ static LPCSTR resolve_relying_party_for_url( LPCSTR url )
+ {
+     if (!url) return "http://xboxlive.com";
+@@ -1133,7 +1154,7 @@
+         return "http://licensing.xboxlive.com";
+ 
+     if (url_host_matches( url, "playfabapi.com", TRUE ))
+-        return "https://b980a380.minecraft.playfabapi.com/";
++        return playfab_relying_party();
+ 
+     if (url_host_matches( url, "multiplayer.minecraft.net", TRUE ))
+         return "https://multiplayer.minecraft.net/";

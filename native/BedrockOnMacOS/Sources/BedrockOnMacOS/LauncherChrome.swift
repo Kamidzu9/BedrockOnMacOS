@@ -111,7 +111,7 @@ struct LauncherSidebar: View {
     }
 }
 
-private struct SidebarItemStyle: ButtonStyle {
+struct SidebarItemStyle: ButtonStyle {
     @State private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.brightness(configuration.isPressed ? -0.04 : hovered ? 0.05 : 0)

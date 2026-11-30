@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-/* The games in the sidebar: Minecraft: Bedrock Edition, and Minecraft Dungeons and Minecraft Dungeons II, which run from
- * the player's own installation once it is located (scripts/launcher_dungeons.py). */
+/* The games in the sidebar: Minecraft: Bedrock Edition, and Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends,
+ * which run from the player's own installation once it is located or downloaded (scripts/launcher_dungeons.py). */
 
 enum LauncherGame: String, CaseIterable, Identifiable {
-    case bedrock, dungeons, dungeons2
+    case bedrock, dungeons, dungeons2, legends
     var id: String { rawValue }
     /// The sidebar's two lines, as the Minecraft Launcher names its games.
     var overline: String { self == .bedrock ? "MINECRAFT:" : "MINECRAFT" }
@@ -14,6 +14,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: "BEDROCK EDITION"
         case .dungeons: "DUNGEONS"
         case .dungeons2: "DUNGEONS II"
+        case .legends: "LEGENDS"
         }
     }
     /// The header's line above the tabs.
@@ -23,6 +24,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: "Minecraft: Bedrock Edition"
         case .dungeons: "Minecraft Dungeons"
         case .dungeons2: "Minecraft Dungeons II"
+        case .legends: "Minecraft Legends"
         }
     }
     var icon: LauncherAsset {
@@ -30,6 +32,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: .bedrockSidebarBlock
         case .dungeons: .dungeonsBlock
         case .dungeons2: .dungeons2Block
+        case .legends: .legendsBlock
         }
     }
     /// Key art for the Play tab's hero. It carries the game's own logo, so the page shows no wordmark over it.
@@ -38,15 +41,27 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         case .bedrock: nil
         case .dungeons: .dungeonsKeyArt
         case .dungeons2: .dungeons2KeyArt
+        case .legends: .legendsKeyArt
         }
     }
-    /// Bedrock has the launcher's own tabs; a Dungeons game shows its Play and Mods tabs (DungeonsModsPage).
+    /// Bedrock has the launcher's own tabs; Dungeons and Dungeons II show Play and Mods (DungeonsModsPage), Legends its
+    /// Play tab alone.
     var isPlayable: Bool { self == .bedrock }
-    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : [.play, .mods] }
+    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : hasMods ? [.play, .mods] : [.play] }
+    var hasMods: Bool { self == .dungeons || self == .dungeons2 }
     /// The header's name for a tab: a Dungeons game's add-ons are its Mods.
     func tabTitle(_ tab: LauncherPage) -> String { tab == .mods && self != .bedrock ? "Mods" : tab.tabTitle }
     /// Where a Dungeons game's mods come from.
     var modProvider: String { self == .dungeons2 ? "NEXUS MODS" : "CURSEFORGE" }
+}
+
+/// The game selected in the sidebar, for pages shared by all games (Settings).
+private struct LauncherGameKey: EnvironmentKey { static let defaultValue: LauncherGame = .bedrock }
+extension EnvironmentValues {
+    var launcherGame: LauncherGame {
+        get { self[LauncherGameKey.self] }
+        set { self[LauncherGameKey.self] = newValue }
+    }
 }
 
 /// A located Dungeons installation, as scripts/launcher_dungeons.py reports it.
@@ -60,15 +75,35 @@ struct DungeonsInstall: Decodable, Equatable {
     var steamAppId: String? = nil
     var missing: Bool? = nil
     var problem: String? = nil
+    /// A Microsoft Store download: "gamepass" or "store", as it was installed
+    var store: String? = nil
     var usable: Bool { missing != true }
     /// A Steam edition whose Steam client hasn't been found: PLAY asks for the Steam folder first.
     var needsSteam: Bool { steam == true && steamClient == nil }
+}
+
+/// What the profile's Microsoft account can install, as scripts/launcher_dungeons_store.py reads it.
+struct DungeonsAccess: Decodable {
+    let game: String
+    let name: String
+    let owned: Bool
+    let gamePass: Bool
+    let passes: [String]
+    let size: Int64
+    let storeURL: String
+    /// where the install folder choice starts: an earlier download's folder, else Blockintosh's own
+    let folder: String
+    var passName: String { passes.first ?? "Xbox Game Pass" }
+    var sizeText: String {
+        size > 0 ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : "several GB"
+    }
 }
 
 extension LauncherModel {
     func refreshDungeons() async {
         guard let found = try? await request(["dungeons-status"], as: [String: DungeonsInstall?].self) else { return }
         dungeonsInstalls = found.compactMapValues { $0 }
+        dungeonsLoaded = true
     }
 
     /// LOCATE: the folder the game is installed in (a Steam or Xbox PC installation, or a copy of one).
@@ -89,6 +124,143 @@ extension LauncherModel {
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+
+    /// DOWNLOAD: from the Microsoft Store, with a purchase or with Xbox Game Pass. A Game Pass member chooses which.
+    func downloadDungeons(_ game: LauncherGame) {
+        guard canOperate else { return }
+        busy = true; status = "Checking your Microsoft account…"
+        Task {
+            let access: DungeonsAccess
+            do {
+                access = try await request(["dungeons-access", "--game", game.rawValue], as: DungeonsAccess.self)
+                busy = false
+            } catch {
+                busy = false; status = "Couldn’t check your Microsoft account"
+                self.error = error.localizedDescription
+                return
+            }
+            guard let method = chooseDungeonsMethod(access), let folder = chooseDungeonsFolder(access) else { status = "Ready"; return }
+            run(["dungeons-download", "--game", game.rawValue, "--method", method, "--folder", folder.path],
+                label: "Downloading " + access.name + (method == "gamepass" ? " with " + access.passName : " from the Microsoft Store"))
+        }
+    }
+
+    /// The way to install: asks a Game Pass member which one; nil when there is none, or the player cancels.
+    private func chooseDungeonsMethod(_ access: DungeonsAccess) -> String? {
+        let alert = NSAlert()
+        alert.icon = NSApp.applicationIconImage
+        if access.gamePass {
+            alert.messageText = "How do you want to install " + access.name + "?"
+            alert.informativeText = "Your Microsoft account has " + access.passName + ", which includes " + access.name + ". "
+                + (access.owned ? "You also bought it in the Microsoft Store. " : "")
+                + "Either way, Blockintosh downloads the Xbox PC version (" + access.sizeText + ").\n\n"
+                + "Xbox Game Pass: plays while your membership is active.\n"
+                + "Microsoft Store: your own copy" + (access.owned ? "." : ". You haven’t bought it yet, so this opens the Microsoft Store.")
+            alert.addButton(withTitle: "Xbox Game Pass")
+            alert.addButton(withTitle: "Microsoft Store")
+            alert.addButton(withTitle: "Cancel")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: return "gamepass"
+            case .alertSecondButtonReturn:
+                if access.owned { return "store" }
+                openStorePage(access)
+                return nil
+            default: return nil
+            }
+        }
+        if access.owned {
+            alert.messageText = "Download " + access.name + "?"
+            alert.informativeText = "Blockintosh downloads the Xbox PC version you bought in the Microsoft Store (" + access.sizeText + ")."
+            alert.addButton(withTitle: "Download")
+            alert.addButton(withTitle: "Cancel")
+            return alert.runModal() == .alertFirstButtonReturn ? "store" : nil
+        }
+        alert.messageText = "This Microsoft account doesn’t have " + access.name
+        alert.informativeText = "Buy it in the Microsoft Store, or join PC Game Pass, then choose Download again. If you have it on Steam, choose Locate instead."
+        alert.addButton(withTitle: "Open Microsoft Store")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { openStorePage(access) }
+        return nil
+    }
+
+    /// Where to install: the game gets its own folder inside the one chosen. A drive without room is refused here,
+    /// before anything downloads; choosing the same place again resumes a stopped download.
+    private func chooseDungeonsFolder(_ access: DungeonsAccess) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Install Here"
+        panel.message = "Choose where to install " + access.name + " (about " + access.sizeText + "). Blockintosh puts it in a “"
+            + access.name + "” folder there."
+        let start = URL(fileURLWithPath: access.folder)
+        try? FileManager.default.createDirectory(at: start, withIntermediateDirectories: true)
+        panel.directoryURL = start
+        while panel.runModal() == .OK, let url = panel.url {
+            let target = url.lastPathComponent == access.name ? url : url.appendingPathComponent(access.name)
+            // what is already downloaded there counts toward the size
+            let present = (try? FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: nil)).map { _ in
+                (FileManager.default.enumerator(at: target, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])?
+                    .compactMap { ($0 as? URL).flatMap { try? $0.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize } }
+                    .reduce(0, +)) ?? 0
+            } ?? 0
+            let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
+            let needed = max(0, access.size - Int64(present))
+            if access.size == 0 || free == 0 || free >= needed { return url }
+            let alert = NSAlert()
+            alert.messageText = "Not enough space there"
+            alert.informativeText = access.name + " needs about " + ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
+                + " more, and that drive has " + ByteCountFormatter.string(fromByteCount: free, countStyle: .file) + " free. Choose another place."
+            alert.addButton(withTitle: "Choose Another Folder")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+            panel.directoryURL = url
+        }
+        return nil
+    }
+
+    private func openStorePage(_ access: DungeonsAccess) {
+        if let url = URL(string: access.storeURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
+    }
+
+    /// UNINSTALL: a download Blockintosh made is deleted; an installation the player located is only forgotten.
+    /// Saves and settings stay either way.
+    func uninstallDungeons(_ game: LauncherGame) {
+        guard canOperate, let install = dungeonsInstalls[game.rawValue] else { return }
+        let downloaded = install.store != nil
+        let alert = NSAlert()
+        alert.icon = NSApp.applicationIconImage
+        if downloaded {
+            alert.alertStyle = .warning
+            alert.messageText = "Uninstall " + game.accessibilityName + "?"
+            alert.informativeText = "This deletes the downloaded game from " + install.path
+                + ". This can't be undone; you can download it again later. Your saves and settings are kept."
+            alert.addButton(withTitle: "Uninstall")
+            alert.buttons.first?.hasDestructiveAction = true
+        } else {
+            alert.messageText = "Remove " + game.accessibilityName + " from Blockintosh?"
+            alert.informativeText = "Blockintosh stops using your installation at " + install.path
+                + ". Nothing in that folder is deleted, and your saves and settings are kept."
+            alert.addButton(withTitle: "Remove")
+        }
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        busy = true; status = "Uninstalling " + game.accessibilityName + "…"
+        Task {
+            struct Result: Decodable { let action: String; let installs: [String: DungeonsInstall?] }
+            do {
+                let result = try await request(["dungeons-uninstall", "--game", game.rawValue], as: Result.self)
+                dungeonsInstalls = result.installs.compactMapValues { $0 }
+                log += "\n" + game.accessibilityName + (result.action == "deleted" ? " uninstalled; its download was deleted.\n"
+                                                                                  : " removed from Blockintosh.\n")
+                status = "Ready"
+            } catch {
+                self.error = error.localizedDescription
+                status = "Uninstall failed"
+            }
+            busy = false
         }
     }
 
@@ -144,26 +316,64 @@ struct GameSlotPage: View {
                 }
                 LinearGradient(colors: [.clear, .clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(game.accessibilityName + " key art")
+            .overlay(alignment: .topTrailing) {
+                if install != nil {
+                    Button { model.uninstallDungeons(game) } label: {
+                        Image(systemName: "trash").font(.system(size: 13, weight: .semibold))
+                            .frame(width: 34, height: 30)
+                    }.buttonStyle(LauncherButtonStyle()).disabled(!model.canOperate)
+                        .accessibilityLabel("Uninstall " + game.accessibilityName)
+                        .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
+                                                    : "Stop using this installation; its folder isn't changed")
+                        .padding(16)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             playBar
         }
         .task { await model.refreshDungeons() }
     }
 
     private var install: DungeonsInstall? { model.dungeonsInstalls[game.rawValue] }
+    @State private var otherWaysOpen = false
+
+    /// The dropdown beside DOWNLOAD: locate an installation the player already has (Steam, or an Xbox PC copy).
+    private var otherWays: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                otherWaysOpen = false
+                model.locateDungeons(game)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder").font(.system(size: 15, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Locate installation…").font(.system(size: 12, weight: .semibold))
+                        Text("Your Steam or Xbox PC copy").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(10).frame(width: 250, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(SidebarItemStyle())
+        }
+        .padding(4).background(LauncherTheme.header)
+    }
 
     private var playBar: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(game.accessibilityName).font(.system(size: 13, weight: .semibold))
                 Group {
-                    if let install, install.usable {
+                    if let install, install.usable, let store = install.store {
+                        Text(store == "gamepass" ? "Installed with Xbox Game Pass" : "Installed from the Microsoft Store")
+                            .help(install.path)
+                    } else if let install, install.usable {
                         Text(install.path).truncationMode(.middle).help(install.path)
                     } else if let install {
                         Text(install.problem ?? "The located folder is gone.")
                     } else {
-                        Text("Locate the folder it’s installed in: your Steam or Xbox PC installation.")
+                        Text("Download it from the Microsoft Store or with Xbox Game Pass, or locate your Steam or Xbox PC installation.")
                     }
                 }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
                 if let install {
@@ -179,7 +389,12 @@ struct GameSlotPage: View {
                     .disabled(!model.canOperate)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if let install, install.usable {
+            if !model.dungeonsLoaded {
+                ProgressView().controlSize(.small).frame(width: 236, height: 52)
+            } else if model.dungeonsDownloadGame == game.rawValue, let progress = model.dungeonsDownload {
+                BuildDownloadIndicator(progress: progress)
+                    .frame(width: 236, height: 52).background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 3))
+            } else if let install, install.usable {
                 Button { model.playDungeons(game) } label: {
                     HStack(spacing: 10) {
                         if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
@@ -188,9 +403,23 @@ struct GameSlotPage: View {
                 }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
                     .help("Launch " + game.accessibilityName + " from your installation")
             } else {
-                Button { model.locateDungeons(game) } label: { Text("LOCATE").frame(width: 236, height: 52) }
-                    .buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
-                    .help("Choose the folder " + game.accessibilityName + " is installed in")
+                // DOWNLOAD, with the other way in (locating an installation) behind its dropdown arrow
+                HStack(spacing: 2) {
+                    Button { model.downloadDungeons(game) } label: {
+                        HStack(spacing: 10) {
+                            if model.busy { LauncherProgressRing(symbol: "arrow.down", tint: .white, size: 20) }
+                            Text("DOWNLOAD")
+                        }.frame(width: 188, height: 52)
+                    }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                        .help("Download " + game.accessibilityName + " from the Microsoft Store or with Xbox Game Pass")
+                    Button { otherWaysOpen.toggle() } label: {
+                        Image(systemName: otherWaysOpen ? "chevron.up" : "chevron.down").font(.system(size: 15, weight: .heavy))
+                            .frame(width: 46, height: 52)
+                    }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                        .accessibilityLabel("More ways to install")
+                        .help("Other ways to add " + game.accessibilityName)
+                        .popover(isPresented: $otherWaysOpen, arrowEdge: .top) { otherWays }
+                }
             }
             HStack(spacing: 10) {
                 VStack(alignment: .trailing, spacing: 2) {

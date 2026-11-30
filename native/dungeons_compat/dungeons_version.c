@@ -2,7 +2,8 @@
  * Minecraft Dungeons compatibility DLL, loaded as version.dll from Blockintosh's launch folder for the game
  * (scripts/launcher_dungeons.py). It forwards every version.dll function to Wine's own, unchanged.
  *
- * Inside Dungeons-Win64-Shipping.exe only, it also applies CodeWeavers' CrossOver fix for the game's endless
+ * Inside the game only (Dungeons-Win64-Shipping.exe, Steam's; Dungeons.exe in Binaries\Win64, the Xbox PC build's),
+ * it also applies CodeWeavers' CrossOver fix for the game's endless
  * Microsoft sign-in (skip_keychain_listing), in memory: nothing on disk changes, the runtime stays as it was signed,
  * and every other program, including Steam, sees Credential Manager as usual.
  *
@@ -97,7 +98,10 @@ static BOOL is_dungeons( void )
     DWORD length = GetModuleFileNameW( NULL, path, MAX_PATH );
     if (!length || length >= MAX_PATH) return FALSE;
     name = wcsrchr( path, L'\\' );
-    return !lstrcmpiW( name ? name + 1 : path, L"Dungeons-Win64-Shipping.exe" );
+    name = name ? name + 1 : path;
+    /* Steam's top-level Dungeons.exe is only a bootstrap Blockintosh never runs; the Xbox PC build's game is
+     * Dungeons\Binaries\Win64\Dungeons.exe */
+    return !lstrcmpiW( name, L"Dungeons-Win64-Shipping.exe" ) || !lstrcmpiW( name, L"Dungeons.exe" );
 }
 
 BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )

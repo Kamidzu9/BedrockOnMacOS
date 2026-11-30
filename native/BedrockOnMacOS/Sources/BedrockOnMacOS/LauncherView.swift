@@ -165,7 +165,7 @@ struct LauncherView: View {
     }
 
     @ViewBuilder private var pageContent: some View {
-        if !classic && game != .bedrock && page == .mods {
+        if !classic && game.hasMods && page == .mods {
             DungeonsModsPage(game: game).environmentObject(model)
         } else if !classic && game != .bedrock && page.isGameTab {
             GameSlotPage(game: game).environmentObject(model)
@@ -184,7 +184,7 @@ struct LauncherView: View {
         case .profiles: ProfilesPage().environmentObject(model)
         case .accounts: AccountsPage().environmentObject(model)
         case .worlds: WorldsPage().environmentObject(model)
-        case .settings: SettingsPage().environmentObject(model)
+        case .settings: SettingsPage().environmentObject(model).environment(\.launcherGame, game)
         case .activity: ActivityPage().environmentObject(model)
         }
     }

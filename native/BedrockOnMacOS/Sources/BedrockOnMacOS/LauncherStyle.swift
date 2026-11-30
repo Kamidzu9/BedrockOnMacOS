@@ -152,8 +152,8 @@ struct LauncherButtonStyle: ButtonStyle {
             .foregroundStyle(enabled ? Color.white : LauncherTheme.muted)
             .background(LauncherGlass.on ? Color.clear : configuration.isPressed ? LauncherTheme.sidebar
                         : hovered && enabled ? LauncherTheme.sidebarSelected.opacity(1.4) : LauncherTheme.button,
-                        in: RoundedRectangle(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 20))
+                        in: PixelCornerShape(step: 2))
+            .overlay(PixelCornerShape(step: 2)
                 .strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : hovered && enabled ? 0.25 : 0.08)))
             .launcherGlass(cornerRadius: 20, interactive: enabled)
             .opacity(enabled ? 1 : 0.5)
@@ -184,8 +184,8 @@ struct LauncherIconButtonStyle: ButtonStyle {
             .foregroundStyle(enabled ? Color.white : LauncherTheme.muted)
             .background(LauncherGlass.on ? Color.clear : configuration.isPressed ? LauncherTheme.sidebar
                         : hovered && enabled ? LauncherTheme.sidebarSelected : LauncherTheme.button,
-                        in: RoundedRectangle(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : hovered && enabled ? 0.25 : 0.08), lineWidth: 1))
+                        in: PixelCornerShape(step: 2))
+            .overlay(PixelCornerShape(step: 2).strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : hovered && enabled ? 0.25 : 0.08), lineWidth: 1))
             .launcherGlass(cornerRadius: 19, interactive: enabled)
             .contentShape(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 19)))
             .opacity(enabled ? 1 : 0.5)
@@ -226,12 +226,45 @@ struct MintButtonStyle: ButtonStyle {
     }
 }
 
+/// The Minecraft Launcher's button outline: a rectangle with one pixel-sized step cut from each corner, so the
+/// corners read as pixelated rather than square or smoothly rounded.
+struct PixelCornerShape: InsettableShape {
+    var step: CGFloat = 2
+    var inset: CGFloat = 0
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
+        let s = min(step, r.width / 2, r.height / 2)
+        var path = Path()
+        path.move(to: CGPoint(x: r.minX + s, y: r.minY))
+        path.addLine(to: CGPoint(x: r.maxX - s, y: r.minY))
+        path.addLine(to: CGPoint(x: r.maxX - s, y: r.minY + s))
+        path.addLine(to: CGPoint(x: r.maxX, y: r.minY + s))
+        path.addLine(to: CGPoint(x: r.maxX, y: r.maxY - s))
+        path.addLine(to: CGPoint(x: r.maxX - s, y: r.maxY - s))
+        path.addLine(to: CGPoint(x: r.maxX - s, y: r.maxY))
+        path.addLine(to: CGPoint(x: r.minX + s, y: r.maxY))
+        path.addLine(to: CGPoint(x: r.minX + s, y: r.maxY - s))
+        path.addLine(to: CGPoint(x: r.minX, y: r.maxY - s))
+        path.addLine(to: CGPoint(x: r.minX, y: r.minY + s))
+        path.addLine(to: CGPoint(x: r.minX + s, y: r.minY + s))
+        path.closeSubpath()
+        return path
+    }
+    func inset(by amount: CGFloat) -> PixelCornerShape {
+        var shape = self
+        shape.inset += amount
+        return shape
+    }
+}
+
 /// A raised green block (or grey, disabled): the Play button's look at any size.
 struct BlockBevel: View {
     var pressed = false
     var hovered = false
     var enabled = true
     var bevel: CGFloat = 3
+    /// the pixel step cut from each corner: larger on the big Play-size blocks
+    private var corner: CGFloat { bevel >= 4 ? 3 : 2 }
     var body: some View {
         let face = !enabled ? LauncherTheme.button : pressed ? LauncherTheme.greenDark : hovered ? LauncherTheme.greenLight : LauncherTheme.green
         ZStack(alignment: .top) {
@@ -239,8 +272,8 @@ struct BlockBevel: View {
             Rectangle().fill(face).padding(.bottom, pressed ? bevel / 2 : bevel)
             Rectangle().fill(Color.white.opacity(enabled ? (pressed ? 0.08 : 0.22) : 0.08)).frame(height: bevel / 1.5)
         }
-        .overlay(Rectangle().strokeBorder(Color.black.opacity(0.55), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 2))
+        .clipShape(PixelCornerShape(step: corner))
+        .overlay(PixelCornerShape(step: corner).strokeBorder(Color.black.opacity(0.55), lineWidth: 1))
     }
 }
 
