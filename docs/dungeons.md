@@ -130,7 +130,7 @@ Backend commands (`launcher_service.py`):
 
 The proxy's `project/*` and download routes already pass any game's projects through, and Blockintosh checks
 `gameId 69271` itself. Only `search` is pinned to Bedrock, so the Dungeons catalog needs a new route,
-`GET /dungeons/search`. `tools/curseforge-proxy/dungeons-search.js` is that route:
+`GET /dungeons/search`. `tools/curseforge-proxy/cf-proxy.js` is the deployed worker with that route added:
 - It looks up Dungeons' Mods class and searches it.
 - It returns the same shape as `/search`, plus `gameId: 69271`.
 - The CurseForge key stays in the worker.
@@ -138,17 +138,22 @@ The proxy's `project/*` and download routes already pass any game's projects thr
 Blockintosh refuses a catalog without that `gameId`, so before the route is deployed the tab says the update is
 waiting, rather than showing Bedrock add-ons.
 
-The worker (`cf-proxy`) was made in the Cloudflare dashboard for Prism, Bedrock add-ons, so it is one script edited
-there. To deploy:
-1. In Cloudflare, open Workers & Pages → `cf-proxy`, and note the CurseForge key's name under Settings → Variables
-   and Secrets.
-2. Open **Edit code**. Paste everything after the opening comment of `dungeons-search.js` at the end of the script.
-   Its names all start with `dungeons`/`DUNGEONS_`, so nothing clashes.
-3. Add the route at the top of the fetch handler. The file's comment shows it for both module syntax
-   (`env.<KEY>`, `ctx`) and service-worker syntax (a global `<KEY>`, `event`).
-4. **Deploy**. Bedrock's routes are unchanged, so Prism keeps working.
-5. Check `https://cf-proxy.djkiid-mason.workers.dev/dungeons/search?pageSize=2`. It should show `"gameId":69271` and
-   Dungeons mods.
+The worker (`cf-proxy`) was made in the Cloudflare dashboard for Prism, Bedrock add-ons. The new route reuses its
+`proxy` and `proxyAndNormalizeSearch` helpers. `proxyAndNormalizeSearch` gains an optional `extra` argument for the
+`gameId`, so `/search` answers Prism exactly as before. It finds the Mods class with the worker's own
+`CURSEFORGE_API_KEY`, looking it up once per worker instance.
+
+To deploy:
+1. In Cloudflare, open Workers & Pages → `cf-proxy` → **Edit code**.
+2. Replace the script with `tools/curseforge-proxy/cf-proxy.js`, then **Deploy**.
+3. Check `https://cf-proxy.djkiid-mason.workers.dev/dungeons/search?pageSize=2`. It should show `"gameId":69271` and
+   Dungeons mods. `/search?type=addons` should be unchanged.
+
+The edited script was checked in JavaScriptCore with CurseForge mocked:
+- the Dungeons query and its Mods class;
+- the key binding;
+- the 10,000-result limit;
+- Bedrock's `/search` output unchanged.
 
 ### Minecraft Dungeons II: Nexus Mods
 
