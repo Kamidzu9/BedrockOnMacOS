@@ -33,7 +33,7 @@ LEVILAMINA = 'github.com/litelDev/levilamina'.casefold()
 CACHE = 'levimc-mods.json'
 MAX_AGE = 3600
 RECORD = 'library.json'
-# what an update of a mod keeps from the installed copy: its settings and saved data
+# what an update keeps even where the new version ships its own: the player's settings and saved data
 KEEP = ('config', 'data')
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
 MAX_DEPTH = 6
@@ -553,29 +553,39 @@ def install(levi_root, loader, mod_id, requested=None, github_fetch=None, page_f
         for folder, files in folders.items():
             with tempfile.TemporaryDirectory(prefix='.mod-', dir=mods) as staging:
                 stage = Path(staging) / folder
-                enhancements.write_files(stage, files)
                 destination = enhancements.local(mods, folder)
                 if destination.is_dir() and not destination.is_symlink():
-                    for keep in KEEP:
-                        # the player's settings and data over any defaults the new version ships
-                        old = destination / keep
-                        if old.is_dir() and not old.is_symlink():
-                            if (stage / keep).is_dir() and not (stage / keep).is_symlink():
-                                shutil.rmtree(stage / keep)
-                            elif (stage / keep).exists():
-                                (stage / keep).unlink()
-                            old.rename(stage / keep)
+                    # an update, as lip(1) updates a package: the files the installed version wrote go, the new
+                    # version's are written, and everything else in the folder stays (shader packs, logs, settings)
+                    shutil.copytree(destination, stage, symlinks=True)
+                    owned = (records.get(folder) or {}).get('files') if isinstance(records.get(folder), dict) else None
+                    for relative in owned if isinstance(owned, list) else []:
+                        if not isinstance(relative, str) or PurePosixPath(relative).parts[:1] in [(k,) for k in KEEP]:
+                            continue
+                        try:
+                            old = enhancements.local(stage, relative)
+                        except RuntimeError:
+                            continue
+                        if old.is_file() or old.is_symlink():
+                            old.unlink()
+                    kept = {relative for relative in files if PurePosixPath(relative).parts[0] in KEEP
+                            and (stage / relative).exists()}
+                    enhancements.write_files(stage, {k: v for k, v in files.items() if k not in kept})
                     previous = Path(staging) / '.previous'
                     destination.rename(previous)
                 elif destination.exists() or destination.is_symlink():
                     raise RuntimeError(folder + ' in the mods folder is not a mod folder.')
+                else:
+                    enhancements.write_files(stage, files)
                 stage.rename(destination)
             for other, record in list(records.items()):
                 if isinstance(record, dict) and str(record.get('id', '')).casefold() == page['id'].casefold() and other not in folders:
                     records.pop(other)  # an earlier version used another folder name
             records[folder] = {'id': page['id'], 'name': page.get('name'), 'version': version['version'],
                                'variant': variant, 'leviLamina': loader_range(entry.get('deps')),
-                               'url': page.get('url'), 'installed': int(time.time())}
+                               'url': page.get('url'), 'installed': int(time.time()),
+                               # what it wrote: removed when it is updated, the rest of the folder kept
+                               'files': sorted(files)}
         installed.append((page.get('name') or page['id'], version['version']))
         write_records(levi_root, records)
     print('Installed from the mod library: ' + ', '.join(n + ' ' + v for n, v in installed) +

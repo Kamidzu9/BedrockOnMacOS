@@ -814,7 +814,8 @@ struct EnhancementsView: View {
                         Image(systemName: mod.valid ? "puzzlepiece.extension" : "exclamationmark.triangle")
                             .font(.system(size: 11)).foregroundStyle(mod.valid ? LauncherTheme.mint : LauncherTheme.muted)
                         Text(mod.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        if let version = mod.version {
+                        // a library mod's release version (its manifest's can lag behind, as Arke's does)
+                        if let version = mod.libraryVersion ?? mod.version {
                             Text(version).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
                         }
                         if mod.fitsLoader == false {

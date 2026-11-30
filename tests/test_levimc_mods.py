@@ -144,7 +144,7 @@ class InstallTests(unittest.TestCase):
         (self.levi / 'payload/mods/LeviLamina').mkdir(parents=True)
         self.viewer = zip_data({'manifest.json': json.dumps({'name': 'Viewer', 'entry': 'Viewer.dll', 'type': 'native',
                                                               'version': '1.1.0'}), 'Viewer.dll': b'viewer 1.1',
-                                'config/config.json': b'{"default": true}'})
+                                'config/config.json': b'{"default": true}', 'legacy.dll': b'only in 1.1'})
         self.core = zip_data({'Core/manifest.json': json.dumps({'name': 'Core', 'entry': 'Core.dll', 'type': 'native'}),
                               'Core/Core.dll': b'core', 'README.md': b'not placed'})
         self.pages = {
@@ -192,16 +192,30 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(all(u.startswith(('https://raw.githubusercontent.com/a/Viewer/', 'https://raw.githubusercontent.com/b/Core/',
                                           'https://github.com/a/Viewer/releases/', 'https://github.com/b/Core/releases/')) for u in self.requests))
 
-    def test_an_update_keeps_the_players_settings_and_an_installed_dependency(self):
+    def test_an_update_replaces_only_the_files_the_mod_installed(self):
         self.install()
         mods = self.levi / 'payload/mods'
+        self.assertIn('legacy.dll', library.read_records(self.levi)['Viewer']['files'])
         (mods / 'Viewer/config/config.json').write_text('{"mine": true}')
         (mods / 'Viewer/data').mkdir(); (mods / 'Viewer/data/saved.txt').write_text('kept')
+        (mods / 'Viewer/shaderpacks').mkdir(); (mods / 'Viewer/shaderpacks/pack.zip').write_bytes(b'player added')
+        # Viewer 1.2.0: a new library, no legacy.dll, new default settings
+        newer = zip_data({'manifest.json': json.dumps({'name': 'Viewer', 'entry': 'Viewer.dll', 'type': 'native'}),
+                          'Viewer.dll': b'viewer 1.2', 'config/config.json': b'{"default": 2}'})
+        self.pages['github.com/a/viewer']['versions'].insert(0, version('1.2.0', '>=26.60.5 <26.61.0', deps={'github.com/b/Core#client': '0.3.*'}))
+        self.files['https://raw.githubusercontent.com/a/Viewer/v1.2.0/lip.toml'] = \
+            self.files['https://raw.githubusercontent.com/a/Viewer/v1.1.0/lip.toml'].replace(b'version = "1.1.0"', b'version = "1.2.0"')
+        self.files['https://github.com/a/Viewer/releases/download/v1.2.0/Viewer.zip'] = newer
+        self.digests[('github.com/a/Viewer', '1.2.0')] = {'https://github.com/a/Viewer/releases/download/v1.2.0/Viewer.zip': hashlib.sha256(newer).hexdigest()}
         self.requests.clear()
-        self.install()
+        self.assertEqual(self.install(), [('Viewer', '1.2.0')])
         self.assertFalse(any('/b/Core/' in u for u in self.requests))  # Core 0.3.2 already satisfies 0.3.*
+        self.assertEqual((mods / 'Viewer/Viewer.dll').read_bytes(), b'viewer 1.2')
+        self.assertFalse((mods / 'Viewer/legacy.dll').exists())
+        self.assertEqual((mods / 'Viewer/shaderpacks/pack.zip').read_bytes(), b'player added')
         self.assertEqual((mods / 'Viewer/config/config.json').read_text(), '{"mine": true}')
         self.assertEqual((mods / 'Viewer/data/saved.txt').read_text(), 'kept')
+        self.assertEqual(library.read_records(self.levi)['Viewer']['version'], '1.2.0')
         self.assertEqual(sorted(p.name for p in mods.iterdir() if not p.name.startswith('.')), ['Core', 'LeviLamina', 'Viewer'])
 
     def test_nothing_is_installed_when_a_check_fails(self):

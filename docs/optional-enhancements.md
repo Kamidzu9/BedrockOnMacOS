@@ -123,9 +123,14 @@ installs less than lip does, and refuses the rest with a reason:
   library already satisfies the range. Everything is downloaded and checked
   before anything is written.
 
-Updating a mod replaces its folder but keeps its `config` and `data` folders.
+Updating a mod works as lip updates a package: the files the installed version
+wrote are removed, the new version's are written, and everything else in the
+folder stays, such as Arke's `shaderpacks` and logs. The mod's `config` and
+`data` folders are kept even where the new version ships its own defaults.
 `library.json` beside the loader's receipt records which folders came from the
-library (catalogue id, version, LeviLamina range); the installed-mods list marks
+library (catalogue id, version, LeviLamina range, the files it wrote). The
+installed-mods list shows a library mod's release version (a mod's own
+`manifest.json` can lag behind: Arke 0.1.7's says 0.1.0) and marks
 a library mod whose range does not admit the installed LeviLamina, for example
 after a version switch, and the library offers an update when a newer version
 fits. Removing a mod forgets its record.
