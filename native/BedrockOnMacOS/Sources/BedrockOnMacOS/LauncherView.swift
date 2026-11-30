@@ -54,8 +54,8 @@ struct LauncherView: View {
         // LB / RB on a controller: the previous or next page
         .onReceive(NotificationCenter.default.publisher(for: .launcherControllerPage)) { note in
             guard !model.onboardingPresented, let delta = note.object as? Int,
-                  let index = LauncherPage.allCases.firstIndex(of: page) else { return }
-            let pages = LauncherPage.allCases
+                  let index = visiblePages.firstIndex(of: page) else { return }
+            let pages = visiblePages
             navigate(pages[(index + delta + pages.count) % pages.count])
         }
         .task { await model.refresh(); await model.refreshAccountPictures() }
@@ -107,7 +107,7 @@ struct LauncherView: View {
                         navigationRail
                         ZStack {
                             pageContent
-                                .id(page)
+                                .id(page.rawValue + ":" + game.rawValue)
                                 .launcherTransition()
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
@@ -157,17 +157,27 @@ struct LauncherView: View {
         withTransaction(transaction) { page = destination }
     }
 
-    /// A game in the sidebar: its Play tab (Bedrock keeps the tab it was on).
+    /// The pages of the selected game, then the launcher's own: all of them for Bedrock, Play and Mods for a Dungeons
+    /// game, Play alone for Legends. The classic look's rail shows these, and a controller's LB / RB steps through them.
+    private var visiblePages: [LauncherPage] {
+        game == .bedrock ? LauncherPage.allCases : game.tabs + LauncherPage.launcherPages
+    }
+
+    /// A game in the sidebar (or the classic rail): its Play tab (a game keeps the tab it was on when chosen again).
     private func selectGame(_ selected: LauncherGame) {
         let destination: LauncherPage = selected == game && page.isGameTab ? page : .play
-        game = selected
-        navigate(selected.isPlayable ? destination : .play)
+        if classic {
+            withAnimation(LauncherMotion.animation(reduceMotion: reduceMotion)) { game = selected }
+        } else {
+            game = selected
+        }
+        navigate(selected.tabs.contains(destination) ? destination : .play)
     }
 
     @ViewBuilder private var pageContent: some View {
-        if !classic && game.hasMods && page == .mods {
+        if game.hasMods && page == .mods {
             DungeonsModsPage(game: game).environmentObject(model)
-        } else if !classic && game != .bedrock && page.isGameTab {
+        } else if game != .bedrock && page.isGameTab {
             GameSlotPage(game: game).environmentObject(model)
         } else {
             pageSwitch
@@ -189,21 +199,21 @@ struct LauncherView: View {
         }
     }
 
-    // The classic look's rails: pages on the left, profiles on the right.
+    // The classic look's rails: the games and their pages on the left, profiles on the right.
     private var navigationRail: some View {
         VStack(spacing: 0) {
-            Button { navigate(.play) } label: {
-                BedrockMark().frame(width: 34, height: 34)
-            }.buttonStyle(.plain).help("Blockintosh · Home").accessibilityLabel("Home")
-                .padding(.top, 52)
-            Spacer(minLength: 40)
+            gameSwitcher.padding(.top, 46)
+            Spacer(minLength: 20)
+            // the selected game's pages: Bedrock's all, a Dungeons game's Play and Mods, Legends' Play, then the
+            // launcher's own (Accounts, Activity, Settings)
             VStack(spacing: 10) {
                 railButton(.play)
                 VStack(spacing: 5) {
-                    ForEach(LauncherPage.allCases.filter { $0 != .play }) { item in railButton(item) }
+                    ForEach(visiblePages.filter { $0 != .play }) { item in railButton(item) }
                 }.padding(6).background(LauncherTheme.frame, in: Capsule())
             }
-            Spacer(minLength: 80)
+            .animation(LauncherMotion.animation(reduceMotion: reduceMotion), value: game)
+            Spacer(minLength: 20)
         }
         .frame(width: 100)
         .frame(maxHeight: .infinity)
@@ -211,20 +221,45 @@ struct LauncherView: View {
         .overlay(alignment: .trailing) { Rectangle().fill(LauncherTheme.text.opacity(0.075)).frame(width: 1) }
     }
 
+    /// The games, as the new look's sidebar lists them: each one's block, the selected one ringed in the accent.
+    private var gameSwitcher: some View {
+        VStack(spacing: 6) {
+            ForEach(LauncherGame.allCases) { entry in
+                Button { selectGame(entry) } label: {
+                    LauncherAssetImage(entry.icon).frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .opacity(game == entry ? 1 : 0.62)
+                        .padding(4)
+                        .overlay {
+                            if game == entry {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(accent, lineWidth: 2)
+                                    .matchedGeometryEffect(id: "game", in: navigation)
+                            }
+                        }
+                }.buttonStyle(RailButtonStyle()).help(entry.accessibilityName).accessibilityLabel(entry.accessibilityName)
+                    .accessibilityAddTraits(game == entry ? .isSelected : [])
+            }
+        }.padding(5).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
     private func railButton(_ item: LauncherPage) -> some View {
-        Button { navigate(item) } label: {
+        // a Dungeons game's Add-ons are its Mods
+        let title = item.isGameTab ? game.tabTitle(item) : item.tabTitle
+        let symbol = item == .mods && game.hasMods ? "hammer" : item.symbol
+        return Button { navigate(item) } label: {
             ZStack {
                 Circle().fill(LauncherTheme.surface)
                 if page == item {
                     Circle().fill(accent).matchedGeometryEffect(id: "navigation", in: navigation)
                 }
-                Image(systemName: item.symbol).font(.system(size: 17, weight: .medium))
+                Image(systemName: symbol).font(.system(size: 17, weight: .medium))
                     .foregroundStyle(page == item ? LauncherTheme.onAccent : LauncherTheme.muted)
             }.frame(width: 38, height: 38)
                 .padding(item == .play ? 6 : 0)
                 .background(item == .play ? LauncherTheme.frame : .clear, in: Circle())
-        }.buttonStyle(RailButtonStyle()).help(item.rawValue).accessibilityLabel(item.rawValue)
+        }.buttonStyle(RailButtonStyle()).help(title).accessibilityLabel(title)
             .accessibilityAddTraits(page == item ? .isSelected : [])
+            .transition(.opacity.combined(with: .scale(scale: 0.8)))
     }
 
     private var accountRail: some View {
