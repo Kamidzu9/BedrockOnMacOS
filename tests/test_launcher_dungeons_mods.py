@@ -170,12 +170,14 @@ class ModLibraryTests(unittest.TestCase):
         (mods_folder / 'CustomSkinLoader/pak/CustomSkinLoader_P.pak').write_bytes(b'x')
         (mods_folder / 'Loose_P.pak').write_bytes(b'x')
         (mods_folder / 'Loose_P.sig').write_bytes(b'x')
+        (mods_folder / 'WASDControls').mkdir()
+        (mods_folder / 'WASDControls/WASDControls_P.pak').write_bytes(b'x')
         (mods_folder / 'Empty').mkdir()
         (mods_folder / '.DS_Store').write_bytes(b'')
         before = sorted(str(path) for path in root.rglob('*'))
         found = mods.game_folder_mods('dungeons2', root)
         self.assertEqual([(mod['name'], mod['provider']) for mod in found],
-                         [('Blueprint Loader', 'game'), ('Custom Skin Loader', 'game'), ('Loose P', 'game')])
+                         [('Blueprint Loader', 'game'), ('Custom Skin Loader', 'game'), ('Loose P', 'game'), ('WASD Controls', 'game')])
         self.assertEqual(found[0]['files'], ['BlueprintLoader/BlueprintLoader_P.pak', 'BlueprintLoader/BlueprintLoader_P.ucas',
                                              'BlueprintLoader/BlueprintLoader_P.utoc'])
         self.assertEqual(found[2]['files'], ['Loose_P.pak', 'Loose_P.sig'])

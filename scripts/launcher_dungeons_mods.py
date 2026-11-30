@@ -146,7 +146,7 @@ def game_folder_mods(game, root=None):
             continue
         # folder names are written together (BlueprintLoader): spaced for reading
         output.append({'id': 'game-' + name, 'path': str(entries[0]), 'provider': 'game',
-                       'name': re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', name).replace('_', ' '),
+                       'name': re.sub(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' ', name).replace('_', ' '),
                        'files': sorted(files), 'size': size, 'complete': True})
     return output
 
