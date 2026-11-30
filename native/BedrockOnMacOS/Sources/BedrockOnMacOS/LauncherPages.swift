@@ -87,7 +87,7 @@ struct BuildsPage: View {
                     }
                 }.padding(4)
             }.frame(height: 196)
-                .background(LauncherTheme.text.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+                .background(LauncherTheme.text.opacity(0.03), in: RoundedRectangle(cornerRadius: 4))
         }
     }
     private func versionRow(_ value: String, title: String, tag: String?) -> some View {
@@ -103,8 +103,8 @@ struct BuildsPage: View {
                         .foregroundStyle(tag == "INSTALLED" ? LauncherTheme.muted : LauncherTheme.mint)
                 }
             }.padding(.horizontal, 9).padding(.vertical, 7)
-                .background(selected ? LauncherTheme.mint.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .background(selected ? LauncherTheme.mint.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .contentShape(RoundedRectangle(cornerRadius: 4))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func buildCard(_ build: InstalledBuild) -> some View {
@@ -135,8 +135,8 @@ struct BuildsPage: View {
                         .buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                 }
             }.padding(15)
-        }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: 19))
-            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(model.selectedPath == build.path ? LauncherTheme.mint.opacity(0.4) : .clear))
+        }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(model.selectedPath == build.path ? LauncherTheme.mint.opacity(0.4) : .clear))
     }
 }
 
@@ -266,7 +266,7 @@ struct ActivityPage: View {
                             Text(model.log.isEmpty ? "Ready when you are.\nLauncher output will appear here." : model.log)
                                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(LauncherTheme.text.opacity(0.75)).lineSpacing(5)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(18)
-                        }.frame(height: 360).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 19))
+                        }.frame(height: 360).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
                     }.fixedSize(horizontal: false, vertical: true)
                 }
             } aside: {

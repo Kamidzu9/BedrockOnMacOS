@@ -98,7 +98,7 @@ struct AccountsPage: View {
             LauncherNote(model.xboxMessage)
             if let code = model.xboxCode {
                 Text(code).font(.system(size: 27, weight: .bold, design: .monospaced)).tracking(2).textSelection(.enabled)
-                    .frame(maxWidth: .infinity).padding(.vertical, 16).background(LauncherTheme.frame.opacity(0.4), in: RoundedRectangle(cornerRadius: 13))
+                    .frame(maxWidth: .infinity).padding(.vertical, 16).background(LauncherTheme.frame.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
                 Button("OPEN MICROSOFT", action: model.openXboxSignIn).buttonStyle(MintButtonStyle())
                 HStack { Button("Copy code", action: model.copyXboxCode); Button("Cancel", action: model.cancelXboxSignIn) }
                 if let deadline = model.xboxExpires { LauncherNote("Expires at " + deadline.formatted(date: .omitted, time: .shortened)) }

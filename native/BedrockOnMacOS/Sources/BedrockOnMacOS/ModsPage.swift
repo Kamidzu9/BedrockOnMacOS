@@ -205,7 +205,7 @@ struct ModsPage: View {
                                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                                         .buttonStyle(.plain).accessibilityLabel("Clear search")
                                 }
-                            }.padding(13).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                            }.padding(13).background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
                             if !installedTab {
                                 LauncherMenu(title: "", value: sortName, compact: true) {
                                     LauncherMenuOption("Popular", selected: sort == 2) { sort = 2 }
@@ -296,7 +296,7 @@ struct InstalledPackRow: View {
         HStack(spacing: 12) {
             Button(action: openDetails) {
                 HStack(spacing: 14) {
-                    PackIcon(pack: pack).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 12))
+                    PackIcon(pack: pack).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 4))
                     VStack(alignment: .leading, spacing: 6) {
                         Text(pack.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
                         Text(pack.kindLabel + " · v" + pack.version).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
@@ -310,7 +310,7 @@ struct InstalledPackRow: View {
                 .accessibilityLabel("Open \(pack.name) folder in Finder")
                 .help("Open this add-on’s folder in Finder")
                 .padding(.trailing, 14)
-        }.background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 17))
+        }.background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -325,7 +325,7 @@ private struct ModProjectCard: View {
                 ZStack(alignment: .bottomLeading) {
                     ModThumbnail(url: project.thumbnailUrl).frame(height: 130).clipped()
                     LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
-                    if installed { Text("INSTALLED").foregroundStyle(.white).font(.system(size: 8, weight: .heavy)).padding(7).background(.black.opacity(0.8), in: Capsule()).padding(10) }
+                    if installed { Text("INSTALLED").foregroundStyle(.white).font(.system(size: 8, weight: .heavy)).padding(7).background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 3)).padding(10) }
                 }.frame(height: 130)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(project.name).font(.system(size: 14, weight: .bold)).lineLimit(2).frame(height: 36, alignment: .topLeading)
@@ -338,9 +338,9 @@ private struct ModProjectCard: View {
                         Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold))
                     }.foregroundStyle(LauncherTheme.mint).padding(.top, 6)
                 }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
-            }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(LauncherTheme.mint.opacity(hovered ? 0.45 : 0.06)))
-                .contentShape(RoundedRectangle(cornerRadius: 18))
+            }.background(LauncherTheme.surface).clipShape(RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LauncherTheme.mint.opacity(hovered ? 0.45 : 0.06)))
+                .contentShape(RoundedRectangle(cornerRadius: 4))
         }.buttonStyle(.plain).onHover { hovered = $0 }
             .accessibilityLabel("Explore \(project.name) by \(project.author)")
     }
@@ -460,7 +460,7 @@ struct ModDetailPage: View {
                 .allowsHitTesting(false)
             HStack(alignment: .top, spacing: 20) {
                 ModThumbnail(url: detail?.logoUrl ?? project.thumbnailUrl, fit: true)
-                    .frame(width: 88, height: 88).clipShape(RoundedRectangle(cornerRadius: 18))
+                    .frame(width: 88, height: 88).clipShape(RoundedRectangle(cornerRadius: 4))
                 VStack(alignment: .leading, spacing: 14) {
                     Text("BUILT FOR BEDROCK").font(.system(size: 8, weight: .heavy)).tracking(1.7).foregroundStyle(LauncherTheme.mint)
                     Text(detail?.summary ?? project.summary).font(.system(size: 13, weight: .medium)).lineSpacing(3).lineLimit(4).frame(maxWidth: 490, alignment: .leading)
@@ -468,9 +468,9 @@ struct ModDetailPage: View {
                 }
                 Spacer(minLength: 0)
             }.padding(26)
-        }.frame(height: 208).clipShape(RoundedRectangle(cornerRadius: 20))
-            .padding(8).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 28))
-            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(LauncherTheme.border))
+        }.frame(height: 208).clipShape(RoundedRectangle(cornerRadius: 4))
+            .padding(8).background(LauncherTheme.frame, in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(LauncherTheme.border))
     }
 
     private var overview: some View {
@@ -483,7 +483,7 @@ struct ModDetailPage: View {
                                 ModThumbnail(url: detail.screenshots[min(screenshotIndex, detail.screenshots.count - 1)].url, fit: true)
                                     .id(screenshotIndex).launcherTransition()
                             }
-                                .frame(height: 245).clipShape(RoundedRectangle(cornerRadius: 16))
+                                .frame(height: 245).clipShape(RoundedRectangle(cornerRadius: 4))
                                 .launcherAnimation(value: screenshotIndex)
                                 .accessibilityHidden(false).accessibilityLabel("Project screenshot \(screenshotIndex + 1) of \(detail.screenshots.count)")
                             HStack {
@@ -581,7 +581,7 @@ struct ModDetailPage: View {
                         .accessibilityLabel("Install \(file.name) into \(destination)")
                 }
             }
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(LauncherTheme.frame.opacity(0.4), in: RoundedRectangle(cornerRadius: 15))
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(LauncherTheme.frame.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -598,7 +598,7 @@ private struct InstalledPackPage: View {
         } content: {
             LauncherColumns {
                 LauncherPanel(title: "ABOUT THIS PACK") {
-                    PackIcon(pack: pack).frame(width: 110, height: 110).clipShape(RoundedRectangle(cornerRadius: 20))
+                    PackIcon(pack: pack).frame(width: 110, height: 110).clipShape(RoundedRectangle(cornerRadius: 4))
                     Text(pack.description?.isEmpty == false ? pack.description! : "This pack doesn’t include a description in its manifest.").font(.system(size: 13)).lineSpacing(5).textSelection(.enabled)
                     LauncherNote("Activate this pack in Minecraft’s world settings. World templates are available when creating a world.")
                     if let project = pack.sourceProject {
@@ -681,7 +681,7 @@ private struct ModTab: View {
         Button(action: action) {
             Text(title).font(.system(size: 11, weight: .semibold)).padding(.horizontal, 16).padding(.vertical, 10)
                 .foregroundStyle(selected ? LauncherTheme.onAccent : LauncherTheme.muted)
-                .background(selected ? LauncherTheme.mint : LauncherTheme.surface, in: Capsule())
+                .background(selected ? LauncherTheme.mint : LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 3))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             .launcherAnimation(value: selected)
     }
