@@ -1,0 +1,2714 @@
+{
+ "schema": 1,
+ "source": "https://github.com/LiteLDev/LeviLamina/releases",
+ "fetched": 1796051065,
+ "releases": [
+  {
+   "version": "26.60.12",
+   "tag": "v26.60.12",
+   "published": "2026-11-30",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.12",
+   "manifest": "lip.toml",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.20",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.20"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.12-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.12/levilamina-v26.60.12-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "55f5298e528948ad916d50b69ab2e5fda6aed808219632ac4fc47cba41b4328e"
+   }
+  },
+  {
+   "version": "26.60.11",
+   "tag": "v26.60.11",
+   "published": "2026-11-30",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.11",
+   "manifest": "lip.toml",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.19",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.19"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.11-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.11/levilamina-v26.60.11-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "e46bbecb776eadca4987c3a39d498a82b3b412b66b80afdf1e25678722404bfa"
+   }
+  },
+  {
+   "version": "26.60.10",
+   "tag": "v26.60.10",
+   "published": "2026-11-28",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.10",
+   "manifest": "lip.toml",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.18",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.18"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.10-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.10/levilamina-v26.60.10-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "7b23ccbf8af7917e7c0e3d06de3326a81887ec1ed725eb1ef2624b3693954d37"
+   }
+  },
+  {
+   "version": "26.60.9",
+   "tag": "v26.60.9",
+   "published": "2026-11-22",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.9",
+   "manifest": "lip.toml",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.17",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.17"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.9-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.9/levilamina-v26.60.9-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "fb85e3f78f2cf37101969faaa3a1e30d99579182ea57dec14a4edc4013e21846"
+   }
+  },
+  {
+   "version": "26.60.8",
+   "tag": "v26.60.8",
+   "published": "2026-11-17",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.8",
+   "manifest": "lip.toml",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.16",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.16"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.8-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.8/levilamina-v26.60.8-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "0c616bc19f739358bc4554115519ee21e701d8c7cbfa1d6e3a685ddd82afb423"
+   }
+  },
+  {
+   "version": "26.60.7",
+   "tag": "v26.60.7",
+   "published": "2026-11-12",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.7",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.14",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.14"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.7-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.7/levilamina-v26.60.7-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "56197c2a20552eb2b61bf1a21685ad62a33712f0abf1cb76dcbfc3c7032fc236"
+   }
+  },
+  {
+   "version": "26.60.6",
+   "tag": "v26.60.6",
+   "published": "2026-11-10",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.6",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.13",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.13"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.6-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.6/levilamina-v26.60.6-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "9b75fc058c025913d0fc44c65776766e6a6ce900a2bcb4c98f3240ad2bcebb20"
+   }
+  },
+  {
+   "version": "26.60.5",
+   "tag": "v26.60.5",
+   "published": "2026-11-08",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.5",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.12",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.12"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.5-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.5/levilamina-v26.60.5-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "43696ed94e2a55f39580ce989b97a808a38d959ee3ed6d57f7be9fecc7049e3d"
+   }
+  },
+  {
+   "version": "26.60.4",
+   "tag": "v26.60.4",
+   "published": "2026-11-06",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.4",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.11",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.11"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.4-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.4/levilamina-v26.60.4-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "271594031c223d2de8f8f2137ba01320bafa6ba04128f0b9f4af0fb3763b4596"
+   }
+  },
+  {
+   "version": "26.60.3",
+   "tag": "v26.60.3",
+   "published": "2026-11-06",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.3",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.9",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.9"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.3-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.3/levilamina-v26.60.3-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "71b56adfe8787ce1bb606fbf97d41126a18c1d80b9c0e096874b9878e0570569"
+   }
+  },
+  {
+   "version": "26.60.2",
+   "tag": "v26.60.2",
+   "published": "2026-11-05",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.8",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.8"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.2/levilamina-v26.60.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "917e637041f81dd03dea6894091806077a81ed086d02dbe5dc4d0853a7c34878"
+   }
+  },
+  {
+   "version": "26.60.1",
+   "tag": "v26.60.1",
+   "published": "2026-11-04",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.7",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.8",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.7"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.1/levilamina-v26.60.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "69ef385d994015a80ecb93764f29bdccf2c811baf8d0ff5407b25a548aa5090c"
+   }
+  },
+  {
+   "version": "26.60.0",
+   "tag": "v26.60.0",
+   "published": "2026-11-03",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.60.0",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.60.5",
+   "runtimeData": "26.60.5-client.5",
+   "serverVersion": "1.26.60",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger": "1.4.*",
+    "github.com/LiteLDev/levilamina-loc": "1.7.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.60.5-client.5"
+   },
+   "asset": {
+    "name": "levilamina-v26.60.0-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.0/levilamina-v26.60.0-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "377334fdc4e7c5696a139e73f28f72e61e42e5c2e1cd21d32b2c8893df299db9"
+   }
+  },
+  {
+   "version": "26.51.9",
+   "tag": "v26.51.9",
+   "published": "2026-10-27",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.9",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.12",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.5",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.12"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.9-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.9/levilamina-v26.51.9-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "0239fcc46becc26e9170c8a88b080d44c50018b0f52f24140355f61d1349ca26"
+   }
+  },
+  {
+   "version": "26.51.8",
+   "tag": "v26.51.8",
+   "published": "2026-10-24",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.8",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.11",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.5",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.11"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.8-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.8/levilamina-v26.51.8-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "0a2dc9f58a23adf9cfc619f69a686450ee1886e9f68b147eb7469bb3350b0a51"
+   }
+  },
+  {
+   "version": "26.51.7",
+   "tag": "v26.51.7",
+   "published": "2026-10-12",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.7",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.11",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.5",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.11"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.7-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.7/levilamina-v26.51.7-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "b35a2d7bbfd7111287d874173dfa17c688c18aa11ae2cbcbab6cea968b068b91"
+   }
+  },
+  {
+   "version": "26.51.6",
+   "tag": "v26.51.6",
+   "published": "2026-09-29",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.6",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.7",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.3",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.7"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.6-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.6/levilamina-v26.51.6-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "584b3057fb1642c298381888212c3e46c9651733a94df62e128ff249787361a7"
+   }
+  },
+  {
+   "version": "26.51.5",
+   "tag": "v26.51.5",
+   "published": "2026-09-21",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.5",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.6",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.3",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.5-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.5/levilamina-v26.51.5-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "c88649827a33a81ab3e154a6fdd7ee5bc38d23e78730fc34798bfa57cdca0a5c"
+   }
+  },
+  {
+   "version": "26.51.4",
+   "tag": "v26.51.4",
+   "published": "2026-09-21",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.4",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.5",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.3",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.5"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.4-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.4/levilamina-v26.51.4-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "a19da16ec9655c0b7d7a9947d52198b8f24dd63235b5fd5a73403b663715f278"
+   }
+  },
+  {
+   "version": "26.51.3",
+   "tag": "v26.51.3",
+   "published": "2026-09-20",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.3",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.4",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.3",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.3-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.3/levilamina-v26.51.3-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "ab92c0e77235a7cdecfdb015e4dc04e210552b09ec6ca993799ac8b82bc2bef6"
+   }
+  },
+  {
+   "version": "26.51.2",
+   "tag": "v26.51.2",
+   "published": "2026-09-20",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.4",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.3",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.2/levilamina-v26.51.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "67c70100723a80b00316616080305930dbbbea5b4bb34327c3436598983f726f"
+   }
+  },
+  {
+   "version": "26.51.1",
+   "tag": "v26.51.1",
+   "published": "2026-09-19",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.3",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.3",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.3"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.1/levilamina-v26.51.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "af62a1bcc1352e7c6f1c6f2b0885b4c5be492a19a5f1a585c7f68e2b7a2e4374"
+   }
+  },
+  {
+   "version": "26.51.0",
+   "tag": "v26.51.0",
+   "published": "2026-09-18",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.51.0",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.51.1",
+   "runtimeData": "26.51.1-client.2",
+   "serverVersion": "1.26.51",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.3",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.51.1-client.2"
+   },
+   "asset": {
+    "name": "levilamina-v26.51.0-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.0/levilamina-v26.51.0-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "5b503196b2d0aaaca04a35836da37742438105d9919100ce2022ca7bfca92eb1"
+   }
+  },
+  {
+   "version": "26.40.6",
+   "tag": "v26.40.6",
+   "published": "2026-09-18",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.40.6",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.40.5",
+   "runtimeData": "26.40.5-client.9",
+   "serverVersion": "1.26.40",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.2",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.40.5-client.9"
+   },
+   "asset": {
+    "name": "levilamina-v26.40.6-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.40.6/levilamina-v26.40.6-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "4997399c9477686d1f36bd66a8232c36ce83ab809f17ca23d93e5260b85f34b3"
+   }
+  },
+  {
+   "version": "26.40.5",
+   "tag": "v26.40.5",
+   "published": "2026-09-17",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.40.5",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.40.5",
+   "runtimeData": "26.40.5-client.9",
+   "serverVersion": "1.26.40",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.2",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.40.5-client.9"
+   },
+   "asset": {
+    "name": "levilamina-v26.40.5-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.40.5/levilamina-v26.40.5-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "869d0a91e2c862141562896de6d8388fbdf501a017745d61bf6c04879a884ef5"
+   }
+  },
+  {
+   "version": "26.40.4",
+   "tag": "v26.40.4",
+   "published": "2026-09-14",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.40.4",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.40.5",
+   "runtimeData": "26.40.5-client.4",
+   "serverVersion": "1.26.40",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.2",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.40.5-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.40.4-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.40.4/levilamina-v26.40.4-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "62fbde8988360e6407409105dc85bcde75843fc3c31f402e55a447d4b06e908d"
+   }
+  },
+  {
+   "version": "26.40.3",
+   "tag": "v26.40.3",
+   "published": "2026-09-14",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.40.3",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.40.5",
+   "runtimeData": "26.40.5-client.4",
+   "serverVersion": "1.26.40",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.2",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.40.5-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.40.3-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.40.3/levilamina-v26.40.3-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "1bb9410cfb8aaeed645d8323d41a4e575ac1772d1c2f7534c89329cf277dd50a"
+   }
+  },
+  {
+   "version": "26.40.2",
+   "tag": "v26.40.2",
+   "published": "2026-09-13",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.40.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.40.5",
+   "runtimeData": "26.40.5-client.4",
+   "serverVersion": "1.26.40",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.2",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.40.5-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.40.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.40.2/levilamina-v26.40.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "f2c886089c7b01bef12f2700ac438aaf7ef1ac60b1a7ce7811b8336e006950bc"
+   }
+  },
+  {
+   "version": "26.40.1",
+   "tag": "v26.40.1",
+   "published": "2026-09-12",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.40.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.40.5",
+   "runtimeData": "26.40.5-client.3",
+   "serverVersion": "1.26.40",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.2",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.40.5-client.3"
+   },
+   "asset": {
+    "name": "levilamina-v26.40.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.40.1/levilamina-v26.40.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "5166b628b4f2baad23a4e330a41f88f69a76fe81ea990f2eb7de1746932b1dd1"
+   }
+  },
+  {
+   "version": "26.40.0",
+   "tag": "v26.40.0",
+   "published": "2026-09-08",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.40.0",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.40.5",
+   "runtimeData": "26.40.5-client.2",
+   "serverVersion": "1.26.40",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.2",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.40.5-client.2"
+   },
+   "asset": {
+    "name": "levilamina-v26.40.0-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.40.0/levilamina-v26.40.0-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "4ed6126602f67908efc26f2286b5312cb8e1032d6d11823b7b52db47b68a1cd8"
+   }
+  },
+  {
+   "version": "26.32.4",
+   "tag": "v26.32.4",
+   "published": "2026-09-12",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.32.4",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.32.2",
+   "runtimeData": "26.32.2-client.6",
+   "serverVersion": "1.26.32",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.1",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.32.2-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v26.32.4-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.32.4/levilamina-v26.32.4-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "79e641e0cd55da1a10b485aa62f54ffc8fbe7535775424dc515af7c9be2aee91"
+   }
+  },
+  {
+   "version": "26.32.3",
+   "tag": "v26.32.3",
+   "published": "2026-09-08",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.32.3",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.32.2",
+   "runtimeData": "26.32.2-client.6",
+   "serverVersion": "1.26.32",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.1",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.32.2-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v26.32.3-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.32.3/levilamina-v26.32.3-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "a809d55a0b4294e63e4d982b8edbaa975cb1b99d04cb6b8335bc583d1d5006b4"
+   }
+  },
+  {
+   "version": "26.32.2",
+   "tag": "v26.32.2",
+   "published": "2026-09-07",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.32.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.32.2",
+   "runtimeData": "26.32.2-client.6",
+   "serverVersion": "1.26.32",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.1",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.32.2-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v26.32.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.32.2/levilamina-v26.32.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "69d0dbc6659f75f70994555c2ca90271779aa3b1c692001cb6f2c5028511b285"
+   }
+  },
+  {
+   "version": "26.32.1",
+   "tag": "v26.32.1",
+   "published": "2026-09-06",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.32.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.32.2",
+   "runtimeData": "26.32.2-client.5",
+   "serverVersion": "1.26.32",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.1",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.32.2-client.5"
+   },
+   "asset": {
+    "name": "levilamina-v26.32.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.32.1/levilamina-v26.32.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "a3c535537606e80193fa04485c336631b520cb5437133256b957941b40e57b6e"
+   }
+  },
+  {
+   "version": "26.32.0",
+   "tag": "v26.32.0",
+   "published": "2026-09-06",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.32.0",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.32.2",
+   "runtimeData": "26.32.2-client.4",
+   "serverVersion": "1.26.32",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.16.1",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.32.2-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.32.0-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.32.0/levilamina-v26.32.0-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "015a1a5594e909bffb4e3c6a09e0f19c97836ec45e5e326ca6159e272e812dce"
+   }
+  },
+  {
+   "version": "26.20.7",
+   "tag": "v26.20.7",
+   "published": "2026-08-01",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.7",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.7",
+   "serverVersion": "1.26.20",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.7"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.7-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.7/levilamina-v26.20.7-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "f3605c9c2699a2ce7bd008b82a8abdd2ded51e8611daba24edab5db0a1523a6c"
+   }
+  },
+  {
+   "version": "26.20.6",
+   "tag": "v26.20.6",
+   "published": "2026-07-29",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.6",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.6",
+   "serverVersion": "1.26.20",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.6-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.6/levilamina-v26.20.6-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "e7ecd01306bd3ab8aef37a55c2938c6c26fc833513bd01c5d7d2e6112ee011d3"
+   }
+  },
+  {
+   "version": "26.20.5",
+   "tag": "v26.20.5",
+   "published": "2026-07-27",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.5",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.6",
+   "serverVersion": "1.26.20",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.5-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.5/levilamina-v26.20.5-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "299f380982070aca440eba840b5bfc1dc3db963566c88a84d8411595098c8af8"
+   }
+  },
+  {
+   "version": "26.20.4",
+   "tag": "v26.20.4",
+   "published": "2026-07-14",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.4",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.6",
+   "serverVersion": "1.26.20",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.4-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.4/levilamina-v26.20.4-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "51c9b1fee3d4ccca60393fb1419e9d334cbe07171d854a58fc030596522c1e4c"
+   }
+  },
+  {
+   "version": "26.20.3",
+   "tag": "v26.20.3",
+   "published": "2026-07-13",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.3",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.5",
+   "serverVersion": "1.26.20",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.5"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.3-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.3/levilamina-v26.20.3-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "58e7c3dee09f027c9f5d6ef94326826d235875b4ca926edabb55d4ca32191b9d"
+   }
+  },
+  {
+   "version": "26.20.2",
+   "tag": "v26.20.2",
+   "published": "2026-07-07",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.4",
+   "serverVersion": "1.26.20",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.2/levilamina-v26.20.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "679f51bed81014bfd7cb4c4f75e4018a0bfe0d10a00ebb429a41b05f105ad15a"
+   }
+  },
+  {
+   "version": "26.20.1",
+   "tag": "v26.20.1",
+   "published": "2026-07-04",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.4",
+   "serverVersion": "1.26.20",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.1/levilamina-v26.20.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "4e3604a39e8baca895a1741089e79375b37566b58a6d7b11706e2551ec16785d"
+   }
+  },
+  {
+   "version": "26.20.0",
+   "tag": "v26.20.0",
+   "published": "2026-07-04",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.20.0",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.20.4",
+   "runtimeData": "26.20.4-client.4",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.20.4-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v26.20.0-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.20.0/levilamina-v26.20.0-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "9a60bf7a64bf58f86fa42c03c630845b660558eb22aac5b7c47a6489431e77d8"
+   }
+  },
+  {
+   "version": "26.10.14",
+   "tag": "v26.10.14",
+   "published": "2026-06-07",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.14",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.17",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.17"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.14-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.14/levilamina-v26.10.14-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "1ee642a3123de5e284f4ab20082854ac7512f08c8f74eb74db36532fe02406c3"
+   }
+  },
+  {
+   "version": "26.10.13",
+   "tag": "v26.10.13",
+   "published": "2026-06-04",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.13",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.16",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.16"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.13-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.13/levilamina-v26.10.13-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "92b32ade174fc87ea6c52a273b4aca4daeaf46600f8e3f4c1b8736df4a5f7dfd"
+   }
+  },
+  {
+   "version": "26.10.12",
+   "tag": "v26.10.12",
+   "published": "2026-06-03",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.12",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.15",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.15"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.12-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.12/levilamina-v26.10.12-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "cf0ae73f5121e2da6235beef0c24c7dcc910e152f6deb542fcec239cfd539f8b"
+   }
+  },
+  {
+   "version": "26.10.11",
+   "tag": "v26.10.11",
+   "published": "2026-05-09",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.11",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.14",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.14"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.11-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.11/levilamina-v26.10.11-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "a45cccb6139d748cfcd5551549fc52dbd2e841d82d1327eeb8a3e60e7de9502b"
+   }
+  },
+  {
+   "version": "26.10.10",
+   "tag": "v26.10.10",
+   "published": "2026-05-03",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.10",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.13",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.13"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.10-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.10/levilamina-v26.10.10-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "77e49e919615b40fe12b5d93534dd7e01bf30daf49a87f4a5f98207b40f4000b"
+   }
+  },
+  {
+   "version": "26.10.9",
+   "tag": "v26.10.9",
+   "published": "2026-04-22",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.9",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.12",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.12"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.9-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.9/levilamina-v26.10.9-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "bccfb152c85ebe4db9f2dfd5500111d86c3134782846a96f6e4a68a36a70a7a9"
+   }
+  },
+  {
+   "version": "26.10.8",
+   "tag": "v26.10.8",
+   "published": "2026-04-18",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.8",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.12",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.12"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.8-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.8/levilamina-v26.10.8-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "85ecbbd36be42aa3c26b067a3e38b0fad41a5cd21383f711760ef30462bd340a"
+   }
+  },
+  {
+   "version": "26.10.7",
+   "tag": "v26.10.7",
+   "published": "2026-04-13",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.7",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.11",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.11"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.7-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.7/levilamina-v26.10.7-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "1c7ce87c1520470f8e6bcc0839294c83a6899dc7dd35171d39e4852ae5f1c48b"
+   }
+  },
+  {
+   "version": "26.10.6",
+   "tag": "v26.10.6",
+   "published": "2026-04-12",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.6",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.10",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.10"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.6-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.6/levilamina-v26.10.6-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "7716e09d8bec091d761efc47e57a626128b8e3758517d3b49548721c4095cdc3"
+   }
+  },
+  {
+   "version": "26.10.5",
+   "tag": "v26.10.5",
+   "published": "2026-04-11",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.5",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.9",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.9"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.5-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.5/levilamina-v26.10.5-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "476dc60e7fb0d648f3b2469a900f83b321bb9c7e4d8ac49060b22b261d6633c7"
+   }
+  },
+  {
+   "version": "26.10.4",
+   "tag": "v26.10.4",
+   "published": "2026-04-10",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.4",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.8",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.8"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.4-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.4/levilamina-v26.10.4-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "d638c5342ba40a9de634c07da88652138cf7fd048b35ead3f12465ca4d76302a"
+   }
+  },
+  {
+   "version": "26.10.3",
+   "tag": "v26.10.3",
+   "published": "2026-04-09",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.3",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.7",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.7"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.3-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.3/levilamina-v26.10.3-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "dd0277a41b9fcd8229c5f67b0bb2a9d4169e8ee45207715cfecea09691f40fa9"
+   }
+  },
+  {
+   "version": "26.10.2",
+   "tag": "v26.10.2",
+   "published": "2026-04-08",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.5",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.5"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.2/levilamina-v26.10.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "9c8490d22431509c474464421139a91e766ff3b12707e06ca11a992345d5348f"
+   }
+  },
+  {
+   "version": "26.10.1",
+   "tag": "v26.10.1",
+   "published": "2026-04-07",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.3",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.3"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.1/levilamina-v26.10.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "eaf543198c5bd5314bb074902735f68095d21e0163e5f19c295e82153837233a"
+   }
+  },
+  {
+   "version": "26.10.0",
+   "tag": "v26.10.0",
+   "published": "2026-04-06",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v26.10.0",
+   "manifest": "tooth.json",
+   "gameVersion": "1.26.10.4",
+   "runtimeData": "26.10.4-client.2",
+   "serverVersion": "1.26.10",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "26.10.4-client.2"
+   },
+   "asset": {
+    "name": "levilamina-v26.10.0-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v26.10.0/levilamina-v26.10.0-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "032d19fff638c9a02797397ff47b08ee5ec4e9df2dc6081c439a6684e19f166e"
+   }
+  },
+  {
+   "version": "1.9.9",
+   "tag": "v1.9.9",
+   "published": "2026-04-02",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.9",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.11",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.11"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.9-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.9/levilamina-v1.9.9-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "af36beded82bfc87edfe489d0f01457ac6c38817406b82e3d95acf742546e74f"
+   }
+  },
+  {
+   "version": "1.9.8",
+   "tag": "v1.9.8",
+   "published": "2026-03-09",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.8",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.10",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.10"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.8-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.8/levilamina-v1.9.8-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "79521edc5c5ea6697af2209b2d96f015b6cb12c17c022e8b4443aa3694896490"
+   }
+  },
+  {
+   "version": "1.9.7",
+   "tag": "v1.9.7",
+   "published": "2026-02-27",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.7",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.9",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.9"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.7-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.7/levilamina-v1.9.7-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "250a230a576b5313487c36950ce953d193d456a98637f095a44cb6aa48df5862"
+   }
+  },
+  {
+   "version": "1.9.6",
+   "tag": "v1.9.6",
+   "published": "2026-02-25",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.6",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.9",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.9"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.6-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.6/levilamina-v1.9.6-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "afe88343c62ca897b53bb176962ee366f6a7f9f8413853ef9b18e77aace82896"
+   }
+  },
+  {
+   "version": "1.9.5",
+   "tag": "v1.9.5",
+   "published": "2026-02-07",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.5",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.8",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.8"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.5-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.5/levilamina-v1.9.5-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "ccc5cd35edd8ed69781c176754a651e6e76dd244a190a417d721063abd5df6a7"
+   }
+  },
+  {
+   "version": "1.9.4",
+   "tag": "v1.9.4",
+   "published": "2026-02-03",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.4",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.6",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.4-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.4/levilamina-v1.9.4-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "3859ae7a989670bc956c87d880f2940aaf443454c02d5feadac5e2dc7238b761"
+   }
+  },
+  {
+   "version": "1.9.3",
+   "tag": "v1.9.3",
+   "published": "2026-02-03",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.3",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.6",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.6"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.3-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.3/levilamina-v1.9.3-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "8dc94a74857d15efe41c4fd372092dd7a04977b3f5ccc82c0b92df031f34bcd2"
+   }
+  },
+  {
+   "version": "1.9.2",
+   "tag": "v1.9.2",
+   "published": "2026-01-26",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.4",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.4"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.2/levilamina-v1.9.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "f849a4e612d9b020608830d97d572904cfc6731ca6561adb3c42ac1e2977aaba"
+   }
+  },
+  {
+   "version": "1.9.1",
+   "tag": "v1.9.1",
+   "published": "2026-01-25",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.3",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.3"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.1/levilamina-v1.9.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "6bc2e66617469db768ff85daf497fcf1416e757e5d43b50788d1fbed199aa391"
+   }
+  },
+  {
+   "version": "1.9.0",
+   "tag": "v1.9.0",
+   "published": "2026-01-25",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.9.0",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.132",
+   "runtimeData": "1.21.132-client.3",
+   "serverVersion": "1.21.132-patch.3",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.132-client.3"
+   },
+   "asset": {
+    "name": "levilamina-v1.9.0-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.9.0/levilamina-v1.9.0-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "82a040c73f0b1665a1a2f9732fd92590288ce8995fb845e17a32f2d29abcde43"
+   }
+  },
+  {
+   "version": "1.8.0-rc.2",
+   "tag": "v1.8.0-rc.2",
+   "published": "2026-01-17",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.8.0-rc.2",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.124",
+   "runtimeData": "1.21.124-client.3",
+   "serverVersion": "1.21.124",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.124-client.3"
+   },
+   "asset": {
+    "name": "levilamina-v1.8.0-rc.2-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.8.0-rc.2/levilamina-v1.8.0-rc.2-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "e60b47f105db043d129fb0802b8dc53e9748d43fe10ac7b968d2b0dbaedfd175"
+   }
+  },
+  {
+   "version": "1.8.0-rc.1",
+   "tag": "v1.8.0-rc.1",
+   "published": "2026-01-16",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.8.0-rc.1",
+   "manifest": "tooth.json",
+   "gameVersion": "1.21.124",
+   "runtimeData": "1.21.124-client.2",
+   "serverVersion": "1.21.124",
+   "dependencies": {
+    "github.com/LiteLDev/CrashLogger#client": "1.3.*",
+    "github.com/LiteLDev/levilamina-loc#client": "1.6.*",
+    "github.com/LiteLDev/PeEditor": "3.9.*",
+    "github.com/LiteLDev/PreLoader": "1.15.7",
+    "github.com/LiteLDev/bedrock-runtime-data": "1.21.124-client.2"
+   },
+   "asset": {
+    "name": "levilamina-v1.8.0-rc.1-client-release-windows-x64.zip",
+    "url": "https://github.com/LiteLDev/LeviLamina/releases/download/v1.8.0-rc.1/levilamina-v1.8.0-rc.1-client-release-windows-x64.zip",
+    "available": true,
+    "sha256": "c297debbea6e631dd0191238030d4fea41b712aea0e7c157a1fa418b7e6fed73"
+   }
+  },
+  {
+   "version": "1.7.7",
+   "tag": "v1.7.7",
+   "published": "2025-12-03",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.7.7",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.124",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.7.6",
+   "tag": "v1.7.6",
+   "published": "2025-11-25",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.7.6",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.124",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.7.5",
+   "tag": "v1.7.5",
+   "published": "2025-11-19",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.7.5",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.120",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.7.4",
+   "tag": "v1.7.4",
+   "published": "2025-11-18",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.7.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.120",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.7.3",
+   "tag": "v1.7.3",
+   "published": "2025-11-09",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.7.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.120",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.7.1",
+   "tag": "v1.7.1",
+   "published": "2025-11-06",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.7.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.120",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.7.0",
+   "tag": "v1.7.0",
+   "published": "2025-11-04",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.7.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.120",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.6.2",
+   "tag": "v1.6.2",
+   "published": "2025-10-15",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.6.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.111",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.6.1",
+   "tag": "v1.6.1",
+   "published": "2025-10-14",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.6.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.111",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.6.0",
+   "tag": "v1.6.0",
+   "published": "2025-10-04",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.6.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.111",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.5.2",
+   "tag": "v1.5.2",
+   "published": "2025-09-26",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.5.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.102",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.5.1",
+   "tag": "v1.5.1",
+   "published": "2025-09-23",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.5.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.102",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.5.0",
+   "tag": "v1.5.0",
+   "published": "2025-09-23",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.5.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.102",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.4.4",
+   "tag": "v1.4.4",
+   "published": "2025-08-27",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.4.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.93",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.4.3",
+   "tag": "v1.4.3",
+   "published": "2025-08-07",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.4.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.93",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.4.2",
+   "tag": "v1.4.2",
+   "published": "2025-07-23",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.4.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.93",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.4.1",
+   "tag": "v1.4.1",
+   "published": "2025-07-15",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.4.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.93",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.3.4",
+   "tag": "v1.3.4",
+   "published": "2025-07-13",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.3.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.80",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.3.3",
+   "tag": "v1.3.3",
+   "published": "2025-06-30",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.3.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.80",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.3.2",
+   "tag": "v1.3.2",
+   "published": "2025-06-23",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.3.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.80",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.3.1",
+   "tag": "v1.3.1",
+   "published": "2025-06-12",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.3.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.80",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.3.0",
+   "tag": "v1.3.0",
+   "published": "2025-06-11",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.3.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.80",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.2.1",
+   "tag": "v1.2.1",
+   "published": "2025-06-05",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.2.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.70",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.2.0",
+   "tag": "v1.2.0",
+   "published": "2025-05-31",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.2.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.70",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.2.0-rc.2",
+   "tag": "v1.2.0-rc.2",
+   "published": "2025-05-19",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.2.0-rc.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.70",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.2.0-rc.1",
+   "tag": "v1.2.0-rc.1",
+   "published": "2025-05-06",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.2.0-rc.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.70",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.1.2",
+   "tag": "v1.1.2",
+   "published": "2025-05-22",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.1.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.60",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.1.1",
+   "tag": "v1.1.1",
+   "published": "2025-03-15",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.1.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": "1.21.60",
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.1.0",
+   "tag": "v1.1.0",
+   "published": "2025-02-28",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.1.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.1.0-rc.1",
+   "tag": "v1.1.0-rc.1",
+   "published": "2025-02-22",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.1.0-rc.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.0.1",
+   "tag": "v1.0.1",
+   "published": "2025-02-02",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.0.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.0.0",
+   "tag": "v1.0.0",
+   "published": "2025-01-25",
+   "prerelease": false,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.0.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.0.0-rc.3",
+   "tag": "v1.0.0-rc.3",
+   "published": "2025-01-12",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.0.0-rc.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.0.0-rc.2",
+   "tag": "v1.0.0-rc.2",
+   "published": "2025-01-06",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.0.0-rc.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "1.0.0-rc.1",
+   "tag": "v1.0.0-rc.1",
+   "published": "2025-01-04",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v1.0.0-rc.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.13.5",
+   "tag": "v0.13.5",
+   "published": "2024-08-04",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.13.5",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.13.4",
+   "tag": "v0.13.4",
+   "published": "2024-07-23",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.13.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.13.3",
+   "tag": "v0.13.3",
+   "published": "2024-06-24",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.13.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.13.2",
+   "tag": "v0.13.2",
+   "published": "2024-06-23",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.13.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.13.1",
+   "tag": "v0.13.1",
+   "published": "2024-06-19",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.13.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.13.0",
+   "tag": "v0.13.0",
+   "published": "2024-06-18",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.13.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.12.4",
+   "tag": "v0.12.4",
+   "published": "2024-05-31",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.12.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.12.3",
+   "tag": "v0.12.3",
+   "published": "2024-05-03",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.12.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.12.2",
+   "tag": "v0.12.2",
+   "published": "2024-05-01",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.12.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.12.1",
+   "tag": "v0.12.1",
+   "published": "2024-04-29",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.12.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.12.0",
+   "tag": "v0.12.0",
+   "published": "2024-04-28",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.12.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.11.1",
+   "tag": "v0.11.1",
+   "published": "2024-04-13",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.11.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.11.0",
+   "tag": "v0.11.0",
+   "published": "2024-04-13",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.11.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.10.5",
+   "tag": "v0.10.5",
+   "published": "2024-04-01",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.10.5",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.10.4",
+   "tag": "v0.10.4",
+   "published": "2024-03-31",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.10.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.10.2",
+   "tag": "v0.10.2",
+   "published": "2024-03-28",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.10.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.10.1",
+   "tag": "v0.10.1",
+   "published": "2024-03-27",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.10.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.10.0",
+   "tag": "v0.10.0",
+   "published": "2024-03-26",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.10.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.9.5",
+   "tag": "v0.9.5",
+   "published": "2024-03-17",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.9.5",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.9.4",
+   "tag": "v0.9.4",
+   "published": "2024-03-14",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.9.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.9.3",
+   "tag": "v0.9.3",
+   "published": "2024-03-13",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.9.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.9.2",
+   "tag": "v0.9.2",
+   "published": "2024-03-01",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.9.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.9.1",
+   "tag": "v0.9.1",
+   "published": "2024-02-29",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.9.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.9.0",
+   "tag": "v0.9.0",
+   "published": "2024-02-24",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.9.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.8.4",
+   "tag": "v0.8.4",
+   "published": "2024-02-23",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.8.4",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.8.3",
+   "tag": "v0.8.3",
+   "published": "2024-02-21",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.8.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.8.1",
+   "tag": "v0.8.1",
+   "published": "2024-02-13",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.8.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.8.0",
+   "tag": "v0.8.0",
+   "published": "2024-02-13",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.8.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.7.2",
+   "tag": "v0.7.2",
+   "published": "2024-02-05",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.7.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.7.1",
+   "tag": "v0.7.1",
+   "published": "2024-02-05",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.7.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.6.3",
+   "tag": "v0.6.3",
+   "published": "2024-01-30",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.6.3",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.6.2",
+   "tag": "v0.6.2",
+   "published": "2024-01-29",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.6.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.6.1",
+   "tag": "v0.6.1",
+   "published": "2024-01-29",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.6.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.6.0",
+   "tag": "v0.6.0",
+   "published": "2024-01-28",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.6.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.5.1",
+   "tag": "v0.5.1",
+   "published": "2024-01-19",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.5.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.5.0",
+   "tag": "v0.5.0",
+   "published": "2024-01-17",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.5.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.4.2",
+   "tag": "v0.4.2",
+   "published": "2024-01-12",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.4.2",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.4.1",
+   "tag": "v0.4.1",
+   "published": "2024-01-12",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.4.1",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.4.0",
+   "tag": "v0.4.0",
+   "published": "2024-01-09",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.4.0",
+   "manifest": "tooth.json",
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.3.0",
+   "tag": "v0.3.0",
+   "published": "2024-01-04",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.3.0",
+   "manifest": null,
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.2.2",
+   "tag": "v0.2.2",
+   "published": "2023-12-30",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.2.2",
+   "manifest": null,
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.2.1",
+   "tag": "v0.2.1",
+   "published": "2023-12-25",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.2.1",
+   "manifest": null,
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.2.0",
+   "tag": "v0.2.0",
+   "published": "2023-12-24",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.2.0",
+   "manifest": null,
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  },
+  {
+   "version": "0.1.0",
+   "tag": "v0.1.0",
+   "published": "2023-12-01",
+   "prerelease": true,
+   "url": "https://github.com/LiteLDev/LeviLamina/releases/tag/v0.1.0",
+   "manifest": null,
+   "gameVersion": null,
+   "runtimeData": null,
+   "serverVersion": null,
+   "dependencies": {},
+   "asset": null
+  }
+ ]
+}

@@ -216,7 +216,7 @@ def package(destination, runtime_source, python_source):
                 'launch-experiment.py', 'wine-handoff.py', 'dungeons-handoff.py', 'install-metalsharp.py', 'prefix_setup.py',
                 'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py', 'build_runtime.py'):
             shutil.copy2(path, scripts / path.name)
-    for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
+    for name in ('sources.lock.json', 'levilamina-index.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
         shutil.copy2(ROOT / name, destination / name)
     shutil.copytree(ROOT / 'licenses', destination / 'licenses')
     shutil.copytree(ROOT / 'news', destination / 'news')

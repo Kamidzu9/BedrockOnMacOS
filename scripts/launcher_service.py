@@ -22,6 +22,7 @@ from launcher_paths import ARTIFACTS, ENGINE, LEGACY_ENGINE, canonical_engine, d
 import launcher_mods
 from launcher_versions import game_version
 import launcher_enhancements as enhancements
+import launcher_levilamina as levilamina
 import launcher_dll_injection as dll_injection
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
@@ -401,7 +402,7 @@ def main():
     commands.add_parser('content-status')
     for name in ('enhancements-status', 'enhancement-install', 'enhancement-remove', 'enhancement-tune', 'enhancement-folder',
                  'enhancement-enable', 'enhancement-mod-install', 'enhancement-mod-remove', 'enhancement-mod-candidates',
-                 'enhancement-dll-add', 'enhancement-dll-remove', 'enhancement-dll-setting'):
+                 'enhancement-dll-add', 'enhancement-dll-remove', 'enhancement-dll-setting', 'enhancement-levilamina-versions'):
         enhancement = commands.add_parser(name)
         enhancement.add_argument('--game-dir', type=Path, required=True)
         if name in ('enhancement-install', 'enhancement-remove', 'enhancement-enable'):
@@ -414,7 +415,12 @@ def main():
             enhancement.add_argument('--folder', required=True)
         if name == 'enhancement-install':
             enhancement.add_argument('--source', type=Path)
-            enhancement.add_argument('--replace', action='store_true', help='BetterRTX: another preset in place of the installed one')
+            enhancement.add_argument('--replace', action='store_true',
+                                     help='BetterRTX: another preset in place of the installed one; LeviLamina: another release in place of the installed one')
+            enhancement.add_argument('--loader-version', help='LeviLamina: the release to install (one that supports this build)')
+        if name == 'enhancement-levilamina-versions':
+            enhancement.add_argument('--refresh', choices=('auto', 'force', 'never'), default='auto',
+                                     help="check GitHub for new releases: when the index is older than six hours (auto)")
         if name == 'enhancement-dll-add':
             enhancement.add_argument('--source', type=Path, required=True, help='A 64-bit Windows .dll')
         if name in ('enhancement-dll-remove', 'enhancement-dll-setting'):
@@ -661,6 +667,12 @@ def main():
     elif args.command == 'enhancement-mod-candidates':
         # recent mod zips in Downloads, where a browser saves them from levimc.org/mods
         print(json.dumps(enhancements.mod_candidates(Path.home() / 'Downloads')))
+    elif args.command == 'enhancement-levilamina-versions':
+        # the LeviLamina releases this build can use, for the version picker (no operation lock: it only reads)
+        index, error = levilamina.load_index(args.refresh)
+        receipt = enhancements.root_for(prefix, game, 'levilamina') / 'receipt.json'
+        installed = enhancements.read_json(receipt).get('version') if receipt.is_file() and not receipt.is_symlink() else None
+        print(json.dumps(levilamina.versions(index, selected_game['version'], installed, error)))
     elif args.command == 'enhancement-folder':
         folder = enhancements.root_for(prefix, game, 'levilamina') / 'payload/mods'
         if not (folder / 'LeviLamina/manifest.json').is_file():
@@ -985,7 +997,8 @@ def main():
             elif args.command == 'mods-install':
                 launcher_mods.install(prefix, args.project, args.file, args.page, args.edition)
             elif args.command == 'enhancement-install':
-                enhancements.install(prefix, game, selected_game['version'], args.id, args.source, replace=args.replace)
+                enhancements.install(prefix, game, selected_game['version'], args.id, args.source, replace=args.replace,
+                                     loader_version=args.loader_version)
             elif args.command == 'enhancement-remove':
                 enhancements.remove(prefix, game, args.id)
             elif args.command == 'enhancement-mod-install':

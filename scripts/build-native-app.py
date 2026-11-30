@@ -75,7 +75,7 @@ if args.metadata_only:
     if backend.is_dir():
         manifest = json.loads((backend / 'bundle.json').read_text())
         (backend / 'bundle.json').write_text(json.dumps({**manifest, **release}, indent=2) + '\n')
-        for name in ('release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
+        for name in ('release.json', 'levilamina-index.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
             shutil.copy2(ROOT / name, backend / name)
         if args.diagnostic:
             (backend / 'release.json').write_text(json.dumps(release, indent=2) + '\n')
@@ -254,7 +254,7 @@ elif args.test_base_app:
     (backend / 'artifacts/dll-injector').mkdir(parents=True, exist_ok=True)
     for name in ('dungeons_version.dll', 'legends_d3d12.dll'):
         shutil.copy2(ROOT / 'artifacts/dll-injector' / name, backend / 'artifacts/dll-injector' / name)
-    for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
+    for name in ('sources.lock.json', 'levilamina-index.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
         shutil.copy2(ROOT / name, backend / name)
     shutil.copytree(ROOT / 'news', backend / 'news', dirs_exist_ok=True)
     shutil.copytree(ROOT / 'docs', backend / 'docs', dirs_exist_ok=True)

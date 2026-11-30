@@ -24,17 +24,13 @@ from launcher_profiles import atomic_json
 from launcher_paths import ROOT
 from launcher_content import content_roots, installed_packs, read_pack_manifest, worlds
 from launcher_versions import game_version, manifest_version, receipt_matches
+import launcher_levilamina as levilamina
 
 IDS = ('levilamina', 'betterrtx', 'vanillartx-tuner')
 MATERIALS = ('RTXStub.material.bin', 'RTXPostFX.Tonemapping.material.bin', 'RTXPostFX.Bloom.material.bin')
 MAX_BYTES = 256 * 1024 * 1024
-LEVI_VERSION = '26.60.5'
-# the Minecraft build LeviLamina's client data is made for (bedrock-runtime-data 26.60.5-client)
-LEVI_GAME_VERSION = '1.26.60.5'
-# Official client tooth.json dependency set, pinned to its supported game line.
-LEVI_PACKAGES = [('LeviLamina', LEVI_VERSION, 'client'), ('PreLoader', '1.16.8', ''),
-                 ('PeEditor', '3.9.0', ''), ('CrashLogger', '1.4.0', ''),
-                 ('levilamina-loc', '1.7.0', ''), ('bedrock-runtime-data', '26.60.5-client.12', '')]
+# LeviLamina's releases, the Minecraft build each supports and their dependencies: launcher_levilamina's index.
+# A tooth.json or lip.toml asset placement never runs the manifest's scripts on the encrypted game files.
 
 
 def local(root, relative):
@@ -209,17 +205,28 @@ def status(prefix, game, version):
         receipt = root / 'receipt.json'
         record = read_json(receipt) if receipt.is_file() and not receipt.is_symlink() else {}
         reason = None
-        if identifier == 'levilamina' and not version.startswith('1.26.60.'):
-            reason = 'This loader supports Minecraft 1.26.60 Release. Select that build to install it.'
+        extra = {}
+        if identifier == 'levilamina':
+            index, _ = levilamina.load_index()
+            pick = levilamina.recommended(index, version)
+            if pick is None and not record:
+                reason = levilamina.unsupported_reason(index, version) + ' Select a supported build to install it.'
+            current = record.get('version')
+            extra = {'recommended': pick['version'] if pick else None,
+                     'loaderGameVersion': record.get('loaderGameVersion'),
+                     # a newer compatible release than the installed one
+                     'updateAvailable': bool(record and pick and current and
+                                             levilamina.version_key(pick['version']) > levilamina.version_key(current))}
         if record and identifier != 'vanillartx-tuner' and not receipt_matches(record, game, version):
             reason = 'This build changed. Remove this enhancement and install it again for the new version.'
         result.append({'id': identifier, 'installed': bool(record), 'version': record.get('version'),
                        'enabled': not (root / DISABLED).exists(), 'preset': record.get('preset'),
                        'detail': reason, 'canInstall': reason is None,
                        # the build to install or select first, where that is why it can't be installed
-                       'requiresGame': LEVI_GAME_VERSION if identifier == 'levilamina' and reason and not record else None,
+                       'requiresGame': levilamina.newest_game(index) if identifier == 'levilamina' and reason and not record else None,
                        # the builds of this profile it is installed on, when not on this one
-                       'installedOn': installed_on(prefix, identifier) if identifier != 'vanillartx-tuner' and not record else []})
+                       'installedOn': installed_on(prefix, identifier) if identifier != 'vanillartx-tuner' and not record else [],
+                       **extra})
     saved = saved_tuning(prefix, game)
     packs = [{'id': p['id'], 'name': p['name'], 'tuning': saved.get(p['id'])} for p in tunable_packs(prefix)]
     worlds_with_rtx = rtx_worlds(prefix)
@@ -314,6 +321,10 @@ def rtx_worlds(prefix, limit=12):
     return output[:limit]
 
 
+class NotFound(RuntimeError):
+    """An official download that does not exist (HTTP 404), such as a manifest a tag does not carry."""
+
+
 def fetch(url, limit=MAX_BYTES):
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.hostname not in (
@@ -326,6 +337,8 @@ def fetch(url, limit=MAX_BYTES):
             raise RuntimeError('The enhancement download is too large.')
         return data
     except HTTPError as error:
+        if error.code == 404:
+            raise NotFound(f'{Path(parsed.path).name} was not found on {parsed.hostname}.') from error
         raise RuntimeError(f'Could not download {Path(parsed.path).name} from {parsed.hostname} (HTTP {error.code}). Retry the installation.') from error
     except (OSError, URLError) as error:
         raise RuntimeError(f'Could not download {Path(parsed.path).name} from {parsed.hostname}. Check your connection and retry.') from error
@@ -374,64 +387,175 @@ def release_checksum(url, entry, package):
     return expected.lower()
 
 
-def levi_payload(destination):
-    for package, version, label in LEVI_PACKAGES:
-        print('Downloading ' + package + ' ' + version, flush=True)
-        repo = 'LiteLDev/' + package
-        manifest = json.loads(fetch('https://raw.githubusercontent.com/' + repo + '/v' + version + '/tooth.json', 1024 * 1024))
-        variant = next((v for v in manifest.get('variants', []) if v.get('platform') == 'win-x64' and v.get('label', '') == label), None)
-        if variant is None:
+def _pins():
+    return read_json(ROOT / 'sources.lock.json').get('levilamina_client_downloads', {})
+
+
+def _release_for(repo, version, listings):
+    """A dependency's GitHub release (its assets and their digests): from a listing already read, else its tag."""
+    found = next((r for r in listings.get(repo, []) if str(r.get('tag_name', '')).lstrip('v') == version), None)
+    if found is None:
+        found = json.loads(fetch('https://api.github.com/repos/' + repo + '/releases/tags/v' + version, 2 * 1024 * 1024))
+    return found
+
+
+def resolve_dependency(repo, spec, listings):
+    """A dependency's concrete version: an exact spec as is; a wildcard one ("1.4.*") as the newest full release
+    that matches, from the package's GitHub releases."""
+    spec = str(spec).strip().lstrip('v')
+    if spec and '*' not in spec:
+        return spec
+    if repo not in listings:
+        listings[repo] = levilamina.list_releases(repo, fetch)
+    found = [str(r['tag_name']).lstrip('v') for r in listings[repo]
+             if not r.get('prerelease') and levilamina.matches_spec(str(r['tag_name']).lstrip('v'), spec)]
+    if not found:
+        raise RuntimeError('No ' + repo.split('/')[-1] + ' release matches ' + spec + '.')
+    return max(found, key=levilamina.version_key)
+
+
+def levi_plan(release):
+    """What installing a LeviLamina release downloads, without downloading it: LeviLamina's client build and each
+    client dependency its manifest declares, at a concrete version, with the variant, the URLs and the SHA-256 each
+    archive must have. Every URL is a release download of the package's own LiteLDev repository; a checksum comes
+    from Blockintosh's pins, else from GitHub's published digest, and an archive with neither is refused."""
+    listings, pins, plan = {}, _pins(), []
+    packages = [(levilamina.REPO, release['version'], 'client')]
+    for key, spec in release.get('dependencies', {}).items():
+        repo, label = levilamina.split_dependency(key)
+        packages.append((repo, resolve_dependency(repo, spec, listings), label))
+    for repo, version, label in packages:
+        package = repo.split('/')[-1]
+        name, text = levilamina.tag_manifest(repo, 'v' + version, fetch)
+        if text is None:
+            raise RuntimeError(package + ' ' + version + ' has no package manifest.')
+        variant = levilamina.client_variant(levilamina.parse_manifest(name, text), label)
+        if variant is None or not variant['assets']:
             raise RuntimeError('The ' + package + ' release has no matching Windows x64 client variant.')
+        downloads = []
         for asset in variant['assets']:
             if asset['type'] == 'self':
-                # Language files are optional at runtime. Fetch the tagged source
-                # archive and apply its explicit lang/ placement below.
-                release_files = zip_files(fetch('https://github.com/' + repo + '/archive/refs/tags/v' + version + '.zip'))
+                # Language files are optional at runtime: the tagged source archive, placed as the manifest says.
+                downloads.append({'url': 'https://github.com/' + repo + '/archive/refs/tags/v' + version + '.zip',
+                                  'sha256': None, 'self': True, 'placements': asset['placements']})
+                continue
+            if not asset['urls']:
+                raise RuntimeError('The ' + package + ' release lists an asset without a download.')
+            url = levilamina.asset_url(asset['urls'][0], repo, version)
+            if not url.startswith('https://github.com/' + repo + '/releases/download/'):
+                raise RuntimeError('Invalid official enhancement download URL.')
+            if url in pins:
+                expected = release_checksum(url, {}, package)
+            elif repo == levilamina.REPO and (release.get('asset') or {}).get('url') == url and release['asset'].get('sha256'):
+                expected = release_checksum(url, {'digest': 'sha256:' + release['asset']['sha256']}, package)
+            else:
+                entry = next((a for a in _release_for(repo, version, listings).get('assets', [])
+                              if a.get('browser_download_url') == url), None)
+                if entry is None:
+                    raise RuntimeError('The ' + package + ' release does not contain ' + Path(urlsplit(url).path).name + '.')
+                expected = release_checksum(url, entry, package)
+            downloads.append({'url': url, 'sha256': expected, 'self': False, 'placements': asset['placements']})
+        plan.append({'package': package, 'repo': repo, 'version': version, 'label': label, 'manifest': name,
+                     'downloads': downloads})
+    return plan
+
+
+def levi_payload(destination, release):
+    """LeviLamina's client build and its dependencies, verified and placed as their manifests say. Scripts from
+    the manifests are deliberately not executed on encrypted game files. Returns {package: version}."""
+    plan = levi_plan(release)
+    for item in plan:
+        print('Downloading ' + item['package'] + ' ' + item['version'], flush=True)
+        for download in item['downloads']:
+            data = fetch(download['url'])
+            if download['self']:
+                release_files = zip_files(data)
                 prefix = next(iter(release_files)).split('/')[0] + '/'
                 release_files = {k[len(prefix):]: v for k, v in release_files.items()}
             else:
-                url = asset['urls'][0].replace('{{tooth}}', 'github.com/' + repo).replace('{{version}}', version)
-                pins = read_json(ROOT / 'sources.lock.json').get('levilamina_client_downloads', {})
-                if url in pins:
-                    expected = release_checksum(url, {}, package)
-                else:
-                    release = json.loads(fetch('https://api.github.com/repos/' + repo + '/releases/tags/v' + version, 2 * 1024 * 1024))
-                    entry = next((a for a in release.get('assets', []) if a.get('browser_download_url') == url), None)
-                    if entry is None:
-                        raise RuntimeError('The ' + package + ' release does not contain ' + Path(urlsplit(url).path).name + '.')
-                    expected = release_checksum(url, entry, package)
-                data = fetch(url)
-                if hashlib.sha256(data).hexdigest() != expected:
-                    raise RuntimeError('The ' + package + ' release failed its SHA-256 check.')
+                if hashlib.sha256(data).hexdigest() != download['sha256']:
+                    raise RuntimeError('The ' + item['package'] + ' release failed its SHA-256 check.')
                 release_files = zip_files(data)
-            for placement in asset['placements']:
+            for placement in download['placements']:
                 source, target = placement['src'].rstrip('/'), placement['dest'].rstrip('/')
-                selected = {target: release_files[source]} if placement['type'] == 'file' else {
+                kind = placement.get('type') or ('file' if source in release_files else 'dir')
+                selected = {target: release_files[source]} if kind == 'file' and source in release_files else {
                     target + '/' + k[len(source) + 1:]: v for k, v in release_files.items() if k.startswith(source + '/')}
                 if not selected:
-                    raise RuntimeError('Missing client files in the ' + package + ' release.')
+                    raise RuntimeError('Missing client files in the ' + item['package'] + ' release.')
                 write_files(destination, selected)
-    # Scripts from tooth.json are deliberately not executed on encrypted game files.
     for relative in ('PreLoader.dll', 'PeEditor.exe', 'mods/LeviLamina/manifest.json', 'bedrock_runtime_data'):
         if not local(destination, relative).is_file():
             raise RuntimeError('The LeviLamina client dependency set is incomplete: ' + relative)
+    return {item['package']: item['version'] for item in plan}
 
 
-def install(prefix, game, version, identifier, source=None, replace=False):
-    """replace: a BetterRTX preset in place of the installed one, which stays until the new one is ready; it keeps
-    the enhancement's on or off state."""
+def levi_release(version, requested=None):
+    """The LeviLamina release to install on a build: the one asked for, else the recommended one. The index on disk
+    is used; GitHub is asked only when that has no answer and is more than six hours old (the version picker
+    refreshes it before an install)."""
+    index, _ = levilamina.load_index()
+    try:
+        return levilamina.choose(index, version, requested)
+    except RuntimeError:
+        refreshed, error = levilamina.load_index('auto')
+        if error or refreshed.get('fetched') == index.get('fetched'):
+            raise
+        return levilamina.choose(refreshed, version, requested)
+
+
+# LeviLamina's own files in an install, replaced when it changes version; everything else in its folder (the
+# player's mods, LeviLamina's config, the worlds played with mods) is kept.
+LEVI_KEEP = ('payload/mods/LeviLamina/config',)
+
+
+def _keep_levi_data(current, stage):
+    """Copy the player's data from an installed LeviLamina into a newly staged one (copied, so a failed switch
+    leaves the installed one whole)."""
+    def copy(source, target):
+        if target.exists() or source.is_symlink() and not source.exists():
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir() and not source.is_symlink():
+            shutil.copytree(source, target, symlinks=True)
+        else:
+            shutil.copy2(source, target, follow_symlinks=False)
+    for item in current.iterdir():
+        if item.name not in ('payload', 'receipt.json'):
+            copy(item, stage / item.name)
+    mods = current / 'payload/mods'
+    if mods.is_dir() and not mods.is_symlink():
+        for item in mods.iterdir():
+            if item.name.casefold() != 'levilamina':
+                copy(item, stage / 'payload/mods' / item.name)
+    for relative in LEVI_KEEP:
+        # the player's settings over any defaults the new release ships
+        if (current / relative).exists() and not (current / relative).is_symlink():
+            target = stage / relative
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            elif target.exists() or target.is_symlink():
+                target.unlink()
+            copy(current / relative, target)
+
+
+def install(prefix, game, version, identifier, source=None, replace=False, loader_version=None):
+    """replace: a BetterRTX preset in place of the installed one, or another LeviLamina release in place of the
+    installed one (an upgrade or downgrade: the player's mods and settings are kept); the installed one stays until
+    the new one is ready, and the enhancement keeps its on or off state. loader_version: the LeviLamina release to
+    install, which must support this build; the recommended one when not given."""
     current = root_for(prefix, game, identifier)
-    replacing = replace and identifier == 'betterrtx' and (current / 'receipt.json').is_file()
+    replacing = replace and identifier in ('betterrtx', 'levilamina') and (current / 'receipt.json').is_file()
     if current.exists() and not replacing:
         raise RuntimeError('Remove the existing enhancement before installing another version.')
-    if identifier == 'levilamina' and not version.startswith('1.26.60.'):
-        raise RuntimeError('LeviLamina ' + LEVI_VERSION + ' requires Minecraft 1.26.60 Release.')
+    release = levi_release(version, loader_version) if identifier == 'levilamina' else None
     current.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.install-', dir=current.parent) as folder:
         stage = Path(folder) / identifier
         stage.mkdir()
         if identifier == 'levilamina':
-            levi_payload(stage / 'payload')
+            print('LeviLamina ' + release['version'] + ' for Minecraft ' + release['gameVersion'], flush=True)
+            dependencies = levi_payload(stage / 'payload', release)
         elif identifier == 'betterrtx':
             if source is None or Path(source).stat().st_size > MAX_BYTES:
                 raise RuntimeError('Choose a BetterRTX .rtpack preset from bedrock.graphics.')
@@ -440,11 +564,16 @@ def install(prefix, game, version, identifier, source=None, replace=False):
             if set(materials) != set(MATERIALS) or any(not data for data in materials.values()):
                 raise RuntimeError('This preset must contain all three BetterRTX material files.')
             write_files(stage / 'payload', materials)
-        receipt = {'version': LEVI_VERSION if identifier == 'levilamina' else version,
+        receipt = {'version': release['version'] if identifier == 'levilamina' else version,
                    'gameVersion': version, 'packageVersion': manifest_version(game)}
         if identifier == 'betterrtx':
             receipt['preset'] = Path(source).stem[:200]
+        if identifier == 'levilamina':
+            receipt.update(loaderGameVersion=release['gameVersion'],
+                           dependencies=dependencies if isinstance(dependencies, dict) else {})
         atomic_json(stage / 'receipt.json', receipt)
+        if replacing and identifier == 'levilamina':
+            _keep_levi_data(current, stage)
         if replacing:
             if (current / DISABLED).exists():
                 (stage / DISABLED).write_text((current / DISABLED).read_text())
@@ -453,6 +582,8 @@ def install(prefix, game, version, identifier, source=None, replace=False):
             stage.rename(current)
         else:
             stage.rename(current)
+    if identifier == 'levilamina':
+        print('Installed LeviLamina ' + release['version'] + '.', flush=True)
     print('Installed optional enhancement: ' + identifier, flush=True)
 
 

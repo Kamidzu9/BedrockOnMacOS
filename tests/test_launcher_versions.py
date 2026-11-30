@@ -10,9 +10,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import launcher_versions as versions
 import launcher_service as service
 import launcher_enhancements as enhancements
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from levilamina_fixture import offline_index
 
 
 class VersionTests(unittest.TestCase):
+    def setUp(self):
+        # a LeviLamina release index on disk: nothing here asks GitHub
+        index = offline_index(); index.__enter__(); self.addCleanup(index.__exit__, None, None, None)
+
     def test_package_versions_use_game_patch_and_revision(self):
         for raw, expected in [('1.26.6005.0', '1.26.60.5'), ('1.26.5203.0', '1.26.52.3'),
                               ('1.21.11401.0', '1.21.114.1'), ('1.21.9301.0', '1.21.93.1'),
@@ -49,7 +55,7 @@ class VersionTests(unittest.TestCase):
     def test_install_receipt_keeps_both_versions_and_matches_launch(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory).resolve(); game=self.fixture(root); prefix=root/'prefix'
-            def payload(destination):
+            def payload(destination, release):
                 enhancements.write_files(destination, {'PreLoader.dll':b'loader','PeEditor.exe':b'editor'})
             with patch.object(enhancements,'levi_payload',side_effect=payload):
                 enhancements.install(prefix,game,'1.26.60.5','levilamina')

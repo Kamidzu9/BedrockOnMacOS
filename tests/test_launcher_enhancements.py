@@ -13,6 +13,8 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import launcher_enhancements as features
 import launcher_rtx_tuner as tuner
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from levilamina_fixture import offline_index
 
 
 def archive(files):
@@ -29,13 +31,17 @@ def manifest(game, version='1.26.60.1'):
 
 
 class EnhancementsTests(unittest.TestCase):
+    def setUp(self):
+        # a LeviLamina release index on disk: nothing here asks GitHub
+        index = offline_index(); index.__enter__(); self.addCleanup(index.__exit__, None, None, None)
+
     def test_starts_uninstalled_and_rejects_wrong_loader_version_without_network(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(features, 'installed_packs', return_value=[]):
             root = Path(folder)
             snapshot = features.status(root / 'prefix', root / 'game', '1.26.50.1')
             self.assertFalse(any(item['installed'] for item in snapshot['items']))
             self.assertFalse(snapshot['items'][0]['canInstall'])
-            with patch.object(features, 'fetch') as fetch, self.assertRaisesRegex(RuntimeError, 'requires Minecraft'):
+            with patch.object(features, 'fetch') as fetch, self.assertRaisesRegex(RuntimeError, 'No LeviLamina release supports Minecraft 1.26.50.1'):
                 features.install(root / 'prefix', root / 'game', '1.26.50.1', 'levilamina')
             fetch.assert_not_called()
             self.assertFalse((root / 'prefix').exists())
@@ -112,12 +118,12 @@ class EnhancementsTests(unittest.TestCase):
             (ram / 'Minecraft.Windows.exe').write_bytes(b'decrypted')
             original_manifest = (game / 'AppxManifest.xml').read_bytes()
             (ram / 'AppxManifest.xml').symlink_to(game / 'AppxManifest.xml')
-            def payload(destination):
+            def payload(destination, release):
                 features.write_files(destination, {'PeEditor.exe': b'editor', 'PreLoader.dll': b'loader',
                     'mods/LeviLamina/manifest.json': b'{}', 'bedrock_runtime_data': b'data',
                     'mods/arke/manifest.json': b'{}', 'mods/arke/arke.dll': b'arke'})
             with patch.object(features, 'levi_payload', side_effect=payload):
-                features.install(prefix, game, '1.26.60.1', 'levilamina')
+                features.install(prefix, game, '1.26.60.5', 'levilamina')
             with patch.object(features.subprocess, 'run') as run:
                 features.prepare_launch(prefix, game, ram, '/wine', {})
                 self.assertEqual(run.call_args.kwargs['cwd'], ram)
@@ -144,10 +150,10 @@ class EnhancementsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve(); game, ram, prefix = root / 'game', root / 'ram', root / 'prefix'
             manifest(game); ram.mkdir(); (ram / 'Minecraft.Windows.exe').write_bytes(b'licensed')
-            def payload(destination):
+            def payload(destination, release):
                 features.write_files(destination, {'PeEditor.exe': b'editor', 'PreLoader.dll': b'loader'})
             with patch.object(features, 'levi_payload', side_effect=payload):
-                features.install(prefix, game, '1.26.60.1', 'levilamina')
+                features.install(prefix, game, '1.26.60.5', 'levilamina')
             with patch.object(features.shutil, 'disk_usage', return_value=type('Usage', (), {'free': 0})()), \
                     patch.object(features.subprocess, 'run') as run:
                 with self.assertRaisesRegex(RuntimeError, 'temporary RAM disk'):
