@@ -10,7 +10,8 @@ changed what.
 - Mason
 - Avery Felts
 - koels
-- riadkabashi (DLSS performance tuning for Mullion, VKD3D-Proton and FEX)
+- riadkabashi (DLSS performance tuning for Mullion, VKD3D-Proton and FEX; the
+  website's video hero and community forum)
 
 To add yourself, include your name in this list in your pull request. Listing
 is optional. Your commits credit you either way.
@@ -43,7 +44,11 @@ exact code we use are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Apple's Game Porting Toolkit, for D3DMetal.
 - [Sparkle](https://sparkle-project.org), for app updates.
 - [LeviLamina](https://github.com/LiteLDev/LeviLamina) and the LiteLDev tools,
-  for the optional client mod loader.
+  for the optional client mod loader, and [LeviMC](https://levimc.org) for the
+  mod catalogue the LeviLamina mod library installs from, the way lip does.
+- [wine-uwp](https://github.com/geoffwoollams/wine-uwp) by geoffwoollams, for
+  the Wine patches behind Windows 10 Edition, with WinHTTP and
+  `IXMLHTTPRequest2` fixes adapted from BedrockNative's WineGDK.
 
 ## Ideas and references
 
@@ -57,6 +62,20 @@ These projects inspired features but contributed no code.
   install.
 - The Sense Client Figma canvas, used as a visual reference for the launcher
   redesign. No Sense Client branding or assets are used.
+- The Minecraft Launcher, whose layout the 0.7.0 launcher look follows. Its
+  artwork, logo and type are not used.
+- [Dungeons2_linux_fix](https://github.com/multision/Dungeons2_linux_fix) and
+  [mcd2-crossover](https://github.com/Wanzho/mcd2-crossover) by Wanzho, which
+  documented what Minecraft Dungeons II needs from the Gaming Runtime.
+- CodeWeavers' CrossOver, whose Keychain fix for Minecraft Dungeons' Microsoft
+  sign-in Blockintosh applies the same way, in memory.
+- [mc-w10-version-launcher](https://github.com/MCMrARM/mc-w10-version-launcher)
+  by MCMrARM, for the Windows Update request format Windows 10 Edition
+  downloads use.
+- [CurseForge](https://www.curseforge.com) and
+  [Nexus Mods](https://www.nexusmods.com), where the Dungeons and Dungeons II
+  mod libraries find mods. Mods are downloaded by the player and never
+  bundled.
 
 ## Testers
 
