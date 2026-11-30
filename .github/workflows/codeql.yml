@@ -43,6 +43,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: MinGW for the Windows modules
+        # Installed before CodeQL starts tracing: its tracer runs build steps as x86_64, and Homebrew refuses to
+        # install into /opt/homebrew under Rosetta.
+        if: matrix.language == 'c-cpp'
+        run: brew install mingw-w64
+
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
@@ -60,7 +66,6 @@ jobs:
         if: matrix.language == 'c-cpp'
         run: |
           set -euo pipefail
-          brew install mingw-w64
           out="$RUNNER_TEMP/native"
           mkdir -p "$out"
           python3 scripts/build-metal-frame-pacing.py --output "$out/libBlockintoshMetal.dylib"
