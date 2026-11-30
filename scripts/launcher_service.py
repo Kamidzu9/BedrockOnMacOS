@@ -608,6 +608,8 @@ def main():
     dungeons_steam.add_argument('--folder', type=Path, required=True)
     dungeons_forget = commands.add_parser('dungeons-forget')
     dungeons_forget.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_stats = commands.add_parser('dungeons-stats', help='Xbox achievements and playtime, and Steam playtime, for a game')
+    dungeons_stats.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_access = commands.add_parser('dungeons-access', help='Whether the profile\'s account owns the game or has Game Pass')
     dungeons_access.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_download = commands.add_parser('dungeons-download', help='Download the game from the Microsoft Store')
@@ -706,11 +708,11 @@ def main():
         levi = enhancements.root_for(prefix, game, 'levilamina')
         receipt = levi / 'receipt.json'
         loader = enhancements.read_json(receipt).get('version') if receipt.is_file() and not receipt.is_symlink() else None
-        catalogue, error = levimc_mods.load_catalogue(args.refresh)
+        mod_catalogue, error = levimc_mods.load_catalogue(args.refresh)
         loaders = [e['version'] for e in levilamina.compatible(levilamina.load_index()[0], selected_game['version'])]
         records = levimc_mods.read_records(levi)
         latest = levimc_mods.latest_versions(records, loader) if loader and args.refresh != 'never' else {}
-        print(json.dumps(levimc_mods.library(catalogue, loader, selected_game['version'], records, error, loaders, latest)))
+        print(json.dumps(levimc_mods.library(mod_catalogue, loader, selected_game['version'], records, error, loaders, latest)))
     elif args.command == 'enhancement-levilamina-versions':
         # the LeviLamina releases this build can use, for the version picker (no operation lock: it only reads)
         index, error = levilamina.load_index(args.refresh)
@@ -836,6 +838,10 @@ def main():
     elif args.command == 'dungeons-uninstall':
         action = dungeons_store.uninstall(args.game)
         print(json.dumps({'action': action, 'installs': dungeons.status()}))
+    elif args.command == 'dungeons-stats':
+        import launcher_game_stats
+        record = dungeons.status().get(args.game)
+        print(json.dumps(launcher_game_stats.stats(args.profile, args.game, record if record and not record.get('missing') else None)))
     elif args.command == 'dungeons-access':
         print(json.dumps(dungeons_store.access(args.game, args.profile)))
     elif args.command == 'dungeons-forget':
