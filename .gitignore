@@ -9,3 +9,5 @@ AGENTS.md
 
 # Local hosting tool configuration
 sites/blockintosh/.openai/
+# Upload archives made from the site folder
+sites/blockintosh/dist/*.zip
