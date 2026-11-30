@@ -10,16 +10,76 @@ an enhancement does not change renderer, graphics preferences or pack activation
 
 ## LeviLamina
 
-The initial client integration installs LeviLamina 26.60.5 for **Minecraft
-1.26.60 Release**. Other versions and Preview are disabled, with a reason shown
-on the card. This is an experimental Wine integration, not a claim that all
-client mods work. It does not install the Bedrock Dedicated Server variant.
+Each LeviLamina release is made for one Minecraft build. Blockintosh keeps an
+index of every release and offers the ones made for the selected Release build;
+other builds and Preview show the newest supported build instead. This is an
+experimental Wine integration, not a claim that all client mods work. It does
+not install the Bedrock Dedicated Server variant.
 
-The installer reads the tagged official client tooth manifests and their pinned
-dependencies (PreLoader, PeEditor, CrashLogger, localization and client runtime
-data), verifies the release assets with GitHub's SHA-256 digest and applies only
-their file placements. It never executes downloaded manifest scripts. Client
-mods can be added using Open Mods Folder; they must match the loader/game.
+### Release index
+
+The index (`scripts/launcher_levilamina.py`) lists every release of
+`github.com/LiteLDev/LeviLamina` from its GitHub releases and reads the package
+manifest each release tags: `tooth.json` (formats 2 and 3) up to v26.60.7,
+`lip.toml` (format 4) from v26.60.8. A release's client build is the `client`
+variant in `tooth.json`, or the default variant's `side = "client"` entry in
+`lip.toml`. Its Minecraft build is the one its client variant's
+`github.com/LiteLDev/bedrock-runtime-data` dependency names:
+
+| Runtime data | Minecraft build | Matches |
+| --- | --- | --- |
+| `26.60.5-client.20` | 1.26.60.5 | 1.26.60.5 only |
+| `1.21.132-client.11` | 1.21.132 | any 1.21.132.x |
+
+Minecraft's 2026 versions are named 26.x, but their Windows packages (and the
+launcher's build versions) are 1.26.x, so `26.60.5` is Minecraft 1.26.60.5. A
+release without a client variant (LeviLamina before v1.8.0) or without its
+client archive is listed but never offered. The index also records each
+release's tag date, pre-release flag, Bedrock Dedicated Server version, client
+dependencies and the client archive's SHA-256 from GitHub.
+
+A copy of the index ships with Blockintosh (`levilamina-index.json`, built by
+`launcher_levilamina.build_index()`), so the picker works offline. When the
+LeviLamina card is opened the launcher refreshes it into its data folder
+(`levilamina-index.json`) if it is more than six hours old; only new tags'
+manifests are read, since a tag's files do not change. A failed refresh keeps
+the copy on disk and says so under the picker.
+
+`launcher_service.py enhancement-levilamina-versions --game-dir <build>
+[--refresh auto|force|never]` prints the picker's data: the releases for the
+build (newest first), the recommended and installed versions and the builds
+LeviLamina supports.
+
+### Choosing, upgrading and downgrading
+
+The recommended release is the newest full release for the build; a
+pre-release is recommended only when nothing else supports it. The Version menu
+chooses another one before installing. Once installed, Change version installs
+another release for the build in place of the installed one, after a
+confirmation: the new release is downloaded and verified first, the player's
+mods, their files, LeviLamina's `config` folder, the played-worlds record and
+the on/off state are copied across, and only then is the installed release
+replaced. A failed download or check leaves the installed release as it was.
+The card notes when a newer release than the installed one is available.
+
+`enhancement-install --id levilamina [--loader-version <version>] [--replace]`
+does the same from the command line; a version made for another build is
+refused.
+
+### Downloads
+
+The installer reads the chosen release's client manifest and installs its
+client dependencies (PreLoader, PeEditor, CrashLogger, localization and client
+runtime data). A wildcard dependency such as `1.4.*` resolves to the newest full
+release that matches; `#client` dependencies use that package's client variant.
+Only packages under `github.com/LiteLDev/` are accepted, and each archive must
+be a release download of its own repository. Every archive is checked against a
+SHA-256: the pins in `sources.lock.json` first, then LeviLamina's digest from the
+index, then GitHub's published digest for the dependency; an archive with none
+is refused. Only the manifests' file placements are applied; downloaded
+manifest scripts are never executed. The receipt records the LeviLamina version,
+the build it was made for and each dependency's version. Client mods can be
+added using Open Mods Folder; they must match the loader/game.
 
 At launch, public loader dependencies are linked from the profile into the
 verified RAM-disk game stage, and
@@ -34,7 +94,8 @@ LeviLamina changes the app display name, which must not invalidate the shared
 download's installation inventory.
 Loader payloads and mods are scoped to profile, runtime and build. Removing the
 loader removes that build's loader payload, keeps player-supplied client mods
-and persistent configuration in a recovery folder, and keeps worlds and resource packs. Updates to a build require reinstalling its loader.
+and persistent configuration in a recovery folder, and keeps worlds and resource packs. Updates to a build require reinstalling its loader, choosing a release made for
+the new build.
 
 Official client installation reference:
 https://docs.levimc.org/LeviLamina/user_guides/install_on_client/
