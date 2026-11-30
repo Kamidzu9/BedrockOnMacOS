@@ -219,7 +219,9 @@
     "0008-xgameruntime-xerror-protocol-persistent-local-storage.patch": "9b578278e8acdfc91d1a2c647ea2c296e61ada4d0e1cf57e9a06dd4bfea5b53d",
     "0009-xgameruntime-xgameinvite-not-available.patch": "88665118f3f62ecb771679b811d62a5390682242cd02b5656956268fe956befe",
     "0010-xgameruntime-leave-the-title-thread-apartment.patch": "2f3c4034eedd2fde0ef5c7581b6a8e692355ea1bc53c9ff11ae8730690ddcc9c",
-    "0011-xgameruntime-queued-user-and-connectivity-events.patch": "698abc8a4d0188c16ac7e026f4a6c15c3c08d339efcc11237ead3ffd0baf62dd"
+    "0011-xgameruntime-queued-user-and-connectivity-events.patch": "698abc8a4d0188c16ac7e026f4a6c15c3c08d339efcc11237ead3ffd0baf62dd",
+    "0012-xgameruntime-minecraft-services-relying-party.patch": "18e5df07c509793506cd2ba628d08b074eaeb121e4074c97e34b3b345fded9f8",
+    "0013-xgameruntime-store-licence-token-through-the-launcher.patch": "75bb7b5d5206b6626b9a56ae00f96b79e85993ef7566f0fb03d1cfa6cafa590f"
   },
   "launcher_python": {
     "archive": "python-3.13.16-arm64-sequoia.tar.gz",

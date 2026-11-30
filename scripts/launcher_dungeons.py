@@ -27,6 +27,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 from launcher_paths import DATA, ENGINE, ROOT, RUNTIME_ROOT, engine_root
+import launcher_dungeons_store as store
 
 # steamAppId: each game's own Steam app, for an installation outside a Steam library (a copy) whose Steam client the
 # player located
@@ -38,6 +39,13 @@ GAMES = {
 # The player's own Steam client, when it isn't beside the game's Steam library (locations.json)
 STEAM_KEY = 'steamClient'
 SHIPPING = Path('Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe')
+# The game's executable in each layout: Steam's (Win64), and the Xbox PC / Microsoft Store GDK build's (WinGDK)
+SHIPPINGS = (SHIPPING, Path('Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe'))
+
+
+def shipping_of(root):
+    """The installation's executable, relative to it (Steam's layout when it has neither)."""
+    return next((path for path in SHIPPINGS if (Path(root) / path).is_file()), SHIPPING)
 STATE = DATA / 'dungeons'
 LOCATIONS = STATE / 'locations.json'
 GDK_DLL = ROOT / 'artifacts/gdk-build/xgameruntime.dll'
@@ -63,7 +71,7 @@ def find_root(folder):
     if folder.is_file():
         folder = folder.parent
     for candidate in (folder, *list(folder.parents)[:5]):
-        if (candidate / SHIPPING).is_file():
+        if any((candidate / path).is_file() for path in SHIPPINGS):
             return candidate.resolve()
     return None
 
@@ -87,23 +95,25 @@ def kind_of(root):
     for game, details in GAMES.items():
         if name in details['identities']:
             return game
-    return 'dungeons2' if (Path(root) / SHIPPING.parent / 'D3D12').is_dir() else 'dungeons'
+    return 'dungeons2' if (Path(root) / shipping_of(root).parent / 'D3D12').is_dir() else 'dungeons'
 
 
 def inspect(game, folder):
     details = require_game(game)
     root = find_root(folder)
     if root is None:
-        raise RuntimeError('That folder has no ' + details['name'] + ' (no ' + SHIPPING.as_posix() + '). Choose the '
+        raise RuntimeError('That folder has no ' + details['name'] + ' (no ' + SHIPPING.name + ' or ' + SHIPPINGS[1].name + '). Choose the '
                            'folder the game is installed in.')
     found = kind_of(root)
     if found != game:
         raise RuntimeError('That folder holds ' + GAMES[found]['name'] + ', not ' + details['name'] + '.')
     steam = any(root.glob('Engine/Binaries/ThirdParty/Steamworks/*/Win64/steam_api64.dll'))
     client = steam_install(root, _locations().get(STEAM_KEY)) if steam else {}
-    return {'game': game, 'name': details['name'], 'path': str(root), 'executable': SHIPPING.as_posix(),
+    return {'game': game, 'name': details['name'], 'path': str(root), 'executable': shipping_of(root).as_posix(),
             'gdk': identity(root) is not None, 'steam': steam,
-            'steamClient': client.get('client'), 'steamAppId': client.get('appId') or (details['steamAppId'] if steam else None)}
+            'steamClient': client.get('client'), 'steamAppId': client.get('appId') or (details['steamAppId'] if steam else None),
+            # a Microsoft Store download (launcher_dungeons_store): how it was installed, and its encrypted executables
+            'store': store.method_for(game, root), 'encrypted': store.encrypted(root)}
 
 
 def _acf_values(path):
@@ -362,14 +372,15 @@ def mirror(game, record, plan=None):
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True, mode=0o700)
-    along = [source.joinpath(*SHIPPING.parts[:index]) for index in range(1, len(SHIPPING.parts))]
+    shipping = Path(record.get('executable') or shipping_of(source))
+    along = [source.joinpath(*shipping.parts[:index]) for index in range(1, len(shipping.parts))]
     for folder, target in [(source, destination)] + [(path, destination / path.relative_to(source)) for path in along]:
         target.mkdir(exist_ok=True)
         for entry in folder.iterdir():
             if entry in along or entry.name.startswith('.'):
                 continue
             (target / entry.name).symlink_to(entry)
-    binaries = destination / SHIPPING.parent
+    binaries = destination / shipping.parent
     replaced = []
     if record.get('gdk') and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':   # diagnostic: the game's own runtime
         # Leave the game's own xgameruntime out, so Windows' DLL search reaches the prefix's (install_gdk_runtime).
@@ -389,6 +400,13 @@ def mirror(game, record, plan=None):
             local.unlink()
         local.symlink_to(DUNGEONS_COMPAT)
         replaced.append('version.dll')
+    shim = os.environ.get('BOM_DUNGEONS_XCURL_SHIM')   # diagnostic: a logging XCurl.dll in front of the game's own
+    if shim and Path(shim).is_file() and (binaries / 'XCurl.dll').is_symlink():
+        original = (binaries / 'XCurl.dll').resolve()
+        (binaries / 'XCurl.dll').unlink()
+        (binaries / 'XCurl.dll').symlink_to(Path(shim))
+        (binaries / 'XCurlReal.dll').symlink_to(original)
+        replaced.append('XCurl.dll (diagnostic)')
     if plan and plan.get('native'):
         import launcher_graphics as graphics
         for name in plan['native']:
@@ -553,7 +571,14 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
             # it waits to hear about the signed-in user before its online sign-in (patches/gdk/0011)
             env['WINEGDK_QUEUE_EVENTS'] = '1'
         # the profile's Xbox account, as Windows 10 Edition signs in (a Windows-title session in a pre-auth file)
-        env, online = xbox.prepare_launch(profile, prefix, runtime_id(backend), env)
+        # the Xbox PC build signs in as its own title, or Minecraft's services refuse its login (0064); the Steam
+        # build signs in to PlayFab through Steam and keeps Minecraft for Windows' title, as tested
+        title = 'dungeons2' if game == 'dungeons2' and not record['steam'] else 'minecraft'
+        env, online = xbox.prepare_launch(profile, prefix, runtime_id(backend), env, title=title)
+        if title == 'dungeons2':
+            import launcher_auth
+            # its login at vex.minecraftservices.com takes this relying party's token (patches/gdk/0012)
+            env['WINEGDK_MINECRAFT_SERVICES_RP'] = launcher_auth.MINECRAFT_SERVICES_RP
         if not online:
             env.pop('WINEGDK_PREAUTH_DEVICE', None)
     folder, replaced = mirror(game, record, plan)
@@ -564,19 +589,29 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     env.pop('MTL_HUD_ENABLED', None)
     if metal_hud:
         env['MTL_HUD_ENABLED'] = '1'
-    command = hosted(game, profile, env, folder / SHIPPING, backend, Path(record['path']))
+    shipping = Path(record['executable'])
+    command = hosted(game, profile, env, folder / shipping, backend, Path(record['path']))
     # after the host has stopped the prefix's earlier session: Steam belongs to this one
     # BOM_DUNGEONS_SKIP_STEAM=1: test the Xbox side alone (the game will likely close without Steam)
     steam = start_steam(record, env, backend) if record['steam'] and os.environ.get('BOM_DUNGEONS_SKIP_STEAM') != '1' else None
     print('Starting ' + details['name'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if online else 'not signed in to Xbox') + ').', flush=True)
     renewal = xbox.title_renewal(profile, env) if online else None
+    # the game's Store licence-token requests (patches/gdk/0013), answered with the profile's Store sign-in
+    broker = store.store_broker(game, profile, record, env) if online else None
+    if record.get('encrypted'):
+        # a Microsoft Store download: Xodus gets this launch's licence and decrypts the executables for it
+        print('Asking Microsoft for ' + details['name'] + '\'s licence' +
+              (' (Xbox Game Pass).' if record.get('store') == 'gamepass' else '.'), flush=True)
+        command = store.licensed(command, env, profile, record, folder, folder / shipping.parent)
     launcher_quit.consume(prefix)   # forget an earlier quit request
     try:
-        code = run_streamed(command, env=env, cwd=str(folder / SHIPPING.parent))
+        code = run_streamed(command, env=env, cwd=str(folder / shipping.parent))
     finally:
         if renewal is not None:
             renewal.stop()
+        if broker is not None:
+            broker.stop()
         if steam is not None:
             stop_steam(steam, env, backend)
         if online:

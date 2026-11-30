@@ -365,7 +365,7 @@ def title_renewal(profile, env):
         emit=lambda message: print(message, flush=True)).start()
 
 
-def prepare_launch(profile, prefix, engine, env):
+def prepare_launch(profile, prefix, engine, env, title='minecraft'):
     env = dict(env)
     env.pop('WINEGDK_PREAUTH_DEVICE', None)
     identifier = accounts.resolve(profile)
@@ -384,18 +384,19 @@ def prepare_launch(profile, prefix, engine, env):
         emit=lambda event: print(event.get('message', ''), flush=True))
     import launcher_auth
     if launcher_auth.windows_title_enabled():
-        # The game is Minecraft for Windows; its Xbox tokens vouch for that title.
-        print('Preparing Minecraft for Windows Xbox sign-in…', flush=True)
+        # The game's Xbox tokens vouch for its own Windows title (Minecraft for Windows unless another is named).
+        name = launcher_auth.XBOX_TITLES[title][2]
+        print('Preparing ' + name + ' Xbox sign-in…', flush=True)
         current = preauth._load_online_preauth(payload)
         try:
-            windows = launcher_auth.windows_title_preauth(current, launcher_auth.windows_title_tokens(identifier))
+            windows = launcher_auth.windows_title_preauth(current, launcher_auth.windows_title_tokens(identifier, title=title))
             if not preauth._store_online_preauth(payload, windows, expected_epoch=current.get('_account_epoch')):
                 raise RuntimeError('the credentials changed while they were prepared')
-            print('Xbox sign-in: Minecraft for Windows title.', flush=True)
+            print('Xbox sign-in: ' + name + ' title.', flush=True)
         except RuntimeError as error:
             # Play on the whole Android-title set this launch, never a mix.
             # A session without the Windows title is never used for events.
-            print('Xbox sign-in: Minecraft for Windows tokens unavailable (' + str(error).rstrip('.') +
+            print('Xbox sign-in: ' + name + ' tokens unavailable (' + str(error).rstrip('.') +
                   '); using the previous sign-in for this launch.', flush=True)
     if not stop_prefix(prefix, engine):
         raise RuntimeError('Prepare the selected runtime before launching with Xbox sign-in.')

@@ -56,9 +56,28 @@ struct DungeonsInstall: Decodable, Equatable {
     var steamAppId: String? = nil
     var missing: Bool? = nil
     var problem: String? = nil
+    /// A Microsoft Store download: "gamepass" or "store", as it was installed
+    var store: String? = nil
     var usable: Bool { missing != true }
     /// A Steam edition whose Steam client hasn't been found: PLAY asks for the Steam folder first.
     var needsSteam: Bool { steam == true && steamClient == nil }
+}
+
+/// What the profile's Microsoft account can install, as scripts/launcher_dungeons_store.py reads it.
+struct DungeonsAccess: Decodable {
+    let game: String
+    let name: String
+    let owned: Bool
+    let gamePass: Bool
+    let passes: [String]
+    let size: Int64
+    let storeURL: String
+    /// where the install folder choice starts: an earlier download's folder, else Blockintosh's own
+    let folder: String
+    var passName: String { passes.first ?? "Xbox Game Pass" }
+    var sizeText: String {
+        size > 0 ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : "several GB"
+    }
 }
 
 extension LauncherModel {
@@ -86,6 +105,104 @@ extension LauncherModel {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    /// DOWNLOAD: from the Microsoft Store, with a purchase or with Xbox Game Pass. A Game Pass member chooses which.
+    func downloadDungeons(_ game: LauncherGame) {
+        guard canOperate else { return }
+        busy = true; status = "Checking your Microsoft account…"
+        Task {
+            let access: DungeonsAccess
+            do {
+                access = try await request(["dungeons-access", "--game", game.rawValue], as: DungeonsAccess.self)
+                busy = false
+            } catch {
+                busy = false; status = "Couldn’t check your Microsoft account"
+                self.error = error.localizedDescription
+                return
+            }
+            guard let method = chooseDungeonsMethod(access), let folder = chooseDungeonsFolder(access) else { status = "Ready"; return }
+            run(["dungeons-download", "--game", game.rawValue, "--method", method, "--folder", folder.path],
+                label: "Downloading " + access.name + (method == "gamepass" ? " with " + access.passName : " from the Microsoft Store"))
+        }
+    }
+
+    /// The way to install: asks a Game Pass member which one; nil when there is none, or the player cancels.
+    private func chooseDungeonsMethod(_ access: DungeonsAccess) -> String? {
+        let alert = NSAlert()
+        alert.icon = NSApp.applicationIconImage
+        if access.gamePass {
+            alert.messageText = "How do you want to install " + access.name + "?"
+            alert.informativeText = "Your Microsoft account has " + access.passName + ", which includes " + access.name + ". "
+                + (access.owned ? "You also bought it in the Microsoft Store. " : "")
+                + "Either way, Blockintosh downloads the Xbox PC version (" + access.sizeText + ").\n\n"
+                + "Xbox Game Pass: plays while your membership is active.\n"
+                + "Microsoft Store: your own copy" + (access.owned ? "." : ". You haven’t bought it yet, so this opens the Microsoft Store.")
+            alert.addButton(withTitle: "Xbox Game Pass")
+            alert.addButton(withTitle: "Microsoft Store")
+            alert.addButton(withTitle: "Cancel")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: return "gamepass"
+            case .alertSecondButtonReturn:
+                if access.owned { return "store" }
+                openStorePage(access)
+                return nil
+            default: return nil
+            }
+        }
+        if access.owned {
+            alert.messageText = "Download " + access.name + "?"
+            alert.informativeText = "Blockintosh downloads the Xbox PC version you bought in the Microsoft Store (" + access.sizeText + ")."
+            alert.addButton(withTitle: "Download")
+            alert.addButton(withTitle: "Cancel")
+            return alert.runModal() == .alertFirstButtonReturn ? "store" : nil
+        }
+        alert.messageText = "This Microsoft account doesn’t have " + access.name
+        alert.informativeText = "Buy it in the Microsoft Store, or join PC Game Pass, then choose Download again. If you have it on Steam, choose Locate instead."
+        alert.addButton(withTitle: "Open Microsoft Store")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { openStorePage(access) }
+        return nil
+    }
+
+    /// Where to install: the game gets its own folder inside the one chosen. A drive without room is refused here,
+    /// before anything downloads; choosing the same place again resumes a stopped download.
+    private func chooseDungeonsFolder(_ access: DungeonsAccess) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Install Here"
+        panel.message = "Choose where to install " + access.name + " (about " + access.sizeText + "). Blockintosh puts it in a “"
+            + access.name + "” folder there."
+        let start = URL(fileURLWithPath: access.folder)
+        try? FileManager.default.createDirectory(at: start, withIntermediateDirectories: true)
+        panel.directoryURL = start
+        while panel.runModal() == .OK, let url = panel.url {
+            let target = url.lastPathComponent == access.name ? url : url.appendingPathComponent(access.name)
+            // what is already downloaded there counts toward the size
+            let present = (try? FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: nil)).map { _ in
+                (FileManager.default.enumerator(at: target, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])?
+                    .compactMap { ($0 as? URL).flatMap { try? $0.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize } }
+                    .reduce(0, +)) ?? 0
+            } ?? 0
+            let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
+            let needed = max(0, access.size - Int64(present))
+            if access.size == 0 || free == 0 || free >= needed { return url }
+            let alert = NSAlert()
+            alert.messageText = "Not enough space there"
+            alert.informativeText = access.name + " needs about " + ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
+                + " more, and that drive has " + ByteCountFormatter.string(fromByteCount: free, countStyle: .file) + " free. Choose another place."
+            alert.addButton(withTitle: "Choose Another Folder")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+            panel.directoryURL = url
+        }
+        return nil
+    }
+
+    private func openStorePage(_ access: DungeonsAccess) {
+        if let url = URL(string: access.storeURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
     }
 
     /// The player's Steam folder, for a Steam edition whose client wasn't found beside it. Returns whether one was set.
@@ -154,12 +271,15 @@ struct GameSlotPage: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(game.accessibilityName).font(.system(size: 13, weight: .semibold))
                 Group {
-                    if let install, install.usable {
+                    if let install, install.usable, let store = install.store {
+                        Text(store == "gamepass" ? "Installed with Xbox Game Pass" : "Installed from the Microsoft Store")
+                            .help(install.path)
+                    } else if let install, install.usable {
                         Text(install.path).truncationMode(.middle).help(install.path)
                     } else if let install {
                         Text(install.problem ?? "The located folder is gone.")
                     } else {
-                        Text("Locate the folder it’s installed in: your Steam or Xbox PC installation.")
+                        Text("Download it from the Microsoft Store or with Xbox Game Pass, or locate your Steam or Xbox PC installation.")
                     }
                 }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
                 if let install {
@@ -175,7 +295,10 @@ struct GameSlotPage: View {
                     .disabled(!model.canOperate)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if let install, install.usable {
+            if model.dungeonsDownloadGame == game.rawValue, let progress = model.dungeonsDownload {
+                BuildDownloadIndicator(progress: progress)
+                    .frame(width: 236, height: 52).background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 3))
+            } else if let install, install.usable {
                 Button { model.playDungeons(game) } label: {
                     HStack(spacing: 10) {
                         if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
@@ -184,9 +307,18 @@ struct GameSlotPage: View {
                 }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
                     .help("Launch " + game.accessibilityName + " from your installation")
             } else {
-                Button { model.locateDungeons(game) } label: { Text("LOCATE").frame(width: 236, height: 52) }
-                    .buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
-                    .help("Choose the folder " + game.accessibilityName + " is installed in")
+                HStack(spacing: 8) {
+                    Button { model.downloadDungeons(game) } label: {
+                        HStack(spacing: 10) {
+                            if model.busy { LauncherProgressRing(symbol: "arrow.down", tint: .white, size: 20) }
+                            Text("DOWNLOAD")
+                        }.frame(width: 170, height: 52)
+                    }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                        .help("Download " + game.accessibilityName + " from the Microsoft Store or with Xbox Game Pass")
+                    Button { model.locateDungeons(game) } label: { Text("LOCATE").frame(width: 110, height: 52) }
+                        .buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                        .help("Choose the folder " + game.accessibilityName + " is installed in")
+                }
             }
             HStack(spacing: 10) {
                 VStack(alignment: .trailing, spacing: 2) {

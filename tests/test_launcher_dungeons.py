@@ -51,6 +51,18 @@ class DungeonsTests(unittest.TestCase):
         dungeons.forget('dungeons2')
         self.assertIsNone(dungeons.status()['dungeons2'])
 
+    def test_the_xbox_pc_gdk_layout_is_found_and_mirrored(self):
+        root = self.folder / 'store'
+        binaries = root / 'Dungeons/Binaries/WinGDK'
+        (binaries / 'D3D12').mkdir(parents=True)
+        (binaries / 'Dungeons-WinGDK-Shipping.exe').write_bytes(b'MZ')
+        (root / 'MicrosoftGame.config').write_text(CONFIG % 'Microsoft.MinecraftDungeons2')
+        record = dungeons.locate('dungeons2', binaries)
+        self.assertEqual(record['executable'], 'Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe')
+        mirror, _ = dungeons.mirror('dungeons2', record)
+        self.assertFalse((mirror / 'Dungeons/Binaries/WinGDK').is_symlink())
+        self.assertTrue((mirror / record['executable']).is_file())
+
     def test_the_wrong_game_or_an_empty_folder_is_refused(self):
         second = installation(self.folder / 'two', 'Microsoft.MinecraftDungeons2')
         with self.assertRaisesRegex(RuntimeError, 'holds Minecraft Dungeons II'):

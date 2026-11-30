@@ -410,6 +410,10 @@ final class LauncherModel: ObservableObject {
     @Published var busy = false
     @Published private(set) var buildDownload: BuildDownloadProgress?
     @Published private(set) var gptk3Download: BuildDownloadProgress?
+    /// A Minecraft Dungeons download from the Microsoft Store (GameSlots.swift): the game, and its progress
+    @Published var dungeonsDownloadGame: String?
+    @Published var dungeonsDownload: BuildDownloadProgress?
+    private var lastDungeonsDownloadError: String?
     var gptk3Installed: Bool { graphicsBackends.contains { $0.id == "d3dmetal-gptk3" && $0.available } }
     @Published var loadingCatalogue = false
     @Published var status = "Checking installation…"
@@ -882,6 +886,14 @@ final class LauncherModel: ObservableObject {
                 readBuildDownload(task, pipe: pipe)
                 return
             }
+            if arguments.first == "dungeons-download" {
+                dungeonsDownload = .preparing
+                dungeonsDownloadGame = arguments.firstIndex(of: "--game").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+                process = task
+                try task.run()
+                readDungeonsDownload(task, pipe: pipe, label: label)
+                return
+            }
             if arguments.first == "install-gptk3" {
                 gptk3Download = .preparing
                 process = task
@@ -921,6 +933,7 @@ final class LauncherModel: ObservableObject {
             versionChangeContext = nil; versionChangeBuild = nil
             buildDownload = nil
             gptk3Download = nil
+            dungeonsDownload = nil; dungeonsDownloadGame = nil
             process = nil
             discordLaunching = false
             discordInstalling = false
@@ -948,6 +961,50 @@ final class LauncherModel: ObservableObject {
             status = succeeded ? "GPTK 3 ready for this profile" : "GPTK 3 installation failed"
             if !succeeded { error = "GPTK 3 could not be installed. See Activity for details, then retry in Settings." }
             await refresh()
+        }
+    }
+
+    private func readDungeonsDownload(_ task: Process, pipe: Pipe, label: String) {
+        Task {
+            await Task.detached {
+                var output = BuildDownloadOutput()
+                while true {
+                    let data = pipe.fileHandleForReading.availableData
+                    for (event, text) in output.append(data, final: data.isEmpty) {
+                        await self.receiveDungeonsDownload(event, text: text)
+                    }
+                    if data.isEmpty { break }
+                }
+                task.waitUntilExit()
+            }.value
+            process = nil; outputPipe = nil; busy = false
+            dungeonsDownload = nil; dungeonsDownloadGame = nil
+            let succeeded = task.terminationStatus == 0
+            status = succeeded ? "Completed" : "Download failed"
+            if !succeeded {
+                appendLog("Download failed. See the output above for details.\n")
+                error = lastDungeonsDownloadError ?? "The download failed. See Activity for details. Choose Download again to resume."
+            }
+            lastDungeonsDownloadError = nil
+            await refreshDungeons()
+            await refresh()
+        }
+    }
+
+    private func receiveDungeonsDownload(_ event: BuildDownloadProgress?, text: String) {
+        if let event {
+            let changed = dungeonsDownload?.phase != event.phase
+            dungeonsDownload = event
+            status = event.phase == "downloading" ? event.title.capitalized : event.phase == "verifying" ? "Checking the download…" : "Contacting Microsoft Store…"
+            if changed && event.phase != "downloading" { appendLog(status + "\n") }
+        } else {
+            // the backend's own reason, shown in the alert rather than a generic one
+            struct Failure: Decodable { let type: String; let message: String }
+            if let failure = try? JSONDecoder().decode(Failure.self, from: Data(text.utf8)), failure.type == "download-error" {
+                lastDungeonsDownloadError = failure.message
+            } else if !text.hasPrefix("Minecraft download: ") {
+                appendLog(text)
+            }
         }
     }
 
