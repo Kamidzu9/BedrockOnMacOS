@@ -9,12 +9,15 @@ account has. A Game Pass licence lasts while the membership does, and each launc
 The account is read from the Microsoft Store's collections service (collections.mp.microsoft.com) with a
 licensing.xboxlive.com token from the profile's unified sign-in:
 
-- owned: the account's games include the product, or one of the bundles the Store lists as granting it. That token
-  is Minecraft's title's, and the service answers it with Minecraft's own products alone, so a game bought there
-  (Minecraft Legends, Dungeons) isn't listed. Microsoft's licensing service is asked too (bought_licence): it lists the
-  game's product when the account's Store sign-in is licensed for it, and a purchase's licence never ends;
+- owned: the account's games include the product, or one of the bundles the Store lists as granting it;
 - Game Pass: asking for a pass the Store lists as granting the game returns the account's active, recurring
   entitlement (PC Game Pass CFQ7TTC0KGQ8, Game Pass Premium CFQ7TTC0P85B, ...).
+
+That token is Minecraft's title's, and the service answers it with Minecraft's products alone: a game bought on its
+own (Minecraft Legends) isn't listed, nor a pass that doesn't include Minecraft (Xbox Game Pass (Starter Edition),
+whose games come with a 99-year licence). So Microsoft's licensing service is asked too (licence_end): it lists the
+game's product when the account's Store sign-in is licensed for it. A purchase's licence ends in 9999; any other
+licence comes with a pass, Starter Edition's when it lasts decades.
 
 The download keeps the package's executables encrypted, as Xodus leaves every Store build. Each launch runs through
 Xodus (run), which asks for the licence and decrypts them onto a RAM disk; scripts/dungeons-handoff.py puts them in the
@@ -37,7 +40,8 @@ PRODUCTS = {'dungeons': '9P8MK4NC0LJB', 'dungeons2': '9P5786PJB9RP', 'legends': 
 # Game Pass memberships, as the Store names them in a product's entitlement keys
 PASSES = {'CFQ7TTC0KGQ8': 'PC Game Pass', 'CFQ7TTC0KHS0': 'Xbox Game Pass Ultimate',
           'CFQ7TTC0P85B': 'Xbox Game Pass Premium', 'CFQ7TTC0K5DJ': 'Xbox Game Pass Essential',
-          'CFQ7TTC0K6L8': 'Xbox Game Pass for Console'}
+          'CFQ7TTC0K6L8': 'Xbox Game Pass for Console', 'CFQ7TTC10QFD': 'Xbox Game Pass (Starter Edition)'}
+STARTER = 'CFQ7TTC10QFD'
 METHODS = ('gamepass', 'store')
 METHOD_NAMES = {'gamepass': 'Xbox Game Pass', 'store': 'Microsoft Store'}
 CATALOG = 'https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds={}&market={}&languages=en-US'
@@ -137,9 +141,10 @@ def _active(item, now=None):
     return stamp > (now or datetime.datetime.now(datetime.timezone.utc))
 
 
-# A licence ending after this year is a purchase (9999, or 2125 for Minecraft Dungeons); a Game Pass licence ends
-# with the membership
-PURCHASE_YEAR = 2100
+# A purchase's licence ends in 9999. Xbox Game Pass (Starter Edition) licenses its games for 99 years; other passes'
+# licences end with the membership.
+PURCHASE_YEAR = 9999
+STARTER_YEARS = 50
 
 
 def _licence_claims(token):
@@ -163,27 +168,29 @@ def _licence_claims(token):
             for p in products or [] if isinstance(p, dict)]
 
 
-def bought_licence(game, profile):
-    """Whether Microsoft's licensing service licenses the game's product to the profile's account for good. False
-    when it can't be asked: the collections answer stands."""
+def licence_end(game, profile, now=None):
+    """When the account's licence for the game's own product ends (Microsoft's licensing service), or None when it has
+    none, it has ended, or the service can't be asked: the collections answer stands."""
     import launcher_accounts as accounts
     import launcher_auth
     product = PRODUCTS[game]
     identifier = accounts.resolve(profile)
     if not identifier:
-        return False
+        return None
     try:
         token = launcher_auth.license_token(identifier, product, [product])
     except (RuntimeError, OSError, KeyError, ValueError):
-        return False
+        return None
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    ends = []
     for claim in _licence_claims(token):
         try:
-            year = int(claim['endDate'][:4])
+            end = datetime.datetime.fromisoformat(claim['endDate'][:19]).replace(tzinfo=datetime.timezone.utc)
         except ValueError:
             continue
-        if claim['productId'] == product and year >= PURCHASE_YEAR:
-            return True
-    return False
+        if claim['productId'] == product and end > now:
+            ends.append(end)
+    return max(ends, default=None)
 
 
 def owned(items, granting):
@@ -203,10 +210,20 @@ def access(game, profile):
                        pages=1)
         if any(_active(item) for item in found):
             passes.append(PASSES[identifier])
+    bought = owned(games, set(details['granting']))
+    if not bought:
+        end = licence_end(game, profile)
+        if end and end.year >= PURCHASE_YEAR:
+            bought = True
+        elif end and not passes:
+            # licensed through a pass the Minecraft title token can't see
+            now = datetime.datetime.now(datetime.timezone.utc)
+            starter = STARTER in details['passes'] and end.year - now.year >= STARTER_YEARS
+            passes.append(PASSES[STARTER] if starter else 'Xbox Game Pass')
     # PC Game Pass first: it's the one that includes PC games by name
     passes.sort(key=lambda name: (name != 'PC Game Pass', name))
     return {'game': game, 'name': dungeons.GAMES[game]['name'], 'product': details['product'],
-            'owned': owned(games, set(details['granting'])) or bought_licence(game, profile), 'gamePass': bool(passes), 'passes': passes,
+            'owned': bought, 'gamePass': bool(passes), 'passes': passes,
             'size': details['size'], 'storeURL': store_page(game), 'folder': str(default_folder(game))}
 
 
