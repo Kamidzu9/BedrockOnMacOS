@@ -174,7 +174,7 @@ Ask for an **SSO application slug** as well. Only Nexus staff issue it, and with
 `wss://sso.nexusmods.com` instead of pasting a key. Nexus' newer OAuth route needs a client ID from them too.
 
 Validation (November 2026):
-- 21 tests in `tests/test_launcher_dungeons_mods.py`, plus the Dungeons and add-on tests.
+- 20 tests in `tests/test_launcher_dungeons_mods.py`, plus the Dungeons and add-on tests.
 - Live checks: the Nexus catalog, a mod page and its files through `launcher_service.py`, and the unchanged proxy's
   missing Dungeons search.
 - `tests/dungeons_mods_probe.swift` renders the tab with a fixture backend into `artifacts/dungeons-mods-preview`.
