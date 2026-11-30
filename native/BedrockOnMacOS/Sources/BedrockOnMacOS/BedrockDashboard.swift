@@ -93,7 +93,12 @@ struct BedrockDashboard: View {
                         .keyboardShortcut(.defaultAction)
                 }
                 Button(action: model.openEditor) {
-                    Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .bold)).frame(width: 46, height: 52)
+                    Group {
+                        // 2 points per pixel keeps the 8×8 pencil sharp
+                        if let pencil = LauncherImages.asset(.editorPencil) {
+                            Image(nsImage: pencil).renderingMode(.template).interpolation(.none).resizable().frame(width: 16, height: 16)
+                        } else { Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .bold)) }
+                    }.frame(width: 46, height: 52)
                 }.buttonStyle(PlayButtonStyle())
                     .disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                     .accessibilityLabel("The Editor")
