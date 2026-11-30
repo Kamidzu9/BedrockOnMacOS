@@ -195,3 +195,20 @@ Validation (November 2026):
   - Bedrock's add-ons are unchanged.
 - `tests/dungeons_mods_probe.swift` renders the tab with a fixture backend into `artifacts/dungeons-mods-preview`.
 - Installing from Nexus needs the player's key.
+
+## Achievements and playtime (classic look)
+
+The classic look's Play page for Dungeons, Dungeons II and Legends shows the game's hero over its key art, then
+Xbox friends (those playing that game first), achievements and playtime, and the installation's folder at the bottom.
+`launcher_service.py dungeons-stats --game <game>` (scripts/launcher_game_stats.py) gives the last two, read-only:
+
+- **Xbox**: the game in the account's title history (titlehub, with its achievement totals); a GDK build's title is
+  the one its MicrosoftGame.config names, a Steam build's is found by the game's name. Its three most recent unlocked
+  achievements (achievements v2) and its MinutesPlayed statistic (userstats). The account is read as the friends card
+  reads it; tokens never appear in the output. Achievement icons load only from Xbox's own hosts.
+- **Steam**: the Playtime and LastPlayed Steam keeps for the game's app in `userdata/*/config/localconfig.vdf`
+  beside the installation's Steam client (the most recently played local account). Steam's own achievements aren't
+  read.
+
+Xbox and Steam count separately, so the Playtime card shows each it has. Either part can be missing (no signed-in
+account, never played, a service not answering) without hiding the other.
