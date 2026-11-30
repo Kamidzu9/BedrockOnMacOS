@@ -302,9 +302,10 @@ struct GameSlotPage: View {
             .overlay(alignment: .topTrailing) {
                 if install != nil {
                     Button { model.uninstallDungeons(game) } label: {
-                        Label("Uninstall", systemImage: "trash").font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 12).padding(.vertical, 7)
+                        Image(systemName: "trash").font(.system(size: 13, weight: .semibold))
+                            .frame(width: 34, height: 30)
                     }.buttonStyle(LauncherButtonStyle()).disabled(!model.canOperate)
+                        .accessibilityLabel("Uninstall " + game.accessibilityName)
                         .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
                                                     : "Stop using this installation; its folder isn't changed")
                         .padding(16)
