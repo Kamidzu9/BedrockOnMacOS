@@ -169,5 +169,35 @@ class DungeonsTests(unittest.TestCase):
         self.assertEqual(wine, dungeons.wine_for('fex-mullion'))
 
 
+    def _saved_settings(self, root, mode):
+        folder = Path(root) / 'drive_c/users/me/AppData/Local/Dungeons2/Saved/Config/WinGDK'
+        folder.mkdir(parents=True)
+        settings = folder / 'GameUserSettings.ini'
+        settings.write_text('[ScalabilityGroups]\nResolutionSizeX=1104\nResolutionSizeY=621\n'
+                            'LastUserConfirmedResolutionSizeX=1104\nLastUserConfirmedResolutionSizeY=621\n'
+                            'FullscreenMode=' + mode + '\n')
+        return settings
+
+    def test_without_metalfx_a_saved_fullscreen_size_becomes_the_displays(self):
+        with tempfile.TemporaryDirectory() as root:
+            settings = self._saved_settings(root, '1')
+            self.assertEqual(dungeons.fit_saved_resolution(root, {'BOM_FEX_METALFX_SCALE': 'off'}, (1920, 1080)), [settings])
+            text = settings.read_text()
+            for line in ('ResolutionSizeX=1920', 'ResolutionSizeY=1080', 'LastUserConfirmedResolutionSizeX=1920',
+                         'LastUserConfirmedResolutionSizeY=1080', 'FullscreenMode=1'):
+                self.assertIn(line, text)
+
+    def test_windowed_sizes_and_metalfx_launches_keep_the_saved_size(self):
+        with tempfile.TemporaryDirectory() as root:
+            settings = self._saved_settings(root, '2')
+            self.assertEqual(dungeons.fit_saved_resolution(root, {}, (1920, 1080)), [])
+            self.assertIn('ResolutionSizeX=1104', settings.read_text())
+        with tempfile.TemporaryDirectory() as root:
+            settings = self._saved_settings(root, '1')
+            self.assertEqual(dungeons.fit_saved_resolution(root, {'BOM_FEX_METALFX_SCALE': '1.75'}, (1920, 1080)), [])
+            self.assertEqual(dungeons.fit_saved_resolution(root, {'BOM_METALFX_SPATIAL_FACTOR': '1.5'}, (1920, 1080)), [])
+            self.assertIn('ResolutionSizeX=1104', settings.read_text())
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -348,6 +348,59 @@ def display_settings(backend, prefix, env):
     configure_registry(wine_for(backend), prefix, env, DISPLAY_SETTINGS, hive='HKEY_CURRENT_USER')
 
 
+def main_display_size():
+    """The main display's current mode in points (as Wine lists it), or None."""
+    import ctypes
+    try:
+        cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+        cg.CGMainDisplayID.restype = ctypes.c_uint32
+        cg.CGDisplayCopyDisplayMode.restype = ctypes.c_void_p
+        cg.CGDisplayCopyDisplayMode.argtypes = [ctypes.c_uint32]
+        cg.CGDisplayModeGetWidth.restype = cg.CGDisplayModeGetHeight.restype = ctypes.c_size_t
+        cg.CGDisplayModeGetWidth.argtypes = cg.CGDisplayModeGetHeight.argtypes = [ctypes.c_void_p]
+        cg.CGDisplayModeRelease.argtypes = [ctypes.c_void_p]
+        mode = cg.CGDisplayCopyDisplayMode(cg.CGMainDisplayID())
+        if not mode:
+            return None
+        size = (int(cg.CGDisplayModeGetWidth(mode)), int(cg.CGDisplayModeGetHeight(mode)))
+        cg.CGDisplayModeRelease(mode)
+        return size if all(size) else None
+    except (OSError, AttributeError):
+        return None
+
+
+def fit_saved_resolution(prefix, env, size=None):
+    """Without MetalFX, a Dungeons game's saved fullscreen size is the main display's.
+
+    A size saved for a MetalFX launch (the display divided by its factor) would otherwise be kept: Wine resets a saved
+    size only when MetalFX shows the game a smaller display, and an emulated mode below the display's leaves Mullion's
+    picture and the cursor out of step on FEX. Windowed sizes (FullscreenMode=2) are left alone."""
+    if env.get('BOM_METALFX_SPATIAL_FACTOR') or env.get('BOM_FEX_METALFX_SCALE', 'off') != 'off':
+        return []
+    size = size or main_display_size()
+    if not size:
+        return []
+    fitted = []
+    for settings in sorted(Path(prefix).glob('drive_c/users/*/AppData/Local/*/Saved/Config/*/GameUserSettings.ini')):
+        try:
+            text = settings.read_text(encoding='utf-8')
+        except (OSError, UnicodeError):
+            continue
+        mode = re.search(r'^FullscreenMode=(\d+)', text, re.M)
+        if not mode or mode.group(1) not in ('0', '1'):
+            continue
+        updated = text
+        for key, value in (('ResolutionSizeX', size[0]), ('ResolutionSizeY', size[1]),
+                           ('LastUserConfirmedResolutionSizeX', size[0]), ('LastUserConfirmedResolutionSizeY', size[1])):
+            updated = re.sub(r'^(' + key + r')=\d+', lambda m: m.group(1) + '=' + str(value), updated, flags=re.M)
+        if updated != text:
+            settings.write_text(updated, encoding='utf-8')
+            fitted.append(settings)
+    if fitted:
+        print('Fullscreen resolution set to the main display, %dx%d.' % size, flush=True)
+    return fitted
+
+
 # WineGDK's Xbox Live (XSAPI) context: GDK games create it through COM, so its class must be registered in the prefix
 XSAPI_CONTEXT = '{834366da-2d43-4fe3-8dcd-42ff2274bd0d}'
 
@@ -601,6 +654,7 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
         print('Launch folder: ' + ', '.join(replaced) + ' from Blockintosh; the rest is your installation, unchanged.',
               flush=True)
     renderer_settings(game, profile, env, prefix, backend)
+    fit_saved_resolution(prefix, env)
     env.pop('MTL_HUD_ENABLED', None)
     if metal_hud:
         env['MTL_HUD_ENABLED'] = '1'
