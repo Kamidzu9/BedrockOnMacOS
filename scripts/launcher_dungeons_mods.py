@@ -110,6 +110,57 @@ def installed(game):
     return output
 
 
+def game_folder_mods(game, root=None):
+    """The mods in the located installation's own Dungeons/Content/Paks/~mods, which load beside Blockintosh's
+    (link_into_mirror). Read only: Blockintosh never changes the game folder. Each folder there is one mod; loose
+    paks are grouped by name (a .pak with its .utoc/.ucas/.sig)."""
+    if root is None:
+        import launcher_dungeons
+        record = launcher_dungeons.status().get(require_game(game))
+        if not record or record.get('missing'):
+            return []
+        root = record['path']
+    folder = Path(root) / PAKS / MODS_FOLDER
+    if not folder.is_dir():
+        return []
+    groups = {}
+    for entry in sorted(folder.iterdir(), key=lambda path: path.name.casefold()):
+        if entry.name.startswith('.'):
+            continue
+        if entry.is_dir():
+            groups[entry.name] = [entry]
+        elif entry.suffix.lower() in PAK_SUFFIXES:
+            groups.setdefault(entry.stem, []).append(entry)
+    output = []
+    for name, entries in groups.items():
+        files, size = [], 0
+        for entry in entries:
+            for path in ([entry] if entry.is_file() else _walk_files(entry)):
+                if path.suffix.lower() in PAK_SUFFIXES:
+                    files.append(path.relative_to(folder).as_posix())
+                try:
+                    size += path.stat().st_size
+                except OSError:
+                    pass
+        if not files:
+            continue
+        # folder names are written together (BlueprintLoader): spaced for reading
+        output.append({'id': 'game-' + name, 'path': str(entries[0]), 'provider': 'game',
+                       'name': re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', name).replace('_', ' '),
+                       'files': sorted(files), 'size': size, 'complete': True})
+    return output
+
+
+def _walk_files(folder, limit=5000):
+    found = []
+    for base, dirs, files in os.walk(folder):
+        dirs[:] = [name for name in dirs if not name.startswith('.')]
+        found += [Path(base) / name for name in files if not name.startswith('.')]
+        if len(found) > limit:
+            break
+    return found[:limit]
+
+
 def installed_from(game, provider, project, file):
     return next((mod for mod in installed(game) if mod['provider'] == provider and mod['project'] == project
                  and mod['file'] == file), None)
@@ -293,6 +344,12 @@ def install_files(game, source, receipt, *, label):
             if name.casefold() in taken:
                 raise RuntimeError(name + ' is already installed by ' + taken[name.casefold()] + '. Remove that mod '
                                    'first: two mods with the same pak name would replace each other.')
+        # a mod the player already has in the game folder's own ~mods loads from there; a second copy wouldn't
+        there = {PurePosixPath(name).name.casefold(): mod['name'] for mod in game_folder_mods(game) for name in mod['files']}
+        for name in found:
+            if Path(name).suffix.lower() in PAK_SUFFIXES and PurePosixPath(name).name.casefold() in there:
+                raise RuntimeError(PurePosixPath(name).name + ' is already in your game folder\'s ~mods (' +
+                                   there[PurePosixPath(name).name.casefold()] + '), so it already loads when you play.')
         folder = Path(temporary) / identifier
         folder.mkdir()
         for name, path in found.items():

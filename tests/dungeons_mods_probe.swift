@@ -29,7 +29,12 @@ import SwiftUI
             mods = [{'id': 'nexus-2-189', 'path': '/tmp/x', 'provider': 'nexus', 'project': 2, 'file': 189,
                      'name': 'Blueprint Loader', 'version': '2.7', 'thumbnailUrl': art,
                      'files': ['BlueprintLoader/BlueprintLoader_P.pak'], 'size': 48213, 'complete': True}] if game == 'dungeons2' else []
-            print(json.dumps({'mods': mods, 'running': False}))
+            folder = [{'id': 'game-' + n, 'path': '/tmp/' + n, 'provider': 'game', 'name': label, 'files': [n + '/' + n + '_P.pak'],
+                       'size': size, 'complete': True}
+                      for n, label, size in (('CustomSkinLoader', 'Custom Skin Loader', 10576455),
+                                             ('ThirdPersonCam', 'Third Person Cam', 1031236),
+                                             ('WASDControls', 'WASD Controls', 75137))] if game == 'dungeons2' else []
+            print(json.dumps({'mods': mods, 'gameFolder': folder, 'running': False}))
         elif command == 'nexus-account':
             print(json.dumps({'configured': True, 'name': 'Player', 'premium': False}))
         elif command == 'dungeons-mods-detail':
@@ -85,6 +90,7 @@ import SwiftUI
         try await render("dungeons-discover", DungeonsModsPage(game: .dungeons), width: 960, height: 660)
         precondition(model.dungeonsMods["dungeons2"]?.first?.name == "Blueprint Loader")
         precondition(model.nexusAccount?.name == "Player")
+        precondition(model.dungeonsGameFolderMods["dungeons2"]?.count == 3)
         print("Rendered to " + output.path)
     }
 }

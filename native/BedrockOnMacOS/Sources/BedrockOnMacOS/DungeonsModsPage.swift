@@ -96,10 +96,20 @@ struct InstalledDungeonsMod: Decodable, Identifiable, Equatable {
     let files: [String]
     let size: Int
     var complete: Bool? = nil
-    var sourceLabel: String { provider == "nexus" ? "Nexus Mods" : provider == "curseforge" ? "CurseForge" : "Imported file" }
+    var sourceLabel: String {
+        switch provider {
+        case "nexus": "Nexus Mods"
+        case "curseforge": "CurseForge"
+        case "game": "Game folder"
+        default: "Imported file"
+        }
+    }
+    /// A mod in the game folder's own ~mods: it loads too, and Blockintosh leaves it alone
+    var inGameFolder: Bool { provider == "game" }
 }
 struct InstalledDungeonsMods: Decodable {
     let mods: [InstalledDungeonsMod]
+    var gameFolder: [InstalledDungeonsMod]? = nil
     let running: Bool
 }
 
@@ -121,6 +131,7 @@ extension LauncherModel {
         guard let found = try? await request(["dungeons-mods-installed", "--game", game.rawValue], as: InstalledDungeonsMods.self)
         else { return }
         dungeonsMods[game.rawValue] = found.mods
+        dungeonsGameFolderMods[game.rawValue] = found.gameFolder ?? []
         dungeonsGameRunning[game.rawValue] = found.running
     }
 
@@ -236,6 +247,9 @@ struct DungeonsModsPage: View {
     private var searchKey: String { "\(game.rawValue)|\(query)|\(sort)|\(page)|\(retry)|\(installedTab)" }
     private var installed: [InstalledDungeonsMod] {
         (model.dungeonsMods[game.rawValue] ?? []).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+    }
+    private var gameFolder: [InstalledDungeonsMod] {
+        (model.dungeonsGameFolderMods[game.rawValue] ?? []).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
@@ -366,7 +380,7 @@ struct DungeonsModsPage: View {
 
     private var installedLibrary: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if installed.isEmpty {
+            if installed.isEmpty && gameFolder.isEmpty {
                 LauncherEmpty(title: query.isEmpty ? "No mods yet" : "No matching mods",
                               message: query.isEmpty ? "Explore Discover, or import a .pak or an archive with one." : "Try a different name.",
                               symbol: "shippingbox")
@@ -374,30 +388,50 @@ struct DungeonsModsPage: View {
                     Button("EXPLORE MODS") { installedTab = false }.buttonStyle(MintButtonStyle()).frame(maxWidth: .infinity)
                 }
             }
-            ForEach(installed) { mod in
-                HStack(spacing: 12) {
-                    Button { selectedMod = mod } label: {
-                        HStack(spacing: 14) {
-                            ModThumbnail(url: mod.thumbnailUrl, hosts: modImageHosts(game)).frame(width: 56, height: 56)
-                                .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(12, 4)))
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(mod.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                                Text(mod.sourceLabel + (mod.version.map { " · " + $0 } ?? "") + " · " +
-                                     ByteCountFormatter.string(fromByteCount: Int64(mod.size), countStyle: .file))
-                                    .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
-                            }
-                            Spacer()
-                            Text(mod.complete == false ? "FILES MISSING" : "INSTALLED").font(.system(size: 8, weight: .heavy)).tracking(0.8)
-                                .foregroundStyle(mod.complete == false ? LauncherTheme.sand : LauncherTheme.mint)
-                        }.padding(.vertical, 14).padding(.leading, 14).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("View \(mod.name), from \(mod.sourceLabel)")
-                    Button { model.reveal(mod.path) } label: { Image(systemName: "folder") }
-                        .buttonStyle(LauncherIconButtonStyle())
-                        .accessibilityLabel("Open \(mod.name) folder in Finder").help("Open this mod’s folder in Blockintosh’s library")
-                        .padding(.trailing, 14)
-                }.background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(17, 4)))
+            if !installed.isEmpty {
+                sectionTitle("IN BLOCKINTOSH’S LIBRARY", count: installed.count)
+                ForEach(installed) { mod in row(mod) }
+            }
+            if !gameFolder.isEmpty {
+                sectionTitle("IN YOUR GAME FOLDER", count: gameFolder.count).padding(.top, installed.isEmpty ? 0 : 12)
+                LauncherNote("These are in the game’s own ~mods folder. They load when you play from Blockintosh too; Blockintosh doesn’t change that folder, so manage them in Finder.")
+                ForEach(gameFolder) { mod in row(mod) }
             }
         }
+    }
+
+    private func sectionTitle(_ title: String, count: Int) -> some View {
+        HStack {
+            Text(title).font(.system(size: 10, weight: .heavy)).tracking(1.2)
+            Spacer()
+            Text(count == 1 ? "1 mod" : "\(count) mods").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+        }
+    }
+
+    private func row(_ mod: InstalledDungeonsMod) -> some View {
+        HStack(spacing: 12) {
+            Button { selectedMod = mod } label: {
+                HStack(spacing: 14) {
+                    ModThumbnail(url: mod.thumbnailUrl, hosts: modImageHosts(game)).frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(12, 4)))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(mod.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                        Text(mod.sourceLabel + (mod.version.map { " · " + $0 } ?? "") + " · " +
+                             ByteCountFormatter.string(fromByteCount: Int64(mod.size), countStyle: .file))
+                            .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                    }
+                    Spacer()
+                    Text(mod.inGameFolder ? "GAME FOLDER" : mod.complete == false ? "FILES MISSING" : "INSTALLED")
+                        .font(.system(size: 8, weight: .heavy)).tracking(0.8)
+                        .foregroundStyle(mod.complete == false ? LauncherTheme.sand : LauncherTheme.mint)
+                }.padding(.vertical, 14).padding(.leading, 14).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("View \(mod.name), from \(mod.sourceLabel)")
+            Button { model.reveal(mod.path) } label: { Image(systemName: "folder") }
+                .buttonStyle(LauncherIconButtonStyle())
+                .accessibilityLabel("Open \(mod.name) folder in Finder")
+                .help(mod.inGameFolder ? "Open this mod’s folder in your game folder" : "Open this mod’s folder in Blockintosh’s library")
+                .padding(.trailing, 14)
+        }.background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: LauncherLook.radius(17, 4)))
     }
 }
 
@@ -721,14 +755,16 @@ private struct InstalledDungeonsModPage: View {
                 LauncherPanel(title: "ABOUT THIS MOD") {
                     ModThumbnail(url: mod.thumbnailUrl, fit: true, hosts: modImageHosts(game)).frame(width: 110, height: 110)
                         .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(20, 4)))
-                    LauncherNote("Blockintosh loads this mod from its own library each time you play: it’s linked into the game’s ~mods folder in the launch folder, and your game folder isn’t changed.")
+                    LauncherNote(mod.inGameFolder
+                        ? "This mod is in your game folder’s own ~mods. It loads when you play from Blockintosh too. Blockintosh doesn’t change your game folder, so add, update or remove it there in Finder."
+                        : "Blockintosh loads this mod from its own library each time you play: it’s linked into the game’s ~mods folder in the launch folder, and your game folder isn’t changed.")
                     if mod.complete == false {
                         LauncherNote("Some of this mod’s files are missing from its folder. Remove it and install it again.")
                     }
                     LauncherDetails(title: "Files") {
                         ForEach(mod.files, id: \.self) { name in LauncherNote("~mods/" + name).textSelection(.enabled) }
                     }
-                    if let project = mod.project, mod.provider != "local" {
+                    if let project = mod.project, mod.provider == "nexus" || mod.provider == "curseforge" {
                         Button(mod.provider == "nexus" ? "VIEW ON NEXUS MODS" : "VIEW CURSEFORGE PROJECT") {
                             showProject(DungeonsModProject(id: project, name: mod.name, summary: "", author: mod.author ?? "", thumbnailUrl: mod.thumbnailUrl))
                         }.buttonStyle(MintButtonStyle())
@@ -742,9 +778,11 @@ private struct InstalledDungeonsModPage: View {
                     if let date = modDate(mod.installedAt) ?? mod.installedAt.flatMap({ String($0.prefix(10)) }) { LauncherDetail(title: "Installed", value: date) }
                     LauncherDivider()
                     LauncherAction(title: "Open mod folder", symbol: "folder") { model.reveal(mod.path) }
-                    LauncherAction(title: "Remove mod", symbol: "trash", role: .destructive) { confirmingRemoval = true }
-                        .disabled(!model.canOperate || running)
-                    if running { LauncherNote("Close the game to remove mods.") }
+                    if !mod.inGameFolder {
+                        LauncherAction(title: "Remove mod", symbol: "trash", role: .destructive) { confirmingRemoval = true }
+                            .disabled(!model.canOperate || running)
+                        if running { LauncherNote("Close the game to remove mods.") }
+                    }
                 }
             }
         }
@@ -756,7 +794,7 @@ private struct InstalledDungeonsModPage: View {
             Text("It stops loading in \(game.accessibilityName). Its files are kept in Blockintosh’s removed-mods folder for recovery; your game folder isn’t touched.")
         }
         .onChange(of: model.dungeonsMods[game.rawValue] ?? []) {
-            if !(model.dungeonsMods[game.rawValue] ?? []).contains(where: { $0.id == mod.id }) { back() }
+            if !mod.inGameFolder && !(model.dungeonsMods[game.rawValue] ?? []).contains(where: { $0.id == mod.id }) { back() }
         }
     }
 }

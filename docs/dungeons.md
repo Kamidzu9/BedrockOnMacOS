@@ -98,6 +98,9 @@ Each game's page has a **Mods** tab beside Play, laid out like Bedrock's Add-ons
 - Folders on the way there that were links to the installation become real folders of links. Nothing is written
   through them.
 - Mods the player put in the game's own `~mods` keep loading beside them. A name clash keeps the player's file.
+- **Installed** lists those mods too, under "In your game folder" (`game_folder_mods`): one entry per folder, or per
+  set of loose paks. They're read-only, with Finder but no Remove. Installing a mod whose pak is already there is
+  refused, since the game folder's copy already loads.
 - A mod's own folder (Dungeons II's `~mods/<Mod>/`) is linked whole, so files a player adds to it in the library also
   load (Custom Skin Loader's PNGs).
 

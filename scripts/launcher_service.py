@@ -804,7 +804,8 @@ def main():
     elif args.command == 'dungeons-mods-files':
         print(json.dumps(dungeon_mods.files(args.game, args.project, args.page)))
     elif args.command == 'dungeons-mods-installed':
-        print(json.dumps({'mods': dungeon_mods.installed(args.game), 'running': dungeon_mods.game_running(args.game)}))
+        print(json.dumps({'mods': dungeon_mods.installed(args.game), 'gameFolder': dungeon_mods.game_folder_mods(args.game),
+                          'running': dungeon_mods.game_running(args.game)}))
     elif args.command == 'nexus-account':
         print(json.dumps(nexus.status()))
     elif args.command == 'nexus-validate':

@@ -345,6 +345,8 @@ final class LauncherModel: ObservableObject {
     /// Each Dungeons game's installed mods, and whether the game is running (DungeonsModsPage.swift)
     @Published var dungeonsMods: [String: [InstalledDungeonsMod]] = [:]
     @Published var dungeonsGameRunning: [String: Bool] = [:]
+    /// Mods in each game folder's own ~mods, which load too and stay the player's to manage
+    @Published var dungeonsGameFolderMods: [String: [InstalledDungeonsMod]] = [:]
     /// Whose Nexus Mods API key is in Keychain (the key itself never leaves Keychain and the backend)
     @Published var nexusAccount: NexusAccount?
     @Published var storeLaunchPrompt: StoreLaunchPrompt?

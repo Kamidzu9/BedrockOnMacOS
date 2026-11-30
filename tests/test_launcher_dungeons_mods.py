@@ -159,6 +159,34 @@ class ModLibraryTests(unittest.TestCase):
         after = sorted((path.relative_to(root), path.read_bytes() if path.is_file() else None) for path in root.rglob('*'))
         self.assertEqual(before, after)
 
+    def test_game_folder_mods_are_listed_read_only(self):
+        root = installation(self.folder / 'game', 'Microsoft.MinecraftDungeons2', agility=True)
+        mods_folder = root / mods.PAKS / mods.MODS_FOLDER
+        (mods_folder / 'BlueprintLoader').mkdir(parents=True)
+        for suffix in ('.pak', '.utoc', '.ucas'):
+            (mods_folder / 'BlueprintLoader' / ('BlueprintLoader_P' + suffix)).write_bytes(b'x')
+        (mods_folder / 'BlueprintLoader/READ_THIS_FILE.txt').write_text('read me')
+        (mods_folder / 'CustomSkinLoader/pak').mkdir(parents=True)
+        (mods_folder / 'CustomSkinLoader/pak/CustomSkinLoader_P.pak').write_bytes(b'x')
+        (mods_folder / 'Loose_P.pak').write_bytes(b'x')
+        (mods_folder / 'Loose_P.sig').write_bytes(b'x')
+        (mods_folder / 'Empty').mkdir()
+        (mods_folder / '.DS_Store').write_bytes(b'')
+        before = sorted(str(path) for path in root.rglob('*'))
+        found = mods.game_folder_mods('dungeons2', root)
+        self.assertEqual([(mod['name'], mod['provider']) for mod in found],
+                         [('Blueprint Loader', 'game'), ('Custom Skin Loader', 'game'), ('Loose P', 'game')])
+        self.assertEqual(found[0]['files'], ['BlueprintLoader/BlueprintLoader_P.pak', 'BlueprintLoader/BlueprintLoader_P.ucas',
+                                             'BlueprintLoader/BlueprintLoader_P.utoc'])
+        self.assertEqual(found[2]['files'], ['Loose_P.pak', 'Loose_P.sig'])
+        self.assertEqual(sorted(str(path) for path in root.rglob('*')), before)
+        # the same mod again from Blockintosh would only be skipped at launch: refused, naming the game folder's copy
+        with patch.object(mods, 'game_folder_mods', lambda game: found):
+            with self.assertRaisesRegex(RuntimeError, 'already in your game folder.*Blueprint Loader'):
+                self.install('dungeons2', {'BlueprintLoader/BlueprintLoader_P.pak': b'p', 'BlueprintLoader/BlueprintLoader_P.utoc': b'u',
+                                           'BlueprintLoader/BlueprintLoader_P.ucas': b'c'}, provider='nexus')
+        self.assertEqual(mods.game_folder_mods('dungeons2', self.folder / 'nothing'), [])
+
     def test_without_mods_the_mirror_is_unchanged(self):
         root = installation(self.folder / 'game')
         with patch.object(dungeons, 'DUNGEONS_COMPAT', self.folder / 'missing.dll'):
