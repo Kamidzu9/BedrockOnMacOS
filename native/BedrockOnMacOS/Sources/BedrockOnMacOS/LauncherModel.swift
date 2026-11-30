@@ -342,6 +342,8 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     /// Located Minecraft Dungeons installations, by game ID (dungeons, dungeons2; GameSlots.swift)
     @Published var dungeonsInstalls: [String: DungeonsInstall] = [:]
+    /// Whether dungeons-status has answered once, so a Dungeons page doesn't offer DOWNLOAD before it knows
+    @Published var dungeonsLoaded = false
     @Published var storeLaunchPrompt: StoreLaunchPrompt?
     /// Play on GPTK with Arke on asks first (Arke renders incorrectly there): the pending launch is The Editor's when true
     // Storage/CLI ID of the runtime, matching launcher_paths.ENGINE. The former

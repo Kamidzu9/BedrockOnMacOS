@@ -392,3 +392,28 @@ def store_broker(game, profile, record, env):
                          emit=lambda message: print(message, flush=True)).start()
     env.update(broker.environment())
     return broker
+
+
+def uninstall(game):
+    """Take the game out of Blockintosh. A download Blockintosh made is deleted (its folder must match the download
+    record and hold Xodus's package); an installation the player located is only forgotten, its folder untouched.
+    Saves, settings and the game's prefix are kept. Returns what was done: 'deleted' or 'forgotten'."""
+    import launcher_dungeons as dungeons
+    from launcher_profiles import atomic_json
+    dungeons.require_game(game)
+    located = dungeons._locations().get(game)
+    entries = downloads()
+    entry = entries.get(game) if isinstance(entries.get(game), dict) else None
+    action = 'forgotten'
+    if entry and entry.get('path') and (not located or Path(located) == Path(entry['path'])):
+        folder = Path(entry['path'])
+        if folder.is_dir():
+            if not (folder / STREAMING).is_file() or folder.is_symlink():
+                raise RuntimeError('Blockintosh did not download ' + str(folder) + ', so it will not delete it.')
+            shutil.rmtree(folder)
+        entries.pop(game, None)
+        atomic_json(DOWNLOADS, entries)
+        action = 'deleted'
+    dungeons.forget(game)
+    shutil.rmtree(dungeons.STATE / 'mirror' / game, ignore_errors=True)
+    return action

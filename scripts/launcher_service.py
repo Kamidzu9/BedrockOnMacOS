@@ -598,6 +598,8 @@ def main():
     dungeons_download.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_download.add_argument('--method', choices=dungeons_store.METHODS, required=True)
     dungeons_download.add_argument('--folder', type=Path, help='The folder to install it in (default: Blockintosh\'s own)')
+    dungeons_uninstall = commands.add_parser('dungeons-uninstall', help='Delete a download, or forget a located installation')
+    dungeons_uninstall.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_play = commands.add_parser('dungeons-play')
     dungeons_play.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_play.add_argument('--engine', choices=SUPPORTED_ENGINES)
@@ -775,6 +777,9 @@ def main():
         print(json.dumps(dungeons.locate(args.game, args.folder)))
     elif args.command == 'dungeons-steam':
         print(json.dumps(dungeons.locate_steam(args.folder)))
+    elif args.command == 'dungeons-uninstall':
+        action = dungeons_store.uninstall(args.game)
+        print(json.dumps({'action': action, 'installs': dungeons.status()}))
     elif args.command == 'dungeons-access':
         print(json.dumps(dungeons_store.access(args.game, args.profile)))
     elif args.command == 'dungeons-forget':

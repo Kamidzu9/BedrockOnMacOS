@@ -84,6 +84,7 @@ extension LauncherModel {
     func refreshDungeons() async {
         guard let found = try? await request(["dungeons-status"], as: [String: DungeonsInstall?].self) else { return }
         dungeonsInstalls = found.compactMapValues { $0 }
+        dungeonsLoaded = true
     }
 
     /// LOCATE: the folder the game is installed in (a Steam or Xbox PC installation, or a copy of one).
@@ -205,6 +206,45 @@ extension LauncherModel {
         if let url = URL(string: access.storeURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
     }
 
+    /// UNINSTALL: a download Blockintosh made is deleted; an installation the player located is only forgotten.
+    /// Saves and settings stay either way.
+    func uninstallDungeons(_ game: LauncherGame) {
+        guard canOperate, let install = dungeonsInstalls[game.rawValue] else { return }
+        let downloaded = install.store != nil
+        let alert = NSAlert()
+        alert.icon = NSApp.applicationIconImage
+        if downloaded {
+            alert.alertStyle = .warning
+            alert.messageText = "Uninstall " + game.accessibilityName + "?"
+            alert.informativeText = "This deletes the downloaded game from " + install.path
+                + ". This can't be undone; you can download it again later. Your saves and settings are kept."
+            alert.addButton(withTitle: "Uninstall")
+            alert.buttons.first?.hasDestructiveAction = true
+        } else {
+            alert.messageText = "Remove " + game.accessibilityName + " from Blockintosh?"
+            alert.informativeText = "Blockintosh stops using your installation at " + install.path
+                + ". Nothing in that folder is deleted, and your saves and settings are kept."
+            alert.addButton(withTitle: "Remove")
+        }
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        busy = true; status = "Uninstalling " + game.accessibilityName + "…"
+        Task {
+            struct Result: Decodable { let action: String; let installs: [String: DungeonsInstall?] }
+            do {
+                let result = try await request(["dungeons-uninstall", "--game", game.rawValue], as: Result.self)
+                dungeonsInstalls = result.installs.compactMapValues { $0 }
+                log += "\n" + game.accessibilityName + (result.action == "deleted" ? " uninstalled; its download was deleted.\n"
+                                                                                  : " removed from Blockintosh.\n")
+                status = "Ready"
+            } catch {
+                self.error = error.localizedDescription
+                status = "Uninstall failed"
+            }
+            busy = false
+        }
+    }
+
     /// The player's Steam folder, for a Steam edition whose client wasn't found beside it. Returns whether one was set.
     @discardableResult
     func locateSteam(for game: LauncherGame) async -> Bool {
@@ -257,14 +297,48 @@ struct GameSlotPage: View {
                 }
                 LinearGradient(colors: [.clear, .clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(game.accessibilityName + " key art")
+            .overlay(alignment: .topTrailing) {
+                if install != nil {
+                    Button { model.uninstallDungeons(game) } label: {
+                        Label("Uninstall", systemImage: "trash").font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                    }.buttonStyle(LauncherButtonStyle()).disabled(!model.canOperate)
+                        .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
+                                                    : "Stop using this installation; its folder isn't changed")
+                        .padding(16)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             playBar
         }
         .task { await model.refreshDungeons() }
     }
 
     private var install: DungeonsInstall? { model.dungeonsInstalls[game.rawValue] }
+    @State private var otherWaysOpen = false
+
+    /// The dropdown beside DOWNLOAD: locate an installation the player already has (Steam, or an Xbox PC copy).
+    private var otherWays: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                otherWaysOpen = false
+                model.locateDungeons(game)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder").font(.system(size: 15, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Locate installation…").font(.system(size: 12, weight: .semibold))
+                        Text("Your Steam or Xbox PC copy").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(10).frame(width: 250, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(SidebarItemStyle())
+        }
+        .padding(4).background(LauncherTheme.header)
+    }
 
     private var playBar: some View {
         HStack(spacing: 16) {
@@ -295,7 +369,9 @@ struct GameSlotPage: View {
                     .disabled(!model.canOperate)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if model.dungeonsDownloadGame == game.rawValue, let progress = model.dungeonsDownload {
+            if !model.dungeonsLoaded {
+                ProgressView().controlSize(.small).frame(width: 236, height: 52)
+            } else if model.dungeonsDownloadGame == game.rawValue, let progress = model.dungeonsDownload {
                 BuildDownloadIndicator(progress: progress)
                     .frame(width: 236, height: 52).background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 3))
             } else if let install, install.usable {
@@ -307,17 +383,22 @@ struct GameSlotPage: View {
                 }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
                     .help("Launch " + game.accessibilityName + " from your installation")
             } else {
-                HStack(spacing: 8) {
+                // DOWNLOAD, with the other way in (locating an installation) behind its dropdown arrow
+                HStack(spacing: 2) {
                     Button { model.downloadDungeons(game) } label: {
                         HStack(spacing: 10) {
                             if model.busy { LauncherProgressRing(symbol: "arrow.down", tint: .white, size: 20) }
                             Text("DOWNLOAD")
-                        }.frame(width: 170, height: 52)
+                        }.frame(width: 188, height: 52)
                     }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
                         .help("Download " + game.accessibilityName + " from the Microsoft Store or with Xbox Game Pass")
-                    Button { model.locateDungeons(game) } label: { Text("LOCATE").frame(width: 110, height: 52) }
-                        .buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
-                        .help("Choose the folder " + game.accessibilityName + " is installed in")
+                    Button { otherWaysOpen.toggle() } label: {
+                        Image(systemName: otherWaysOpen ? "chevron.up" : "chevron.down").font(.system(size: 15, weight: .heavy))
+                            .frame(width: 46, height: 52)
+                    }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                        .accessibilityLabel("More ways to install")
+                        .help("Other ways to add " + game.accessibilityName)
+                        .popover(isPresented: $otherWaysOpen, arrowEdge: .top) { otherWays }
                 }
             }
             HStack(spacing: 10) {

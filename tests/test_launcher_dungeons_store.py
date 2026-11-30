@@ -131,6 +131,34 @@ class DownloadTests(unittest.TestCase):
             store.install_folder('dungeons', self.folder / 'missing')
         self.assertEqual(store.install_folder('dungeons'), store.INSTALLS / 'dungeons')
 
+    def test_uninstall_deletes_a_download_and_only_forgets_a_located_copy(self):
+        with patch.object(store, 'access', return_value=self.access), self.streamed(), \
+             patch('launcher_accounts.environment', return_value={}):
+            record = store.download('dungeons', 'default', 'gamepass')
+        folder = Path(record['path'])
+        self.assertEqual(store.uninstall('dungeons'), 'deleted')
+        self.assertFalse(folder.exists())
+        self.assertEqual(store.downloads(), {})
+        self.assertIsNone(dungeons.status()['dungeons'])
+        # the player's own copy stays where it is
+        copy = self.folder / 'copy'
+        (copy / 'Dungeons/Binaries/Win64').mkdir(parents=True)
+        (copy / 'Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe').write_bytes(b'MZ')
+        dungeons.locate('dungeons', copy)
+        self.assertEqual(store.uninstall('dungeons'), 'forgotten')
+        self.assertTrue((copy / 'Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe').is_file())
+        self.assertIsNone(dungeons.status()['dungeons'])
+
+    def test_uninstall_refuses_to_delete_a_folder_blockintosh_did_not_download(self):
+        folder = self.folder / 'not-ours'
+        folder.mkdir()
+        (folder / 'keep.txt').write_text('mine')
+        store.DOWNLOADS.parent.mkdir(parents=True, exist_ok=True)
+        store.DOWNLOADS.write_text(json.dumps({'dungeons': {'method': 'store', 'path': str(folder)}}))
+        with self.assertRaisesRegex(RuntimeError, 'will not delete'):
+            store.uninstall('dungeons')
+        self.assertTrue((folder / 'keep.txt').is_file())
+
     def test_each_way_needs_what_it_says(self):
         with patch.object(store, 'access', return_value=self.access):
             with self.assertRaisesRegex(RuntimeError, "hasn't bought Minecraft Dungeons.*PC Game Pass"):
