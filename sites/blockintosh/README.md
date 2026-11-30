@@ -8,6 +8,7 @@ Buildless static HTML, CSS, and JavaScript for cPanel hosting. No application se
 - `features.html`: feature overview linking to six dedicated feature pages.
 - `feature-native.html`, `feature-worlds.html`, `feature-addons.html`, `feature-friends.html`: feature details.
 - `feature-enhancements.html`, `feature-controllers.html`: optional client mods/shaders and controller setup/navigation.
+- `forum.html`: community topics from the public releases repository's GitHub issues (`forum.js`, `forum.css`); new topics are reviewed and published on GitHub.
 - `changelog.html`: live release history from `updates/appcast.xml`.
 - `docs.html`: requirements, installation, accounts/builds, profiles, backups, add-ons, updates, and troubleshooting.
 - `faq.html`: common beta questions.
@@ -16,9 +17,15 @@ Buildless static HTML, CSS, and JavaScript for cPanel hosting. No application se
 
 ## Current refresh and screenshots
 
-The local refresh reflects 0.6.7 beta build 81, including Blockintosh Wine 3.0,
-shared worlds, Enhancements, controller navigation and delta updates. Requirements
-have been corrected throughout the download panel, guide and FAQ.
+The local refresh reflects 0.7.0 beta build 84: Minecraft Dungeons, Dungeons II
+and Legends, the new launcher look, one Microsoft sign-in, Windows 10 Edition,
+Blockintosh Wine 6.0 and Apple notarization, in the home page's What's New card,
+the download panel, the guide and the FAQ.
+
+The home hero plays `assets/hero-cherry-blossom.mp4` (poster
+`hero-cherry-blossom-poster.jpg`; paused when the visitor prefers reduced motion).
+`.hero-scrim` darkens it behind the copy and toward the page so the logo,
+headline and button stay readable; keep it when changing the footage.
 
 See [SCREENSHOTS.md](SCREENSHOTS.md) for the capture list and final upload steps.
 `screenshots.json` assigns supplied images to named slots across the site. Pending

@@ -255,3 +255,68 @@ async function showChangelog() {
   }
 }
 showChangelog();
+
+function enableScrollMotion() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      !('IntersectionObserver' in window) ||
+      typeof Element.prototype.animate !== 'function') return;
+
+  const sections = document.querySelectorAll('main > *');
+  const observer = new IntersectionObserver((entries, currentObserver) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.animate(
+        [
+          { opacity: 0, transform: 'translateY(14px)' },
+          { opacity: 1, transform: 'translateY(0)' },
+        ],
+        { duration: 480, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)', fill: 'both' },
+      );
+      currentObserver.unobserve(entry.target);
+    }
+  }, { threshold: 0.08, rootMargin: '0px 0px -28px 0px' });
+
+  sections.forEach(section => observer.observe(section));
+}
+enableScrollMotion();
+
+function configureHeroVideo() {
+  const video = document.querySelector('.hero-background-video');
+  if (!video) return;
+
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function syncPlayback() {
+    if (motionPreference.matches) {
+      video.pause();
+      return;
+    }
+
+    const playback = video.play();
+    if (playback) {
+      playback.catch(error => {
+        if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') {
+          console.warn('Hero background video could not start.', error);
+        }
+      });
+    }
+  }
+
+  syncPlayback();
+  motionPreference.addEventListener('change', syncPlayback);
+}
+configureHeroVideo();
+
+function configureHeroHeader() {
+  const header = document.querySelector('.site-header');
+  const hero = document.querySelector('.hero-background-video')?.closest('.hero');
+  if (!header || !hero) return;
+
+  function syncAppearance() {
+    header.classList.toggle('is-over-hero', hero.getBoundingClientRect().bottom > header.offsetHeight);
+  }
+
+  syncAppearance();
+  window.addEventListener('scroll', syncAppearance, { passive: true });
+  window.addEventListener('resize', syncAppearance);
+}
+configureHeroHeader();
