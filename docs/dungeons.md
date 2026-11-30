@@ -75,3 +75,107 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
   `dungeonscontainer.icon` and `dungeons2container.icon` are in `assets/compiled-icon-cache`. Compiling them needs
   `scripts/build-icon-cache.py --icon dungeonscontainer --icon dungeons2container` on a Mac with Xcode 27. Until then
   the build skips them and the games run under Blockintosh Wine directly, without Game Mode or Cmd+Opt+Q.
+
+## Mods
+
+Each game's page has a **Mods** tab beside Play, laid out like Bedrock's Add-ons tab (`DungeonsModsPage.swift`):
+- **Discover**: a catalog with search and sorting.
+- **Project page**: Overview and Files, with install actions.
+- **Installed**: the installed mods, each with details, its folder in Finder, and **Remove**.
+- **Import File**: adds a `.pak`, or a `.zip`, `.7z` or `.rar` that holds one, downloaded by the player.
+
+| | Minecraft Dungeons | Minecraft Dungeons II |
+|---|---|---|
+| Catalog | CurseForge, game `69271`, Mods class, through Blockintosh's CurseForge proxy | Nexus Mods, `minecraftdungeons2` (game `10391`), public GraphQL API |
+| Mod format | UE 4.22 `.pak`, usually in a `.zip`/`.7z`, sometimes with assets (`~mods/skins`) | UE 5.6 IoStore `.pak` + `.utoc` + `.ucas`, in `~mods/<Mod>/` |
+| Download | CurseForge's CDN (`forgecdn.net`), unless the author requires their website | Nexus' CDN, Premium in the launcher, everyone else through Mod Manager Download |
+
+**Where mods go.** Blockintosh never changes the game folder:
+- Each mod is kept in Blockintosh's data folder, at `dungeons/mods/<game>/<provider>-<project>-<file>`, with a
+  `.bom-source.json` receipt. The receipt records the provider, project, file, name, version, the files and their SHA-256.
+- At launch, `launcher_dungeons.mirror` makes `Dungeons/Content/Paks/~mods` a real folder in the launch mirror and links
+  the mods into it (`launcher_dungeons_mods.link_into_mirror`).
+- Folders on the way there that were links to the installation become real folders of links. Nothing is written
+  through them.
+- Mods the player put in the game's own `~mods` keep loading beside them. A name clash keeps the player's file.
+- A mod's own folder (Dungeons II's `~mods/<Mod>/`) is linked whole, so files a player adds to it in the library also
+  load (Custom Skin Loader's PNGs).
+
+**What gets installed:**
+- An archive with a `~mods` folder keeps that layout.
+- Otherwise its paks, and files beside them such as `.neorune.json`, go into `~mods`. A Dungeons II mod gets a folder
+  named after its own folder in the archive, or after the mod.
+- Refused:
+  - script loaders and program files: UE4SS, `dwmapi.dll`, Native Loader's `winmm.dll`, `.dll`/`.exe`/`.lua`, `LogicMods`;
+  - an incomplete IoStore set;
+  - two files with the same name;
+  - links, special files and unsafe paths in archives.
+- 7z and RAR are read with macOS's `bsdtar` after its listing is checked. The limits are 2 GB per download and 8 GB
+  extracted.
+- Downloads accept only the provider's HTTPS hosts, including after redirects. CurseForge files are checked against
+  their SHA-1/MD5 and length. Images load only from `forgecdn.net` and `staticdelivery.nexusmods.com`, and project
+  links open only CurseForge or Nexus Mods.
+
+**Install and remove:**
+- Both hold the launcher's operation lock and need the game closed. The Dungeons process is found by its mirror path.
+- Removing moves the mod to `dungeons/mods/.removed/<uuid>`, with a `removal.json`, for recovery.
+
+Backend commands (`launcher_service.py`):
+- `dungeons-mods-search|detail|files|installed --game dungeons|dungeons2`
+- `dungeons-mods-install|remove|import`, which hold the lock
+- `dungeons-mods-nxm`, which takes the link in `BOM_NXM_URL`
+- `nexus-account|validate|forget`
+
+### Minecraft Dungeons: the CurseForge proxy
+
+The proxy's `project/*` and download routes already pass any game's projects through, and Blockintosh checks
+`gameId 69271` itself. Only `search` is pinned to Bedrock, so the Dungeons catalog needs a new route,
+`GET /dungeons/search`. `tools/curseforge-proxy/dungeons-search.js` is that route:
+- It looks up Dungeons' Mods class and searches it.
+- It returns the same shape as `/search`, plus `gameId: 69271`.
+- The CurseForge key stays in the worker.
+
+Blockintosh refuses a catalog without that `gameId`, so before the route is deployed the tab says the update is
+waiting, rather than showing Bedrock add-ons.
+
+To deploy, in the worker's project:
+1. Copy `dungeons-search.js` beside the worker's entry file.
+2. In the fetch handler, before the other routes, add `if (url.pathname === '/dungeons/search') return dungeonsSearch(url, env.<KEY BINDING>, ctx);`.
+3. Run `npx wrangler deploy`.
+4. Check it with `curl 'https://cf-proxy.djkiid-mason.workers.dev/dungeons/search?pageSize=2'`. It should show
+   `"gameId": 69271` and Dungeons mods.
+
+### Minecraft Dungeons II: Nexus Mods
+
+The catalog, mod pages (BBCode descriptions as text, requirements such as Blueprint Loader) and file lists come from
+`api.nexusmods.com/v2/graphql` without a key. Adult-content mods are filtered out.
+
+Downloads follow Nexus' [API Acceptable Use Policy](https://help.nexusmods.com/article/114-api-acceptable-use-policy):
+- **The player's personal API key** is pasted into the Mods tab.
+  - `BedrockCredentials` keeps it in Keychain: service `Blockintosh Nexus Mods`, never synchronised.
+  - The backend reads it only for a download the player starts.
+  - It is sent only in the `apikey` header and never logged or passed as an argument.
+  - `nexus-validate` keeps only the account name and Premium status (`dungeons/mods/nexus-account.json`).
+- **Premium members** install from the launcher (`download_link.json`).
+- **Everyone else** uses **Mod Manager Download**:
+  - It opens the file's page on nexusmods.com (`?tab=files&file_id=…&nmm=1`).
+  - The site's Mod Manager Download button hands an `nxm://minecraftdungeons2/mods/<id>/files/<file>?key=…&expires=…`
+    link to Blockintosh, which registers the `nxm` scheme (`CFBundleURLTypes`).
+  - The link's key and expiry get that one file's download link, as Vortex does. There's no download without them.
+- Links for other games are refused. Every request sends `Application-Name: Blockintosh` and its version.
+
+**Before a public release:** Nexus requires public apps to be registered, and personal keys are for testing and
+personal use. Email support@nexusmods.com with:
+- a test build that works with a personal key;
+- the app's name, a short description and a logo that shows on dark backgrounds;
+- a link to the source.
+
+Ask for an **SSO application slug** as well. Only Nexus staff issue it, and with it players can sign in through
+`wss://sso.nexusmods.com` instead of pasting a key. Nexus' newer OAuth route needs a client ID from them too.
+
+Validation (November 2026):
+- 21 tests in `tests/test_launcher_dungeons_mods.py`, plus the Dungeons and add-on tests.
+- Live checks: the Nexus catalog, a mod page and its files through `launcher_service.py`, and the unchanged proxy's
+  missing Dungeons search.
+- `tests/dungeons_mods_probe.swift` renders the tab with a fixture backend into `artifacts/dungeons-mods-preview`.
+- Installing from Nexus and the deployed proxy route need the player's key and the worker update.
