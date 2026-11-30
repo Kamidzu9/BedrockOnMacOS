@@ -8,16 +8,19 @@ WINEGDK_STORE_BROKER naming a folder, the request (custom string, then product
 IDs) is written there; the launcher answers with the token Microsoft's licensing
 service issues for the account's Store sign-in, or an error. Slots 44 and 45
 return its size and the token; slot 4 (XStoreCloseContextHandle, which the game
-calls next) succeeds. Without the variable the token call fails as a store error,
+calls next) succeeds. XStoreQueryAddOnLicensesAsync and its results (slots
+55-57), which it asks before going online, report no add-on licences. Without the variable the token call fails as a store error,
 as before. The launcher sets it for Dungeons II only; Minecraft is unchanged.
 
 diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/GDKComponent/System/XStore.c
 --- a/dlls/xgameruntime/GDKComponent/System/XStore.c
 +++ b/dlls/xgameruntime/GDKComponent/System/XStore.c
-@@ -78,10 +78,217 @@
+@@ -76,12 +76,292 @@
+     TRACE( "iface %p, asyncBlock %p, result %p\n", iface, asyncBlock, result );
+     if (result) *result = NULL;
      return E_GAMESTORE_NETWORK_ERROR;
- }
- 
++}
++
 +/* --- Licence tokens (vtable 43-45) ---
 + *
 + * XStoreQueryLicenseTokenAsync(context, productIds, count, customDeveloperString, async) asks the Store for a signed
@@ -185,8 +188,8 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
 +    impl->lpVtbl->Release( impl );
 +    if (FAILED( hr )) free( context );
 +    return hr;
-+}
-+
+ }
+ 
 +/* vtable[44]: XStoreQueryLicenseTokenResultSize */
 +static HRESULT WINAPI store_stub_44( void *iface, XAsyncBlock *async, SIZE_T *size )
 +{
@@ -225,6 +228,79 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
 +    return S_OK;
 +}
 +
++/* --- Add-on licences (vtable 55-57) ---
++ *
++ * XStoreQueryAddOnLicensesAsync(context, async), XStoreQueryAddOnLicensesResultCount(async, count) and
++ * XStoreQueryAddOnLicensesResult(async, count, licenses): Minecraft Dungeons II asks which of its add-ons the
++ * account owns before it goes online and cannot without an answer. Add-on licences would come from the Store
++ * client, which there is none of here, so the answer is none: the game's own entitlement check (its licence token,
++ * verified by its services) is what says what the player owns. */
++
++static HRESULT WINAPI store_QueryAddOnLicensesAsync_55( void *iface, void *context, XAsyncBlock *async );
++
++static HRESULT CALLBACK add_on_licenses_provider( XAsyncOp operation, const XAsyncProviderData *data )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr = S_OK;
++
++    if (!data) return E_POINTER;
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
++    switch (operation)
++    {
++        case Begin:
++            hr = impl->lpVtbl->XAsyncSchedule( impl, data->async, 0 );
++            break;
++        case DoWork:
++            impl->lpVtbl->XAsyncComplete( impl, data->async, S_OK, sizeof(UINT32) );
++            break;
++        case GetResult:
++            if (data->bufferSize < sizeof(UINT32)) hr = E_NOT_SUFFICIENT_BUFFER;
++            else *(UINT32 *)data->buffer = 0;
++            break;
++        default:
++            break;
++    }
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[55]: XStoreQueryAddOnLicensesAsync */
++static HRESULT WINAPI store_QueryAddOnLicensesAsync_55( void *iface, void *context, XAsyncBlock *async )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, context %p, async %p\n", iface, context, async );
++    if (!async) return E_POINTER;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncBegin( impl, async, NULL, store_QueryAddOnLicensesAsync_55,
++                                    "XStoreQueryAddOnLicensesAsync", add_on_licenses_provider );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[56]: XStoreQueryAddOnLicensesResultCount */
++static HRESULT WINAPI store_QueryAddOnLicensesResultCount_56( void *iface, XAsyncBlock *async, UINT32 *count )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, async %p, count %p\n", iface, async, count );
++    if (!async || !count) return E_POINTER;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncGetResult( impl, async, store_QueryAddOnLicensesAsync_55, sizeof(*count), count, NULL );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[57]: XStoreQueryAddOnLicensesResult: there are none to copy */
++static HRESULT WINAPI store_QueryAddOnLicensesResult_57( void *iface, XAsyncBlock *async, UINT32 count, void *licenses )
++{
++    TRACE( "iface %p, async %p, count %u, licenses %p\n", iface, async, count, licenses );
++    if (!async) return E_POINTER;
++    return count ? E_INVALIDARG : S_OK;
++}
++
  /* --- Per-slot stubs --- */
  
  #define STORE_STUB(n) static HRESULT WINAPI store_stub_##n( void ) { FIXME( "XStore vtable[" #n "] called\n" ); return E_NOTIMPL; }
@@ -233,7 +309,7 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
  STORE_STUB(8)  STORE_STUB(9)  STORE_STUB(10) STORE_STUB(11)
  STORE_STUB(12) STORE_STUB(13) STORE_STUB(14) STORE_STUB(15)
  STORE_STUB(16) STORE_STUB(17) STORE_STUB(18) STORE_STUB(19)
-@@ -94,7 +301,7 @@
+@@ -94,10 +374,10 @@
  STORE_STUB(31) STORE_STUB(32) STORE_STUB(33) STORE_STUB(34)
  STORE_STUB(35) STORE_STUB(36) STORE_STUB(37) STORE_STUB(38)
  STORE_STUB(39) STORE_STUB(40) STORE_STUB(41) STORE_STUB(42)
@@ -241,8 +317,12 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
 +STORE_STUB(46)
  STORE_STUB(47) STORE_STUB(48) STORE_STUB(49) STORE_STUB(50)
  STORE_STUB(51) STORE_STUB(52) STORE_STUB(53) STORE_STUB(54)
- STORE_STUB(55) STORE_STUB(56) STORE_STUB(57) STORE_STUB(58)
-@@ -123,7 +330,7 @@
+-STORE_STUB(55) STORE_STUB(56) STORE_STUB(57) STORE_STUB(58)
++STORE_STUB(58)
+ STORE_STUB(59) STORE_STUB(60) STORE_STUB(61) STORE_STUB(62)
+ STORE_STUB(63) STORE_STUB(64) STORE_STUB(65)
+ 
+@@ -123,7 +403,7 @@
  static const void *store_vtable[98] = {
      store_QueryInterface, store_AddRef, store_Release,           /* 0-2 */
      store_CreateContext,                                          /* 3 */
@@ -251,3 +331,12 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
      store_QueryAssociatedProductsResult, S(9), S(10), S(11), S(12), S(13), S(14), S(15),  /* 8-15, [8]=result alias */
      S(16), S(17), S(18), S(19), S(20), S(21),                    /* 16-21 */
      store_return_true,                                            /* 22: LicenseIsValid */
+@@ -132,7 +412,7 @@
+     S(30), S(31), S(32), S(33), S(34), S(35), S(36), S(37), S(38),  /* 30-38 */
+     S(39), S(40), S(41), S(42), S(43), S(44), S(45), S(46),     /* 39-46 */
+     S(47), S(48), S(49), S(50), S(51), S(52), S(53), S(54),     /* 47-54 */
+-    S(55), S(56), S(57), S(58), S(59), S(60), S(61), S(62),     /* 55-62 */
++    store_QueryAddOnLicensesAsync_55, store_QueryAddOnLicensesResultCount_56, store_QueryAddOnLicensesResult_57, S(58), S(59), S(60), S(61), S(62),     /* 55-62 */
+     S(63), S(64), S(65), store_stub_66_real, S(67), S(68), S(69),  /* 63-69 */
+     store_return_true,                                            /* 70: IsAvailable */
+     S(71), S(72), S(73), S(74), S(75), S(76), S(77), S(78),     /* 71-78 */
