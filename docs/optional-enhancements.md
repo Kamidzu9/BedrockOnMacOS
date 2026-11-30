@@ -81,6 +81,59 @@ manifest scripts are never executed. The receipt records the LeviLamina version,
 the build it was made for and each dependency's version. Client mods can be
 added using Open Mods Folder; they must match the loader/game.
 
+### Mod library
+
+With LeviLamina installed, the LeviLamina page lists the client mods of the
+LeviMC catalogue (<https://levimc.org/mods/>) under Mod Library, searchable,
+with each mod's logo, stars, downloads and the LeviLamina range of its newest
+version. The catalogue is JSON published by levimc.org and read by LeviLauncher
+and lip: `api/v4/mods/index.json` lists every mod, and
+`api/v4/mods/<id>/index.json` has one mod with every version, each version's
+variants (side, platform and dependencies) and where its package file is.
+Blockintosh keeps the list in its data folder (`levimc-mods.json`) for an hour.
+
+A mod is listed when its newest version has a Windows x64 client entry, and is
+marked by how it fits this build:
+
+| Mark | Meaning | Action |
+| --- | --- | --- |
+| Works with LeviLamina X | Its range admits the installed LeviLamina | Install |
+| Needs LeviLamina Y | Its range admits another LeviLamina release for this build | Use LeviLamina Y (the version switch) |
+| Its newest version needs another LeviLamina | It is listed for this Minecraft build | Install (the newest version that fits) |
+| Made for Minecraft Z | None of the above | Shown under All client mods |
+
+Ranges are read as lip reads them (Semver for .NET's ranges, npm's syntax:
+`||`, comparators, `^`, `~`, `26.60.*`, hyphen ranges); a pre-release only
+matches a range that names a pre-release of the same version.
+
+Installing follows lip's package protocol (`lip-package(7)`, `lip.toml(5)`,
+`lip-compatibility(7)` in github.com/LiteLDev/lip): the newest full release
+(then pre-release) whose client entry admits the installed LeviLamina, read
+from the package file at its version tag (`lip.toml`, or a format 3
+`tooth.json` read as one), in the default variant or else `client`. Blockintosh
+installs less than lip does, and refuses the rest with a reason:
+
+- GitHub repositories only; an entry must declare a LeviLamina range.
+- Assets of type `mcmod` (written whole into `mods/<manifest name>/`) and `zip`
+  (placed as its `place`/`placements` say), downloaded only from a release of
+  the mod's own repository, each checked against the SHA-256 GitHub publishes
+  for it. `self`, `tar` and other types, and placements outside `mods/` or into
+  `mods/LeviLamina/`, are refused. Hooks are never run.
+- The mods it depends on are installed first, unless one installed from the
+  library already satisfies the range. Everything is downloaded and checked
+  before anything is written.
+
+Updating a mod replaces its folder but keeps its `config` and `data` folders.
+`library.json` beside the loader's receipt records which folders came from the
+library (catalogue id, version, LeviLamina range); the installed-mods list marks
+a library mod whose range does not admit the installed LeviLamina, for example
+after a version switch, and the library offers an update when a newer version
+fits. Removing a mod forgets its record.
+
+Commands: `enhancement-mod-library --game-dir <build> [--refresh auto|force|never]`
+prints the list; `enhancement-mod-library-install --game-dir <build> --mod <id>
+[--version <version>]` installs a mod.
+
 At launch, public loader dependencies are linked from the profile into the
 verified RAM-disk game stage, and
 PeEditor injects PreLoader into the licensed, decrypted RAM-disk executable.
