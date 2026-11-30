@@ -553,6 +553,10 @@ def mirror(game, record, plan=None):
                 local.unlink()
         graphics.stage_native(plan, binaries)
         replaced += sorted(plan['native'])
+    # the mods in Blockintosh's library, in the mirror's Dungeons/Content/Paks/~mods (launcher_dungeons_mods)
+    import launcher_dungeons_mods
+    if game in launcher_dungeons_mods.GAMES and launcher_dungeons_mods.link_into_mirror(game, destination):
+        replaced.append(launcher_dungeons_mods.MODS_FOLDER)
     return destination, replaced
 
 

@@ -243,6 +243,9 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                               'https://raw.githubusercontent.com/multision/blockintosh-releases/main/updates/appcast.xml')
         info.update(plistlib.loads((work / 'icon.plist').read_bytes()))
         info['CFBundleIconFile'] = 'BedrockOnMacOS.icns'
+        # nxm:// links: Nexus Mods' Mod Manager Download for Minecraft Dungeons II mods (scripts/launcher_nexus.py)
+        info['CFBundleURLTypes'] = [{'CFBundleURLName': 'Nexus Mods download', 'CFBundleURLSchemes': ['nxm'],
+                                     'CFBundleTypeRole': 'Viewer'}]
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         manifest = json.loads((backend / 'bundle.json').read_text())
         manifest.update(release, channel='development', diagnosticBuild=False, featureDebugBuild=True,

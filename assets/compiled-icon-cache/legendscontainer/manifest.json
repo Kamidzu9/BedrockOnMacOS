@@ -1,9 +1,9 @@
 {
-  "sourceSHA256": "5071590ed3de1f0d229ab101fe406a91b67895cb064625ad62627888755d3562",
-  "compiledWith": "Xcode 27.3",
+  "sourceSHA256": "680a734a2ccb80f326b6648ef2e8a249544a344ceff61ac80250cb59029f8911",
+  "compiledWith": "Xcode 27.1",
   "sha256": {
-    "legendscontainer.icns": "c6f652eb2d2f61f11d0400a2de25ab18368e36795adf02e233f878982f23e158",
-    "Assets.car": "540b468998e4c02c8586893b61c06ddddb811a7db2cd9ddf5847f71b64188df5",
+    "legendscontainer.icns": "41c1b07c815023053908a11d1e0ec3f4d4677f20b022d322241ded8b195115ec",
+    "Assets.car": "cbf8070527e227f68581392bdf3548b9ad2ad5e06d60ad4623c38a94b4fa62a9",
     "app-icon-info.plist": "7b70e588976a6bad1580797f3fc879b4a474770b3add84d0cdd89904a98f701b"
   }
 }
