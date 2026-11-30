@@ -337,6 +337,17 @@ def prepare_prefix(game, profile, backend, env):
     return prefix
 
 
+# Wine's mode changes as emulated ones: a game's fullscreen resolution is scaled to the display instead of switching
+# the Mac's display mode, which captures every display (the others go black) and leaves the cursor mapped to the old
+# mode. Unreal sets its saved fullscreen resolution as a mode at start.
+DISPLAY_SETTINGS = {r'Software\Wine\X11 Driver': {'EmulateModeset': 'y'}}
+
+
+def display_settings(backend, prefix, env):
+    from prefix_setup import configure_registry
+    configure_registry(wine_for(backend), prefix, env, DISPLAY_SETTINGS, hive='HKEY_CURRENT_USER')
+
+
 # WineGDK's Xbox Live (XSAPI) context: GDK games create it through COM, so its class must be registered in the prefix
 XSAPI_CONTEXT = '{834366da-2d43-4fe3-8dcd-42ff2274bd0d}'
 
@@ -563,6 +574,7 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     prefix = prefix_for(game, profile, backend)
     env, plan = environment(game, backend, prefix)
     prepare_prefix(game, profile, backend, env)
+    display_settings(backend, prefix, env)
     online = False
     if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
         install_gdk_runtime(prefix)

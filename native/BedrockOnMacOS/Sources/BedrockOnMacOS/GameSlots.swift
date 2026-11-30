@@ -45,6 +45,15 @@ enum LauncherGame: String, CaseIterable, Identifiable {
     var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : [.play] }
 }
 
+/// The game selected in the sidebar, for pages shared by all games (Settings).
+private struct LauncherGameKey: EnvironmentKey { static let defaultValue: LauncherGame = .bedrock }
+extension EnvironmentValues {
+    var launcherGame: LauncherGame {
+        get { self[LauncherGameKey.self] }
+        set { self[LauncherGameKey.self] = newValue }
+    }
+}
+
 /// A located Dungeons installation, as scripts/launcher_dungeons.py reports it.
 struct DungeonsInstall: Decodable, Equatable {
     let game: String

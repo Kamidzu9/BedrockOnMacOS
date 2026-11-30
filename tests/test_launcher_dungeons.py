@@ -159,5 +159,15 @@ class DungeonsTests(unittest.TestCase):
         (steam / 'steamapps/libraryfolders.vdf').write_text('"libraryfolders"\n{\n\t"1"\n\t{\n\t\t"path"\t\t"C:\\\\Games\\\\SteamLibrary"\n\t}\n}\n')
         self.assertEqual(dungeons.status()['dungeons2']['steamAppId'], '42')
 
+    def test_display_mode_changes_are_emulated_so_other_displays_stay_on(self):
+        calls = []
+        with patch('prefix_setup.configure_registry', side_effect=lambda *a, **k: calls.append((a, k))):
+            dungeons.display_settings('fex-mullion', Path('/prefix'), {})
+        (wine, prefix, env, entries), options = calls[0]
+        self.assertEqual(entries, {r'Software\Wine\X11 Driver': {'EmulateModeset': 'y'}})
+        self.assertEqual(options, {'hive': 'HKEY_CURRENT_USER'})
+        self.assertEqual(wine, dungeons.wine_for('fex-mullion'))
+
+
 if __name__ == '__main__':
     unittest.main()

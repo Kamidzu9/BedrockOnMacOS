@@ -11,6 +11,10 @@ struct RuntimeSettingsView: View {
      * this Blockintosh has the ARM64X components. Of the renderer settings only MetalFX spatial upscaling, its sharpening
      * and the Metal HUD apply to it (it has no ray tracing, and DLSS needs Minecraft's RTX path); the GDK options don't. */
     private var uwpSelected: Bool { model.selectedBuild?.edition == "uwp" }
+    /* Minecraft Dungeons and Dungeons II: MetalFX spatial upscaling, its sharpening and the Metal HUD alone. They have no
+     * ray tracing or DLSS here (scripts/launcher_dungeons.py turns both off), and the Bedrock options don't apply. */
+    @Environment(\.launcherGame) private var game
+    private var dungeonsSelected: Bool { game != .bedrock }
     private var uwpNote: String {
         model.uwpFEXAvailable
             ? "Windows 10 Edition builds run on Rosetta with GPTK 4, GPTK 3 or Mullion, or on FEX with Mullion (D3D11). On FEX they always use Mullion. Only MetalFX upscaling and the Metal HUD apply to them; the GDK options here apply to GDK builds."
@@ -77,7 +81,9 @@ struct RuntimeSettingsView: View {
             if !fex && !model.gptk3Installed { GPTKCompatibilityView() }
             LauncherDivider()
             LauncherDetails(title: rendererName + " settings") {
-                if uwpSelected {
+                if dungeonsSelected {
+                    dungeonsRendererSettings
+                } else if uwpSelected {
                     uwpRendererSettings.disabled(fex && !model.uwpFEXAvailable)
                 } else if fex {
                     fexRendererSettings
@@ -88,6 +94,7 @@ struct RuntimeSettingsView: View {
                 }
                 LauncherToggle(title: "Metal performance HUD", detail: "Show Apple’s performance overlay while playing.", isOn: $model.metalHUD)
             }
+            if !dungeonsSelected {
             LauncherDivider()
             LauncherDetails(title: "Advanced compatibility") {
                 LauncherToggle(title: "Gaming Services retry", detail: "Retries once if a build requests newer Gaming Services. Applies to all profiles; unsupported GDK interfaces still need a runtime update.",
@@ -113,6 +120,7 @@ struct RuntimeSettingsView: View {
                 LauncherToggle(title: "Use three frame buffers", detail: "Restore the previous buffering. Can raise uncapped FPS but adds a queued frame of delay. Applies on the next launch.", isOn: $model.tripleBuffering)
                     .disabled(uwpSelected)
                 LauncherNote("Every launch writes a log. Open them from Launcher activity → OPEN LAUNCH LOGS.")
+            }
             }
         }
     }
@@ -145,6 +153,17 @@ struct RuntimeSettingsView: View {
     @ViewBuilder private var uwpRendererSettings: some View {
         LauncherNote("Windows 10 Edition builds offer MetalFX spatial upscaling and the Metal HUD. They have no ray tracing, so RTX and DLSS don’t apply. The upscaling setting is shared with GDK builds on " + rendererName + ", and choosing a factor turns DLSS off for them, as it does there.")
         LauncherDivider()
+        metalFXSettings
+    }
+
+    @ViewBuilder private var dungeonsRendererSettings: some View {
+        LauncherNote(game.accessibilityName + " offers MetalFX spatial upscaling and the Metal HUD. Ray tracing and DLSS stay off for it. The upscaling setting is shared with Minecraft on " + rendererName + ".")
+        LauncherDivider()
+        metalFXSettings
+    }
+
+    /// The renderer lane's MetalFX spatial upscaling and sharpening: GPTK's, Rosetta Mullion's or FEX's.
+    @ViewBuilder private var metalFXSettings: some View {
         if fex {
             metalFXPicker(selection: Binding(get: { model.fexMetalFXScale }, set: model.setFEXMetalFXScale))
             LauncherDivider()
