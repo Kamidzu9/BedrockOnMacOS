@@ -238,5 +238,25 @@ class DungeonsTests(unittest.TestCase):
             self.assertNotIn('d3d12=n,b', env['WINEDLLOVERRIDES'].split(';'))
 
 
+    def test_steams_legends_is_found_by_its_executable_without_a_microsoftgame_config(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root).resolve()
+            game = root / 'steamapps/common/MinecraftLegends'
+            game.mkdir(parents=True)
+            (game / 'MinecraftLegends.Windows.exe').write_bytes(b'MZ')
+            (game / 'steam_api64.dll').write_bytes(b'MZ')
+            (root / 'steamapps/appmanifest_1928870.acf').write_text('"AppState"\n{\n\t"appid"\t\t"1928870"\n'
+                                                                    '\t"installdir"\t\t"MinecraftLegends"\n}\n')
+            self.assertEqual(dungeons.find_root(game / 'data'), game)   # a folder inside it
+            self.assertEqual(dungeons.find_root(game), game)
+            self.assertEqual(dungeons.kind_of(game), 'legends')
+            with patch.object(dungeons, '_locations', return_value={}):
+                record = dungeons.inspect('legends', game)
+            self.assertEqual((record['executable'], record['gdk'], record['steam'], record['steamAppId']),
+                             ('MinecraftLegends.Windows.exe', False, True, '1928870'))
+            with self.assertRaises(RuntimeError):
+                dungeons.inspect('dungeons2', game)
+
+
 if __name__ == '__main__':
     unittest.main()
