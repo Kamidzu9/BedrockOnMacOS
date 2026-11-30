@@ -814,7 +814,16 @@ def install_mod(prefix, game, source):
 
 
 def installed_mods(prefix, game):
-    root = root_for(prefix, game, 'levilamina') / 'payload/mods'
+    """The mods in a build's mods folder; one installed from the mod library has its catalogue id, version and
+    LeviLamina range (and whether that admits the installed LeviLamina, which can change after a switch)."""
+    import launcher_levimc_mods as library
+    levi = root_for(prefix, game, 'levilamina')
+    root = levi / 'payload/mods'
+    records = library.read_records(levi)
+    try:
+        loader = read_json(levi / 'receipt.json').get('version')
+    except (OSError, ValueError):
+        loader = None
     output = []
     for folder in sorted(root.glob('*')) if root.is_dir() else []:
         if folder.name.casefold() == 'levilamina' or folder.is_symlink() or not folder.is_dir():
@@ -823,8 +832,14 @@ def installed_mods(prefix, game):
             manifest = _mod_manifest((folder / 'manifest.json').read_bytes()) or {}
         except OSError:
             manifest = {}
+        record = records.get(folder.name) if isinstance(records.get(folder.name), dict) else None
+        wanted = record.get('leviLamina') if record else None
         output.append({'folder': folder.name, 'name': manifest.get('name', folder.name),
-                       'version': str(manifest.get('version', '')) or None, 'valid': bool(manifest)})
+                       'version': str(manifest.get('version', '')) or None, 'valid': bool(manifest),
+                       'libraryId': record.get('id') if record else None,
+                       'libraryVersion': record.get('version') if record else None,
+                       'leviLamina': wanted,
+                       'fitsLoader': None if not wanted or not loader else library.satisfies(loader, wanted)})
     return output
 
 
@@ -887,6 +902,8 @@ def remove_mod(prefix, game, folder):
     if folder.casefold() == 'levilamina' or not path.is_dir() or len(PurePosixPath(folder).parts) != 1:
         raise RuntimeError('That mod is not installed.')
     shutil.rmtree(path)
+    import launcher_levimc_mods as library
+    library.forget(root_for(prefix, game, 'levilamina'), path.name)
     print('Removed mod: ' + folder + '.', flush=True)
 
 
