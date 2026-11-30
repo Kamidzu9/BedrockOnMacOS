@@ -117,8 +117,9 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         shutil.copy2(injector, backend / 'artifacts/dll-injector/blockintosh-injector.exe')
         shutil.copy2(injector.parent / 'gptk_dlss_quality.dll', backend / 'artifacts/dll-injector/gptk_dlss_quality.dll')
         shutil.copy2(injector.parent / 'dungeons_version.dll', backend / 'artifacts/dll-injector/dungeons_version.dll')
+        shutil.copy2(injector.parent / 'legends_d3d12.dll', backend / 'artifacts/dll-injector/legends_d3d12.dll')
         for file in (ROOT / 'scripts').glob('*.py'):
-            if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py'):
+            if file.name.startswith('launcher_') or (backend / 'scripts' / file.name).exists() or file.name in ('install-metalsharp.py', 'build_runtime.py', 'dungeons-handoff.py'):
                 shutil.copy2(file, backend / 'scripts' / file.name)
         for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
             (backend / name).unlink(missing_ok=True)

@@ -43,7 +43,7 @@ PYTHON = ['com.apple.security.cs.allow-unsigned-executable-memory', 'com.apple.s
           'com.apple.security.cs.allow-dyld-environment-variables']
 
 
-FEX_UWP_HOST = re.compile(r'/artifacts/Minecraft(UWP|Dungeons2?)FEXGameHost\.app$')
+FEX_UWP_HOST = re.compile(r'/artifacts/Minecraft(UWP|Dungeons2?|Legends)FEXGameHost\.app$')
 CROSS_ARCHITECTURE = 'com.apple.developer.cross-architecture-support'
 
 
@@ -51,7 +51,7 @@ def entitlements_for(relative):
     """Hardened-runtime exceptions by path inside the app; everything else gets none."""
     if FEX_UWP_HOST.search(relative):
         return [*WINE, CROSS_ARCHITECTURE]
-    if re.search(r'/artifacts/Minecraft(Preview|UWP|Dungeons2?)?GameHost\.app$', relative):
+    if re.search(r'/artifacts/Minecraft(Preview|UWP|Dungeons2?|Legends)?GameHost\.app$', relative):
         return WINE
     if re.search(r'/Python\.framework/Versions/[^/]+/(bin/python3[.0-9]*|Resources/Python\.app)$', relative):
         return PYTHON
