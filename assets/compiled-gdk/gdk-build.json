@@ -15,7 +15,8 @@
     "0012-xgameruntime-minecraft-services-relying-party.patch": "18e5df07c509793506cd2ba628d08b074eaeb121e4074c97e34b3b345fded9f8",
     "0013-xgameruntime-store-licence-token-through-the-launcher.patch": "998dc54feff2041590d6d578ec67ed34e7ec45300da49ff4e93970625b810df5",
     "0014-xgameruntime-xgamesave-in-the-prefix.patch": "88f1751e780fab795897e3ae3646809ed3f2ddc52b69ecad63affe90d22808d9",
-    "0015-xgameruntime-preferred-multiplayer-udp-port.patch": "f370688e8ccae2e34d26490d638fcdad591e07375fc29d227f5d22d3bc27857b"
+    "0015-xgameruntime-preferred-multiplayer-udp-port.patch": "f370688e8ccae2e34d26490d638fcdad591e07375fc29d227f5d22d3bc27857b",
+    "0016-xgameruntime-xgameinvite-registration.patch": "3be396bd8065a4c9017e58e872f61c20d6d42589f06d3aa71265c52d72ed53d5"
   },
-  "sha256": "da96b0012678cc74102ebb5baa57326dffb6b63d407720db9f668ee8215b5ed6"
+  "sha256": "be936dd523e062941a3ea7e357a19f2328df355df350a43ca4d0960e82fb8ff0"
 }

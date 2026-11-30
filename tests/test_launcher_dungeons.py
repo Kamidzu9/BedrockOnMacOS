@@ -63,6 +63,16 @@ class DungeonsTests(unittest.TestCase):
         self.assertFalse((mirror / 'Dungeons/Binaries/WinGDK').is_symlink())
         self.assertTrue((mirror / record['executable']).is_file())
 
+    def test_the_xbox_pc_build_of_dungeons_is_found(self):
+        root = self.folder / 'lovika'
+        binaries = root / 'Dungeons/Binaries/Win64'
+        binaries.mkdir(parents=True)
+        (binaries / 'Dungeons.exe').write_bytes(b'MZ')
+        (root / 'MicrosoftGame.config').write_text(CONFIG % 'Microsoft.Lovika')
+        record = dungeons.locate('dungeons', root)
+        self.assertEqual(record['executable'], 'Dungeons/Binaries/Win64/Dungeons.exe')
+        self.assertTrue(record['gdk'])
+
     def test_the_wrong_game_or_an_empty_folder_is_refused(self):
         second = installation(self.folder / 'two', 'Microsoft.MinecraftDungeons2')
         with self.assertRaisesRegex(RuntimeError, 'holds Minecraft Dungeons II'):

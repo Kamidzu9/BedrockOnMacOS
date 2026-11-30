@@ -39,8 +39,10 @@ GAMES = {
 # The player's own Steam client, when it isn't beside the game's Steam library (locations.json)
 STEAM_KEY = 'steamClient'
 SHIPPING = Path('Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe')
-# The game's executable in each layout: Steam's (Win64), and the Xbox PC / Microsoft Store GDK build's (WinGDK)
-SHIPPINGS = (SHIPPING, Path('Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe'))
+# The game's executable in each layout: Steam's (Win64), Dungeons II's Xbox PC / Microsoft Store build (WinGDK), and
+# Dungeons' Xbox PC / Microsoft Store build (Win64\Dungeons.exe, as its MicrosoftGame.config names it)
+SHIPPINGS = (SHIPPING, Path('Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe'),
+             Path('Dungeons/Binaries/Win64/Dungeons.exe'))
 
 
 def shipping_of(root):
@@ -102,7 +104,7 @@ def inspect(game, folder):
     details = require_game(game)
     root = find_root(folder)
     if root is None:
-        raise RuntimeError('That folder has no ' + details['name'] + ' (no ' + SHIPPING.name + ' or ' + SHIPPINGS[1].name + '). Choose the '
+        raise RuntimeError('That folder has no ' + details['name'] + ' (no ' + ', '.join(path.as_posix() for path in SHIPPINGS) + '). Choose the '
                            'folder the game is installed in.')
     found = kind_of(root)
     if found != game:
@@ -565,7 +567,8 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
         install_gdk_runtime(prefix)
         register_gdk_classes(wine_for(backend), env)
-        if game == 'dungeons2':
+        if game == 'dungeons2' or not record['steam']:
+            # both are Unreal Engine GDK titles here (Dungeons II, and Dungeons' Xbox PC build):
             # leave Unreal's main thread its own COM apartment, or its text input fails and it quits (patches/gdk/0010)
             env['WINEGDK_TITLE_APARTMENT'] = 'keep'
             # it waits to hear about the signed-in user before its online sign-in (patches/gdk/0011)
