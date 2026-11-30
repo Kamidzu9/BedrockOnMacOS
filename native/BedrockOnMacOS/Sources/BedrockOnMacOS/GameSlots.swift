@@ -318,18 +318,6 @@ struct GameSlotPage: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(game.accessibilityName + " key art")
-            .overlay(alignment: .topTrailing) {
-                if install != nil {
-                    Button { model.uninstallDungeons(game) } label: {
-                        Image(systemName: "trash").font(.system(size: 13, weight: .semibold))
-                            .frame(width: 34, height: 30)
-                    }.buttonStyle(LauncherButtonStyle()).disabled(!model.canOperate)
-                        .accessibilityLabel("Uninstall " + game.accessibilityName)
-                        .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
-                                                    : "Stop using this installation; its folder isn't changed")
-                        .padding(16)
-                }
-            }
             .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             playBar
         }
@@ -338,6 +326,21 @@ struct GameSlotPage: View {
 
     private var install: DungeonsInstall? { model.dungeonsInstalls[game.rawValue] }
     @State private var otherWaysOpen = false
+
+    /// Uninstall (a download) or forget (a located folder), beside PLAY as the Editor's pencil is beside Bedrock's;
+    /// it asks first. 2 points per pixel keeps the 9×9 trash can sharp.
+    private var deleteButton: some View {
+        Button { model.uninstallDungeons(game) } label: {
+            Group {
+                if let trash = LauncherImages.asset(.deleteTrash) {
+                    Image(nsImage: trash).renderingMode(.template).interpolation(.none).resizable().frame(width: 18, height: 18)
+                } else { Image(systemName: "trash").font(.system(size: 17, weight: .bold)) }
+            }.frame(width: 46, height: 52)
+        }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+            .accessibilityLabel("Uninstall " + game.accessibilityName)
+            .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
+                                        : "Stop using this installation; its folder isn't changed")
+    }
 
     /// The dropdown beside DOWNLOAD: locate an installation the player already has (Steam, or an Xbox PC copy).
     private var otherWays: some View {
@@ -395,13 +398,16 @@ struct GameSlotPage: View {
                 BuildDownloadIndicator(progress: progress)
                     .frame(width: 236, height: 52).background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 3))
             } else if let install, install.usable {
-                Button { model.playDungeons(game) } label: {
-                    HStack(spacing: 10) {
-                        if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
-                        Text(model.busy ? "WORKING" : "PLAY")
-                    }.frame(width: 236, height: 52)
-                }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
-                    .help("Launch " + game.accessibilityName + " from your installation")
+                HStack(spacing: 10) {
+                    Button { model.playDungeons(game) } label: {
+                        HStack(spacing: 10) {
+                            if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
+                            Text(model.busy ? "WORKING" : "PLAY")
+                        }.frame(width: 236, height: 52)
+                    }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                        .help("Launch " + game.accessibilityName + " from your installation")
+                    deleteButton
+                }
             } else {
                 // DOWNLOAD, with the other way in (locating an installation) behind its dropdown arrow
                 HStack(spacing: 2) {
@@ -419,6 +425,8 @@ struct GameSlotPage: View {
                         .accessibilityLabel("More ways to install")
                         .help("Other ways to add " + game.accessibilityName)
                         .popover(isPresented: $otherWaysOpen, arrowEdge: .top) { otherWays }
+                    // a located folder that is gone can still be forgotten
+                    if install != nil { deleteButton.padding(.leading, 8) }
                 }
             }
             HStack(spacing: 10) {

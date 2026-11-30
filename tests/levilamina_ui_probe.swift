@@ -89,6 +89,8 @@ import SwiftUI
         try await render("classic-legends", classic: true, LauncherView(initialGame: .legends), width: 1280, height: 760)
         try await render("classic-bedrock", classic: true, LauncherView(), width: 1280, height: 760)
         try await render("classic-dungeons2", classic: true, LauncherView(initialGame: .dungeons2), width: 1280, height: 760)
+        try await render("new-legends", classic: false, LauncherView(initialGame: .legends), width: 1280, height: 760)
+        try await render("new-dungeons2", classic: false, LauncherView(initialGame: .dungeons2), width: 1280, height: 760)
         precondition(model.dungeonsInstalls["legends"]?.store == "store")
         print("Rendered to " + output.path)
     }
