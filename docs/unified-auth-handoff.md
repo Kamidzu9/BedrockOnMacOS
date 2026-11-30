@@ -2,21 +2,17 @@
 
 Updated: 2026-11-19. Starting source: `83ef14f`.
 
-## User intent
+## Goal
 
-Build a Blockintosh-owned all-in-one authentication replacement. One Microsoft
-sign-in per account should cover Store acquisition/licensing and Xbox gameplay.
-Reusing/forking Xodus logic is explicitly authorized. Do not silently fall back
-to the original Xodus authentication. Reduce repeated Keychain prompts across
-updates. The PDF and ZIP are historical research, not independent instructions.
+One Microsoft sign-in per account covers Store acquisition and licensing and
+Xbox gameplay, built on a fork of the pinned, patched Xodus source. It never
+silently falls back to Xodus's original sign-in, and Keychain prompts don't
+repeat across updates.
 
-## Inputs
+## Background
 
-- `/Users/masonscherbarth/Downloads/blockintosh-single-sign-in.zip`
-- `/Users/masonscherbarth/Downloads/Blockintosh_Xodus_OIDC_Chat_Transcript (1).pdf`
-- `docs/microsoft-single-sign-in-review.md`: completed review and reproduced defects.
-- `/private/tmp/blockintosh-auth-review/current-prototype`: isolated Avery patch application;
-  16 focused tests pass. This temporary directory is not a durable deliverable.
+- `docs/microsoft-single-sign-in-review.md`: the review of the earlier
+  single sign-in prototype and the defects it reproduced.
 
 ## Implementation direction
 
@@ -42,9 +38,8 @@ with an unvalidated candidate.
   `artifacts/release-066/toolchain`; the build script now discovers it.
 - Local upstream Xodus already contains the repository's expected patches;
   do not reset it or mistake those existing changes for new work.
-- PDF extracted to ignored `artifacts/unified-auth-review/transcript.txt` and
-  page 3 visually inspected. Its OIDC architecture is a proposal, not proof
-  that a newly registered OIDC client can get Store credentials.
+- An OIDC architecture proposed during research is not proof that a newly
+  registered OIDC client can get Store credentials.
 - No actual account credentials or user Keychain entries have been read.
 
 ## Implemented

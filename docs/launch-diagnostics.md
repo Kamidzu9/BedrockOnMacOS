@@ -34,7 +34,7 @@ hold a lock and are skipped, so more than 20 sessions can remain while active.
 Existing oversized logs are removed when they age out of this retention window.
 The log is local; Blockintosh does not upload it automatically.
 
-Home directories with a trailing dot (for example `/Users/jaire./`) can make
+Home directories with a trailing dot (for example `/Users/name./`) can make
 Wine prefix initialization fail with `could not load kernel32.dll, status
 c0000135` (exit 53). Embedded dots such as `jai.re` did not reproduce this.
 The launcher gives affected prefixes a stable symlink beneath the current

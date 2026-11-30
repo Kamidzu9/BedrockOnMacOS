@@ -26,15 +26,23 @@ not notarized.
 **0.7.0 beta, build 84** is in development on `release/0.7.0-b84` and will be
 signed and notarized by Apple. It adds Minecraft Dungeons, Dungeons II and
 Legends, a new launcher look, Windows 10 Edition as an experiment, one
-Microsoft sign-in for the Store and Xbox, experimental Xbox achievements and
+Microsoft sign-in for the Store and Xbox, Xbox achievements (a work in progress) and
 Blockintosh Wine 6.0. See
 [docs/build84-release-notes.md](docs/build84-release-notes.md).
 
-Confirmed in development: singleplayer worlds, Vibrant Visuals, keyboard,
-mouse and controller input, Xbox sign-in, server joins, Friends lists and
-in-game joining in Release and Preview. Realms, Marketplace, sustained
-performance and wider Mac coverage are still being tested. Xbox achievements
-are experimental and off unless the player turns them on.
+Minecraft Bedrock plays stably across supported Macs, on both Rosetta and
+FEX, in Release and Preview: singleplayer worlds, Vibrant Visuals, keyboard,
+mouse and controller input, Xbox sign-in, servers, Realms, Friends lists and
+in-game joining all work.
+
+Known limits:
+
+- **Marketplace** only lets you get free content. Purchases aren't available.
+- **Xbox achievements** are a work in progress, and off unless the player
+  turns them on.
+- **Windows 10 Edition** (experimental): most builds run on both Rosetta and
+  FEX, but some only start on Rosetta with GPTK. Builds 0.16 through 1.0.0.16
+  have no mouse support; that's in the game itself, with no fix yet.
 
 ## Features
 
@@ -63,8 +71,9 @@ are experimental and off unless the player turns them on.
   Dungeons and Dungeons II have a Mods tab (CurseForge and Nexus Mods). The
   game folder is never changed. See [docs/dungeons.md](docs/dungeons.md).
 - **Windows 10 Edition** (0.7.0, experimental). The old UWP builds, 0.x
-  included, with your Store licence and Xbox sign-in, on FEX and Rosetta
-  Mullion. Turn it on in Settings → Advanced compatibility.
+  included, with your Store licence and Xbox sign-in. Most builds run on both
+  Rosetta and FEX; some only on Rosetta with GPTK. Turn it on in Settings →
+  Advanced compatibility.
 - **Launcher look** (0.7.0). A Minecraft Launcher layout with theme colours
   and Liquid Glass, or the classic look from Settings → App & Storage.
 - **Controllers.** Navigate the launcher and play with a controller.

@@ -6,3 +6,6 @@ __pycache__/
 .build/
 .swiftpm/
 AGENTS.md
+
+# Local hosting tool configuration
+sites/blockintosh/.openai/

@@ -22,7 +22,7 @@ replaces the PolyForm Shield checklist from the earlier licensing draft.
 ## Third-party compliance
 
 - [ ] Confirm the source for every bundled binary is published or offered:
-      Blockintosh Wine 4.0, the patched Xodus engine, the WineGDK modules and
+      Blockintosh Wine 6.0, the patched Xodus engine, the WineGDK modules and
       the DLL injector. Wine and Xodus have their own source requirements.
 - [ ] Confirm Apple's GPTK license allows redistributing the GPTK 4 beta
       D3DMetal components inside the app. The notices describe it as coming
@@ -41,19 +41,22 @@ replaces the PolyForm Shield checklist from the earlier licensing draft.
 
 ## Repository cleanup
 
-- [ ] Remove or rewrite internal hand-off notes that are not useful to the
-      public, such as `HANDOFF.md`, `docs/next-chat-handoff.md` and
-      `docs/unified-auth-handoff.md`.
-- [ ] Replace personal home-folder paths (`/Users/...`) in docs, scripts and
+- [x] Remove or rewrite internal hand-off notes that are not useful to the
+      public: `HANDOFF.md` and `docs/next-chat-handoff.md` are removed;
+      `docs/unified-auth-handoff.md` keeps its implementation notes without
+      personal inputs. (November 2026)
+- [x] Replace personal home-folder paths (`/Users/...`) in docs, scripts and
       tests with generic paths. `git grep /Users/` lists them.
-- [ ] Decide whether `sites/blockintosh/.openai/hosting.json` should be
-      public.
-- [ ] Run a secret scan over the full history, not just the current tree.
+- [x] Decide whether `sites/blockintosh/.openai/hosting.json` should be
+      public: it's untracked and ignored.
+- [x] Run a secret scan over the full history, not just the current tree.
+      No keys, tokens, private keys or credential files were found in any
+      branch (November 2026). Commit author emails stay in the history.
 
 ## GitHub settings
 
 - [ ] Branch protection on `main`: pull requests required, at least one
       approval, passing checks, no force pushes.
-- [ ] Turn on private vulnerability reporting.
+- [ ] Turn on private vulnerability reporting (`SECURITY.md` points to it).
 - [ ] Set the repository license to AGPL-3.0 so GitHub detects `LICENSE`.
 - [ ] Optional: add `.github/CODEOWNERS` with the maintainers' handles.

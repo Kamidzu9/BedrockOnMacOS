@@ -84,7 +84,7 @@ per-launch automatic world-backup policy.
 
 ```
 TMPDIR=/private/tmp artifacts/launcher-python/bin/python3 -B -m unittest discover -s tests
-/Users/kyle/.cargo/bin/cargo +nightly test --offline --release --manifest-path upstream/xodus/Cargo.toml -p xodus-cli
+~/.cargo/bin/cargo +nightly test --offline --release --manifest-path upstream/xodus/Cargo.toml -p xodus-cli
 artifacts/launcher-python/bin/python3 -B scripts/check-profile-lifecycle.py --game-dir artifacts/games/release/latest
 upstream/xodus/target/release/xodus-cli verify-install artifacts/games/release/latest
 python3 scripts/build-native-app.py --output artifacts/Blockintosh-Release-Audit.app

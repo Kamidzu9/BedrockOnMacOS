@@ -12,14 +12,14 @@ import Foundation
         precondition(test.developmentWorkspace(saved: nil, bundled: "/built") == "/built")
         precondition(test.developmentWorkspace(saved: nil, bundled: nil) == nil)
         let suite = "dev.blockintosh.workspace-test." + UUID().uuidString
-        let chosen = "/Users/kyle/Developer/Bedrockonmacos"
+        let chosen = "/Users/example/Developer/BedrockOnMacOS"
         let settings = UserDefaults(suiteName: suite)!
         defer { settings.removePersistentDomain(forName: suite) }
         settings.set(chosen, forKey: "workspace")
         settings.synchronize()
         let relaunched = UserDefaults(suiteName: suite)!
         precondition(test.developmentWorkspace(saved: relaunched.string(forKey: "workspace"),
-                                              bundled: "/Users/multision/build") == chosen)
+                                              bundled: "/Users/example/build") == chosen)
         precondition(test.unsupportedArguments(in: "usage: play [--metalfx]") == ["--metalfx-nvidia"])
         precondition(test.unsupportedArguments(in: "usage: play [--metalfx-nvidia]") == ["--metalfx"])
         precondition(test.unsupportedArguments(in: "usage: play [--metalfx-nvidia-extra]") == test.launchArguments)

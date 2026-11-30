@@ -18,7 +18,7 @@
 
 - A new launcher look, laid out like the Minecraft Launcher: the account and games in the sidebar, the edition's tabs across the top, and a full-width hero with the Play bar beneath. Pick a theme colour (Green, Blue, Red, Purple or Orange) or turn on Liquid Glass from the theme menu. Prefer the old look? Turn on "Classic launcher" in Settings → App & Storage; it can switch games from its rail too.
 
-- Windows 10 Edition, as an experiment. Turn it on in Settings → Advanced compatibility to install and play the old Windows 10 Edition builds, 0.x versions included, with your own Store licence. It signs in to Xbox and runs on FEX and Rosetta Mullion in its own Game Mode host, with MetalFX upscaling. Each build shows its own changelog.
+- Windows 10 Edition, as an experiment. Turn it on in Settings → Advanced compatibility to install and play the old Windows 10 Edition builds, 0.x versions included, with your own Store licence. It signs in to Xbox and runs in its own Game Mode host, with MetalFX upscaling. Most builds run on both Rosetta and FEX; some only start on Rosetta with GPTK. Each build shows its own changelog.
 
 - LeviLamina, version by version. Choose which LeviLamina release to install, or upgrade and downgrade the one you have, and Blockintosh recommends the one that fits your Minecraft build. Your mods, config and on/off settings are kept. LeviLamina's page also has a LeviMC mod library: install client mods with the mods they depend on, each download checked before anything is written.
 
@@ -34,7 +34,7 @@
 
 - Xbox sign-in now identifies the game as Minecraft for Windows, which is what Blockintosh actually runs. Before, it signed in as the Android version. Sign-in, friends, servers and Realms work the same. If Microsoft won't hand out the Windows sign-in for your account, that launch just uses the old one and the launch log says so.
 
-- Xbox achievements, experimental and off by default. Turn on "Xbox achievements (experimental)" in Accounts and Blockintosh sends the game's own Xbox Live events for your account, the way Minecraft for Windows does, and Xbox grants the achievements from them. Blockintosh never makes up or changes events, so the game's own rules for cheats and add-ons still apply. When Xbox grants one, an "Achievement unlocked" card pops up over the game with a chime. Minecraft hands its events over in batches, often when you quit, so the card can show up a bit after you did the thing. Running a third-party launcher is still a gray area under Xbox's terms, so it's your call.
+- Xbox achievements, a work in progress and off by default. Turn on "Xbox achievements (experimental)" in Accounts and Blockintosh sends the game's own Xbox Live events for your account, the way Minecraft for Windows does, and Xbox grants the achievements from them. Blockintosh never makes up or changes events, so the game's own rules for cheats and add-ons still apply. When Xbox grants one, an "Achievement unlocked" card pops up over the game with a chime. Minecraft hands its events over in batches, often when you quit, so the card can show up a bit after you did the thing. Running a third-party launcher is still a gray area under Xbox's terms, so it's your call.
 
 - Fixed the launcher wallpaper going missing after an app update. macOS can keep an old Screen Recording permission tied to the previous build; Blockintosh now spots that, clears its old entry and walks you through allowing it again.
 
@@ -54,8 +54,24 @@
 
 - macOS stops asking for Keychain access after each update: Blockintosh's sign-in helpers are signed with a stable identity.
 
-## requirements & beta notes
+## requirements
 
 Requirements haven't changed. Apple silicon and macOS 15+ are required for the launcher and FEX. GPTK 4 needs macOS 27+, GPTK 3 needs macOS 15.4+, and Mullion supports macOS 15+. Rosetta gameplay needs Rosetta installed. You need your own Minecraft for Windows license; Minecraft isn't included. Dungeons, Dungeons II and Legends need your own copy too, from the Microsoft Store, Xbox Game Pass or Steam.
+
+## how it plays
+
+Minecraft Bedrock plays stably across supported Macs on both Rosetta and FEX: singleplayer, Vibrant Visuals, Xbox sign-in, servers, Realms and joining friends all work.
+
+## known issues
+
+- Marketplace only lets you get free content. Purchases aren't available.
+
+- Xbox achievements are still a work in progress.
+
+- Some Windows 10 Edition builds only start on Rosetta with GPTK. If one won't launch on FEX or Mullion, switch the profile's runtime.
+
+- Windows 10 Edition 0.16 through 1.0.0.16 have no mouse support. That's in the game itself, and there's no fix yet; use a controller or the keyboard.
+
+## beta notes
 
 Still a beta. Dungeons, Dungeons II, Legends and Windows 10 Edition are new here, so expect rough edges and send us your launch log in Discord. macOS may ask for Keychain access once after this update; signed updates after it shouldn't ask again. Back up important worlds before changing builds, runtimes or client mods.

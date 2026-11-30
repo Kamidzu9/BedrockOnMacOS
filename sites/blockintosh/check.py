@@ -24,6 +24,7 @@ for path, page in pages.items():
     for ref in page.refs:
         url = urlsplit(ref)
         public_feed = ref == 'https://raw.githubusercontent.com/multision/blockintosh-releases/main/updates/appcast.xml'
+        public_feed = public_feed or ref == 'https://github.com/multision/BedrockOnMacOS'  # the public source repository
         public_feed = public_feed or ref.startswith('https://github.com/multision/blockintosh-releases/')  # the public releases repository (the forum's topics)
         assert 'github' not in url.netloc.lower() or public_feed, f'Private repository link: {path}: {ref}'
         if url.scheme or url.netloc: continue

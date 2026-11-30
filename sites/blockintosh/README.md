@@ -37,7 +37,7 @@ in cards and on the controller page without a play button. Worlds and Runtime ar
 The screenshot pass and responsive checks are complete. A fresh cPanel ZIP is
 prepared locally; the source MOV is preserved in assets but excluded from the ZIP.
 
-The visual direction retains the supplied CheatBreaker reference's centered composition, dotted background, rounded inset cards, and mint Blockintosh palette. Public pages have no repository links or source-code branding. Attached artwork is copied unchanged.
+The visual direction retains the supplied CheatBreaker reference's centered composition, dotted background, rounded inset cards, and mint Blockintosh palette. The footer links to the public source repository; other repository links are limited to the public releases repository. Attached artwork is copied unchanged.
 
 ## Preview and validation
 

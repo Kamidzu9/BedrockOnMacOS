@@ -40,7 +40,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Windows 10 Edition, as an experiment. Turn it on in Settings → Advanced compatibility to install and play the old Windows 10 Edition builds, 0.x versions included, with your own Store licence. It signs in to Xbox and runs on FEX and Rosetta Mullion in its own Game Mode host, with MetalFX upscaling. Each build shows its own changelog."
+      "text": "Windows 10 Edition, as an experiment. Turn it on in Settings → Advanced compatibility to install and play the old Windows 10 Edition builds, 0.x versions included, with your own Store licence. It signs in to Xbox and runs in its own Game Mode host, with MetalFX upscaling. Most builds run on both Rosetta and FEX; some only start on Rosetta with GPTK. Each build shows its own changelog."
     },
     {
       "kind": "bullet",
@@ -72,7 +72,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Xbox achievements, experimental and off by default. Turn on \"Xbox achievements (experimental)\" in Accounts and Blockintosh sends the game's own Xbox Live events for your account, the way Minecraft for Windows does, and Xbox grants the achievements from them. Blockintosh never makes up or changes events, so the game's own rules for cheats and add-ons still apply. When Xbox grants one, an \"Achievement unlocked\" card pops up over the game with a chime. Minecraft hands its events over in batches, often when you quit, so the card can show up a bit after you did the thing. Running a third-party launcher is still a gray area under Xbox's terms, so it's your call."
+      "text": "Xbox achievements, a work in progress and off by default. Turn on \"Xbox achievements (experimental)\" in Accounts and Blockintosh sends the game's own Xbox Live events for your account, the way Minecraft for Windows does, and Xbox grants the achievements from them. Blockintosh never makes up or changes events, so the game's own rules for cheats and add-ons still apply. When Xbox grants one, an \"Achievement unlocked\" card pops up over the game with a chime. Minecraft hands its events over in batches, often when you quit, so the card can show up a bit after you did the thing. Running a third-party launcher is still a gray area under Xbox's terms, so it's your call."
     },
     {
       "kind": "bullet",
@@ -112,11 +112,43 @@
     },
     {
       "kind": "heading",
-      "text": "requirements & beta notes"
+      "text": "requirements"
     },
     {
       "kind": "paragraph",
       "text": "Requirements haven't changed. Apple silicon and macOS 15+ are required for the launcher and FEX. GPTK 4 needs macOS 27+, GPTK 3 needs macOS 15.4+, and Mullion supports macOS 15+. Rosetta gameplay needs Rosetta installed. You need your own Minecraft for Windows license; Minecraft isn't included. Dungeons, Dungeons II and Legends need your own copy too, from the Microsoft Store, Xbox Game Pass or Steam."
+    },
+    {
+      "kind": "heading",
+      "text": "how it plays"
+    },
+    {
+      "kind": "paragraph",
+      "text": "Minecraft Bedrock plays stably across supported Macs on both Rosetta and FEX: singleplayer, Vibrant Visuals, Xbox sign-in, servers, Realms and joining friends all work."
+    },
+    {
+      "kind": "heading",
+      "text": "known issues"
+    },
+    {
+      "kind": "bullet",
+      "text": "Marketplace only lets you get free content. Purchases aren't available."
+    },
+    {
+      "kind": "bullet",
+      "text": "Xbox achievements are still a work in progress."
+    },
+    {
+      "kind": "bullet",
+      "text": "Some Windows 10 Edition builds only start on Rosetta with GPTK. If one won't launch on FEX or Mullion, switch the profile's runtime."
+    },
+    {
+      "kind": "bullet",
+      "text": "Windows 10 Edition 0.16 through 1.0.0.16 have no mouse support. That's in the game itself, and there's no fix yet; use a controller or the keyboard."
+    },
+    {
+      "kind": "heading",
+      "text": "beta notes"
     },
     {
       "kind": "paragraph",
