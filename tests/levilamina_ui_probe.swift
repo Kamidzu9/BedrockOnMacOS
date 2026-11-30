@@ -15,7 +15,7 @@ import SwiftUI
         let script = #"""
         import json, sys
         args = sys.argv[1:]
-        command = next((a for a in args if a in ('enhancement-mod-library', 'dungeons-status')), '')
+        command = next((a for a in args if a in ('enhancement-mod-library', 'dungeons-status', 'dungeons-stats')), '')
         def mod(name, owner, description, fits, ll, stars, downloads, tags, installed=None, loaders=()):
             return {'id': 'github.com/%s/%s' % (owner, name), 'name': name, 'description': description, 'owner': owner,
                     'logo': 'https://raw.githubusercontent.com/LiteLDev/Arke/refs/heads/main/assets/ARKE_logo.png' if name == 'Arke' else None,
@@ -33,6 +33,18 @@ import SwiftUI
                 mod('JavaChat', 'sh-ayu', 'Java Edition style chat for Bedrock.', 'fits', '26.60.*', 12, 800, ['hud'],
                     installed={'folder': 'JavaChat', 'version': '1.2.2', 'latest': '1.2.2', 'updateAvailable': False}),
                 mod('OptiPiston', 'someone', 'Faster pistons.', 'other', '26.10.*', 3, 90, ['optimization'])]}))
+        elif command == 'dungeons-stats':
+            game = args[args.index('--game') + 1]
+            if game == 'legends':
+                print(json.dumps({'source': 'steam', 'steam': {'minutes': 312, 'lastPlayed': '2026-10-02T18:00:00+00:00'},
+                    'xbox': {'state': 'ready', 'lastPlayed': '2026-11-28T20:15:00Z', 'minutes': 1475,
+                             'achievements': {'current': 14, 'total': 50, 'gamerscore': 260, 'totalGamerscore': 1000, 'percent': 28.0},
+                             'recent': [{'name': 'Hold the Line', 'description': 'Defend a village from three piglin attacks', 'unlocked': '2026-11-28T20:01:00Z'},
+                                        {'name': 'Bridge Builder', 'description': 'Build 25 bridges', 'unlocked': '2026-11-27T19:30:00Z'},
+                                        {'name': 'First Light', 'description': 'Finish the prologue', 'unlocked': '2026-11-20T10:00:00Z'},
+                                        {'name': 'Allay Ally', 'description': 'Command 50 allays', 'unlocked': '2026-11-18T10:00:00Z'}]}}))
+            else:
+                print(json.dumps({'source': None, 'steam': None, 'xbox': {'state': 'none', 'message': 'This Xbox account hasn’t played it yet.'}}))
         elif command == 'dungeons-status':
             print(json.dumps({'legends': {'game': 'legends', 'name': 'Minecraft Legends', 'path': '/Applications/Minecraft Legends',
                                           'store': 'store'}, 'dungeons': None, 'dungeons2': None}))

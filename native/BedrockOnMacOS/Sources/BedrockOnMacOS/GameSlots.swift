@@ -437,13 +437,52 @@ struct GameSlotPage: View {
     }
 }
 
-/// The classic look's Play page for Dungeons, Dungeons II and Legends: the classic dashboard's hero (the game's name,
-/// a Play button and its details) over the window's background, which is the game's key art unless the desktop
-/// wallpaper is shown (LauncherView).
+/// What a game page's Achievements and Playtime cards show (dungeons-stats): the account's Xbox record of the game, and
+/// Steam's playtime for a Steam installation.
+struct GameStats: Decodable {
+    struct Xbox: Decodable {
+        struct Summary: Decodable {
+            var current: Int? = nil
+            var total: Int? = nil
+            var gamerscore: Int? = nil
+            var totalGamerscore: Int? = nil
+            var percent: Double? = nil
+        }
+        struct Achievement: Decodable, Identifiable {
+            let name: String
+            var description: String? = nil
+            var icon: String? = nil
+            var unlocked: String? = nil
+            var gamerscore: Int? = nil
+            var id: String { name + (unlocked ?? "") }
+        }
+        let state: String
+        var message: String? = nil
+        var lastPlayed: String? = nil
+        var achievements: Summary? = nil
+        var recent: [Achievement]? = nil
+        var minutes: Int? = nil
+    }
+    struct Steam: Decodable {
+        let minutes: Int
+        var lastPlayed: String? = nil
+    }
+    let xbox: Xbox
+    var steam: Steam? = nil
+    /// how the installation is played: "steam" or "xbox"
+    var source: String? = nil
+}
+
+/// The classic look's Play page for Dungeons, Dungeons II and Legends, laid out as the classic dashboard: the game's
+/// hero (name, Play, uninstall and details), then Xbox friends, achievements and playtime, and the installation's
+/// folder at the bottom. The window's background is the game's key art unless the desktop wallpaper is shown.
 struct ClassicGamePage: View {
     @EnvironmentObject private var model: LauncherModel
     @Environment(\.colorScheme) private var colorScheme
     let game: LauncherGame
+    let navigate: (LauncherPage) -> Void
+    @State private var stats: GameStats?
+    @State private var statsLoaded = false
     private var install: DungeonsInstall? { model.dungeonsInstalls[game.rawValue] }
 
     private var source: String {
@@ -454,30 +493,23 @@ struct ClassicGamePage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                Text(game.accessibilityName).font(.system(size: 42, weight: .bold)).tracking(-0.9)
-                    .foregroundStyle(LauncherTheme.text).lineLimit(1).minimumScaleFactor(0.6)
-                    .shadow(color: LauncherTheme.textShadow, radius: 3, y: 1)
-                HStack(spacing: 18) {
-                    primary
-                    if install != nil {
-                        Button { model.uninstallDungeons(game) } label: { Image(systemName: "trash") }
-                            .buttonStyle(LauncherIconButtonStyle()).disabled(!model.canOperate)
-                            .accessibilityLabel("Uninstall " + game.accessibilityName)
-                            .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
-                                                        : "Stop using this installation; its folder isn't changed")
-                    }
-                    stat("INSTALLED FROM", value: source, symbol: "shippingbox")
-                    stat("ACCOUNT", value: model.effectiveAccountName.uppercased(), symbol: "person.crop.circle")
-                    stat("PROFILE", value: model.selectedProfileName.uppercased(), symbol: "square.stack.3d.up")
-                    Spacer(minLength: 0)
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    hero.padding(.top, 94).launcherEntrance()
+                    HStack(alignment: .top, spacing: 20) {
+                        XboxFriendsPanel(navigate: navigate, highlight: game.accessibilityName)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        achievements.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        playtime.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }.frame(height: Self.cardHeight).padding(.top, 40).launcherEntrance(delay: 0.07)
+                    Spacer(minLength: 24)
+                    footer.launcherEntrance(delay: 0.12)
                 }
-                detail
-            }
-            .padding(.horizontal, 40).padding(.top, 94).padding(.bottom, 24)
-            .launcherEntrance()
-        }.scrollIndicators(.hidden)
+                .padding(.horizontal, 40).padding(.bottom, 24)
+                .frame(minHeight: geometry.size.height, alignment: .top)
+            }.scrollIndicators(.hidden)
+        }
         // a soft band across the top, so the hero reads over any key art (Dungeons II carries its logo up there)
         .background {
             let wash = colorScheme == .dark ? Color.black : Color.white
@@ -486,6 +518,36 @@ struct ClassicGamePage: View {
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .task { await model.refreshDungeons() }
+        .task(id: game.rawValue + ":" + (model.effectiveAccountID ?? "offline") + ":" + (install?.path ?? "")) {
+            stats = try? await model.request(["dungeons-stats", "--game", game.rawValue], as: GameStats.self)
+            statsLoaded = true
+        }
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(game.accessibilityName).font(.system(size: 42, weight: .bold)).tracking(-0.9)
+                .foregroundStyle(LauncherTheme.text).lineLimit(1).minimumScaleFactor(0.6)
+                .shadow(color: LauncherTheme.textShadow, radius: 3, y: 1)
+            HStack(spacing: 18) {
+                primary
+                if install != nil {
+                    Button { model.uninstallDungeons(game) } label: { Image(systemName: "trash") }
+                        .buttonStyle(LauncherIconButtonStyle()).disabled(!model.canOperate)
+                        .accessibilityLabel("Uninstall " + game.accessibilityName)
+                        .help(install?.store != nil ? "Delete the downloaded " + game.accessibilityName
+                                                    : "Stop using this installation; its folder isn't changed")
+                }
+                stat("INSTALLED FROM", value: source, symbol: "shippingbox")
+                stat("ACCOUNT", value: model.effectiveAccountName.uppercased(), symbol: "person.crop.circle")
+                stat("PROFILE", value: model.selectedProfileName.uppercased(), symbol: "square.stack.3d.up")
+                Spacer(minLength: 0)
+            }
+            if model.busy && !model.running && model.dungeonsDownload == nil {
+                Text(model.status).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder private var primary: some View {
@@ -518,35 +580,163 @@ struct ClassicGamePage: View {
         }
     }
 
-    /// what the installation is, and how to point Blockintosh at another one
-    @ViewBuilder private var detail: some View {
-        Group {
-            if let install, install.usable {
-                Text(install.path).truncationMode(.middle).help(install.path)
-            } else if let install {
-                Text(install.problem ?? "The located folder is gone.")
+    // MARK: Achievements
+
+    private var achievements: some View {
+        let xbox = stats?.xbox
+        let summary = xbox?.achievements
+        return LauncherPanel(title: "XBOX ACHIEVEMENTS", badge: summary?.current.flatMap { current in summary?.total.map { "\(current) / \($0)" } }) {
+            if let xbox, xbox.state == "ready", let summary {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(Int((summary.percent ?? 0).rounded()))%").font(.system(size: 22, weight: .bold)).monospacedDigit()
+                        Text("complete").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                        Spacer(minLength: 0)
+                        if let score = summary.gamerscore {
+                            Text("\(score)" + (summary.totalGamerscore.map { " / \($0)" } ?? "") + " G")
+                                .font(.system(size: 10, weight: .bold)).foregroundStyle(LauncherTheme.muted).monospacedDigit()
+                        }
+                    }
+                    GeometryReader { bar in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(LauncherTheme.text.opacity(0.08))
+                            Capsule().fill(LauncherTheme.mint)
+                                .frame(width: max(summary.percent ?? 0 > 0 ? 6 : 0, bar.size.width * min(1, (summary.percent ?? 0) / 100)))
+                        }
+                    }.frame(height: 6)
+                        .accessibilityElement().accessibilityLabel("\(Int((summary.percent ?? 0).rounded())) percent complete")
+                }
+                let recent = xbox.recent ?? []
+                if recent.isEmpty {
+                    note("trophy", "No achievements unlocked yet.")
+                } else {
+                    ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(recent) { achievement in
+                            HStack(spacing: 10) {
+                                XboxImage(url: achievement.icon, symbol: "trophy.fill").frame(width: 30, height: 30)
+                                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(achievement.name).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                                    Text(achievement.description ?? "").font(.system(size: 8)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                if let date = achievement.unlocked.flatMap(Self.date) {
+                                    Text(date, format: .relative(presentation: .named)).font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
+                                        .lineLimit(1)
+                                }
+                            }.accessibilityElement(children: .combine)
+                        }
+                        if stats?.source == "steam" {
+                            Text("Your Xbox progress. Steam keeps its own achievements for the Steam edition.")
+                                .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.padding(.trailing, 6)
+                    }.scrollIndicators(.automatic).frame(maxHeight: .infinity, alignment: .top)
+                }
+            } else if !statsLoaded {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text("Download it from the Microsoft Store or with Xbox Game Pass, or locate your Steam or Xbox PC installation.")
+                note("trophy", xbox?.message ?? "Achievements couldn’t be loaded.", account: xbox?.state == "offline")
             }
-        }.font(.system(size: 11)).foregroundStyle(LauncherTheme.wallpaperSecondary).lineLimit(1)
-            .shadow(color: LauncherTheme.textShadow, radius: 2, y: 1)
-            .padding(.top, 4)
-        if let install {
-            HStack(spacing: 14) {
-                Button("Change folder") { model.locateDungeons(game) }
-                if install.steam == true {
-                    Button(install.steamClient == nil ? "Locate Steam" : "Change Steam folder") {
-                        Task { await model.locateSteam(for: game) }
-                    }.help(install.steamClient.map { "Steam: " + $0 } ?? "Steam for Windows wasn’t found beside this installation")
+        }
+    }
+
+    // MARK: Playtime
+
+    private var playtime: some View {
+        LauncherPanel(title: "PLAYTIME") {
+            let xboxMinutes = stats?.xbox.minutes
+            let steam = stats?.steam
+            if xboxMinutes != nil || steam != nil {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let steam {
+                            playtimeRow("STEAM", minutes: steam.minutes, last: steam.lastPlayed)
+                        }
+                        if let xboxMinutes {
+                            playtimeRow("XBOX", minutes: xboxMinutes, last: stats?.xbox.lastPlayed)
+                        }
+                        Text(steam != nil && xboxMinutes != nil ? "Steam and Xbox count their time separately."
+                             : steam != nil ? "From Steam on this Mac. Time in other editions isn’t included."
+                             : "From your Xbox account, across the devices it played on.")
+                            .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted).fixedSize(horizontal: false, vertical: true)
+                    }.padding(.trailing, 6)
+                }.scrollIndicators(.automatic).frame(maxHeight: .infinity, alignment: .top)
+            } else if !statsLoaded {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                note("clock", stats?.xbox.state == "offline" ? (stats?.xbox.message ?? "") :
+                        "No playtime recorded yet. Xbox and Steam record it as you play.",
+                     account: stats?.xbox.state == "offline")
+            }
+        }
+    }
+
+    private func playtimeRow(_ title: String, minutes: Int, last: String?) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+                Text(Self.duration(minutes)).font(.system(size: 20, weight: .bold)).monospacedDigit().lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 0)
+            if let date = last.flatMap(Self.date) {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("LAST PLAYED").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+                    Text(date, format: .relative(presentation: .named)).font(.system(size: 10, weight: .semibold)).lineLimit(1)
                 }
             }
-            .buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
-            .disabled(!model.canOperate)
-        }
-        if model.busy && !model.running && model.dungeonsDownload == nil {
-            Text(model.status).font(.system(size: 11)).foregroundStyle(LauncherTheme.muted)
-                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-        }
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+            .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Footer
+
+    /// where the installation is, and how to point Blockintosh at another one: the bottom of the page
+    private var footer: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: install?.usable == false ? "exclamationmark.triangle" : "folder")
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+            Group {
+                if let install, install.usable {
+                    Text(install.path).truncationMode(.middle).help(install.path)
+                } else if let install {
+                    Text(install.problem ?? "The located folder is gone.")
+                } else {
+                    Text("Download it from the Microsoft Store or with Xbox Game Pass, or locate your Steam or Xbox PC installation.")
+                }
+            }.font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+            Spacer(minLength: 10)
+            if let install {
+                HStack(spacing: 14) {
+                    Button("Change folder") { model.locateDungeons(game) }
+                    if install.steam == true {
+                        Button(install.steamClient == nil ? "Locate Steam" : "Change Steam folder") {
+                            Task { await model.locateSteam(for: game) }
+                        }.help(install.steamClient.map { "Steam: " + $0 } ?? "Steam for Windows wasn’t found beside this installation")
+                    }
+                }
+                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(LauncherTheme.mint)
+                .disabled(!model.canOperate).fixedSize()
+            }
+        }.padding(.horizontal, 16).padding(.vertical, 12)
+            .background(LauncherTheme.surface.opacity(0.85), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    // MARK: Pieces
+
+    private func note(_ symbol: String, _ message: String, account: Bool = false) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(LauncherTheme.muted)
+            Text(message).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if account {
+                Button("SELECT ACCOUNT") { navigate(.accounts) }.font(.system(size: 8, weight: .bold)).buttonStyle(.plain)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func stat(_ title: String, value: String, symbol: String) -> some View {
@@ -559,5 +749,37 @@ struct ClassicGamePage: View {
             }
         }.shadow(color: LauncherTheme.textShadow, radius: 2, y: 1)
             .accessibilityElement(children: .combine)
+    }
+
+    /// the friends, achievements and playtime cards' shared height; what doesn't fit scrolls inside its card
+    static let cardHeight: CGFloat = 300
+
+    static func duration(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes) min" : minutes % 60 == 0 || minutes >= 6000 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    static func date(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: text) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: String(text.prefix(19)) + "Z") ?? formatter.date(from: text)
+    }
+}
+
+/// An image from Xbox's own hosts (achievement icons), with a symbol until it loads
+private struct XboxImage: View {
+    let url: String?
+    let symbol: String
+    private var imageURL: URL? {
+        guard let url, let parsed = URL(string: url), parsed.scheme == "https", let host = parsed.host,
+              host.hasSuffix(".xboxlive.com") || host.hasSuffix(".xbox.com") else { return nil }
+        return parsed
+    }
+    var body: some View {
+        AsyncImage(url: imageURL) { phase in
+            if let image = phase.image { image.resizable().scaledToFill() }
+            else { ZStack { LauncherTheme.text.opacity(0.05); Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(LauncherTheme.mint) } }
+        }.accessibilityHidden(true)
     }
 }

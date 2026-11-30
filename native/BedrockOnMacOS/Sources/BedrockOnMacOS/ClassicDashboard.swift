@@ -129,67 +129,7 @@ struct ClassicDashboard: View {
             .accessibilityElement(children: .combine)
     }
 
-    private var session: some View {
-        LauncherPanel(title: "XBOX FRIENDS", badge: model.friendsState == "ready" ? "\(model.friends.filter(\.isOnline).count) online" : nil) {
-            VStack(alignment: .leading, spacing: 12) {
-                let visible = model.friends
-                if model.friendsState == "ready" && !visible.isEmpty {
-                    ScrollView {
-                        LazyVStack(spacing: 6) {
-                            ForEach(visible) { friend in
-                                HStack(spacing: 10) {
-                                    FriendPortrait(name: friend.name, imageURL: friend.avatarURL)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(friend.name).font(.system(size: 10, weight: .bold)).lineLimit(1)
-                                        Text(friend.presence).font(.system(size: 8)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
-                                    }
-                                    Spacer(minLength: 0)
-                                    Circle().fill(!friend.isOnline ? LauncherTheme.muted.opacity(0.5) : friend.away ? LauncherTheme.sand : LauncherTheme.mint).frame(width: 5, height: 5)
-                                }.padding(.vertical, 7)
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityLabel(friend.name + ". " + friend.presence + (!friend.isOnline ? ". Offline" : friend.away ? ". Away" : ". Online"))
-                                    .help(friend.isOnline && friend.bedrock ? "Join from Minecraft’s Friends tab. Joining from Blockintosh is not available with this runtime." : friend.presence)
-                            }
-                        }.padding(.vertical, 2)
-                    }.scrollIndicators(.never)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                } else {
-                    VStack(spacing: 8) {
-                        if model.friendsState == "loading" { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "person.2").foregroundStyle(LauncherTheme.muted) }
-                        Text(model.friendsState == "ready" ? "No Xbox friends yet" : model.friendsMessage)
-                            .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).multilineTextAlignment(.center)
-                        if model.friendsState == "ready" {
-                            Text("\(model.totalFriends) Xbox friends")
-                                .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
-                        }
-                        if model.friendsState == "offline" {
-                            Button("SELECT ACCOUNT") { navigate(.accounts) }.font(.system(size: 8, weight: .bold)).buttonStyle(.plain)
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                if let presence = model.xboxPresenceState {
-                    Text("YOUR XBOX PRESENCE · " + presence.uppercased())
-                        .font(.system(size: 7, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
-                        .padding(.horizontal, 2)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("SELECTED PROFILE").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
-                    LauncherMenu(title: "", value: model.selectedProfileName, compact: true) {
-                        ForEach(model.profiles) { profile in LauncherMenuOption(profile.name, selected: model.selectedProfileID == profile.id) { model.switchProfile(profile.id) } }
-                    }.disabled(!model.canOperate)
-                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 13))
-            }
-        }.task(id: model.selectedProfileID + ":" + (model.effectiveAccountID ?? "offline")) {
-            while !Task.isCancelled {
-                if scenePhase == .active { await model.refreshFriends() }
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            }
-        }.onChange(of: scenePhase) {
-            if scenePhase == .active { Task { await model.refreshFriends(force: true) } }
-        }
-    }
+    private var session: some View { XboxFriendsPanel(navigate: navigate) }
 
     private var worldActivity: some View {
         DashboardFrame {
@@ -293,6 +233,81 @@ struct ClassicDashboard: View {
                 }
                 Spacer(minLength: 0)
             }
+        }
+    }
+}
+
+/// The classic look's Xbox friends card: presence, the player's own presence and the selected profile. The Play page
+/// and the Dungeons, Dungeons II and Legends pages show it; highlight: a game whose players are listed first.
+struct XboxFriendsPanel: View {
+    @EnvironmentObject private var model: LauncherModel
+    @Environment(\.scenePhase) private var scenePhase
+    let navigate: (LauncherPage) -> Void
+    var highlight: String? = nil
+
+    var body: some View {
+        LauncherPanel(title: "XBOX FRIENDS", badge: model.friendsState == "ready" ? "\(model.friends.filter(\.isOnline).count) online" : nil) {
+            VStack(alignment: .leading, spacing: 12) {
+                // friends playing this page's game first, then as Xbox orders them
+                let visible = highlight.map { name in
+                    model.friends.filter { $0.isOnline && $0.presence.localizedCaseInsensitiveContains(name) } +
+                    model.friends.filter { !($0.isOnline && $0.presence.localizedCaseInsensitiveContains(name)) }
+                } ?? model.friends
+                if model.friendsState == "ready" && !visible.isEmpty {
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            ForEach(visible) { friend in
+                                HStack(spacing: 10) {
+                                    FriendPortrait(name: friend.name, imageURL: friend.avatarURL)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(friend.name).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                                        Text(friend.presence).font(.system(size: 8)).foregroundStyle(LauncherTheme.muted).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Circle().fill(!friend.isOnline ? LauncherTheme.muted.opacity(0.5) : friend.away ? LauncherTheme.sand : LauncherTheme.mint).frame(width: 5, height: 5)
+                                }.padding(.vertical, 7)
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityLabel(friend.name + ". " + friend.presence + (!friend.isOnline ? ". Offline" : friend.away ? ". Away" : ". Online"))
+                                    .help(friend.isOnline && friend.bedrock ? "Join from Minecraft’s Friends tab. Joining from Blockintosh is not available with this runtime." : friend.presence)
+                            }
+                        }.padding(.vertical, 2)
+                    }.scrollIndicators(.never)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                } else {
+                    VStack(spacing: 8) {
+                        if model.friendsState == "loading" { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "person.2").foregroundStyle(LauncherTheme.muted) }
+                        Text(model.friendsState == "ready" ? "No Xbox friends yet" : model.friendsMessage)
+                            .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted).multilineTextAlignment(.center)
+                        if model.friendsState == "ready" {
+                            Text("\(model.totalFriends) Xbox friends")
+                                .font(.system(size: 8)).foregroundStyle(LauncherTheme.muted)
+                        }
+                        if model.friendsState == "offline" {
+                            Button("SELECT ACCOUNT") { navigate(.accounts) }.font(.system(size: 8, weight: .bold)).buttonStyle(.plain)
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if let presence = model.xboxPresenceState {
+                    Text("YOUR XBOX PRESENCE · " + presence.uppercased())
+                        .font(.system(size: 7, weight: .semibold)).foregroundStyle(LauncherTheme.muted)
+                        .padding(.horizontal, 2)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("SELECTED PROFILE").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+                    LauncherMenu(title: "", value: model.selectedProfileName, compact: true) {
+                        ForEach(model.profiles) { profile in LauncherMenuOption(profile.name, selected: model.selectedProfileID == profile.id) { model.switchProfile(profile.id) } }
+                    }.disabled(!model.canOperate)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LauncherTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+            }
+        }.task(id: model.selectedProfileID + ":" + (model.effectiveAccountID ?? "offline")) {
+            while !Task.isCancelled {
+                if scenePhase == .active { await model.refreshFriends() }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }.onChange(of: scenePhase) {
+            if scenePhase == .active { Task { await model.refreshFriends(force: true) } }
         }
     }
 }

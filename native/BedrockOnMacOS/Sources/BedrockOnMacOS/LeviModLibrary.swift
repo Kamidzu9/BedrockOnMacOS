@@ -174,25 +174,27 @@ struct LeviModLibrary: View {
     @ViewBuilder private func action(_ mod: LeviModLibraryData.Mod) -> some View {
         if let installed = mod.installed {
             if installed.updateAvailable == true, let latest = installed.latest {
-                Button { install(mod) } label: { Label("UPDATE TO \(latest)", systemImage: "arrow.down.circle.fill") }
+                Button { install(mod) } label: { Label("UPDATE TO \(latest)", systemImage: "arrow.down.circle.fill").frame(height: Self.labelHeight) }
                     .buttonStyle(MintButtonStyle()).disabled(!canChange)
             } else {
                 Label("INSTALLED", systemImage: "checkmark.circle.fill").font(.system(size: 10, weight: .heavy)).tracking(0.6)
-                    .foregroundStyle(LauncherTheme.mint).padding(.horizontal, 6)
+                    .foregroundStyle(LauncherTheme.mint).padding(.horizontal, 6).frame(height: 38)
                     .help(installed.version.map { mod.name + " " + $0 + " is installed" } ?? "")
             }
         } else if mod.fits == "switch", let loader = mod.loaderVersions?.first {
-            Button { switchLoader(loader) } label: { Label("USE \(loader)", systemImage: "arrow.triangle.2.circlepath") }
+            Button { switchLoader(loader) } label: { Label("USE \(loader)", systemImage: "arrow.triangle.2.circlepath").frame(height: Self.labelHeight) }
                 .buttonStyle(MintButtonStyle()).disabled(!canChange)
                 .help("Switch LeviLamina to \(loader), which \(mod.name) needs. Your other mods stay installed; check they support it too.")
         } else if mod.fits == "fits" || mod.fits == "older" {
-            Button { install(mod) } label: { Label("INSTALL", systemImage: "arrow.down.circle.fill") }
+            Button { install(mod) } label: { Label("INSTALL", systemImage: "arrow.down.circle.fill").frame(height: Self.labelHeight) }
                 .buttonStyle(MintButtonStyle()).disabled(!canChange)
         } else {
             Text("NOT FOR THIS BUILD").font(.system(size: 9, weight: .heavy)).tracking(0.8)
-                .foregroundStyle(LauncherTheme.muted).padding(.horizontal, 6)
+                .foregroundStyle(LauncherTheme.muted).padding(.horizontal, 6).frame(height: 38)
         }
     }
+    /// a mint button's label height: with its 9-point padding the button is 38 points, as tall as the icon buttons
+    private static let labelHeight: CGFloat = 20
 
     private func stateNote(_ mod: LeviModLibraryData.Mod) -> String {
         let loader = library?.leviLamina ?? "the installed version"

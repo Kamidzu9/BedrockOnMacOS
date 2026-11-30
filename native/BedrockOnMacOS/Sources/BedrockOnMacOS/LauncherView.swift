@@ -180,7 +180,7 @@ struct LauncherView: View {
         if game.hasMods && page == .mods {
             DungeonsModsPage(game: game).environmentObject(model)
         } else if classic && game != .bedrock && page == .play {
-            ClassicGamePage(game: game).environmentObject(model)
+            ClassicGamePage(game: game, navigate: navigate).environmentObject(model)
         } else if game != .bedrock && page.isGameTab {
             GameSlotPage(game: game).environmentObject(model)
         } else {
