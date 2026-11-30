@@ -14,7 +14,7 @@ as before. The launcher sets it for Dungeons II only; Minecraft is unchanged.
 diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/GDKComponent/System/XStore.c
 --- a/dlls/xgameruntime/GDKComponent/System/XStore.c
 +++ b/dlls/xgameruntime/GDKComponent/System/XStore.c
-@@ -78,10 +78,215 @@
+@@ -78,10 +78,217 @@
      return E_GAMESTORE_NETWORK_ERROR;
  }
  
@@ -198,6 +198,7 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
 +    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
 +    hr = impl->lpVtbl->XAsyncGetResultSize( impl, async, size );
 +    impl->lpVtbl->Release( impl );
++    TRACE( "licence token size %Iu, hr %#lx\n", SUCCEEDED( hr ) ? *size : 0, hr );
 +    return hr;
 +}
 +
@@ -212,6 +213,7 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
 +    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
 +    hr = impl->lpVtbl->XAsyncGetResult( impl, async, store_stub_43, size, result, NULL );
 +    impl->lpVtbl->Release( impl );
++    TRACE( "licence token result hr %#lx\n", hr );
 +    return hr;
 +}
 +
@@ -231,7 +233,7 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
  STORE_STUB(8)  STORE_STUB(9)  STORE_STUB(10) STORE_STUB(11)
  STORE_STUB(12) STORE_STUB(13) STORE_STUB(14) STORE_STUB(15)
  STORE_STUB(16) STORE_STUB(17) STORE_STUB(18) STORE_STUB(19)
-@@ -94,7 +299,7 @@
+@@ -94,7 +301,7 @@
  STORE_STUB(31) STORE_STUB(32) STORE_STUB(33) STORE_STUB(34)
  STORE_STUB(35) STORE_STUB(36) STORE_STUB(37) STORE_STUB(38)
  STORE_STUB(39) STORE_STUB(40) STORE_STUB(41) STORE_STUB(42)
@@ -240,7 +242,7 @@ diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/
  STORE_STUB(47) STORE_STUB(48) STORE_STUB(49) STORE_STUB(50)
  STORE_STUB(51) STORE_STUB(52) STORE_STUB(53) STORE_STUB(54)
  STORE_STUB(55) STORE_STUB(56) STORE_STUB(57) STORE_STUB(58)
-@@ -123,7 +328,7 @@
+@@ -123,7 +330,7 @@
  static const void *store_vtable[98] = {
      store_QueryInterface, store_AddRef, store_Release,           /* 0-2 */
      store_CreateContext,                                          /* 3 */

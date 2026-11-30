@@ -221,7 +221,9 @@
     "0010-xgameruntime-leave-the-title-thread-apartment.patch": "2f3c4034eedd2fde0ef5c7581b6a8e692355ea1bc53c9ff11ae8730690ddcc9c",
     "0011-xgameruntime-queued-user-and-connectivity-events.patch": "698abc8a4d0188c16ac7e026f4a6c15c3c08d339efcc11237ead3ffd0baf62dd",
     "0012-xgameruntime-minecraft-services-relying-party.patch": "18e5df07c509793506cd2ba628d08b074eaeb121e4074c97e34b3b345fded9f8",
-    "0013-xgameruntime-store-licence-token-through-the-launcher.patch": "75bb7b5d5206b6626b9a56ae00f96b79e85993ef7566f0fb03d1cfa6cafa590f"
+    "0013-xgameruntime-store-licence-token-through-the-launcher.patch": "0d0c35722aee8a7212596e3f2e3ff131f54f38c768ce30a49fbb3315cd9ae38a",
+    "0014-xgameruntime-xgamesave-in-the-prefix.patch": "88f1751e780fab795897e3ae3646809ed3f2ddc52b69ecad63affe90d22808d9",
+    "0015-xgameruntime-preferred-multiplayer-udp-port.patch": "f370688e8ccae2e34d26490d638fcdad591e07375fc29d227f5d22d3bc27857b"
   },
   "launcher_python": {
     "archive": "python-3.13.16-arm64-sequoia.tar.gz",
