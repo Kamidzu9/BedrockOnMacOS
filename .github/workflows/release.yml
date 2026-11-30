@@ -177,8 +177,14 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" > /dev/null
           # shellcheck disable=SC2046  # one argument per existing keychain
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          identity="$(security find-identity -v -p codesigning "$KEYCHAIN" \
-            | awk -v team="($APPLE_TEAM_ID)" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
+          # The team can have several Developer ID certificates. Only the one Blockintosh Wine's provisioning profile
+          # lists can sign the FEX game hosts (macOS kills them otherwise), so pick that one, and stop here, before
+          # the build, when the secret doesn't hold it.
+          profile="$RUNNER_TEMP/blockintosh-wine.provisionprofile"
+          unzip -p "work/wine/$(python3 -c "import json; print(json.load(open('sources.lock.json'))['blockintosh_wine_release']['asset'])")" \
+            '*/Blockintosh Wine.app/Contents/embedded.provisionprofile' > "$profile"
+          identity="$(python3 -B scripts/release_signing_identity.py --keychain "$KEYCHAIN" --profile "$profile" \
+            --team "$APPLE_TEAM_ID")"
           test -n "$identity"
           echo "IDENTITY=$identity" >> "$GITHUB_ENV"
           # The build signs the Keychain clients (xodus-cli, BedrockCredentials) with it, so their Keychain access

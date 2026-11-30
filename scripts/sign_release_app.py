@@ -24,6 +24,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # build_signing, under python3 -I
 
 MACHO_MAGIC = {bytes.fromhex(m) for m in ('feedface', 'feedfacf', 'cefaedfe', 'cffaedfe', 'cafebabe', 'bebafeca')}
 BUNDLE_SUFFIXES = ('.app', '.framework', '.xpc', '.bundle', '.appex')
