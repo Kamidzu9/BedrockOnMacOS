@@ -136,14 +136,22 @@ def stop(process):
             process.wait(timeout=3)
 
 
-def run_engine(arguments, store, *, link_fd=None, capture=False, timeout=None, engine=None):
+class GameExited(RuntimeError):
+    """The game a run started exited with a status of its own (its handoff ran): not a Store failure."""
+    def __init__(self, code):
+        super().__init__('The game exited with status ' + str(code) + '.')
+        self.code = code
+
+
+def run_engine(arguments, store, *, link_fd=None, capture=False, timeout=None, engine=None, environment=None):
     """Run the internal fork with bounded private input and output snapshots."""
     if not valid_store(store):
         raise RuntimeError('Invalid Store credential snapshot.')
     input_r, input_w = os.pipe()
     output_r, output_w = os.pipe()
     raw = json.dumps(store).encode()
-    env = dict(os.environ, BLOCKINTOSH_STORE_INPUT_FD=str(input_r), BLOCKINTOSH_STORE_OUTPUT_FD=str(output_w))
+    env = dict(os.environ, **(environment or {}), BLOCKINTOSH_STORE_INPUT_FD=str(input_r),
+               BLOCKINTOSH_STORE_OUTPUT_FD=str(output_w))
     # These variables belong to the old credential owner, not this fork.
     env.pop('BOM_XODUS_PROFILE', None)
     env.pop('XODUS_LOG', None)
@@ -198,6 +206,8 @@ def run_engine(arguments, store, *, link_fd=None, capture=False, timeout=None, e
         if len(snapshot) > LIMIT or len(stdout) > 65536:
             raise RuntimeError('The engine returned an oversized response.')
         # On a failed operation do not decode/publish arbitrary output or secrets.
+        if result and arguments[:1] == ['run'] and any(line.startswith('BOM_XODUS_HANDOFF_EXIT') for line in tail):
+            raise GameExited(result)
         if result:
             raise RuntimeError(store_failure(tail) or
                                'The Microsoft Store operation could not complete. Retry unified sign-in if needed.')
@@ -434,6 +444,46 @@ WINDOWS_TITLE_RELYING_PARTIES = {
 }
 
 
+# The Microsoft games whose own Xbox title the launcher signs in as: (MSA app ID, title ID, name). Minecraft for
+# Windows is the default. Minecraft Dungeons II's Xbox PC build (MicrosoftGame.config TitleId 6B9DE498) needs its own:
+# Minecraft's services refuse its PlayFab login with tokens minted for another title (error 0064).
+XBOX_TITLES = {
+    'minecraft': (WINDOWS_CLIENT_ID, WINDOWS_TITLE_ID, 'Minecraft for Windows'),
+    'dungeons2': ('00000000497C1B94', 0x6B9DE498, 'Minecraft Dungeons II'),
+}
+
+
+# The relying parties each title's pre-auth file carries, by WineGDK slot (sisu, mp, realms, lic). Dungeons II has
+# no multiplayer.minecraft.net; its mp slot carries Minecraft's services, which its login there needs
+# (WINEGDK_MINECRAFT_SERVICES_RP, patches/gdk/0012).
+MINECRAFT_SERVICES_RP = 'rp://api.minecraftservices.com/'
+TITLE_RELYING_PARTIES = {
+    'minecraft': WINDOWS_TITLE_RELYING_PARTIES,
+    'dungeons2': {**WINDOWS_TITLE_RELYING_PARTIES, 'mp': MINECRAFT_SERVICES_RP},
+}
+
+
+# Xbox's default relying party for PlayFab (title.mgt.xboxlive.com's default endpoints), which Minecraft Legends' own
+# PlayFab title logs in with; Minecraft has its own (WINDOWS_TITLE_RELYING_PARTIES['sisu'])
+PLAYFAB_RP = 'http://playfab.xboxlive.com/'
+
+
+def register_title(key, client_id, title_id, name, relying_parties=None):
+    """Another GDK game's own Xbox app and title, read from its MicrosoftGame.config (Minecraft Legends), for this
+    process: its sign-in and renewal then vouch for that title. Minecraft's relying parties unless others are named."""
+    if (not isinstance(client_id, str) or len(client_id) != 16 or not all(c in '0123456789abcdefABCDEF' for c in client_id)
+            or not isinstance(title_id, int) or not 0 < title_id <= 0xFFFFFFFF):
+        raise RuntimeError(name + ' names no valid Xbox app and title in its MicrosoftGame.config.')
+    XBOX_TITLES[key] = (client_id.upper(), title_id, name)
+    TITLE_RELYING_PARTIES[key] = dict(relying_parties or WINDOWS_TITLE_RELYING_PARTIES)
+    return key
+
+
+def xbox_title_for(title_id):
+    """The XBOX_TITLES key for a title ID (Minecraft for Windows when it isn't one of them)."""
+    return next((key for key, value in XBOX_TITLES.items() if value[1] == title_id), 'minecraft')
+
+
 def windows_title_enabled(environ=None):
     """On with unified sign-in (0.7.0); BOM_XBOX_TITLE=android keeps the old title."""
     return enabled() and (os.environ if environ is None else environ).get('BOM_XBOX_TITLE') != 'android'
@@ -465,7 +515,8 @@ class WindowsTitleRenewal:
         current = preauth._load_online_preauth(self.path)
         if not windows_title_session(current):
             return False
-        updated = windows_title_preauth(current, windows_title_tokens(self.identifier))
+        title = xbox_title_for(current.get('xbox_title_id', WINDOWS_TITLE_ID))
+        updated = windows_title_preauth(current, windows_title_tokens(self.identifier, title=title))
         return preauth._store_online_preauth(self.path, updated, expected_epoch=current.get('_account_epoch'))
 
     def _run(self):
@@ -491,7 +542,7 @@ class WindowsTitleRenewal:
             self._thread.join(timeout=5)
 
 
-def windows_title_tokens(identifier, relying_parties=None):
+def windows_title_tokens(identifier, relying_parties=None, title='minecraft'):
     """Mint Windows-title Xbox tokens from the account's Store sign-in.
 
     The engine asks the Live token broker for the Store device and a silent
@@ -502,22 +553,56 @@ def windows_title_tokens(identifier, relying_parties=None):
     import launcher_accounts as accounts
     scope = accounts.find_account(identifier)['storeScope']
     account = checked_vault(vault('read', scope).get('value'))
-    arguments = ['xbox-title'] + [part for rp in (relying_parties or WINDOWS_TITLE_RELYING_PARTIES.values())
+    arguments = ['xbox-title'] + [part for rp in (relying_parties or TITLE_RELYING_PARTIES[title].values())
                                   for part in ('--relying-party', rp)]
-    store, raw = run_engine(arguments, account['store'], capture=True, timeout=180)
+    client_id, title_id, name = XBOX_TITLES[title]
+    # another game's own app and title (native/BlockintoshCore/xbox_title.rs); none for Minecraft, as before
+    environment = {} if title == 'minecraft' else {'BLOCKINTOSH_XBOX_TITLE': client_id + ':' + str(title_id)}
+    store, raw = run_engine(arguments, account['store'], capture=True, timeout=180, environment=environment)
     account['store'] = store
     vault('write', scope, checked_vault(account))
     try:
         result = json.loads(raw)
-        if (result.get('protocol') != 1 or result.get('titleId') != WINDOWS_TITLE_ID
-                or result.get('clientId') != WINDOWS_CLIENT_ID or result.get('deviceType') != 'Win32'):
+        if (result.get('protocol') != 1 or result.get('titleId') != title_id
+                or str(result.get('clientId')).upper() != client_id.upper() or result.get('deviceType') != 'Win32'):
             raise ValueError
-        title = result['secretTitleToken']['DisplayClaims']['xti']['tid']
-        if title != str(WINDOWS_TITLE_ID):
+        if result['secretTitleToken']['DisplayClaims']['xti']['tid'] != str(title_id):
             raise ValueError
     except (ValueError, KeyError, TypeError):
-        raise RuntimeError('Xbox Live did not issue Minecraft for Windows sign-in tokens.') from None
+        raise RuntimeError('Xbox Live did not issue ' + name + ' sign-in tokens.') from None
     return result
+
+
+STORE_PRODUCT = re.compile(r'[A-Z0-9]{12}')
+
+
+def license_token(identifier, parent, products, custom=''):
+    """A Microsoft Store licence token for a running game (XStoreQueryLicenseTokenAsync): which of products the
+    account is entitled to, tied to the game's custom string. The engine asks licensing.mp.microsoft.com with the
+    account's Store sign-in; Microsoft decides what it lists. The result is a credential; never log it."""
+    import launcher_accounts as accounts
+    products = [str(product).upper() for product in products]
+    parent = str(parent).upper()
+    if (not STORE_PRODUCT.fullmatch(parent) or not 1 <= len(products) <= 32
+            or not all(STORE_PRODUCT.fullmatch(product) for product in products)
+            or not isinstance(custom, str) or len(custom.encode()) > 1024):
+        raise RuntimeError('The game asked for a licence token Blockintosh cannot request.')
+    scope = accounts.find_account(identifier)['storeScope']
+    account = checked_vault(vault('read', scope).get('value'))
+    arguments = ['license-token', '--parent', parent, '--custom', custom]
+    for product in products:
+        arguments += ['--product', product]
+    store, raw = run_engine(arguments, account['store'], capture=True, timeout=60)
+    account['store'] = store
+    vault('write', scope, checked_vault(account))
+    try:
+        result = json.loads(raw)
+        value = result['licenseToken']
+        if result.get('protocol') != 1 or not isinstance(value, str) or not value or len(value) > 65536:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError('Microsoft did not issue a licence token.') from None
+    return value
 
 
 def event_tickets(identifier):
@@ -562,6 +647,7 @@ def windows_title_preauth(payload, result):
     if not isinstance(device_id, str) or not re.fullmatch(r'\{[0-9A-F-]{36}\}', device_id):
         raise RuntimeError('The Minecraft for Windows device id is invalid.')
     xsts = result['secretXsts']
+    relying_parties = TITLE_RELYING_PARTIES[xbox_title_for(result.get('titleId', WINDOWS_TITLE_ID))]
     updated = dict(payload)
     token, expiry, claims = _token_fields(xsts[WINDOWS_TITLE_RELYING_PARTIES['xbl']])
     if not payload.get('xbl_xuid') or claims.get('xid') != payload.get('xbl_xuid'):
@@ -576,7 +662,10 @@ def windows_title_preauth(payload, result):
         # The title-bound token serves the achievements service too, now that
         # its title matches the game's Windows achievement set.
         'achievements_token': token, 'achievements_uhs': claims.get('uhs'), 'achievements_expiry': expiry,
+        # The marker WineGDK patch 0007 reads: launcher-managed tokens, never Android-title ones minted in Wine. It
+        # stays Minecraft's for every title (the runtime compares it exactly); xbox_title_id says which title it is.
         'xbox_title': 'windows-' + str(WINDOWS_TITLE_ID),
+        'xbox_title_id': result.get('titleId', WINDOWS_TITLE_ID),
     })
     updated.update(preauth._xbl_gamertag_claims(claims))
     present, privileges = preauth._xbl_privilege_claim(claims)
@@ -586,7 +675,7 @@ def windows_title_preauth(payload, result):
         value, when, _ = _token_fields(result['secret' + name.capitalize() + 'Token'])
         updated[name + '_token'], updated[name + '_token_expiry'] = value, when
     for prefix in ('sisu', 'mp', 'realms', 'lic'):
-        rp = WINDOWS_TITLE_RELYING_PARTIES[prefix]
+        rp = relying_parties[prefix]
         value, when, service = _token_fields(xsts[rp])
         updated.update({prefix + '_rp': rp, prefix + '_token': value, prefix + '_uhs': service.get('uhs'),
                         prefix + '_expiry': when})
@@ -627,6 +716,8 @@ def core_main():
         vault('write', scope, checked_vault(account))
         save_device(updated)
         return 0
+    except GameExited as exited:
+        return exited.code
     except (RuntimeError, KeyboardInterrupt) as error:
         print(str(error) if isinstance(error, RuntimeError) else 'Microsoft operation cancelled.', file=sys.stderr)
         return 1

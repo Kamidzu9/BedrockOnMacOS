@@ -31,6 +31,12 @@ class EntitlementTests(unittest.TestCase):
             self.assertEqual(entitlements_for(BACKEND + '/artifacts/' + name),
                              [*WINE, 'com.apple.developer.cross-architecture-support'])
 
+    def test_every_dungeons_and_legends_host_gets_its_lanes_exceptions(self):
+        import launcher_dungeons
+        for (game, lane), name in launcher_dungeons.HOST_NAMES.items():
+            expected = [*WINE, 'com.apple.developer.cross-architecture-support'] if lane == 'fex' else WINE
+            self.assertEqual(entitlements_for(BACKEND + '/artifacts/' + name), expected, name)
+
     def test_python_interpreters_get_python_exceptions(self):
         framework = BACKEND + '/python/Python.framework/Versions/3.13'
         self.assertEqual(entitlements_for(framework + '/bin/python3.13'), PYTHON)

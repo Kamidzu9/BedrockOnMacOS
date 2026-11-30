@@ -60,8 +60,11 @@ def stage():
         shutil.copy2(OVERLAY / 'passkey.js', cli / 'src/passkey.js')
         # Windows-title Xbox tokens (Minecraft for Windows), minted from the Store sign-in.
         shutil.copy2(OVERLAY / 'xbox_title.rs', cli / 'src/commands/xbox_title.rs')
+        # Store licence tokens for a running game (XStoreQueryLicenseTokenAsync, patches/gdk/0013).
+        shutil.copy2(OVERLAY / 'license_token.rs', cli / 'src/commands/license_token.rs')
         commands = cli / 'src/commands.rs'
-        commands.write_text(replace_once(commands.read_text(), 'pub mod xbox_identity;', 'pub mod xbox_identity;\npub mod xbox_title;'))
+        commands.write_text(replace_once(commands.read_text(), 'pub mod xbox_identity;',
+                                         'pub mod xbox_identity;\npub mod xbox_title;\npub mod license_token;'))
         # The passkey bridge adds dependencies; this lock pins all of them.
         shutil.copy2(OVERLAY / 'Cargo.lock', source / 'Cargo.lock')
         main = (cli / 'src/main.rs').read_text()
@@ -73,11 +76,23 @@ def stage():
         #[arg(long = "relying-party", required = true)]
         relying_parties: Vec<String>,
     },
+    #[command(about = "A Microsoft Store licence token for a running game, for the Blockintosh broker (private output)")]
+    LicenseToken {
+        #[arg(long)]
+        parent: String,
+        #[arg(long = "product", required = true)]
+        products: Vec<String>,
+        #[arg(long, default_value = "")]
+        custom: String,
+    },
 ''')
         main = replace_once(main, '        SubCommand::XboxIdentity => commands::xbox_identity::run(&client, &tokens).await,',
                             '''        SubCommand::XboxIdentity => commands::xbox_identity::run(&client, &tokens).await,
         SubCommand::XboxTitle { relying_parties } => {
             commands::xbox_title::run(&client, &tokens, relying_parties).await
+        }
+        SubCommand::LicenseToken { parent, products, custom } => {
+            commands::license_token::run(&client, &tokens, parent, products, custom).await
         }''')
         main = replace_once(main, '    let args = CliArgs::parse();', '''    let args = CliArgs::parse();
     if matches!(args.command, SubCommand::Capabilities) {
@@ -158,7 +173,7 @@ sha2 = "0.10.9"
         link.write_text(replace_once(link.read_text(), '    if parsed.scheme() != "https"',
                                     '    if !parsed.username().is_empty() || parsed.password().is_some()\n        || parsed.scheme() != "https"'))
         for path in [OVERLAY / 'snapshot.rs', OVERLAY / 'passkey.rs', OVERLAY / 'passkey.js', OVERLAY / 'xbox_title.rs',
-                     OVERLAY / 'Cargo.lock', Path(__file__)]:
+                     OVERLAY / 'license_token.rs', OVERLAY / 'Cargo.lock', Path(__file__)]:
             manifest['overlay'][str(path.relative_to(ROOT))] = hashlib.sha256(path.read_bytes()).hexdigest()
         (source / 'blockintosh-source.json').write_text(json.dumps(manifest, indent=2) + '\n')
         return source

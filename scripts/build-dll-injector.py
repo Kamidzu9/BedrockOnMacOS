@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build the x86-64 helper that loads DLLs into Minecraft (Add-ons → Enhancements → DLL injection), and beside it
 the GPTK DLSS quality DLL it loads for GPTK's DLSS (native/gptk_dlss_quality, launcher_gptk_dlss.py), and Minecraft
-Dungeons' compatibility DLL (native/dungeons_compat, launcher_dungeons.py)."""
+Dungeons' compatibility DLL (native/dungeons_compat, launcher_dungeons.py) and Minecraft Legends' d3d12.dll for GPTK
+(native/legends_compat)."""
 import argparse
 from pathlib import Path
 import shutil
@@ -14,6 +15,9 @@ GPTK_DLSS_NAME = 'gptk_dlss_quality.dll'
 # Minecraft Dungeons' version.dll stand-in (native/dungeons_compat, launcher_dungeons.py)
 DUNGEONS_SOURCE = ROOT / 'native/dungeons_compat/dungeons_version.c'
 DUNGEONS_NAME = 'dungeons_version.dll'
+# Minecraft Legends' d3d12.dll stand-in on GPTK (native/legends_compat, launcher_dungeons.py)
+LEGENDS_SOURCE = ROOT / 'native/legends_compat/legends_d3d12.c'
+LEGENDS_NAME = 'legends_d3d12.dll'
 OUTPUT = ROOT / 'artifacts/dll-injector/blockintosh-injector.exe'
 
 
@@ -36,6 +40,10 @@ def main():
     subprocess.run([args.compiler, '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-shared', '-static',
                     str(DUNGEONS_SOURCE), str(DUNGEONS_SOURCE.with_suffix('.def')), '-o', str(dungeons), '-s'], check=True)
     print('Built Minecraft Dungeons compatibility DLL:', dungeons)
+    legends = args.output.parent / LEGENDS_NAME
+    subprocess.run([args.compiler, '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-shared', '-static',
+                    str(LEGENDS_SOURCE), str(LEGENDS_SOURCE.with_suffix('.def')), '-o', str(legends), '-s'], check=True)
+    print('Built Minecraft Legends compatibility DLL:', legends)
 
 
 if __name__ == '__main__':

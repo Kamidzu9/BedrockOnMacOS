@@ -1,0 +1,29 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: XGameSave's earlier interface
+
+Minecraft Legends (2023) asks the XGameSave class for the interface earlier
+GDKs name, {704c3f58-e629-4cc2-b197-30511b996ee2}, and stayed in its menu
+when the runtime answered E_NOINTERFACE. It has the same calls in the same
+slots as the one patch 0014 serves: serve it too.
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameSave.c b/dlls/xgameruntime/GDKComponent/System/XGameSave.c
+--- a/dlls/xgameruntime/GDKComponent/System/XGameSave.c
++++ b/dlls/xgameruntime/GDKComponent/System/XGameSave.c
+@@ -52,6 +52,8 @@
+ 
+ static const GUID CLSID_XGameSaveImpl = {0x704c3f58, 0xe629, 0x4cc2, {0xb1,0x97,0x30,0x51,0x1b,0x99,0x6f,0xe2}};
+ static const GUID IID_XGameSaveImpl = {0x1bfff3af, 0xf14a, 0x40a3, {0x8e,0x35,0x9a,0xda,0x90,0x65,0x93,0xf9}};
++/* the interface earlier GDKs name (Minecraft Legends, 2023): the same calls in the same slots */
++static const GUID IID_XGameSaveImpl_2023 = {0x704c3f58, 0xe629, 0x4cc2, {0xb1,0x97,0x30,0x51,0x1b,0x99,0x6e,0xe2}};
+ 
+ typedef struct { const char *name; UINT32 size; } gs_blob_info;
+ typedef struct { gs_blob_info info; BYTE *data; } gs_blob;
+@@ -910,7 +912,7 @@
+ {
+     if (!out) return E_POINTER;
+     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_XGameSaveImpl ) ||
+-        IsEqualGUID( iid, &CLSID_XGameSaveImpl ))
++        IsEqualGUID( iid, &IID_XGameSaveImpl_2023 ) || IsEqualGUID( iid, &CLSID_XGameSaveImpl ))
+     {
+         *out = object;
+         return S_OK;

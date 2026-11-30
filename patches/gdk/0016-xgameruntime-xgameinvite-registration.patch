@@ -1,0 +1,69 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: XGameInvite registration
+
+Minecraft Dungeons (the 2020 GDK title) asks for XGameInvite's runtime class
+{0651aae2-4012-4077-bf84-8b9097090e2c} at startup without asking
+XGameRuntimeIsFeatureAvailable first (patch 0009), and quits when the runtime
+answers E_NOTIMPL. Serve the class: registering for invite events succeeds and
+no invite ever arrives, as nothing delivers Xbox invites into Wine.
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameServices.c b/dlls/xgameruntime/GDKComponent/System/XGameServices.c
+--- a/dlls/xgameruntime/GDKComponent/System/XGameServices.c
++++ b/dlls/xgameruntime/GDKComponent/System/XGameServices.c
+@@ -139,7 +139,48 @@
+     protocol_Register, protocol_Unregister,
+ };
+ static service_object protocol_instance = { protocol_vtable };
++
++/* ---- XGameInvite ---- */
++
++/* XGameInvite {0651aae2-4012-4077-bf84-8b9097090e2c}: Minecraft Dungeons (2020's GDK) asks for it at startup without
++ * asking XGameRuntimeIsFeatureAvailable first, and quits when QueryApiImpl answers E_NOTIMPL. 3 XGameInviteRegister-
++ * ForEvent( queue, context, callback, token ), 4 XGameInviteUnregisterForEvent( token, wait ); registration succeeds
++ * and no invite ever arrives, as nothing delivers Xbox invites into Wine. Later slots are logged. */
++static const GUID CLSID_XGameInviteImpl = {0x0651aae2, 0x4012, 0x4077, {0xbf,0x84,0x8b,0x90,0x97,0x09,0x0e,0x2c}};
++
++static HRESULT WINAPI invite_QueryInterface( service_object *object, REFIID iid, void **out )
++{
++    const GUID ids[] = { CLSID_XGameInviteImpl };
++    return answer( object, iid, out, ids, ARRAY_SIZE(ids) );
++}
++
++static HRESULT WINAPI invite_Register( service_object *object, void *queue, void *context, void *callback,
++                                       UINT64 *token )
++{
++    TRACE( "queue %p, context %p, callback %p\n", queue, context, callback );
++    if (!token) return E_POINTER;
++    *token = 1;
++    return S_OK;
++}
+ 
++static BOOLEAN WINAPI invite_Unregister( service_object *object, UINT64 token, BOOLEAN wait )
++{
++    TRACE( "token %s, wait %d\n", wine_dbgstr_longlong( token ), wait );
++    return TRUE;
++}
++
++#define INVITE_SLOT(n) static HRESULT WINAPI invite_slot_##n( service_object *object, void *a, void *b, void *c ) \
++    { FIXME( "XGameInvite slot " #n ": %p %p %p\n", a, b, c ); return E_NOTIMPL; }
++INVITE_SLOT(5) INVITE_SLOT(6) INVITE_SLOT(7) INVITE_SLOT(8) INVITE_SLOT(9) INVITE_SLOT(10)
++
++static const void *invite_vtable[] =
++{
++    invite_QueryInterface, service_AddRef, service_Release,
++    invite_Register, invite_Unregister,
++    invite_slot_5, invite_slot_6, invite_slot_7, invite_slot_8, invite_slot_9, invite_slot_10,
++};
++static service_object invite_instance = { invite_vtable };
++
+ /* ---- XPersistentLocalStorage ---- */
+ 
+ /* %LOCALAPPDATA%\PersistentLocalStorage\<executable name>, created on first use. */
+@@ -240,6 +281,7 @@
+     /* XGameSave {704c3f58-...}: XGameSave.c */
+     if ((save = x_game_save_get( runtime_class_id ))) return save;
+     if (IsEqualGUID( runtime_class_id, &IID_XErrorImpl )) return &error_instance;
++    if (IsEqualGUID( runtime_class_id, &CLSID_XGameInviteImpl )) return &invite_instance;
+     if (IsEqualGUID( runtime_class_id, &CLSID_XGameProtocolImpl ) ||
+         IsEqualGUID( runtime_class_id, &IID_XGameProtocolImpl )) return &protocol_instance;
+     for (i = 0; i < ARRAY_SIZE(IID_XPersistentLocalStorageImpl); ++i)

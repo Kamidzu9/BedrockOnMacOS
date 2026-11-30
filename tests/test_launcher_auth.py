@@ -334,6 +334,21 @@ class NativeValidationTests(unittest.TestCase):
                 self.assertNotIn('synthetic-refresh', result.stdout + result.stderr)
 
 
+    def test_another_games_title_is_registered_for_its_sign_in(self):
+        import launcher_auth
+        try:
+            self.assertEqual(launcher_auth.register_title('legends-test', '000000004c2d1a7b', 0x61B2E8AE, 'Legends'), 'legends-test')
+            self.assertEqual(launcher_auth.XBOX_TITLES['legends-test'], ('000000004C2D1A7B', 0x61B2E8AE, 'Legends'))
+            self.assertEqual(launcher_auth.xbox_title_for(0x61B2E8AE), 'legends-test')
+            self.assertEqual(launcher_auth.TITLE_RELYING_PARTIES['legends-test'], launcher_auth.WINDOWS_TITLE_RELYING_PARTIES)
+            for client, title in (('nothex0000000000', 1), ('000000004C2D1A7B', 0), (None, None)):
+                with self.assertRaises(RuntimeError):
+                    launcher_auth.register_title('legends-bad', client, title, 'Legends')
+        finally:
+            launcher_auth.XBOX_TITLES.pop('legends-test', None)
+            launcher_auth.TITLE_RELYING_PARTIES.pop('legends-test', None)
+
+
 if __name__ == '__main__': unittest.main()
 
 
@@ -405,6 +420,33 @@ class WindowsTitleTests(unittest.TestCase):
         self.assertGreaterEqual(len(calls), 3)
         self.assertEqual(len(lines), 1)
         self.assertNotIn('synthetic', lines[0])
+
+    def test_another_games_title_is_asked_for_and_checked(self):
+        dungeons = dict(self.result(), titleId=0x6B9DE498, clientId='00000000497C1B94',
+                        secretTitleToken={'DisplayClaims': {'xti': {'tid': str(0x6B9DE498)}}})
+        dungeons['secretXsts'] = dict(dungeons['secretXsts'], **{auth.MINECRAFT_SERVICES_RP: {
+            'Token': 'synthetic-services', 'NotAfter': '2099-01-01T00:00:00.0000000Z',
+            'DisplayClaims': {'xui': [{'uhs': 'uhs-services'}]}}})
+        calls = []
+        def engine(arguments, store, **kwargs):
+            calls.append(kwargs.get('environment'))
+            return STORE, json.dumps(dungeons).encode()
+        with patch('launcher_accounts.find_account', return_value={'storeScope': 'scope'}), \
+             patch.object(auth, 'vault', return_value={'value': {'store': STORE}}), \
+             patch.object(auth, 'checked_vault', side_effect=lambda value: value), \
+             patch.object(auth, 'run_engine', side_effect=engine):
+            self.assertEqual(auth.windows_title_tokens('id', title='dungeons2')['titleId'], 0x6B9DE498)
+            self.assertEqual(calls[-1], {'BLOCKINTOSH_XBOX_TITLE': '00000000497C1B94:1805509784'})
+            # Minecraft's own sign-in sends no override, and refuses another title's tokens
+            with self.assertRaisesRegex(RuntimeError, 'Minecraft for Windows'):
+                auth.windows_title_tokens('id')
+            self.assertEqual(calls[-1], {})
+        updated = auth.windows_title_preauth({'xbl_xuid': '123'}, dungeons)
+        # the runtime's marker stays Minecraft's; the title it really is renews it
+        self.assertTrue(auth.windows_title_session(updated))
+        self.assertEqual(auth.xbox_title_for(updated['xbox_title_id']), 'dungeons2')
+        # its mp slot carries Minecraft's services for WineGDK (patches/gdk/0012)
+        self.assertEqual((updated['mp_rp'], updated['mp_token']), (auth.MINECRAFT_SERVICES_RP, 'synthetic-services'))
 
     def test_renewal_leaves_a_non_windows_session_alone(self):
         import xbox_preauth
@@ -494,6 +536,13 @@ class EngineDiagnosticsTests(TransportTests):
             auth.run_engine(['run'], {}, capture=True, timeout=10, engine=engine)
         self.assertIn('account.microsoft.com/devices', str(caught.exception))
         self.assertNotIn('eyJ', str(caught.exception))
+
+    def test_a_game_that_exits_with_a_status_is_not_a_store_failure(self):
+        engine = self.engine('import sys\nsys.stderr.write("BOM_XODUS_HANDOFF_EXIT code=Some(1) signal=None\\n")\n'
+                             'raise SystemExit(1)\n')
+        with self.assertRaises(auth.GameExited) as caught:
+            auth.run_engine(['run'], {}, capture=True, timeout=10, engine=engine)
+        self.assertEqual(caught.exception.code, 1)
 
     def test_a_lingering_child_holding_stderr_does_not_fail_the_exchange(self):
         # Like wineserver: a grandchild keeps the engine's stderr open after it exits.

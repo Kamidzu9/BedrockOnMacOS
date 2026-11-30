@@ -132,9 +132,10 @@ def build_bundle(bundle, name, identifier, icon_name, digest, *, engine=ENGINE, 
     print(bundle)
 
 
-# Minecraft Dungeons and Dungeons II: their own Dock apps per lane, named as launcher_dungeons.HOST_NAMES names them
+# Minecraft Dungeons, Dungeons II and Legends: their own Dock apps per lane, named as launcher_dungeons.HOST_NAMES names them
 DUNGEONS_HOSTS = (('dungeons', 'Minecraft Dungeons', 'dev.bedrockonmacos.dungeons', 'dungeonscontainer'),
-                  ('dungeons2', 'Minecraft Dungeons II', 'dev.bedrockonmacos.dungeons2', 'dungeons2container'))
+                  ('dungeons2', 'Minecraft Dungeons II', 'dev.bedrockonmacos.dungeons2', 'dungeons2container'),
+                  ('legends', 'Minecraft Legends', 'dev.bedrockonmacos.legends', 'legendscontainer'))
 
 
 def icon_compilable(name, env):

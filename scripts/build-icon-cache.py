@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources/blockintosh.icon'
 ICONS = {'blockintosh': SOURCE, 'bedrockcontainer': ROOT / 'native/MinecraftGameHost/Resources/bedrockcontainer.icon',
          'dungeonscontainer': ROOT / 'native/MinecraftGameHost/Resources/dungeonscontainer.icon',
-         'dungeons2container': ROOT / 'native/MinecraftGameHost/Resources/dungeons2container.icon'}
+         'dungeons2container': ROOT / 'native/MinecraftGameHost/Resources/dungeons2container.icon',
+         'legendscontainer': ROOT / 'native/MinecraftGameHost/Resources/legendscontainer.icon'}
 CACHE = ROOT / 'assets/compiled-icon-cache'
 
 

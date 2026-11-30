@@ -213,7 +213,7 @@ def package(destination, runtime_source, python_source):
     scripts.mkdir()
     for path in ROOT.joinpath('scripts').glob('*.py'):
         if path.name.startswith('launcher_') or path.name in (
-                'launch-experiment.py', 'wine-handoff.py', 'install-metalsharp.py', 'prefix_setup.py',
+                'launch-experiment.py', 'wine-handoff.py', 'dungeons-handoff.py', 'install-metalsharp.py', 'prefix_setup.py',
                 'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py', 'build_runtime.py'):
             shutil.copy2(path, scripts / path.name)
     for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
@@ -252,6 +252,7 @@ def package(destination, runtime_source, python_source):
             (ROOT / 'artifacts/dll-injector/blockintosh-injector.exe', 'artifacts/dll-injector/blockintosh-injector.exe'),
             (ROOT / 'artifacts/dll-injector/gptk_dlss_quality.dll', 'artifacts/dll-injector/gptk_dlss_quality.dll'),
             (ROOT / 'artifacts/dll-injector/dungeons_version.dll', 'artifacts/dll-injector/dungeons_version.dll'),
+            (ROOT / 'artifacts/dll-injector/legends_d3d12.dll', 'artifacts/dll-injector/legends_d3d12.dll'),
             *((ROOT / 'artifacts/winrt-build' / (name + '.dll'), 'artifacts/winrt-build/' + name + '.dll')
               for name in ('twinapi.appcore', 'wintypes', 'windows.ui.core.textinput', 'windows.web', 'blockintosh.pickers'))):
         target = destination / relative

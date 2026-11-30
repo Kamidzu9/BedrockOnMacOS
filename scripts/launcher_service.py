@@ -35,6 +35,7 @@ import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_dungeons as dungeons
+import launcher_dungeons_store as dungeons_store
 import launcher_accounts as accounts
 import launcher_game_events as game_events
 import launcher_profile_lifecycle as lifecycle
@@ -591,6 +592,14 @@ def main():
     dungeons_steam.add_argument('--folder', type=Path, required=True)
     dungeons_forget = commands.add_parser('dungeons-forget')
     dungeons_forget.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_access = commands.add_parser('dungeons-access', help='Whether the profile\'s account owns the game or has Game Pass')
+    dungeons_access.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_download = commands.add_parser('dungeons-download', help='Download the game from the Microsoft Store')
+    dungeons_download.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_download.add_argument('--method', choices=dungeons_store.METHODS, required=True)
+    dungeons_download.add_argument('--folder', type=Path, help='The folder to install it in (default: Blockintosh\'s own)')
+    dungeons_uninstall = commands.add_parser('dungeons-uninstall', help='Delete a download, or forget a located installation')
+    dungeons_uninstall.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_play = commands.add_parser('dungeons-play')
     dungeons_play.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_play.add_argument('--engine', choices=SUPPORTED_ENGINES)
@@ -768,6 +777,11 @@ def main():
         print(json.dumps(dungeons.locate(args.game, args.folder)))
     elif args.command == 'dungeons-steam':
         print(json.dumps(dungeons.locate_steam(args.folder)))
+    elif args.command == 'dungeons-uninstall':
+        action = dungeons_store.uninstall(args.game)
+        print(json.dumps({'action': action, 'installs': dungeons.status()}))
+    elif args.command == 'dungeons-access':
+        print(json.dumps(dungeons_store.access(args.game, args.profile)))
     elif args.command == 'dungeons-forget':
         dungeons.forget(args.game)
         print(json.dumps(dungeons.status()))
@@ -788,6 +802,13 @@ def main():
                 code = dungeons.play(args.game, args.profile, engine, backend, metal_hud=args.metal_hud)
                 if code:
                     raise SystemExit(code)
+            elif args.command == 'dungeons-download':
+                try:
+                    dungeons_store.download(args.game, args.profile, args.method, args.folder)
+                except RuntimeError as error:
+                    # the reason, for the launcher's alert (GameSlots.swift)
+                    print(json.dumps({'type': 'download-error', 'message': str(error)}), flush=True)
+                    raise
             elif args.command == 'arke-prepare':
                 game = args.game_dir.resolve()
                 if game_record(game) is None:

@@ -210,6 +210,13 @@ if args.development:
                     BlockintoshMetalFXNvidiaTest=True)
     (bundle / 'Info.plist').write_bytes(plistlib.dumps(info))
     (bundle / 'Resources/Workspace.plist').write_bytes(plistlib.dumps({'Path': str(ROOT)}))
+    # The GDK runtime this checkout pins (assets/compiled-gdk). Release CI installs it with gdk_cache.py install; a
+    # development app runs from artifacts/gdk-build, so a pull that brings newer GDK patches installs them here too.
+    # A local build that already matches the pinned patches is kept.
+    import gdk_cache
+    if gdk_cache.problems(gdk_cache.BUILD) and not gdk_cache.problems(gdk_cache.CACHE):
+        gdk_cache.copy(gdk_cache.CACHE, gdk_cache.BUILD)
+        print('Installed the committed GDK runtime (assets/compiled-gdk) into artifacts/gdk-build.', flush=True)
     if args.fex_only:
         # Only the FEX lanes (VKD3D-Proton, Mullion): the MetalSharp runtime, checked like Play does, and its
         # arm64 game hosts. The Rosetta engine and GPTK are not installed or needed.
@@ -241,8 +248,12 @@ elif args.test_base_app:
     backend = bundle / 'Resources/backend'
     subprocess.run(['/bin/cp', '-cR', str(args.test_base_app / 'Contents/Resources/backend'), str(backend)], check=True)
     for path in ROOT.joinpath('scripts').glob('*.py'):
-        if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name == 'install-metalsharp.py':
+        if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name in ('install-metalsharp.py', 'dungeons-handoff.py'):
             shutil.copy2(path, backend / 'scripts' / path.name)
+    # the Dungeons and Legends compatibility DLLs (launcher_dungeons.py)
+    (backend / 'artifacts/dll-injector').mkdir(parents=True, exist_ok=True)
+    for name in ('dungeons_version.dll', 'legends_d3d12.dll'):
+        shutil.copy2(ROOT / 'artifacts/dll-injector' / name, backend / 'artifacts/dll-injector' / name)
     for name in ('sources.lock.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
         shutil.copy2(ROOT / name, backend / name)
     shutil.copytree(ROOT / 'news', backend / 'news', dirs_exist_ok=True)

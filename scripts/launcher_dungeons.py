@@ -1,4 +1,4 @@
-"""Minecraft Dungeons and Minecraft Dungeons II, run from the player's own installation.
+"""Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends, run from the player's own installation.
 
 The player points the launcher at the game's folder (LOCATE): a Steam or Xbox PC installation they own, copied or
 shared onto the Mac. Blockintosh never changes that folder. Each launch runs from a mirror of it in Blockintosh's data
@@ -11,8 +11,9 @@ game's own:
 
 The games run on the same Blockintosh Wine runtimes and renderers as Bedrock: Rosetta with GPTK 4, GPTK 3 or Mullion,
 or FEX with Mullion or VKD3D-Proton. Each game and lane has its own prefix. Unreal starts from Dungeons.exe, a small
-bootstrap; Blockintosh runs the game itself (Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe). A GDK build signs
-in with the profile's Xbox account the way Windows 10 Edition does (launcher_xbox.prepare_launch).
+bootstrap; Blockintosh runs the game itself (Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe). Minecraft Legends
+(Microsoft.BadgerWin10) isn't Unreal: its executable is the one its MicrosoftGame.config names. A GDK build signs in with
+the profile's Xbox account the way Windows 10 Edition does (launcher_xbox.prepare_launch).
 
 Nothing here gets around a store's ownership check. A Steam build checks ownership through the Steam client: the launch
 runs the installation's own Steam (from its Steam library, or the Wine prefix it is installed in) in the game's prefix
@@ -27,6 +28,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 from launcher_paths import DATA, ENGINE, ROOT, RUNTIME_ROOT, engine_root
+import launcher_dungeons_store as store
 
 # steamAppId: each game's own Steam app, for an installation outside a Steam library (a copy) whose Steam client the
 # player located
@@ -34,21 +36,60 @@ GAMES = {
     'dungeons': {'name': 'Minecraft Dungeons', 'identities': ('Microsoft.Lovika',), 'd3d12': False, 'steamAppId': '1672970'},
     'dungeons2': {'name': 'Minecraft Dungeons II', 'identities': ('Microsoft.MinecraftDungeons2',), 'd3d12': True,
                   'steamAppId': '1912410'},
+    'legends': {'name': 'Minecraft Legends', 'identities': ('Microsoft.BadgerWin10',), 'd3d12': True,
+                'steamAppId': '1928870'},
 }
 # The player's own Steam client, when it isn't beside the game's Steam library (locations.json)
 STEAM_KEY = 'steamClient'
 SHIPPING = Path('Dungeons/Binaries/Win64/Dungeons-Win64-Shipping.exe')
+# The game's executable in each layout: Steam's (Win64), Dungeons II's Xbox PC / Microsoft Store build (WinGDK), and
+# Dungeons' Xbox PC / Microsoft Store build (Win64\Dungeons.exe, as its MicrosoftGame.config names it)
+SHIPPINGS = (SHIPPING, Path('Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe'),
+             Path('Dungeons/Binaries/Win64/Dungeons.exe'))
+
+
+def config_executable(root):
+    """The PC executable a GDK build's MicrosoftGame.config names, relative to the installation, if it is there."""
+    for name in ('MicrosoftGame.config', 'MicrosoftGame.Config'):
+        path = Path(root) / name
+        if not path.is_file():
+            continue
+        try:
+            config = ET.parse(path).getroot()
+        except ET.ParseError:
+            return None
+        for executable in config.iter('Executable'):
+            value = executable.get('Name') or ''
+            if executable.get('TargetDeviceFamily', 'PC') == 'PC' and value and '..' not in value.replace('\\', '/').split('/'):
+                relative = Path(*value.replace('\\', '/').split('/'))
+                if (Path(root) / relative).is_file():
+                    return relative
+        return None
+    return None
+
+
+def shipping_of(root):
+    """The installation's executable, relative to it: an Unreal layout's, else the one its MicrosoftGame.config names
+    (Minecraft Legends), else Steam's Unreal layout."""
+    return next((path for path in SHIPPINGS if (Path(root) / path).is_file()), None) or config_executable(root) or SHIPPING
 STATE = DATA / 'dungeons'
 LOCATIONS = STATE / 'locations.json'
 GDK_DLL = ROOT / 'artifacts/gdk-build/xgameruntime.dll'
 DUNGEONS_COMPAT = ROOT / 'artifacts/dll-injector/dungeons_version.dll'
+LEGENDS_COMPAT = ROOT / 'artifacts/dll-injector/legends_d3d12.dll'
+GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
 # Renderers: Dungeons is D3D11 (Unreal Engine 4); Dungeons II is D3D12 (its Agility SDK ships beside it).
 ROSETTA_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
-FEX_BACKENDS = {'dungeons': ('fex-mullion',), 'dungeons2': ('fex-vkd3d', 'fex-mullion')}
+FEX_BACKENDS = {'dungeons': ('fex-mullion',), 'dungeons2': ('fex-vkd3d', 'fex-mullion'),
+                'legends': ('fex-vkd3d', 'fex-mullion')}
 DEFAULT_BACKEND = 'd3dmetal-gptk3'
 # Game hosts: the Dock app each game runs as, per lane (scripts/build-game-host.py --dungeons)
 HOST_NAMES = {('dungeons', 'rosetta'): 'MinecraftDungeonsGameHost.app', ('dungeons', 'fex'): 'MinecraftDungeonsFEXGameHost.app',
-              ('dungeons2', 'rosetta'): 'MinecraftDungeons2GameHost.app', ('dungeons2', 'fex'): 'MinecraftDungeons2FEXGameHost.app'}
+              ('dungeons2', 'rosetta'): 'MinecraftDungeons2GameHost.app', ('dungeons2', 'fex'): 'MinecraftDungeons2FEXGameHost.app',
+              ('legends', 'rosetta'): 'MinecraftLegendsGameHost.app', ('legends', 'fex'): 'MinecraftLegendsFEXGameHost.app'}
+
+
+KNOWN_IDENTITIES = {name for details in GAMES.values() for name in details['identities']}
 
 
 def require_game(game):
@@ -63,8 +104,24 @@ def find_root(folder):
     if folder.is_file():
         folder = folder.parent
     for candidate in (folder, *list(folder.parents)[:5]):
-        if (candidate / SHIPPING).is_file():
+        if any((candidate / path).is_file() for path in SHIPPINGS):
             return candidate.resolve()
+        if identity(candidate) in KNOWN_IDENTITIES and config_executable(candidate):
+            return candidate.resolve()
+    return None
+
+
+def xbox_title(root):
+    """The Xbox app (MSAAppId) and title (TitleId, hexadecimal) a GDK build's MicrosoftGame.config names, or None."""
+    for name in ('MicrosoftGame.config', 'MicrosoftGame.Config'):
+        path = Path(root) / name
+        if path.is_file():
+            try:
+                config = ET.parse(path).getroot()
+                client, title = config.findtext('MSAAppId'), config.findtext('TitleId')
+                return (client.strip(), int(title.strip(), 16)) if client and title else None
+            except (ET.ParseError, ValueError):
+                return None
     return None
 
 
@@ -87,23 +144,25 @@ def kind_of(root):
     for game, details in GAMES.items():
         if name in details['identities']:
             return game
-    return 'dungeons2' if (Path(root) / SHIPPING.parent / 'D3D12').is_dir() else 'dungeons'
+    return 'dungeons2' if (Path(root) / shipping_of(root).parent / 'D3D12').is_dir() else 'dungeons'
 
 
 def inspect(game, folder):
     details = require_game(game)
     root = find_root(folder)
     if root is None:
-        raise RuntimeError('That folder has no ' + details['name'] + ' (no ' + SHIPPING.as_posix() + '). Choose the '
-                           'folder the game is installed in.')
+        raise RuntimeError('That folder has no ' + details['name'] + '. Choose the folder the game is installed in.')
     found = kind_of(root)
     if found != game:
         raise RuntimeError('That folder holds ' + GAMES[found]['name'] + ', not ' + details['name'] + '.')
-    steam = any(root.glob('Engine/Binaries/ThirdParty/Steamworks/*/Win64/steam_api64.dll'))
+    steam = (any(root.glob('Engine/Binaries/ThirdParty/Steamworks/*/Win64/steam_api64.dll'))
+             or (root / shipping_of(root).parent / 'steam_api64.dll').is_file())
     client = steam_install(root, _locations().get(STEAM_KEY)) if steam else {}
-    return {'game': game, 'name': details['name'], 'path': str(root), 'executable': SHIPPING.as_posix(),
+    return {'game': game, 'name': details['name'], 'path': str(root), 'executable': shipping_of(root).as_posix(),
             'gdk': identity(root) is not None, 'steam': steam,
-            'steamClient': client.get('client'), 'steamAppId': client.get('appId') or (details['steamAppId'] if steam else None)}
+            'steamClient': client.get('client'), 'steamAppId': client.get('appId') or (details['steamAppId'] if steam else None),
+            # a Microsoft Store download (launcher_dungeons_store): how it was installed, and its encrypted executables
+            'store': store.method_for(game, root), 'encrypted': store.encrypted(root)}
 
 
 def _acf_values(path):
@@ -280,7 +339,7 @@ def environment(game, backend, prefix):
     """Wine's environment for the renderer, as GDK launches set it up (scripts/launch-experiment.py)."""
     import launcher_graphics as graphics
     env = {key: value for key, value in os.environ.items() if not key.startswith(('WINE', 'DYLD_'))}
-    plan = graphics.apply_environment(backend, env, RUNTIME_ROOT)
+    plan = dict(graphics.apply_environment(backend, env, RUNTIME_ROOT), backend=backend)
     if not env.get('WINEDLLPATH'):
         env.pop('WINEDLLPATH', None)
     overrides = list(plan['overrides'])
@@ -290,6 +349,10 @@ def environment(game, backend, prefix):
     overrides += ['winemenubuilder.exe=d', 'mscoree,mshtml=d', 'xgameruntime=n,b']
     if game == 'dungeons':
         overrides.append('version=n,b')   # the launch folder's version.dll (mirror)
+    if game == 'legends' and backend in GPTK_BACKENDS and LEGENDS_COMPAT.is_file():
+        # the launch folder's d3d12.dll (mirror), which loads GPTK's from system32
+        overrides = [gptk_without_d3d12(item) for item in overrides]
+        overrides = [item for item in overrides if item] + ['d3d12=n,b']
     wine = wine_for(backend)
     if is_fex(backend):
         env.update(WINEMSYNC='1', FEX_TSOENABLED='1',
@@ -304,6 +367,13 @@ def environment(game, backend, prefix):
     env.update(WINEPREFIX=str(prefix), BOM_CPU_RUNTIME=runtime_id(backend), BOM_GRAPHICS_BACKEND=backend,
                WINEDLLOVERRIDES=';'.join(overrides), WINEDEBUG=os.environ.get('BOM_DUNGEONS_WINEDEBUG', '-all,err+module'))
     return env, plan
+
+
+def gptk_without_d3d12(item):
+    """A WINEDLLOVERRIDES entry without d3d12 in its list of DLLs ('' when nothing is left)."""
+    names, separator, mode = item.partition('=')
+    kept = [name for name in names.split(',') if name.strip().lower() != 'd3d12']
+    return (','.join(kept) + separator + mode) if kept else ''
 
 
 def prepare_prefix(game, profile, backend, env):
@@ -323,6 +393,70 @@ def prepare_prefix(game, profile, backend, env):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         stamp.write_text(runtime)
     return prefix
+
+
+# Wine's mode changes as emulated ones: a game's fullscreen resolution is scaled to the display instead of switching
+# the Mac's display mode, which captures every display (the others go black) and leaves the cursor mapped to the old
+# mode. Unreal sets its saved fullscreen resolution as a mode at start.
+DISPLAY_SETTINGS = {r'Software\Wine\X11 Driver': {'EmulateModeset': 'y'}}
+
+
+def display_settings(backend, prefix, env):
+    from prefix_setup import configure_registry
+    configure_registry(wine_for(backend), prefix, env, DISPLAY_SETTINGS, hive='HKEY_CURRENT_USER')
+
+
+def main_display_size():
+    """The main display's current mode in points (as Wine lists it), or None."""
+    import ctypes
+    try:
+        cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+        cg.CGMainDisplayID.restype = ctypes.c_uint32
+        cg.CGDisplayCopyDisplayMode.restype = ctypes.c_void_p
+        cg.CGDisplayCopyDisplayMode.argtypes = [ctypes.c_uint32]
+        cg.CGDisplayModeGetWidth.restype = cg.CGDisplayModeGetHeight.restype = ctypes.c_size_t
+        cg.CGDisplayModeGetWidth.argtypes = cg.CGDisplayModeGetHeight.argtypes = [ctypes.c_void_p]
+        cg.CGDisplayModeRelease.argtypes = [ctypes.c_void_p]
+        mode = cg.CGDisplayCopyDisplayMode(cg.CGMainDisplayID())
+        if not mode:
+            return None
+        size = (int(cg.CGDisplayModeGetWidth(mode)), int(cg.CGDisplayModeGetHeight(mode)))
+        cg.CGDisplayModeRelease(mode)
+        return size if all(size) else None
+    except (OSError, AttributeError):
+        return None
+
+
+def fit_saved_resolution(prefix, env, size=None):
+    """Without MetalFX, a Dungeons game's saved fullscreen size is the main display's.
+
+    A size saved for a MetalFX launch (the display divided by its factor) would otherwise be kept: Wine resets a saved
+    size only when MetalFX shows the game a smaller display, and an emulated mode below the display's leaves Mullion's
+    picture and the cursor out of step on FEX. Windowed sizes (FullscreenMode=2) are left alone."""
+    if env.get('BOM_METALFX_SPATIAL_FACTOR') or env.get('BOM_FEX_METALFX_SCALE', 'off') != 'off':
+        return []
+    size = size or main_display_size()
+    if not size:
+        return []
+    fitted = []
+    for settings in sorted(Path(prefix).glob('drive_c/users/*/AppData/Local/*/Saved/Config/*/GameUserSettings.ini')):
+        try:
+            text = settings.read_text(encoding='utf-8')
+        except (OSError, UnicodeError):
+            continue
+        mode = re.search(r'^FullscreenMode=(\d+)', text, re.M)
+        if not mode or mode.group(1) not in ('0', '1'):
+            continue
+        updated = text
+        for key, value in (('ResolutionSizeX', size[0]), ('ResolutionSizeY', size[1]),
+                           ('LastUserConfirmedResolutionSizeX', size[0]), ('LastUserConfirmedResolutionSizeY', size[1])):
+            updated = re.sub(r'^(' + key + r')=\d+', lambda m: m.group(1) + '=' + str(value), updated, flags=re.M)
+        if updated != text:
+            settings.write_text(updated, encoding='utf-8')
+            fitted.append(settings)
+    if fitted:
+        print('Fullscreen resolution set to the main display, %dx%d.' % size, flush=True)
+    return fitted
 
 
 # WineGDK's Xbox Live (XSAPI) context: GDK games create it through COM, so its class must be registered in the prefix
@@ -362,14 +496,15 @@ def mirror(game, record, plan=None):
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True, mode=0o700)
-    along = [source.joinpath(*SHIPPING.parts[:index]) for index in range(1, len(SHIPPING.parts))]
+    shipping = Path(record.get('executable') or shipping_of(source))
+    along = [source.joinpath(*shipping.parts[:index]) for index in range(1, len(shipping.parts))]
     for folder, target in [(source, destination)] + [(path, destination / path.relative_to(source)) for path in along]:
         target.mkdir(exist_ok=True)
         for entry in folder.iterdir():
             if entry in along or entry.name.startswith('.'):
                 continue
             (target / entry.name).symlink_to(entry)
-    binaries = destination / SHIPPING.parent
+    binaries = destination / shipping.parent
     replaced = []
     if record.get('gdk') and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':   # diagnostic: the game's own runtime
         # Leave the game's own xgameruntime out, so Windows' DLL search reaches the prefix's (install_gdk_runtime).
@@ -389,6 +524,21 @@ def mirror(game, record, plan=None):
             local.unlink()
         local.symlink_to(DUNGEONS_COMPAT)
         replaced.append('version.dll')
+    if game == 'legends' and plan is not None and plan.get('backend') in GPTK_BACKENDS and LEGENDS_COMPAT.is_file():
+        # Minecraft Legends calls through a DRED settings interface GPTK refuses to give it; this d3d12.dll stand-in
+        # forwards to GPTK's and answers that one request (native/legends_compat)
+        local = binaries / 'd3d12.dll'
+        if local.is_symlink() or local.exists():
+            local.unlink()
+        local.symlink_to(LEGENDS_COMPAT)
+        replaced.append('d3d12.dll')
+    shim = os.environ.get('BOM_DUNGEONS_XCURL_SHIM')   # diagnostic: a logging XCurl.dll in front of the game's own
+    if shim and Path(shim).is_file() and (binaries / 'XCurl.dll').is_symlink():
+        original = (binaries / 'XCurl.dll').resolve()
+        (binaries / 'XCurl.dll').unlink()
+        (binaries / 'XCurl.dll').symlink_to(Path(shim))
+        (binaries / 'XCurlReal.dll').symlink_to(original)
+        replaced.append('XCurl.dll (diagnostic)')
     if plan and plan.get('native'):
         import launcher_graphics as graphics
         for name in plan['native']:
@@ -543,17 +693,41 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     prefix = prefix_for(game, profile, backend)
     env, plan = environment(game, backend, prefix)
     prepare_prefix(game, profile, backend, env)
+    display_settings(backend, prefix, env)
     online = False
     if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
         install_gdk_runtime(prefix)
         register_gdk_classes(wine_for(backend), env)
-        if game == 'dungeons2':
+        if game == 'legends':
+            # Minecraft Legends registers for events on no task queue (the process's default); WineGDK's queued
+            # delivery (WINEGDK_QUEUE_EVENTS) submits to that null queue and the threading runtime faults, so it
+            # gets the events directly
+            pass
+        elif game == 'dungeons2' or not record['steam']:
+            # both are Unreal Engine GDK titles here (Dungeons II, and Dungeons' Xbox PC build):
             # leave Unreal's main thread its own COM apartment, or its text input fails and it quits (patches/gdk/0010)
             env['WINEGDK_TITLE_APARTMENT'] = 'keep'
             # it waits to hear about the signed-in user before its online sign-in (patches/gdk/0011)
             env['WINEGDK_QUEUE_EVENTS'] = '1'
         # the profile's Xbox account, as Windows 10 Edition signs in (a Windows-title session in a pre-auth file)
-        env, online = xbox.prepare_launch(profile, prefix, runtime_id(backend), env)
+        # the Xbox PC build signs in as its own title, or Minecraft's services refuse its login (0064); the Steam
+        # build signs in to PlayFab through Steam and keeps Minecraft for Windows' title, as tested
+        title = 'dungeons2' if game == 'dungeons2' and not record['steam'] else 'minecraft'
+        if game == 'legends' and not record['steam']:
+            # Minecraft Legends signs in as its own title (its MicrosoftGame.config names it)
+            import launcher_auth
+            found = xbox_title(record['path'])
+            # its PlayFab login takes Xbox's default PlayFab relying party, in the sisu slot and for
+            # *.playfabapi.com (patches/gdk/0018)
+            title = launcher_auth.register_title('legends', *(found or (None, None)), details['name'],
+                                                 {**launcher_auth.WINDOWS_TITLE_RELYING_PARTIES,
+                                                  'sisu': launcher_auth.PLAYFAB_RP})
+            env['WINEGDK_PLAYFAB_RP'] = launcher_auth.PLAYFAB_RP
+        env, online = xbox.prepare_launch(profile, prefix, runtime_id(backend), env, title=title)
+        if title == 'dungeons2':
+            import launcher_auth
+            # its login at vex.minecraftservices.com takes this relying party's token (patches/gdk/0012)
+            env['WINEGDK_MINECRAFT_SERVICES_RP'] = launcher_auth.MINECRAFT_SERVICES_RP
         if not online:
             env.pop('WINEGDK_PREAUTH_DEVICE', None)
     folder, replaced = mirror(game, record, plan)
@@ -561,22 +735,39 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
         print('Launch folder: ' + ', '.join(replaced) + ' from Blockintosh; the rest is your installation, unchanged.',
               flush=True)
     renderer_settings(game, profile, env, prefix, backend)
+    fit_saved_resolution(prefix, env)
     env.pop('MTL_HUD_ENABLED', None)
     if metal_hud:
         env['MTL_HUD_ENABLED'] = '1'
-    command = hosted(game, profile, env, folder / SHIPPING, backend, Path(record['path']))
+    shipping = Path(record['executable'])
+    command = hosted(game, profile, env, folder / shipping, backend, Path(record['path']))
     # after the host has stopped the prefix's earlier session: Steam belongs to this one
     # BOM_DUNGEONS_SKIP_STEAM=1: test the Xbox side alone (the game will likely close without Steam)
     steam = start_steam(record, env, backend) if record['steam'] and os.environ.get('BOM_DUNGEONS_SKIP_STEAM') != '1' else None
     print('Starting ' + details['name'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if online else 'not signed in to Xbox') + ').', flush=True)
     renewal = xbox.title_renewal(profile, env) if online else None
+    # the game's Store licence-token requests (patches/gdk/0013), answered with the profile's Store sign-in
+    broker = store.store_broker(game, profile, record, env) if online else None
+    if record.get('encrypted'):
+        # a Microsoft Store download: Xodus gets this launch's licence and decrypts the executables for it
+        if game == 'legends':
+            # Minecraft Legends waits while loading for an active game licence (patches/gdk/0017): this launch has
+            # one, the one Xodus is getting. Dungeons and Dungeons II play without one, as tested, so they keep the
+            # runtime's store error.
+            env['WINEGDK_STORE_LICENSED'] = '1'
+            env['WINEGDK_STORE_SKU'] = store.PRODUCTS[game] + '0010'
+        print('Asking Microsoft for ' + details['name'] + '\'s licence' +
+              (' (Xbox Game Pass).' if record.get('store') == 'gamepass' else '.'), flush=True)
+        command = store.licensed(command, env, profile, record, folder, folder / shipping.parent)
     launcher_quit.consume(prefix)   # forget an earlier quit request
     try:
-        code = run_streamed(command, env=env, cwd=str(folder / SHIPPING.parent))
+        code = run_streamed(command, env=env, cwd=str(folder / shipping.parent))
     finally:
         if renewal is not None:
             renewal.stop()
+        if broker is not None:
+            broker.stop()
         if steam is not None:
             stop_steam(steam, env, backend)
         if online:

@@ -1,0 +1,63 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: Minecraft services relying party (WINEGDK_MINECRAFT_SERVICES_RP)
+
+Windows maps a token request's URL to a relying party from the title's endpoint
+list. WineGDK's own map gives *.minecraftservices.com http://xboxlive.com, and
+Minecraft Dungeons II's login there (vex.minecraftservices.com/login/playfab,
+platform PC_LAUNCHER) is refused (UNAUTHORIZED, in-game error 0064). With
+WINEGDK_MINECRAFT_SERVICES_RP set, those hosts take that relying party, whose
+token the launcher puts in the pre-auth file. Token request traces also name
+the URL without its query. The launcher sets the variable for Dungeons II only;
+Minecraft is unchanged.
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/XUser.c b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+--- a/dlls/xgameruntime/GDKComponent/System/User/XUser.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+@@ -1094,11 +1094,36 @@
+     expected_len = strlen( expected );
+     return host_len > expected_len && host[host_len - expected_len - 1] == '.' &&
+            ascii_equal_nocase_n( host + host_len - expected_len, expected_len, expected );
++}
++
++/* WINEGDK_MINECRAFT_SERVICES_RP: the relying party for *.minecraftservices.com, which Windows takes from the
++ * title's endpoint list. Minecraft Dungeons II's login there (vex.minecraftservices.com/login/playfab, platform
++ * PC_LAUNCHER) is refused with an http://xboxlive.com token. The launcher sets it for that game only. */
++static char minecraft_services_rp[128];
++
++static BOOL CALLBACK load_minecraft_services_rp( INIT_ONCE *once, void *param, void **context )
++{
++    DWORD length = GetEnvironmentVariableA( "WINEGDK_MINECRAFT_SERVICES_RP", minecraft_services_rp,
++                                            sizeof(minecraft_services_rp) );
++    if (!length || length >= sizeof(minecraft_services_rp) ||
++        (strncmp( minecraft_services_rp, "rp://", 5 ) && strncmp( minecraft_services_rp, "https://", 8 )))
++        minecraft_services_rp[0] = 0;
++    return TRUE;
++}
++
++static LPCSTR minecraft_services_relying_party( void )
++{
++    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
++    InitOnceExecuteOnce( &once, load_minecraft_services_rp, NULL, NULL );
++    return minecraft_services_rp[0] ? minecraft_services_rp : NULL;
+ }
+ 
+ static LPCSTR resolve_relying_party_for_url( LPCSTR url )
+ {
+     if (!url) return "http://xboxlive.com";
++
++    if (minecraft_services_relying_party() && url_host_matches( url, "minecraftservices.com", TRUE ))
++        return minecraft_services_relying_party();
+ 
+     if (url_host_matches( url, "collections.mp.microsoft.com", FALSE ) ||
+         url_host_matches( url, "purchase.mp.microsoft.com", FALSE ) ||
+@@ -1134,8 +1159,9 @@
+                           !lstrcmpiA( method, "POST" ) ? "POST" : "OTHER";
+ 
+     if (sequence <= TOKEN_REQUEST_LOG_LIMIT)
+-        TRACE( "native Xbox request auth #%ld queued: method=%s, rp=%s, force_refresh=%u.\n",
+-               sequence, method_kind, resolve_relying_party_for_url( url ),
++        TRACE( "native Xbox request auth #%ld queued: method=%s, host=%s, rp=%s, force_refresh=%u.\n",
++               sequence, method_kind, debugstr_an( url, url ? strcspn( url, "?#" ) : 0 ),
++               resolve_relying_party_for_url( url ),
+                !!(options & XUserGetTokenAndSignatureOptions_ForceRefresh) );
+     else if (sequence == TOKEN_REQUEST_LOG_LIMIT + 1)
+         TRACE( "native Xbox request auth log limit reached; suppressing later requests.\n" );

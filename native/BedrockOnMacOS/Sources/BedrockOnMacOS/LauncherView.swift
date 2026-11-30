@@ -182,7 +182,7 @@ struct LauncherView: View {
         case .profiles: ProfilesPage().environmentObject(model)
         case .accounts: AccountsPage().environmentObject(model)
         case .worlds: WorldsPage().environmentObject(model)
-        case .settings: SettingsPage().environmentObject(model)
+        case .settings: SettingsPage().environmentObject(model).environment(\.launcherGame, game)
         case .activity: ActivityPage().environmentObject(model)
         }
     }
