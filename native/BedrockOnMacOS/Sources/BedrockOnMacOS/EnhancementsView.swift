@@ -55,6 +55,12 @@ struct EnhancementSnapshot: Decodable {
         let name: String
         var version: String? = nil
         let valid: Bool
+        /// installed from the mod library: its catalogue id and version, its LeviLamina range and whether that admits
+        /// the installed LeviLamina (false after switching to one it doesn't support)
+        var libraryId: String? = nil
+        var libraryVersion: String? = nil
+        var leviLamina: String? = nil
+        var fitsLoader: Bool? = nil
         var id: String { folder }
     }
     var mods: [InstalledMod]? = nil
@@ -176,6 +182,18 @@ struct EnhancementsView: View {
                 }
                 if selectedID == "betterrtx" || selectedID == "vanillartx-tuner" {
                     DashboardSection(title: "WORLDS IT APPLIES TO") { worldPreviews }
+                }
+                if selectedID == "levilamina", snapshot != nil {
+                    DashboardSection(title: "MOD LIBRARY") {
+                        LeviModLibrary(loaderInstalled: selected?.installed == true, canChange: canChange, retry: retry,
+                                       install: { mod in
+                                           guard canChange else { return }
+                                           operationID = "levilamina"; operationTitle = "Installing mod"
+                                           model.run(["enhancement-mod-library-install", "--game-dir", model.selectedPath, "--mod", mod.id],
+                                                     label: "Installing " + mod.name)
+                                       },
+                                       switchLoader: { switchingLevi = $0 })
+                    }
                 }
                 if selectedID == "levilamina", selected?.installed == true {
                     DashboardSection(title: "WORLDS PLAYED WITH MODS") { moddedWorldPreviews }
@@ -798,6 +816,11 @@ struct EnhancementsView: View {
                         Text(mod.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         if let version = mod.version {
                             Text(version).font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                        }
+                        if mod.fitsLoader == false {
+                            // installed from the library for another LeviLamina (before a version switch)
+                            Image(systemName: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
+                                .help("Made for LeviLamina \(mod.leviLamina ?? "another version"); it may not load with \(selected?.version ?? "this one").")
                         }
                         Spacer(minLength: 4)
                         Button { removingMod = mod } label: { Image(systemName: "minus.circle") }
