@@ -1,9 +1,10 @@
 # Blockintosh
 
-A native macOS launcher for Minecraft Bedrock Edition on Apple silicon.
+A native macOS launcher for Minecraft Bedrock Edition on Apple silicon, now
+with Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends.
 
 Blockintosh brings builds, profiles, worlds, add-ons and Xbox sign-in into one
-SwiftUI app, and runs the Windows game through bundled Wine runtimes for FEX
+SwiftUI app, and runs the Windows games through bundled Wine runtimes for FEX
 and Rosetta. This repository (`BedrockOnMacOS`) holds the launcher, its Python
 backend, the native helpers, the runtime patches and the project website.
 
@@ -22,12 +23,18 @@ backend, the native helpers, the runtime patches and the project website.
 The current release is **0.6.9 beta, build 83**. It is a beta and the app is
 not notarized.
 
+**0.7.0 beta, build 84** is in development on `release/0.7.0-b84` and will be
+signed and notarized by Apple. It adds Minecraft Dungeons, Dungeons II and
+Legends, a new launcher look, Windows 10 Edition as an experiment, one
+Microsoft sign-in for the Store and Xbox, experimental Xbox achievements and
+Blockintosh Wine 6.0. See
+[docs/build84-release-notes.md](docs/build84-release-notes.md).
+
 Confirmed in development: singleplayer worlds, Vibrant Visuals, keyboard,
 mouse and controller input, Xbox sign-in, server joins, Friends lists and
-in-game joining in Release and Preview. Realms, Marketplace, achievements,
-sustained performance and wider Mac coverage are still being tested.
-Achievements are turned off for now on purpose, to avoid sending test events
-from real Xbox accounts.
+in-game joining in Release and Preview. Realms, Marketplace, sustained
+performance and wider Mac coverage are still being tested. Xbox achievements
+are experimental and off unless the player turns them on.
 
 ## Features
 
@@ -46,16 +53,28 @@ from real Xbox accounts.
   Apple's GPTK 4 and GPTK 3 (D3DMetal) and experimental Mullion. FEX uses
   VKD3D-Proton by default, with Mullion as an alternative. Experimental RTX
   ray tracing and DLSS via MetalFX depend on the renderer and content.
-- **Enhancements.** Opt-in LeviLamina client mod loader, BetterRTX presets, a
+- **Enhancements.** Opt-in LeviLamina client mod loader (choose, upgrade or
+  downgrade its version, with a LeviMC mod library), BetterRTX presets, a
   native Vanilla RTX tuner and DLL injection, all in Add-ons → Enhancements.
+- **More Minecraft games** (0.7.0). Minecraft Dungeons, Dungeons II and
+  Legends, downloaded from the Microsoft Store or Xbox Game Pass with your own
+  account, or located, Steam copies included (they run with your own Steam
+  client). Each has its own Game Mode host, achievements and playtime.
+  Dungeons and Dungeons II have a Mods tab (CurseForge and Nexus Mods). The
+  game folder is never changed. See [docs/dungeons.md](docs/dungeons.md).
+- **Windows 10 Edition** (0.7.0, experimental). The old UWP builds, 0.x
+  included, with your Store licence and Xbox sign-in, on FEX and Rosetta
+  Mullion. Turn it on in Settings → Advanced compatibility.
+- **Launcher look** (0.7.0). A Minecraft Launcher layout with theme colours
+  and Liquid Glass, or the classic look from Settings → App & Storage.
 - **Controllers.** Navigate the launcher and play with a controller.
   DualSense and DualShock 4 mappings are set up automatically.
 - **Online.** Xbox presence, an online friends list and Discord Rich Presence.
 - **Updates.** Sparkle updates, with small delta downloads between recent
   releases.
 
-An experimental single Microsoft sign-in for both the Store and Xbox is in
-development. See [docs/unified-auth.md](docs/unified-auth.md).
+0.7.0 uses a single Microsoft sign-in for both the Store and Xbox, passkeys
+included. See [docs/unified-auth.md](docs/unified-auth.md).
 
 ## Requirements
 
@@ -67,6 +86,7 @@ development. See [docs/unified-auth.md](docs/unified-auth.md).
 | Rosetta with GPTK 4 | macOS 27.0 or later, Rosetta installed |
 | Mullion | macOS 15.0 or later |
 | Game | A Microsoft account with a Minecraft for Windows license |
+| Dungeons, Dungeons II, Legends | Your own copy: Microsoft Store, Xbox Game Pass or Steam |
 
 ## Install
 

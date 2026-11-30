@@ -69,12 +69,14 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
   by patching `advapi32.dll` on disk. Blockintosh does the same in memory, in the game only: the launch folder's
   `version.dll` (`native/dungeons_compat`) forwards to Wine's, and when loaded into `Dungeons-Win64-Shipping.exe`
   finds that internal function by CrossOver's pattern (once in Blockintosh Wine 6.0's `advapi32`) and makes it
-  return 0. The runtime stays as signed, and Steam and other programs are unaffected. A Microsoft Store or Xbox PC
-  (GDK) installation would go through WineGDK like Dungeons II.
-- **Game hosts.** `MinecraftDungeons{,2}{,FEX}GameHost.app` are built by `scripts/build-game-host.py --dungeons` once
-  `dungeonscontainer.icon` and `dungeons2container.icon` are in `assets/compiled-icon-cache`. Compiling them needs
-  `scripts/build-icon-cache.py --icon dungeonscontainer --icon dungeons2container` on a Mac with Xcode 27. Until then
-  the build skips them and the games run under Blockintosh Wine directly, without Game Mode or Cmd+Opt+Q.
+  return 0. The runtime stays as signed, and Steam and other programs are unaffected. The Microsoft Store and Xbox PC
+  (GDK) build goes through WineGDK like Dungeons II, and the same fix applies inside its `Dungeons.exe`.
+- **Game hosts.** `MinecraftDungeons{,2}{,FEX}GameHost.app` are built by `scripts/build-game-host.py --dungeons` from
+  the compiled icons in `assets/compiled-icon-cache` (`dungeonscontainer`, `dungeons2container`, and `legendscontainer`
+  for Legends' hosts). An icon changed in its `.icon` source must be recompiled with Xcode 27's actool
+  (`scripts/build-icon-cache.py --icon <name>`, with `DEVELOPER_DIR` pointing at an Xcode 27 that needn't be the selected
+  one); without a matching cache entry the build skips that game's hosts and it runs under Blockintosh Wine directly,
+  without Game Mode or Cmd+Opt+Q.
 
 ## Mods
 

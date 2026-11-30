@@ -21,7 +21,7 @@ to it.
 | BedrockOnLinux | [Wyze3306/BedrockOnLinux](https://github.com/Wyze3306/BedrockOnLinux) | MIT | Code adapted into the Python backend. Patches used for Xodus and WineGDK |
 | Xodus | [xodus-gaming/xodus](https://github.com/xodus-gaming/xodus) | GPL-3.0 | Patched, built and bundled as the Store engine |
 | WineGDK | [Weather-OS/WineGDK](https://github.com/Weather-OS/WineGDK) | LGPL-2.1-or-later | Patched modules built and bundled |
-| wine-uwp | [geoffwoollams/wine-uwp](https://github.com/geoffwoollams/wine-uwp) | LGPL-2.1-or-later | UWP prototype only: its Wine patches, with `patches/uwp`, built into WinRT and kernel DLLs bundled in the prototype app |
+| wine-uwp | [geoffwoollams/wine-uwp](https://github.com/geoffwoollams/wine-uwp) | LGPL-2.1-or-later | Windows 10 Edition: its Wine patches, with `patches/uwp`, built into WinRT and kernel DLLs bundled in the app (`assets/compiled-uwp`) |
 | mc-w10-versiondb | [MCMrARM/mc-w10-versiondb](https://github.com/MCMrARM/mc-w10-versiondb) | See upstream | UWP prototype only: the list of Windows Update IDs per build, read at run time, not bundled |
 | GDK-Proton threading delegate | [Weather-OS/GDK-Proton](https://github.com/Weather-OS/GDK-Proton) | See upstream | One checksum-pinned DLL, bundled in the beta app |
 | Blockintosh Wine 6.0 | [aaf2tbz/blockintosh-wine](https://github.com/aaf2tbz/blockintosh-wine) | LGPL-2.1-or-later (Wine), see bundle notices | Bundled runtime for FEX and Rosetta |
@@ -142,10 +142,11 @@ is modified.
 Wine and CrossOver msync keep their LGPL-2.1-or-later terms.
 [licenses/Wine-LGPL-2.1.txt](licenses/Wine-LGPL-2.1.txt) is included.
 
-## wine-uwp and the UWP prototype (LGPL-2.1-or-later)
+## wine-uwp and Windows 10 Edition (LGPL-2.1-or-later)
 
-The UWP prototype app (`scripts/build-uwp-prototype-app.py`) bundles DLLs built by `scripts/build-uwp-overlay.py`
-from Blockintosh Wine 6.0's x86_64 Wine source, geoffwoollams/wine-uwp's Wine patches at commit `8ffa810`
+Blockintosh (and the UWP prototype app, `scripts/build-uwp-prototype-app.py`) bundles DLLs built by
+`scripts/build-uwp-overlay.py` (cached in `assets/compiled-uwp`, for x86_64 and, as ARM64X, for FEX) from
+Blockintosh Wine 6.0's Wine source, geoffwoollams/wine-uwp's Wine patches at commit `8ffa810`
 (tag `11.22-uwp6`, without 0107) and the Blockintosh changes in `patches/uwp`. They are LGPL-2.1-or-later Wine
 derivatives; the build script names every input, so the corresponding source can be rebuilt. wine-uwp's DXVK patches
 are not used. msxml3's `IXMLHTTPRequest2` transport (patches/uwp 0004) is adapted from BedrockNative/WineGDK's
@@ -154,6 +155,15 @@ LGPL-2.1-or-later). The Windows Update request format follows what UWP version l
 mc-w10-version-launcher (GPL-3.0) send; no code from it is included. `assets/uwp/microsoft-root-2011.pem` is
 Microsoft's public root certificate, pinned by its SHA-256 fingerprint. Game packages and Microsoft's VC++ framework
 package are downloaded on the player's Mac at run time and are never bundled or redistributed.
+
+## Minecraft Dungeons, Dungeons II and Legends
+
+WineGDK's Dungeons changes (`patches/gdk` 0008 onward, LGPL-2.1-or-later like WineGDK) follow the interface layouts
+and behaviour documented by multision's Dungeons2_linux_fix and Wanzho's mcd2-crossover (MIT); no code from either
+is included. `native/dungeons_compat` applies the same change CodeWeavers' CrossOver makes to Wine's `advapi32`
+Keychain credential listing, in memory, finding it by CrossOver's published byte pattern; no CrossOver code is
+included. The games themselves, Steam and mod files are never bundled: they come from the player's own copy and
+from CurseForge or Nexus Mods at run time.
 
 ## GDK-Proton threading delegate
 
