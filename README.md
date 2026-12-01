@@ -10,7 +10,7 @@
 with Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends!**
 
 <a href="https://github.com/multision/blockintosh-releases/releases"><img src="https://img.shields.io/github/v/release/multision/blockintosh-releases?include_prereleases&style=for-the-badge" alt="Release"></a>
-<a href="https://blockintosh.multision.dev"><img src="https://img.shields.io/badge/Website-blockintosh.multision.dev-brightgreen?style=for-the-badge" alt="Website"></a>
+<a href="https://blockintosh.org"><img src="https://img.shields.io/badge/Website-blockintosh.org-brightgreen?style=for-the-badge" alt="Website"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-purple.svg?style=for-the-badge" alt="License"></a>
 <a href="https://discord.gg/5ebGWsEd57"><img src="https://img.shields.io/badge/Discord-Join%20Chat-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 
