@@ -49,6 +49,7 @@ import launcher_gptk
 import launcher_display as display
 import launcher_video as video
 import launcher_uwp as uwp
+import launcher_ios as ios
 import launcher_transition as transition
 import launcher_treatment_cache as treatment_cache
 import launcher_friends
@@ -97,6 +98,9 @@ def game_record(path):
     path = Path(path)
     if uwp.enabled() and (record := uwp.record(path)):
         return record
+    # The iOS edition's kept copies (scripts/launcher_ios.py): a build like any other in the library.
+    if ios.enabled() and (record := ios.record(path)):
+        return record
     try:
         manifest = next(p for p in (path / 'appxmanifest.xml', path / 'AppxManifest.xml') if p.is_file())
         identity = ET.parse(manifest).getroot().find('{*}Identity')
@@ -118,7 +122,8 @@ def installed_games():
     # Prototype: Windows 10 Edition (UWP) builds, a third edition (scripts/launcher_uwp.py). game_record already
     # recognizes those under games/uwp, so each build is listed once.
     listed = {record['path'] for record in games}
-    return games + [record for record in (uwp.installed() if uwp.enabled() else []) if record['path'] not in listed]
+    games += [record for record in (uwp.installed() if uwp.enabled() else []) if record['path'] not in listed]
+    return games + (ios.builds() if ios.enabled() else [])
 
 
 def install_progress(phase):
@@ -739,7 +744,10 @@ def main():
         saves = worlds(prefix)
         game_state = game_session.snapshot(prefix, saves)
         skin = pictures.selected_skin(prefix, account_state['xbox'].get('xuid'), [game['path'] for game in games])
-        print(json.dumps({'installed': games, 'running': game_state['running'], 'gameSession': game_state,
+        # The iOS edition's game counts as running too: the launcher's Play button and quit key follow it.
+        ios_running = ios.enabled() and ios.game_pid() is not None
+        print(json.dumps({'installed': games, 'running': game_state['running'] or ios_running, 'iosRunning': ios_running,
+                          'gameSession': game_state,
                           'graphics': read_graphics(prefix, identifier=args.profile),
                           'graphicsByEdition': {edition: read_graphics(prefix, edition, args.profile) for edition in PRODUCTS},
                           'graphicsBackend': effective_backend(engine, graphics_backend.read_backend(args.profile), args.profile),
@@ -943,6 +951,9 @@ def main():
                 print(json.dumps(lifecycle.remove_profile(args.profile)))
             elif args.command == 'profile-delete':
                 print(json.dumps(lifecycle.delete_profile(args.profile, removed=args.removed)))
+            elif args.command == 'delete-build' and (ios_build := ios.record(args.game_dir)):
+                # an iOS edition copy: the kept IPA and its prepared app; the game's own data is kept
+                print(json.dumps(ios.delete(ios_build['version'])))
             elif args.command == 'delete-build':
                 # shared by every profile; profile data (worlds, packs, enhancements) is kept
                 print(json.dumps(launcher_installation.delete_build(

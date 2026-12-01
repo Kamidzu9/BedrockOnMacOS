@@ -35,7 +35,9 @@ struct DashboardNews: View {
     @State private var retry = 0
     @State private var loadedEdition: String?
     @State private var launcherArticle: NewsArticle?
-    private var edition: String { model.selectedBuild?.edition ?? "release" }
+    /// The iOS edition has no changelog of its own here: it shows the Release news, labelled iOS.
+    private var selectedEdition: String { model.selectedBuild?.edition ?? "release" }
+    private var edition: String { selectedEdition == "ios" ? "release" : selectedEdition }
     private var version: String? { edition == "uwp" ? model.selectedBuild?.version : nil }
     /* Which changelog is showing: one per edition, and one per Windows 10 Edition version. */
     private var newsKey: String { version.map { edition + ":" + $0 } ?? edition }
@@ -100,7 +102,7 @@ struct DashboardNews: View {
             }.frame(height: 116).clipped().accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 5) {
-                    Text(minecraft ? (edition == "uwp" ? "WINDOWS 10" : edition.uppercased()) : "LAUNCHER")
+                    Text(minecraft ? (edition == "uwp" ? "WINDOWS 10" : selectedEdition == "ios" ? "iOS" : edition.uppercased()) : "LAUNCHER")
                         .font(.system(size: 7, weight: .heavy)).tracking(1.1)
                         .foregroundStyle(.black).padding(.horizontal, 8).padding(.vertical, 3)
                         .background(LauncherTheme.badgeFill, in: RoundedRectangle(cornerRadius: LauncherLook.radius(LauncherLook.capsule, 3)))

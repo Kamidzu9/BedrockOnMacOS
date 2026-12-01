@@ -92,6 +92,8 @@ struct BedrockDashboard: View {
                         .help(model.selectedBuild == nil ? "Install a Minecraft build to play" : "Launch the selected Minecraft build")
                         .keyboardShortcut(.defaultAction)
                 }
+                // The Editor is a Windows Bedrock tool: not offered for an iOS edition build.
+                if model.selectedBuild?.edition != "ios" {
                 Button(action: model.openEditor) {
                     Group {
                         // 2 points per pixel keeps the 8×8 pencil sharp
@@ -103,6 +105,7 @@ struct BedrockDashboard: View {
                     .disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                     .accessibilityLabel("The Editor")
                     .help(model.selectedBuild == nil ? "Install a Minecraft build to use The Editor" : "Launch The Editor with the selected Minecraft build")
+                }
             }
             HStack(spacing: 10) {
                 VStack(alignment: .trailing, spacing: 2) {

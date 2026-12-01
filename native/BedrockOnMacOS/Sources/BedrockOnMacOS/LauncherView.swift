@@ -19,6 +19,12 @@ extension FocusedValues {
 struct LauncherView: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var page: LauncherPage = .play
+    /// Development builds only: BOM_OPEN_PAGE opens the launcher on a page (a page name, or "ios" for Install a
+    /// build with the iOS edition chosen), for checking a page without clicking to it.
+    static var developmentPage: LauncherPage? {
+        guard !LauncherRelease.isPackaged, let name = ProcessInfo.processInfo.environment["BOM_OPEN_PAGE"]?.lowercased() else { return nil }
+        return name == "ios" ? .builds : LauncherPage.allCases.first { $0.rawValue.lowercased() == name }
+    }
     // The sidebar's game: Bedrock, or the Dungeons slots (LauncherGame)
     @State private var game: LauncherGame = .bedrock
     private let wallpaperImage: NSImage?
@@ -34,7 +40,7 @@ struct LauncherView: View {
     private var accent: Color { classic ? LauncherTheme.mint : LauncherAccent(rawValue: accentName)?.text ?? LauncherTheme.mint }
 
     init(initialPage: LauncherPage = .play, initialGame: LauncherGame = .bedrock, wallpaperImage: NSImage? = nil) {
-        _page = State(initialValue: initialPage)
+        _page = State(initialValue: Self.developmentPage ?? initialPage)
         _game = State(initialValue: initialGame)
         self.wallpaperImage = wallpaperImage
     }
@@ -49,7 +55,11 @@ struct LauncherView: View {
         .buttonStyle(LauncherButtonStyle())
 
         .focusedSceneValue(\.launcherNavigation, model.onboardingPresented ? nil : navigate)
-        .onAppear { if model.directLaunch { page = .activity }; model.discordPage = page.rawValue }
+        .onAppear {
+            if model.directLaunch { page = .activity }
+            if Self.developmentPage != nil, ProcessInfo.processInfo.environment["BOM_OPEN_PAGE"]?.lowercased() == "ios" { model.iosSelected = true }
+            model.discordPage = page.rawValue
+        }
         .onChange(of: page) { model.discordPage = page.rawValue }
         .onAppear { LauncherControllerNavigation.shared.start() }
         // LB / RB on a controller: the previous or next page

@@ -27,12 +27,16 @@ struct BuildsPage: View {
                 VStack(spacing: 20) {
                     LauncherPanel(title: "INSTALL A BUILD") {
                         HStack(spacing: 6) {
-                            LauncherChoice(title: "RELEASE", selected: model.edition == "release") { setEdition("release") }
-                            LauncherChoice(title: "PREVIEW", selected: model.edition == "preview") { setEdition("preview") }
+                            LauncherChoice(title: "RELEASE", selected: !model.iosSelected && model.edition == "release") { setEdition("release") }
+                            LauncherChoice(title: "PREVIEW", selected: !model.iosSelected && model.edition == "preview") { setEdition("preview") }
                             if LauncherRelease.isUWPPrototype || model.uwpExperimental {
-                                LauncherChoice(title: "WIN 10", selected: model.edition == "uwp") { setEdition("uwp") }
+                                LauncherChoice(title: "WIN 10", selected: !model.iosSelected && model.edition == "uwp") { setEdition("uwp") }
                             }
+                            IOSEditionChoice(ios: model.ios)
                         }.disabled(!model.canOperate)
+                        if model.iosSelected {
+                            IOSEditionPanel(ios: model.ios)
+                        } else {
                         if model.uwpAvailable && !model.uwpExperimental && !LauncherRelease.isUWPPrototype {
                             LauncherNote("Windows 10 Edition (UWP) builds are an experiment: turn them on in Settings → Advanced compatibility.")
                         }
@@ -52,7 +56,9 @@ struct BuildsPage: View {
                         LauncherDetails(title: "About installation") {
                             LauncherNote("Builds install beside the ones you have; nothing is replaced. Select one for a profile in Play or Profiles. Downloads require your Microsoft Store account and Minecraft license. The selected profile’s runtime is prepared automatically.")
                         }
+                        }
                     }
+                    .task { await model.ios.refresh() }
                     LauncherPanel(title: "READY TO LAUNCH") {
                         Text(model.selectedBuild?.version ?? "No build selected").font(.system(size: 17, weight: .semibold))
                         LauncherNote(model.selectedProfileName)
@@ -63,6 +69,7 @@ struct BuildsPage: View {
         }
     }
     private func setEdition(_ value: String) {
+        model.iosSelected = false
         model.edition = value; model.catalogue = []; model.downloadVersion = "latest"
         model.refreshCatalogue()
     }
@@ -118,7 +125,7 @@ struct BuildsPage: View {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("VERSION").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
+                        Text(build.edition == "ios" ? "iOS EDITION · VERSION" : "VERSION").font(.system(size: 7, weight: .heavy)).tracking(1).foregroundStyle(LauncherTheme.muted)
                         Text(build.version).font(.system(size: 12, weight: .bold))
                     }
                     Spacer()

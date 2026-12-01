@@ -259,8 +259,15 @@ extension InstalledBuild {
         switch edition {
         case "preview": "Minecraft Preview"
         case "uwp": "Windows 10 Edition"
+        case "ios": "Minecraft for iOS"
         default: "Minecraft Release"
         }
+    }
+
+    /// A kept iOS edition copy: its folder holds the checked IPA and its receipt (scripts/launcher_ios_acquire.py).
+    static func isIOSFolder(_ folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent("Minecraft.ipa").path) &&
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent("receipt.json").path)
     }
 }
 

@@ -99,12 +99,15 @@ struct ClassicDashboard: View {
                     }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                         .help(model.selectedBuild == nil ? "Install a Minecraft build to play" : "Launch the selected Minecraft build")
                 }
+                // The Editor is a Windows Bedrock tool: not offered for an iOS edition build.
+                if model.selectedBuild?.edition != "ios" {
                 Button(action: model.openEditor) {
                     Image(systemName: "square.and.pencil")
                 }.buttonStyle(LauncherIconButtonStyle())
                     .disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                     .accessibilityLabel("The Editor")
                     .help(model.selectedBuild == nil ? "Install a Minecraft build to use The Editor" : "Launch The Editor with the selected Minecraft build")
+                }
                 stat("SELECTED BUILD", value: model.selectedBuild?.version ?? "NOT INSTALLED", symbol: "clock.arrow.circlepath")
                 stat("SAVED WORLDS", value: "\(model.worlds.count) WORLDS", symbol: "hourglass")
                 stat("ACCOUNT", value: model.effectiveAccountName.uppercased(), symbol: "person.crop.circle")

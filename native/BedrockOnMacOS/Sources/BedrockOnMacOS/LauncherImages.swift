@@ -53,6 +53,11 @@ enum LauncherImages {
                   FileManager.default.fileExists(atPath: url.path) {
             // Windows 10 Edition builds ship no menu art of their own.
             path = url.path
+        } else if InstalledBuild.isIOSFolder(build),
+                  let url = Bundle.main.resourceURL?.appendingPathComponent(LauncherAsset.iosArt.rawValue),
+                  FileManager.default.fileExists(atPath: url.path) {
+            // The iOS edition's kept copies are an IPA, not an unpacked game: Blockintosh's own art.
+            path = url.path
         } else { return nil }
         artworkPaths.setObject(path as NSString, forKey: buildPath as NSString)
         return path
@@ -100,6 +105,8 @@ enum LauncherAsset: String, CaseIterable {
     case modsCardBackground = "mods-card-background.png"
     case worldsCardBackground = "worlds-card-background.png"
     case windows10Art = "windows10-edition-art.png"
+    /// The iOS edition's build artwork (Blockintosh Native)
+    case iosArt = "ios-edition-art.webp"
     case bedrockSidebarBlock = "bedrock-sidebar-block.png"
     case dungeonsBlock = "dungeons-block.png"
     case dungeons2Block = "dungeons2-block.png"

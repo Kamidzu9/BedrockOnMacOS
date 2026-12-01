@@ -48,7 +48,26 @@ struct RuntimeSettingsView: View {
         }
     }
 
+    /// An iOS edition build runs natively, with no Wine runtime or Windows graphics pipeline (IOSEdition.swift).
+    private var iosSelected: Bool { model.selectedBuild?.edition == "ios" }
+
     var body: some View {
+        if iosSelected {
+            LauncherPanel(title: "RUNTIME") {
+                LauncherDetail(title: "Selected build", value: "Minecraft for iOS " + (model.selectedBuild?.version ?? ""))
+                LauncherDetail(title: "Runs on", value: "Apple silicon, natively · Metal")
+                LauncherNote("Minecraft for iOS runs natively on this Mac, so the Wine runtimes, graphics pipelines and Windows options here don't apply to it. Select a Windows build to change them.")
+                LauncherDivider()
+                LauncherDetails(title: "Advanced compatibility") {
+                    IOSEditionToggle(ios: model.ios)
+                }
+            }
+        } else {
+            windowsRuntime
+        }
+    }
+
+    private var windowsRuntime: some View {
         LauncherPanel(title: "RUNTIME") {
             HStack(spacing: 8) {
                 runtimeButton("Rosetta", detail: "Blockintosh Wine 6.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
@@ -108,6 +127,8 @@ struct RuntimeSettingsView: View {
                     : "This Blockintosh build doesn’t include the Windows 10 Edition components.",
                     isOn: Binding(get: { model.uwpExperimental }, set: model.setUWPExperimental))
                     .disabled(!model.canOperate || !model.uwpAvailable)
+                LauncherDivider()
+                IOSEditionToggle(ios: model.ios)
                 LauncherDivider()
                 TransitionRestoreView()
                 LauncherDivider()

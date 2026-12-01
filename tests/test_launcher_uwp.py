@@ -39,6 +39,7 @@ class UWPTests(unittest.TestCase):
         record = lambda path: ({'path': str(path), 'version': Path(path).name[6:], 'edition': 'uwp'}
                                if Path(path) in builds else None)
         with patch.object(service, 'ARTIFACTS', artifacts), patch.object(uwp, 'enabled', return_value=True), \
+                patch.object(service.ios, 'enabled', return_value=False), \
                 patch.object(uwp, 'record', side_effect=record), \
                 patch.object(uwp, 'installed', return_value=[record(build) for build in builds]):
             listed = service.installed_games()

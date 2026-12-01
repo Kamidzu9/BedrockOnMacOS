@@ -112,6 +112,8 @@ struct XboxEvent: Decodable {
 struct BackendStatus: Codable {
     let installed: [InstalledBuild]
     let running: Bool
+    /// The iOS edition's game is the one running (scripts/launcher_ios.py)
+    var iosRunning: Bool? = nil
     let gameSession: GameSessionStatus
     let graphics: VideoSettings
     let graphicsByEdition: [String: VideoSettings]
@@ -298,6 +300,12 @@ final class LauncherModel: ObservableObject {
     private var directConfiguration: [String: Any]?
     private var attemptedDirectLaunch = false
     @Published var edition = "release"
+    /// The iOS edition is chosen under Install a build. It is not an `edition`: those are Windows builds, and the
+    /// download, graphics and add-on code reads `edition` (IOSEdition.swift).
+    @Published var iosSelected = false
+    /// The running game is the iOS edition's: Play, the quit key and Stop go to its backend.
+    @Published private(set) var iosRunning = false
+    lazy var ios = IOSEditionModel(model: self)
     @Published var downloadVersion = "latest"
     @Published var downloadProduct = "standard"
     @Published var customDownloadProductID = ""
@@ -383,6 +391,7 @@ final class LauncherModel: ObservableObject {
 
     /// Cmd+Opt+Q while Minecraft runs: stop this profile's Wine session at once, the game and any zombie with it
     func quitGame() {
+        if iosRunning { ios.stop(); return }
         appendLog("Quitting Minecraft (Cmd+Opt+Q)…\n")
         Task {
             do { _ = try await backendOutput(["stop-game"]) } catch { self.error = "Could not quit Minecraft: \(error.localizedDescription)" }
@@ -508,13 +517,22 @@ final class LauncherModel: ObservableObject {
         throw NSError(domain: "Launcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "Install Python 3 to use this development launcher."])
     }
 
-    private func command(_ arguments: [String], environment extra: [String: String] = [:]) throws -> Process {
-        guard FileManager.default.fileExists(atPath: workspace + "/scripts/launcher_service.py") else {
+    /// A backend process for one of the launcher's command scripts, set up like the main service's
+    /// (the iOS edition's scripts/launcher_ios.py uses it: IOSEdition.swift).
+    func backendProcess(script: String, _ arguments: [String]) throws -> Process {
+        try command(arguments, script: script)
+    }
+
+    /// Text for Activity from a backend that isn't the main service.
+    func appendActivity(_ text: String) { appendLog(text) }
+
+    private func command(_ arguments: [String], environment extra: [String: String] = [:], script: String = "launcher_service.py") throws -> Process {
+        guard FileManager.default.fileExists(atPath: workspace + "/scripts/" + script) else {
             throw NSError(domain: "Launcher", code: 2, userInfo: [NSLocalizedDescriptionKey: LauncherRelease.isPackaged ? "The bundled launcher backend is missing. Reinstall Blockintosh." : "Choose the BedrockOnMacOS source folder in Settings."])
         }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: try python())
-        task.arguments = ["-u", "-B", workspace + "/scripts/launcher_service.py", "--profile", selectedProfileID, "--runtime", engine] + arguments
+        task.arguments = ["-u", "-B", workspace + "/scripts/" + script, "--profile", selectedProfileID, "--runtime", engine] + arguments
         task.currentDirectoryURL = URL(fileURLWithPath: workspace)
         var env = ProcessInfo.processInfo.environment
         if LauncherRelease.isUnifiedAuth { env["BOM_UNIFIED_AUTH"] = "1" }
@@ -625,6 +643,7 @@ final class LauncherModel: ObservableObject {
             skinPath = result.skinPath
             installed = result.installed
             running = result.running
+            iosRunning = result.iosRunning ?? false
             updateGameSession(result.gameSession)
             graphicsByEdition = result.graphicsByEdition
             highDPI = result.highDPI ?? false
@@ -1190,6 +1209,11 @@ final class LauncherModel: ObservableObject {
 
     private func launchMinecraft(editor: Bool) {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
+        // An iOS edition build runs natively: none of the Windows launch checks or settings apply (IOSEdition.swift).
+        if let build = selectedBuild, build.edition == "ios" {
+            if !editor { ios.play(build) }
+            return
+        }
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let metalFX = MetalFXLaunchOptions.current
         let backend = runtime == Self.fexEngineID ? graphicsBackend : metalFX.gptk3
@@ -1622,7 +1646,7 @@ final class LauncherModel: ObservableObject {
         guard canOperate, installed.contains(build) else { return }
         let users = LauncherPreferences.profiles(using: build.path)
             .compactMap { id in profiles.first { $0.id == id }?.name }
-        let edition = build.edition == "preview" ? "Preview" : "Release"
+        let edition = build.edition == "preview" ? "Preview" : build.edition == "ios" ? "iOS" : "Release"
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "Delete Minecraft \(build.version) (\(edition))?"
