@@ -97,7 +97,10 @@ def profile_certificates(profile):
     import plistlib
     decoded = plistlib.loads(subprocess.run(['/usr/bin/security', 'cms', '-D', '-i', str(profile)],
                                             check=True, capture_output=True).stdout)
-    return {hashlib.sha1(certificate).hexdigest().upper() for certificate in decoded.get('DeveloperCertificates', [])}
+    # A certificate's SHA-1 is how macOS names it (codesign, security -Z): a fingerprint to match against, not a
+    # protection of the certificate, which is public.
+    return {hashlib.sha1(certificate, usedforsecurity=False).hexdigest().upper()
+            for certificate in decoded.get('DeveloperCertificates', [])}
 
 
 def profile_covers(profile, signer, keychain=None):
