@@ -1,34 +1,37 @@
-# Blockintosh
+<div align="center">
+  
+# Blockintosh <img width="30" height="30" alt="Blockintosh" src="https://github.com/user-attachments/assets/f57bb488-7759-4f47-9402-bed8adc66cbf" />
 
-A native macOS launcher for Minecraft Bedrock Edition on Apple silicon, now
-with Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends.
+</div>
+
+<div align="center">
+  
+**A native macOS launcher for Minecraft Bedrock Edition on Apple silicon, now
+with Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends.**
+
+<a href="https://github.com/multision/blockintosh-releases/releases"><img src="https://img.shields.io/github/v/release/multision/blockintosh-releases?include_prereleases&style=for-the-badge" alt="Release"></a>
+<a href="https://blockintosh.multision.dev"><img src="https://img.shields.io/badge/Website-blockintosh.multision.dev-brightgreen?style=for-the-badge" alt="Website"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-purple.svg?style=for-the-badge" alt="License"></a>
+<a href="https://discord.gg/5ebGWsEd57"><img src="https://img.shields.io/badge/Discord-Join%20Chat-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
+
+
+</div>
+
+___
 
 Blockintosh brings builds, profiles, worlds, add-ons and Xbox sign-in into one
 SwiftUI app, and runs the Windows games through bundled Wine runtimes for FEX
 and Rosetta. This repository (`BedrockOnMacOS`) holds the launcher, its Python
 backend, the native helpers, the runtime patches and the project website.
 
-[Website](https://blockintosh.multision.dev) ·
-[Releases](https://github.com/multision/blockintosh-releases/releases) ·
-[Discord](https://discord.gg/GhkEQ6zz9R) ·
-[License: AGPL-3.0-only](LICENSE)
-
 > Blockintosh is an independent community project. It is not an official
 > Minecraft product and is not approved by or associated with Mojang,
 > Microsoft or Apple. You need your own Minecraft for Windows license.
 > Minecraft is not included.
 
-## Status
+<img width="1539" height="1002" alt="Screenshot 2026-11-30 at 8 31 28 PM" src="https://github.com/user-attachments/assets/b25663d2-8a19-44ce-9989-953a808c501a" />
 
-The current release is **0.6.9 beta, build 83**. It is a beta and the app is
-not notarized.
-
-**0.7.0 beta, build 84** is in development on `release/0.7.0-b84` and will be
-signed and notarized by Apple. It adds Minecraft Dungeons, Dungeons II and
-Legends, a new launcher look, Windows 10 Edition as an experiment, one
-Microsoft sign-in for the Store and Xbox, Xbox achievements (a work in progress) and
-Blockintosh Wine 6.0. See
-[docs/build84-release-notes.md](docs/build84-release-notes.md).
+## Overview
 
 Minecraft Bedrock plays stably across supported Macs, on both Rosetta and
 FEX, in Release and Preview: singleplayer worlds, Vibrant Visuals, keyboard,
@@ -90,10 +93,10 @@ included. See [docs/unified-auth.md](docs/unified-auth.md).
 | Component | Requirement |
 |---|---|
 | Mac | Apple silicon. Intel Macs are not supported |
-| Launcher and FEX gameplay | macOS 15.0 or later |
-| Rosetta with GPTK 3 | macOS 15.4 or later, Rosetta installed |
-| Rosetta with GPTK 4 | macOS 27.0 or later, Rosetta installed |
-| Mullion | macOS 15.0 or later |
+| Launcher and FEX gameplay | MacOS 15.0 or later |
+| Rosetta with GPTK 3 | MacOS 15.4 or later, Rosetta installed |
+| Rosetta with GPTK 4 | MacOS 27.0 or later, Rosetta installed |
+| Mullion / VKD3D-Proton | MacOS 15.0 or later |
 | Game | A Microsoft account with a Minecraft for Windows license |
 | Dungeons, Dungeons II, Legends | Your own copy: Microsoft Store, Xbox Game Pass or Steam |
 
