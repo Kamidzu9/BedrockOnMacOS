@@ -251,7 +251,7 @@ elif args.test_base_app:
     backend = bundle / 'Resources/backend'
     subprocess.run(['/bin/cp', '-cR', str(args.test_base_app / 'Contents/Resources/backend'), str(backend)], check=True)
     for path in ROOT.joinpath('scripts').glob('*.py'):
-        if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name in ('install-metalsharp.py', 'dungeons-handoff.py'):
+        if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name in ('install-metalsharp.py', 'dungeons-handoff.py', 'ios_native_poc.py'):
             shutil.copy2(path, backend / 'scripts' / path.name)
     # the Dungeons and Legends compatibility DLLs (launcher_dungeons.py)
     (backend / 'artifacts/dll-injector').mkdir(parents=True, exist_ok=True)
