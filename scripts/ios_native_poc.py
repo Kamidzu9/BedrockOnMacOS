@@ -235,6 +235,10 @@ def launch_environment(app, home, runtime=RUNTIME, extra=()):
         # virtual gamepad (PearSilicon's working Minecraft profile).
         'PEAR_ALLOW_POINTER_LOCK': '1', 'PEAR_MOUSE_TOUCH': '1', 'PEAR_NO_BACKGROUND_EXIT': '1',
         'PEAR_CONTROLLER_COMPAT': '1', 'PEAR_CONTROLLER_REPLAY': '1',
+        # The game fills the whole window under a transparent title bar. PearRuntime's default moves the game's view
+        # below the title bar, but Catalyst keeps sizing the game for the whole window, so the game drew a title bar
+        # taller than its view and its bottom edge was cut off.
+        'PEAR_KEEP_TITLEBAR_OVERLAP': '1',
     })
     env.update(dict(extra))
     return env

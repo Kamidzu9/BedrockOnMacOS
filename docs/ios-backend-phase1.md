@@ -118,6 +118,14 @@ window resizes and full screen with VSync off. What it found:
   so the game renders ~30% more pixels than shown and macOS scales down. The Mac
   idiom (`UIDeviceFamily` with 6) renders 1:1 but changes the game's UI layout;
   not adopted.
+- **Title bar.** PearRuntime's WindowChromeShim moves the game's view below the title
+  bar, but Catalyst keeps sizing the scene for the whole window (the scene view's
+  `sceneSize` and its 41 px top `sceneContentInsets` describe the window, and setting
+  them doesn't reach UIKit), so the game drew a title bar taller than its view and its
+  bottom edge (©Mojang, the version) was cut off. The launch sets
+  `PEAR_KEEP_TITLEBAR_OVERLAP=1`: the game fills the window under the transparent title
+  bar, its size matches the window exactly (windowed and full screen), and UIKit reports
+  the title bar as a top safe area.
 - **File limit.** Games started from the launcher inherit macOS's 256 open files;
   the game used ~125 at the menu. Raise it before launch.
 - `os_proc_available_memory` is interposed for the game only; code inside the
