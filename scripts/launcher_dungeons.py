@@ -28,6 +28,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 from launcher_paths import DATA, ENGINE, ROOT, RUNTIME_ROOT, engine_root
+import launcher_controllers
 import launcher_dungeons_store as store
 
 # steamAppId: each game's own Steam app, for an installation outside a Steam library (a copy) whose Steam client the
@@ -360,6 +361,9 @@ def environment(game, backend, prefix):
         overrides = [gptk_without_d3d12(item) for item in overrides]
         overrides = [item for item in overrides if item] + ['d3d12=n,b']
     wine = wine_for(backend)
+    # WineBus loads SDL by bare name; the x86_64 engine keeps it in lib/, not
+    # lib/wine/x86_64-unix. Use the same path and hints as Bedrock.
+    launcher_controllers.environment(env, wine)
     if is_fex(backend):
         env.update(WINEMSYNC='1', FEX_TSOENABLED='1',
                    GST_PLUGIN_SYSTEM_PATH_1_0=str(wine.parent.parent / 'lib/gstreamer-1.0'),
@@ -704,6 +708,10 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     env, plan = environment(game, backend, prefix)
     prepare_prefix(game, profile, backend, env)
     display_settings(backend, prefix, env)
+    # WineBus reads its device policy at service start. Apply the same policy
+    # as Bedrock now that the prefix exists; this covers SDL mapping and the
+    # Sony raw-HID override.
+    launcher_controllers.apply(wine_for(backend), prefix, env)
     online = False
     if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
         install_gdk_runtime(prefix)

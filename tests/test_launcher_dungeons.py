@@ -4,9 +4,10 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import launcher_controllers as controllers
 import launcher_dungeons as dungeons
 
 CONFIG = ('<?xml version="1.0" encoding="utf-8"?><Game configVersion="1"><Identity Name="%s" Publisher="CN=Microsoft" '
@@ -224,11 +225,58 @@ class DungeonsTests(unittest.TestCase):
             self.assertIsNone(dungeons.find_root(root))
 
 
+    def test_environment_adds_the_controller_sdl_path_and_hints(self):
+        with tempfile.TemporaryDirectory() as root, \
+             patch.object(controllers, 'DATA', Path(root) / 'data'):
+            contents = Path(root) / 'engine/Contents'
+            (contents / 'bin').mkdir(parents=True)
+            (contents / 'lib').mkdir()
+            (contents / 'bin/wine').write_text('')
+            library = contents / 'lib' / controllers.SDL_LIBRARY
+            library.write_text('sdl')
+            with patch.object(dungeons, 'wine_for', return_value=contents / 'bin/wine'), \
+                 patch('launcher_graphics.apply_environment', return_value={'overrides': []}):
+                env, _ = dungeons.environment('legends', 'd3dmetal', Path('/prefix'))
+            folder = Path(env['DYLD_FALLBACK_LIBRARY_PATH'].split(':')[0])
+            self.assertEqual((folder / controllers.SDL_LIBRARY).resolve(), library.resolve())
+            self.assertEqual(env['SDL_JOYSTICK_MFI'], '0')
+            self.assertEqual(env['SDL_JOYSTICK_HIDAPI_PS4'], '1')
+            self.assertEqual(env['SDL_JOYSTICK_HIDAPI_PS5'], '1')
+
+
+    def test_play_applies_the_controller_policy_after_prefix_setup(self):
+        record = {'path': '/game', 'executable': 'Dungeons.exe', 'gdk': False, 'steam': False}
+        env = {'WINEPREFIX': '/prefix'}
+        order = Mock()
+        with patch.object(dungeons, 'status', return_value={'dungeons': record}), \
+             patch.object(dungeons, 'resolve_backend', return_value='d3dmetal'), \
+             patch.object(dungeons, 'prefix_for', return_value=Path('/prefix')), \
+             patch.object(dungeons, 'environment', return_value=(env, {})), \
+             patch.object(dungeons, 'prepare_prefix') as prepare, \
+             patch.object(dungeons, 'display_settings') as display, \
+             patch.object(dungeons, 'wine_for', return_value=Path('/wine/bin/wine')), \
+             patch.object(dungeons.launcher_controllers, 'apply') as apply, \
+             patch.object(dungeons, 'mirror', return_value=(Path('/mirror'), [])), \
+             patch.object(dungeons, 'renderer_settings'), \
+             patch.object(dungeons, 'fit_saved_resolution'), \
+             patch.object(dungeons, 'hosted', return_value=['wine', 'game']), \
+             patch('launcher_process.run_streamed', return_value=0), \
+             patch('launcher_quit.consume', return_value=False):
+            order.attach_mock(prepare, 'prepare_prefix')
+            order.attach_mock(display, 'display_settings')
+            order.attach_mock(apply, 'apply')
+            self.assertEqual(dungeons.play('dungeons', 'profile', 'mcsoda-x64'), 0)
+        self.assertEqual([item[0] for item in order.mock_calls],
+                         ['prepare_prefix', 'display_settings', 'apply'])
+        apply.assert_called_once_with(Path('/wine/bin/wine'), Path('/prefix'), env)
+
+
     def test_d3d12_leaves_a_gptk_override_list_for_legends_own_stand_in(self):
         self.assertEqual(dungeons.gptk_without_d3d12('d3d11,d3d12,d3d12core,dxgi=b'), 'd3d11,d3d12core,dxgi=b')
         self.assertEqual(dungeons.gptk_without_d3d12('d3d12=b'), '')
         self.assertEqual(dungeons.gptk_without_d3d12('d3d12core=d'), 'd3d12core=d')
         with patch.object(dungeons, 'LEGENDS_COMPAT', Path(__file__)), \
+             patch.object(controllers, 'sdl_search_path', return_value=None), \
              patch('launcher_graphics.apply_environment', return_value={'overrides': ['d3d11,d3d12,d3d12core,dxgi=b']}):
             env, plan = dungeons.environment('legends', 'd3dmetal', Path('/prefix'))
             self.assertIn('d3d12=n,b', env['WINEDLLOVERRIDES'].split(';'))
