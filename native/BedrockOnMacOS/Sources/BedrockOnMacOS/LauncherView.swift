@@ -6,11 +6,21 @@ enum LauncherPage: String, CaseIterable, Identifiable {
     var symbol: String { switch self { case .play: "gamecontroller"; case .builds: "doc.text"; case .mods: "shippingbox"; case .profiles: "square.stack.3d.up"; case .accounts: "person.2"; case .worlds: "globe.americas"; case .settings: "gearshape"; case .activity: "terminal" } }
 }
 
+/// The launcher's page navigation, for the Navigate menu. A closure can't be compared, so SwiftUI would treat every
+/// redraw's new one as a changed focused value and refresh the menus, the scene and the whole window again on each
+/// frame. This is equal while the look and Reduce Motion it reads stay the same.
+struct LauncherNavigation: Equatable {
+    let classic: Bool
+    let reduceMotion: Bool
+    let navigate: (LauncherPage) -> Void
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.classic == rhs.classic && lhs.reduceMotion == rhs.reduceMotion }
+}
+
 private struct LauncherNavigationKey: FocusedValueKey {
-    typealias Value = (LauncherPage) -> Void
+    typealias Value = LauncherNavigation
 }
 extension FocusedValues {
-    var launcherNavigation: ((LauncherPage) -> Void)? {
+    var launcherNavigation: LauncherNavigation? {
         get { self[LauncherNavigationKey.self] }
         set { self[LauncherNavigationKey.self] = newValue }
     }
@@ -54,7 +64,8 @@ struct LauncherView: View {
         .foregroundStyle(LauncherTheme.text)
         .buttonStyle(LauncherButtonStyle())
 
-        .focusedSceneValue(\.launcherNavigation, model.onboardingPresented ? nil : navigate)
+        .focusedSceneValue(\.launcherNavigation, model.onboardingPresented ? nil :
+                            LauncherNavigation(classic: classic, reduceMotion: reduceMotion, navigate: navigate))
         .onAppear {
             if model.directLaunch { page = .activity }
             if Self.developmentPage != nil, ProcessInfo.processInfo.environment["BOM_OPEN_PAGE"]?.lowercased() == "ios" { model.iosSelected = true }
