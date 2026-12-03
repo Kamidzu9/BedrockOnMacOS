@@ -167,15 +167,8 @@ struct LauncherHeader: View {
                 }
             }
             Spacer(minLength: 20)
-            HStack(spacing: 12) {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text(model.gameStatusTitle).font(.system(size: 9, weight: .heavy)).lineLimit(1)
-                        if let subtitle = model.gameStatusSubtitle(at: context.date) {
-                            Text(subtitle).font(.system(size: 9)).monospacedDigit().foregroundStyle(LauncherTheme.muted).lineLimit(1)
-                        }
-                    }.frame(maxWidth: 260, alignment: .trailing)
-                }
+            // The theme and notifications buttons alone, as a pair of round icons (no status text in this look).
+            HStack(spacing: 8) {
                 ThemeButton()
                 AccountNotificationButton(inbox: model.notificationInbox) { navigate(.accounts) }
             }.padding(.bottom, 12)
@@ -208,20 +201,22 @@ struct ThemeButton: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "paintpalette.fill").font(.system(size: 13, weight: .semibold))
-                RoundedRectangle(cornerRadius: 2).fill(selected.face).frame(width: 10, height: 10)
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.black.opacity(0.5)))
+            // A round icon like the notifications bell beside it; the theme's colour is its corner badge, where the
+            // bell shows its unread count.
+            ZStack {
+                Circle().fill(LauncherTheme.frame)
+                Image(systemName: "paintpalette.fill").font(.system(size: 16, weight: .semibold))
             }
-            .foregroundStyle(Color.white.opacity(0.85))
-            .padding(.horizontal, 10).frame(height: 30)
-            .background(LauncherTheme.button, in: RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 15), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: LauncherGlass.radius(3, glass: 15), style: .continuous)
-                .strokeBorder(Color.white.opacity(LauncherGlass.on ? 0 : 0.10)))
-            .launcherGlass(cornerRadius: 15, interactive: true)
-            .contentShape(Rectangle())
+            .foregroundStyle(Color.white.opacity(0.9))
+            .frame(width: 44, height: 44)
+            .overlay(alignment: .bottomTrailing) {
+                RoundedRectangle(cornerRadius: 2).fill(selected.face).frame(width: 11, height: 11)
+                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(LauncherTheme.frame, lineWidth: 2))
+                    .offset(x: -3, y: -3)
+            }
+            .contentShape(Circle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(RailButtonStyle()).menuIndicator(.hidden).fixedSize()
         .help("Theme: " + selected.title + (glass ? " · Liquid Glass" : ""))
         .accessibilityLabel("Theme")
         .accessibilityValue(selected.title)
