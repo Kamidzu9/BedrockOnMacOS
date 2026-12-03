@@ -90,11 +90,20 @@ struct ClassicDashboard: View {
                     BuildDownloadIndicator(progress: progress)
                 } else if model.busy && !model.running {
                     LauncherLoadingButton(title: model.status.hasPrefix("Starting") ? "STARTING" : "PREPARING", symbol: "play.fill")
+                } else if model.running {
+                    // The game is open: Play becomes Stop (Cmd+Opt+Q), in red
+                    Button(action: model.quitGame) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "stop.circle.fill").font(.system(size: 13))
+                            Text("STOP")
+                        }.padding(.vertical, 3)
+                    }.buttonStyle(MintButtonStyle(stop: true))
+                        .help("Stop Minecraft now (Cmd+Opt+Q)")
                 } else {
                     Button(action: model.play) {
                         HStack(spacing: 10) {
-                            Image(systemName: model.running ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 13))
-                            Text(model.running ? "RUNNING" : model.busy ? "WORKING" : "PLAY")
+                            Image(systemName: "play.circle.fill").font(.system(size: 13))
+                            Text(model.busy ? "WORKING" : "PLAY")
                         }.padding(.vertical, 3)
                     }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)
                         .help(model.selectedBuild == nil ? "Install a Minecraft build to play" : "Launch the selected Minecraft build")

@@ -247,8 +247,10 @@ struct ThemeButton: View {
     }
 }
 
-/// The big Play button: a raised green block with heavy white type.
+/// The big Play button: a raised green block with heavy white type. As the Stop button while a game runs, red
+/// whatever the theme.
 struct PlayButtonStyle: ButtonStyle {
+    var stop = false
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
     func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
@@ -257,8 +259,8 @@ struct PlayButtonStyle: ButtonStyle {
             .font(.system(size: 21, weight: .heavy)).tracking(1.5)
             .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.55))
             .shadow(color: .black.opacity(enabled ? LauncherGlass.shadow(0.45) : 0), radius: LauncherGlass.on ? 2 : 0, x: LauncherGlass.on ? 0 : 1, y: LauncherGlass.on ? 1 : 2)
-            .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 5) } }
-            .launcherGlass(cornerRadius: 26, tint: enabled ? LauncherTheme.green.opacity(0.85) : nil, interactive: enabled)
+            .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 5, accent: stop ? .red : nil) } }
+            .launcherGlass(cornerRadius: 26, tint: enabled ? (stop ? LauncherAccent.red.face : LauncherTheme.green).opacity(0.85) : nil, interactive: enabled)
             .offset(y: configuration.isPressed && !LauncherGlass.on ? 2 : 0)
             .onHover { hovered = $0 }
     }

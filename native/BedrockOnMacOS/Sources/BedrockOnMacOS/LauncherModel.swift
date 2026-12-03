@@ -114,6 +114,8 @@ struct BackendStatus: Codable {
     let running: Bool
     /// The iOS edition's game is the one running (scripts/launcher_ios.py)
     var iosRunning: Bool? = nil
+    /// The Dungeons and Legends games running now (launcher_dungeons.running_games), for their Stop buttons
+    var dungeonsRunning: [String]? = nil
     let gameSession: GameSessionStatus
     let graphics: VideoSettings
     let graphicsByEdition: [String: VideoSettings]
@@ -352,6 +354,8 @@ final class LauncherModel: ObservableObject {
     @Published var dungeonsInstalls: [String: DungeonsInstall] = [:]
     /// Whether dungeons-status has answered once, so a Dungeons page doesn't offer DOWNLOAD before it knows
     @Published var dungeonsLoaded = false
+    /// The Dungeons and Legends games running now: their Play buttons turn into Stop
+    @Published private(set) var dungeonsRunning: Set<String> = []
     /// Each Dungeons game's installed mods, and whether the game is running (DungeonsModsPage.swift)
     @Published var dungeonsMods: [String: [InstalledDungeonsMod]] = [:]
     @Published var dungeonsGameRunning: [String: Bool] = [:]
@@ -396,6 +400,16 @@ final class LauncherModel: ObservableObject {
         Task {
             do { _ = try await backendOutput(["stop-game"]) } catch { self.error = "Could not quit Minecraft: \(error.localizedDescription)" }
             await refresh()
+        }
+    }
+    /// The Stop button on a Dungeons or Legends page: every Wine process of the game's prefixes, as its Cmd+Opt+Q
+    func stopDungeons(_ game: LauncherGame) {
+        guard dungeonsRunning.contains(game.rawValue) else { return }
+        appendLog("Stopping " + game.accessibilityName + "…\n")
+        Task {
+            do { _ = try await backendOutput(["dungeons-stop", "--game", game.rawValue]) }
+            catch { self.error = "Could not stop " + game.accessibilityName + ": " + error.localizedDescription }
+            dungeonsRunning.remove(game.rawValue)
         }
     }
     @Published private(set) var gameSession: GameSessionStatus?
@@ -650,6 +664,7 @@ final class LauncherModel: ObservableObject {
             installed = result.installed
             running = result.running
             iosRunning = result.iosRunning ?? false
+            dungeonsRunning = Set(result.dungeonsRunning ?? [])
             updateGameSession(result.gameSession)
             graphicsByEdition = result.graphicsByEdition
             highDPI = result.highDPI ?? false
@@ -717,6 +732,7 @@ final class LauncherModel: ObservableObject {
             worldActivity = snapshot.worldActivity
             installedPacks = snapshot.packs
             updateGameSession(snapshot.gameSession)
+            if let games = snapshot.dungeonsRunning { dungeonsRunning = Set(games) }
         } catch {
             // Retain the last snapshot across a transient read failure during play.
         }
@@ -733,7 +749,8 @@ final class LauncherModel: ObservableObject {
         if next.running && next.inspectionAvailable == false { running = true; return }
         if gameSession?.inGame == true && !next.inGame { localWorldEnded = Date() }
         gameSession = next
-        running = next.running
+        // The Windows game's session, or the iOS edition's game (which has no Wine session)
+        running = next.running || iosRunning
         if !next.running {
             richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast
         }

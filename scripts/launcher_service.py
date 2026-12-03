@@ -613,6 +613,8 @@ def main():
     dungeons_steam.add_argument('--folder', type=Path, required=True)
     dungeons_forget = commands.add_parser('dungeons-forget')
     dungeons_forget.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
+    dungeons_stop = commands.add_parser('dungeons-stop', help="Stop a running Dungeons or Legends game (the launcher's Stop button)")
+    dungeons_stop.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_stats = commands.add_parser('dungeons-stats', help='Xbox achievements and playtime, and Steam playtime, for a game')
     dungeons_stats.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_access = commands.add_parser('dungeons-access', help='Whether the profile\'s account owns the game or has Game Pass')
@@ -747,6 +749,7 @@ def main():
         # The iOS edition's game counts as running too: the launcher's Play button and quit key follow it.
         ios_running = ios.enabled() and ios.game_pid() is not None
         print(json.dumps({'installed': games, 'running': game_state['running'] or ios_running, 'iosRunning': ios_running,
+                          'dungeonsRunning': dungeons.running_games(),
                           'gameSession': game_state,
                           'graphics': read_graphics(prefix, identifier=args.profile),
                           'graphicsByEdition': {edition: read_graphics(prefix, edition, args.profile) for edition in PRODUCTS},
@@ -786,7 +789,9 @@ def main():
     elif args.command == 'content-status':
         saves = worlds(prefix)
         print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves),
-                          'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves)}))
+                          'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves),
+                          # polled while the launcher is busy, as it is for the whole of a Dungeons or Legends game
+                          'dungeonsRunning': dungeons.running_games()}))
     elif args.command == 'news':
         print(json.dumps(launcher_news.latest(args.edition, force=args.force, version=args.version)))
     elif args.command == 'mods-search':
@@ -852,6 +857,8 @@ def main():
         print(json.dumps(launcher_game_stats.stats(args.profile, args.game, record if record and not record.get('missing') else None)))
     elif args.command == 'dungeons-access':
         print(json.dumps(dungeons_store.access(args.game, args.profile)))
+    elif args.command == 'dungeons-stop':
+        print(json.dumps({'stopped': dungeons.stop(args.game)}))
     elif args.command == 'dungeons-forget':
         dungeons.forget(args.game)
         print(json.dumps(dungeons.status()))

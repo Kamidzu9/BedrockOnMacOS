@@ -209,6 +209,8 @@ extension View {
 /// The launcher's primary button: a green block with a lighter top edge and a darker bottom edge.
 struct MintButtonStyle: ButtonStyle {
     var fillWidth = false
+    /// The Stop button while a game runs: red in both looks, whatever the theme
+    var stop = false
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -217,10 +219,10 @@ struct MintButtonStyle: ButtonStyle {
         if LauncherLook.classic {
             configuration.label
                 .font(.system(size: 11, weight: .heavy))
-                .foregroundStyle(LauncherTheme.onAccent)
+                .foregroundStyle(stop ? Color.white : LauncherTheme.onAccent)
                 .padding(.horizontal, 20).padding(.vertical, 9)
                 .frame(maxWidth: fillWidth ? .infinity : nil)
-                .background(LauncherTheme.mint.opacity(hovered ? 1 : 0.95), in: Capsule())
+                .background((stop ? LauncherAccent.red.face : LauncherTheme.mint).opacity(hovered ? 1 : 0.95), in: Capsule())
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
                 .opacity(enabled ? 1 : 0.42)
                 .onHover { hovered = $0 }
@@ -231,8 +233,8 @@ struct MintButtonStyle: ButtonStyle {
             .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.6))
             .padding(.horizontal, 20).padding(.vertical, 9)
             .frame(maxWidth: fillWidth ? .infinity : nil)
-            .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 2) } }
-            .launcherGlass(cornerRadius: 20, tint: enabled ? LauncherTheme.green.opacity(0.85) : nil, interactive: enabled)
+            .background { if !LauncherGlass.on { BlockBevel(pressed: configuration.isPressed, hovered: hovered, enabled: enabled, bevel: 2, accent: stop ? .red : nil) } }
+            .launcherGlass(cornerRadius: 20, tint: enabled ? (stop ? LauncherAccent.red.face : LauncherTheme.green).opacity(0.85) : nil, interactive: enabled)
             .offset(y: configuration.isPressed && !LauncherGlass.on ? 1 : 0)
             .onHover { hovered = $0 }
         }
@@ -276,12 +278,15 @@ struct BlockBevel: View {
     var hovered = false
     var enabled = true
     var bevel: CGFloat = 3
+    /// A fixed colour instead of the theme's (the red Stop button), else the chosen theme accent
+    var accent: LauncherAccent? = nil
     /// the pixel step cut from each corner: larger on the big Play-size blocks
     private var corner: CGFloat { bevel >= 4 ? 3 : 2 }
     var body: some View {
-        let face = !enabled ? LauncherTheme.button : pressed ? LauncherTheme.greenDark : hovered ? LauncherTheme.greenLight : LauncherTheme.green
+        let dark = accent?.dark ?? LauncherTheme.greenDark
+        let face = !enabled ? LauncherTheme.button : pressed ? dark : hovered ? (accent?.light ?? LauncherTheme.greenLight) : (accent?.face ?? LauncherTheme.green)
         ZStack(alignment: .top) {
-            Rectangle().fill(enabled ? LauncherTheme.greenDark : Color.black.opacity(0.35))
+            Rectangle().fill(enabled ? dark : Color.black.opacity(0.35))
             Rectangle().fill(face).padding(.bottom, pressed ? bevel / 2 : bevel)
             Rectangle().fill(Color.white.opacity(enabled ? (pressed ? 0.08 : 0.22) : 0.08)).frame(height: bevel / 1.5)
         }

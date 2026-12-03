@@ -79,13 +79,19 @@ struct BedrockDashboard: View {
                 if let progress = model.buildDownload {
                     BuildDownloadIndicator(progress: progress)
                         .frame(width: 236, height: 52).background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 3))
+                } else if model.running {
+                    // The game is open: Play becomes Stop (Cmd+Opt+Q), red whatever the theme
+                    Button(action: model.quitGame) {
+                        Text("STOP").frame(width: 236, height: 52)
+                    }.buttonStyle(PlayButtonStyle(stop: true))
+                        .help("Stop Minecraft now (Cmd+Opt+Q)")
                 } else {
                     Button(action: model.play) {
                         HStack(spacing: 10) {
-                            if model.busy && !model.running {
+                            if model.busy {
                                 LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20)
                             }
-                            Text(model.running ? "PLAYING" : model.busy ? (model.status.hasPrefix("Starting") ? "STARTING" : "PREPARING") : "PLAY")
+                            Text(model.busy ? (model.status.hasPrefix("Starting") ? "STARTING" : "PREPARING") : "PLAY")
                         }.frame(width: 236, height: 52)
                     }.buttonStyle(PlayButtonStyle())
                         .disabled(!model.canOperate || model.selectedProfile == nil || model.selectedBuild == nil)

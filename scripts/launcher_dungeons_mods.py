@@ -61,13 +61,9 @@ def library(game):
 
 
 def game_running(game):
-    """Whether the game runs from its launch mirror (Wine shows it with Windows or Unix separators)."""
-    require_game(game)
-    pattern = r'mirror[/\\]' + game + r'[/\\]Dungeons[/\\]Binaries[/\\]Win64[/\\]Dungeons-Win64-Shipping\.exe'
-    result = subprocess.run(['/usr/bin/pgrep', '-if', pattern], capture_output=True, text=True)
-    if result.returncode not in (0, 1):
-        raise RuntimeError('Could not check whether the game is running.')
-    return result.returncode == 0
+    """Whether the game runs (launcher_dungeons.game_running: any of its executables, from its launch mirror)."""
+    import launcher_dungeons
+    return launcher_dungeons.game_running(require_game(game))
 
 
 def require_closed(game):

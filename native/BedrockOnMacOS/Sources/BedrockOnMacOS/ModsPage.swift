@@ -30,6 +30,8 @@ struct ContentSnapshot: Decodable {
     let worldActivity: [WorldSaveDay]
     let packs: [InstalledPack]
     let gameSession: GameSessionStatus
+    /// Polled while the launcher is busy, as it is for the whole of a Dungeons or Legends game
+    var dungeonsRunning: [String]? = nil
 }
 struct WorldSaveDay: Codable, Identifiable {
     let day: String

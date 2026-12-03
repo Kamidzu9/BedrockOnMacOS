@@ -399,13 +399,21 @@ struct GameSlotPage: View {
                     .frame(width: 236, height: 52).background(LauncherTheme.header, in: RoundedRectangle(cornerRadius: 3))
             } else if let install, install.usable {
                 HStack(spacing: 10) {
-                    Button { model.playDungeons(game) } label: {
-                        HStack(spacing: 10) {
-                            if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
-                            Text(model.busy ? "WORKING" : "PLAY")
-                        }.frame(width: 236, height: 52)
-                    }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
-                        .help("Launch " + game.accessibilityName + " from your installation")
+                    if model.dungeonsRunning.contains(game.rawValue) {
+                        // The game is open: Play becomes Stop (its Cmd+Opt+Q), red whatever the theme
+                        Button { model.stopDungeons(game) } label: {
+                            Text("STOP").frame(width: 236, height: 52)
+                        }.buttonStyle(PlayButtonStyle(stop: true))
+                            .help("Stop " + game.accessibilityName + " now (Cmd+Opt+Q)")
+                    } else {
+                        Button { model.playDungeons(game) } label: {
+                            HStack(spacing: 10) {
+                                if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
+                                Text(model.busy ? "WORKING" : "PLAY")
+                            }.frame(width: 236, height: 52)
+                        }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
+                            .help("Launch " + game.accessibilityName + " from your installation")
+                    }
                     deleteButton
                 }
             } else {
@@ -564,13 +572,24 @@ struct ClassicGamePage: View {
         } else if model.dungeonsDownloadGame == game.rawValue, let progress = model.dungeonsDownload {
             BuildDownloadIndicator(progress: progress)
         } else if let install, install.usable {
-            Button { model.playDungeons(game) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "play.circle.fill").font(.system(size: 13))
-                    Text(model.busy ? "WORKING" : "PLAY")
-                }.padding(.vertical, 3)
-            }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
-                .help("Launch " + game.accessibilityName + " from your installation")
+            if model.dungeonsRunning.contains(game.rawValue) {
+                // The game is open: Play becomes Stop (its Cmd+Opt+Q), in red
+                Button { model.stopDungeons(game) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "stop.circle.fill").font(.system(size: 13))
+                        Text("STOP")
+                    }.padding(.vertical, 3)
+                }.buttonStyle(MintButtonStyle(stop: true))
+                    .help("Stop " + game.accessibilityName + " now (Cmd+Opt+Q)")
+            } else {
+                Button { model.playDungeons(game) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.circle.fill").font(.system(size: 13))
+                        Text(model.busy ? "WORKING" : "PLAY")
+                    }.padding(.vertical, 3)
+                }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
+                    .help("Launch " + game.accessibilityName + " from your installation")
+            }
         } else {
             HStack(spacing: 10) {
                 Button { model.downloadDungeons(game) } label: {

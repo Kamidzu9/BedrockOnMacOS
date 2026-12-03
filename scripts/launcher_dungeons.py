@@ -342,6 +342,49 @@ def prefixes_with_engines():
     return found
 
 
+def game_running(game):
+    """Whether the game runs: an executable from its launch mirror (Wine shows the path with Windows or Unix
+    separators). Every layout's executable runs from there, whichever one a build's MicrosoftGame.config names."""
+    require_game(game)
+    pattern = r'mirror[/\\]' + re.escape(game) + r'[/\\]([^/\\ ]+[/\\])*[^/\\ ]+\.exe'
+    result = subprocess.run(['/usr/bin/pgrep', '-if', pattern], capture_output=True, text=True)
+    if result.returncode not in (0, 1):
+        raise RuntimeError('Could not check whether the game is running.')
+    return result.returncode == 0
+
+
+def running_games():
+    """The games running now, for the launcher's Stop buttons (launcher status) and the mods page."""
+    return [game for game in GAMES if game_running(game)]
+
+
+def stop(game):
+    """Stop the game at once, as its Cmd+Opt+Q does: every Wine process of its prefixes (each lane, each profile),
+    with each prefix's own wineserver. The launch waiting on the game then finishes as for a normal quit. Returns the
+    prefixes that had a Wine session."""
+    import launcher_metalsharp
+    import launcher_quit
+    require_game(game)
+    stopped = []
+    for lane, engine in (('rosetta', ENGINE), ('fex', launcher_metalsharp.ENGINE)):
+        folder = STATE / 'prefixes' / lane / game
+        try:
+            server = engine_root(engine) / 'bin/wineserver'
+        except (KeyError, OSError, RuntimeError):
+            continue
+        if not folder.is_dir() or not server.is_file():
+            continue
+        for prefix in sorted(folder.iterdir()):
+            if not (prefix / 'system.reg').is_file():
+                continue
+            launcher_quit.request(prefix)
+            if launcher_quit.stop_prefix(prefix, server):
+                stopped.append(lane + '/' + prefix.name)
+            else:
+                launcher_quit.consume(prefix)
+    return stopped
+
+
 def environment(game, backend, prefix):
     """Wine's environment for the renderer, as GDK launches set it up (scripts/launch-experiment.py)."""
     import launcher_graphics as graphics
