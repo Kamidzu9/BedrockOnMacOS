@@ -10,6 +10,7 @@
 //   resize:<w>,<h>  resizes the key window to that many points
 //   fullscreen      toggles the main window's full screen
 //   cycle           the app delegate's resign-active then become-active
+//   layers          logs the game's Metal layers and whether they wait for VSync
 //   mark:<text>     writes a marker line to the log
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -92,6 +93,34 @@ static void BOMRun(NSString *action) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             if ([delegate respondsToSelector:@selector(applicationDidBecomeActive:)]) [delegate applicationDidBecomeActive:application];
         });
+    } else if ([verb isEqualToString:@"layers"]) {
+        // The game's Metal layers and how they present: VSync is CAMetalLayer.displaySyncEnabled on macOS.
+        NSMutableArray<CALayer *> *stack = [NSMutableArray array];
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) if (window.layer) [stack addObject:window.layer];
+        }
+        while (stack.count) {
+            CALayer *layer = stack.lastObject; [stack removeLastObject];
+            if ([layer isKindOfClass:NSClassFromString(@"CAMetalLayer")]) {
+                id metal = layer;
+                BOOL sync = [metal respondsToSelector:NSSelectorFromString(@"displaySyncEnabled")]
+                    ? ((BOOL (*)(id, SEL))objc_msgSend)(metal, NSSelectorFromString(@"displaySyncEnabled")) : YES;
+                NSUInteger drawables = ((NSUInteger (*)(id, SEL))objc_msgSend)(metal, NSSelectorFromString(@"maximumDrawableCount"));
+                CGSize size = ((CGSize (*)(id, SEL))objc_msgSend)(metal, NSSelectorFromString(@"drawableSize"));
+                PearLog(@"[Blockintosh][diag] CAMetalLayer displaySyncEnabled=%d maximumDrawableCount=%lu drawable=%@ delegate=%@",
+                        sync, (unsigned long)drawables, NSStringFromCGSize(size), NSStringFromClass([layer.delegate class]));
+                id view = layer.delegate;
+                if ([view isKindOfClass:NSClassFromString(@"MTKView")]) {
+                    // How the game's MTKView is driven: its own timer (not paused) or the game's draw calls.
+                    PearLog(@"[Blockintosh][diag] MTKView paused=%d enableSetNeedsDisplay=%d preferredFramesPerSecond=%ld",
+                            ((BOOL (*)(id, SEL))objc_msgSend)(view, NSSelectorFromString(@"isPaused")),
+                            ((BOOL (*)(id, SEL))objc_msgSend)(view, NSSelectorFromString(@"enableSetNeedsDisplay")),
+                            (long)((NSInteger (*)(id, SEL))objc_msgSend)(view, NSSelectorFromString(@"preferredFramesPerSecond")));
+                }
+            }
+            if (layer.sublayers.count) [stack addObjectsFromArray:layer.sublayers];
+        }
     } else if ([verb isEqualToString:@"fullscreen"]) {
         id app = BOMApplication();
         NSArray *windows = [app respondsToSelector:@selector(windows)]

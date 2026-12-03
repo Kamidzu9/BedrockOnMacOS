@@ -81,6 +81,34 @@ Side effects to watch: each recovery ends and restarts the game's analytics
 session and reconnects its signaling websocket, and in a world the game may pause
 as it would when the window loses focus.
 
+### Frame rate and VSync
+
+Minecraft for iOS runs each frame from its view controller's display link
+(`minecraftpeViewControllerImpl -drawFrame`, created through
+`-[UIScreen displayLinkWithTarget:selector:]`) and draws through an MTKView fixed at
+60 frames a second; its Metal layer always waits for the display, its VSync option
+is locked on, and `gfx_vsync:0` is ignored. `native/ios_runtime/BlockintoshFramePacing.mm`:
+
+- with VSync on and no lower limit, asks the game's display link and view for the
+  display's real maximum (120 on a 120 Hz Mac);
+- with VSync off, or a frame limit below the display's refresh, stops the game's
+  display link and calls its frame callback from Blockintosh's own timer, at the limit
+  or as fast as the Mac runs it (the Mac ignores a lower rate asked of the game's
+  display link, which the game also sets itself); with VSync off the Metal layer also
+  stops waiting for the display. The game's own pause and stop of its link still
+  decide when nothing runs.
+
+The controls are the existing Settings → Display & performance card's VSync and Frame
+limit: for an iOS build they're saved with the iOS edition (`iosVSync`,
+`iosFrameLimit`, `launcher_ios.py frame-pacing`) and passed as `BOM_VSYNC` and
+`BOM_FRAME_LIMIT`; HiDPI, a Wine option, is hidden there.
+
+Measured at the main menu on a 60 Hz display (drawables acquired per 5 s, PearRuntime's
+`PEAR_PERF_TRACE`): VSync on, unlimited: 60 FPS; VSync on, limit 30: 30; VSync off,
+limit 90: 90; VSync off, unlimited: 120 to 450 depending on the window's presentation
+mode (the GPU needs about 0.25 ms a frame there). Metal's HUD reports "inf" FPS with
+VSync off; the drawable count is the reliable figure.
+
 ### Other findings
 
 - **Shutdown hangs.** SIGTERM (and `stop`) leaves the game at 0% CPU: a static

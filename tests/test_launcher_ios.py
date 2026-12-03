@@ -47,6 +47,32 @@ class IOSServiceTests(unittest.TestCase):
         self.assertEqual(json.loads(ios.SETTINGS.read_text()), {'uwpExperimental': True, 'iosExperimental': True})
         self.assertEqual(oct(ios.SETTINGS.stat().st_mode & 0o777), '0o600')
 
+    def test_frame_pacing_defaults_to_vsync_unlimited_and_reaches_the_game(self):
+        self.assertEqual((ios.vsync(), ios.frame_limit()), (True, 0))
+        ios.set_frame_pacing(False, 144)
+        self.assertEqual((ios.vsync(), ios.frame_limit()), (False, 144))
+        saved = json.loads(ios.SETTINGS.read_text())
+        self.assertEqual((saved['iosVSync'], saved['iosFrameLimit']), (False, 144))
+        with self.assertRaises(RuntimeError):
+            ios.set_frame_pacing(True, 59)
+        self.keep('1.26.62')
+        app = ios.native.APPS / '1.26.62' / 'Payload' / 'minecraftpe.app'
+        app.mkdir(parents=True)
+        (ios.native.APPS / '1.26.62' / 'prepared.json').write_text(json.dumps({'ipaSHA256': 'x'}))
+        launched = {}
+        def launch(path, wait=None, extra=()):
+            launched.clear(); launched.update(extra)
+            return {'running': True, 'log': 'log'}
+        with patch.object(ios.acquire, 'installed', return_value=[{'version': '1.26.62', 'sha256': 'x', 'path': 'ipa'}]), \
+                patch.object(ios, 'game_pid', return_value=None), patch.object(ios.native, 'launch', side_effect=launch), \
+                patch.object(ios.native, 'RUNTIME', self.folder), patch('builtins.print'):
+            (self.folder / 'libPearRuntime.dylib').write_bytes(b'')
+            ios.play('1.26.62')
+            self.assertEqual(launched, {'BOM_VSYNC': 'off', 'BOM_FRAME_LIMIT': '144'})
+            ios.set_frame_pacing(True, 0)
+            ios.play('1.26.62')
+            self.assertEqual(launched, {'BOM_VSYNC': 'on', 'BOM_FRAME_LIMIT': '0'})
+
     def test_kept_copies_are_library_builds_newest_first(self):
         for version in ('1.26.62', '1.26.100', '1.21.0'):
             self.keep(version)

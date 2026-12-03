@@ -22,6 +22,9 @@ struct IOSStatus: Decodable, Equatable {
     let runtimeReady: Bool
     let running: Bool
     let storeFront: String
+    /// Display & performance for the game (BlockintoshFramePacing.mm): VSync (on when absent) and the frame limit
+    var vsync: Bool? = nil
+    var frameLimit: Int? = nil
 }
 
 private struct IOSEvent: Decodable {
@@ -112,6 +115,11 @@ final class IOSEditionModel: ObservableObject {
     func setEnabled(_ on: Bool) {
         run(["setting", "--enabled", on ? "on" : "off"], label: on ? "Turning on the iOS edition" : "Turning off the iOS edition")
         if !on { model?.iosSelected = false }
+    }
+
+    /// Settings → Display & performance's VSync and Frame limit, for an iOS edition build
+    func setFramePacing(vsync: Bool, fps: Int) {
+        run(["frame-pacing", "--vsync", vsync ? "on" : "off", "--fps", String(fps)], label: "Saving frame pacing for Minecraft for iOS")
     }
 
     // Setup
