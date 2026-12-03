@@ -545,13 +545,16 @@ final class LauncherModel: ObservableObject {
             throw NSError(domain: "Launcher", code: 2, userInfo: [NSLocalizedDescriptionKey: LauncherRelease.isPackaged ? "The bundled launcher backend is missing. Reinstall Blockintosh." : "Choose the BedrockOnMacOS source folder in Settings."])
         }
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: try python())
+        let interpreter = try python()
+        task.executableURL = URL(fileURLWithPath: interpreter)
         task.arguments = ["-u", "-B", workspace + "/scripts/" + script, "--profile", selectedProfileID, "--runtime", engine] + arguments
         task.currentDirectoryURL = URL(fileURLWithPath: workspace)
         var env = ProcessInfo.processInfo.environment
         if LauncherRelease.isUnifiedAuth { env["BOM_UNIFIED_AUTH"] = "1" }
         if LauncherRelease.unifiedAuthSharesData { env["BOM_UNIFIED_AUTH_DATA"] = "shared" }
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        // The backend's own python3 comes first, so the scripts it starts through `#!/usr/bin/env python3` (Xodus runs
+        // wine-handoff.py that way) get the same Python, not macOS's 3.9, which lacks tomllib.
+        env["PATH"] = (interpreter as NSString).deletingLastPathComponent + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["BOM_CREDENTIAL_HELPER"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/BedrockCredentials").path
         if LauncherRelease.isPackaged {
             env["PATH"] = workspace + "/python/Python.framework/Versions/Current/bin:/usr/bin:/bin:/usr/sbin:/sbin"
