@@ -76,6 +76,18 @@ with `generate_keys --account blockintosh-releases -x`); `RELEASES_TOKEN`, a cla
 can read aaf2tbz/blockintosh-wine and push to multision/blockintosh-releases. A separate `BLOCKINTOSH_WINE_TOKEN`
 is used for the Wine download when set.
 
+## 0.7.1 beta build 85 (in preparation)
+
+Draft notes in `docs/build85-release-notes.md` / `news/launcher.json`: the iOS edition (Blockintosh Native,
+experimental), controllers in Steam copies of the Dungeons games and Legends, the Stop button, Dungeons mod
+uninstall and the new look's polish.
+
+The iOS edition is not packaged yet. `scripts/ios_native_poc.py` now ships with the backend (`launcher_ios`
+imports it when the backend starts, so without it no command would run), but PearRuntime
+(`libPearRuntime.dylib`, built by `ios_native_poc.py build` from the pinned PearRuntime commit with Xcode)
+is neither built nor bundled by the release packaging: a packaged build would offer the iOS edition but
+couldn't run it.
+
 ## 0.7.0 beta build 84 (in preparation)
 
 Unified Microsoft sign-in with passkeys becomes the only sign-in (see

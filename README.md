@@ -79,6 +79,11 @@ Known limits:
   Advanced compatibility.
 - **Launcher look** (0.7.0). A Minecraft Launcher layout with theme colours
   and Liquid Glass, or the classic look from Settings → App & Storage.
+- **Minecraft for iOS** (0.7.1, experimental). Your own Minecraft for iOS,
+  downloaded with your Apple Account through ipsw and run natively on Apple
+  silicon with Metal (PearRuntime), at the Mac's own resolution, with keyboard
+  and mouse. Turn it on in Settings → Advanced compatibility. See
+  [docs/ios-backend-phase1.md](docs/ios-backend-phase1.md).
 - **Controllers.** Navigate the launcher and play with a controller.
   DualSense and DualShock 4 mappings are set up automatically.
 - **Online.** Xbox presence, an online friends list and Discord Rich Presence.
