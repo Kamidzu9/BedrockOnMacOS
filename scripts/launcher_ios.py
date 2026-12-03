@@ -13,6 +13,7 @@ Swift launcher runs this the same way (IOSEdition.swift), one command per proces
   acquire [--store-front XX]   ipsw download, decrypt, check and keep, with JSON-line progress events
   import --file IPA            keep a decrypted Minecraft IPA the player already has
   delete --version V           remove a kept IPA and its prepared app (the game's own data stays)
+  frame-pacing --vsync on|off --fps N   VSync and the frame limit (0: unlimited); applies on the next launch
   play [--version V]           prepare (first time) and start the game
   stop [--force]               end the game (the launcher first asks it to quit like Cmd+Q)
 
@@ -81,6 +82,29 @@ def enabled():
 def set_enabled(value):
     settings = _settings()
     settings[SETTING] = bool(value)
+    _save_settings(settings)
+
+
+FRAME_LIMITS = (0, 30, 60, 90, 120, 144, 165, 240)
+
+
+def vsync():
+    """VSync (launcher-settings.json iosVSync), from Settings → Display & performance: on unless the player turned it
+    off. Off runs the game's frames uncapped or at the frame limit (native/ios_runtime/BlockintoshFramePacing.mm)."""
+    return _settings().get('iosVSync') is not False
+
+
+def frame_limit():
+    """The frame limit (launcher-settings.json iosFrameLimit), frames a second; 0 for unlimited."""
+    value = _settings().get('iosFrameLimit', 0)
+    return value if isinstance(value, int) and value in FRAME_LIMITS else 0
+
+
+def set_frame_pacing(vsync_on, fps):
+    if fps not in FRAME_LIMITS:
+        raise RuntimeError('That frame limit is not offered.')
+    settings = _settings()
+    settings.update(iosVSync=bool(vsync_on), iosFrameLimit=fps)
     _save_settings(settings)
 
 
@@ -188,6 +212,8 @@ def status():
         'running': pid is not None,
         'pid': pid,
         'storeFront': _settings().get('iosStoreFront', acquire.DEFAULT_STORE_FRONT),
+        'vsync': vsync(),
+        'frameLimit': frame_limit(),
     }
 
 
@@ -509,7 +535,8 @@ def play(version=None):
         print('Preparing Minecraft %s to run on this Mac…' % entry['version'], flush=True)
         app = native.prepare(entry['path'])
     emit('ios-stage', stage='launch')
-    result = native.launch(app, wait=5)
+    result = native.launch(app, wait=5, extra=[('BOM_VSYNC', 'on' if vsync() else 'off'),
+                                               ('BOM_FRAME_LIMIT', str(frame_limit()))])
     if not result['running']:
         raise RuntimeError('Minecraft for iOS closed while starting (exit %s). The launch log is %s.'
                            % (result['returncode'], result['log']))
@@ -556,6 +583,9 @@ def main(argv=None):
     remove.add_argument('--version', required=True)
     start = commands.add_parser('play')
     start.add_argument('--version')
+    frames = commands.add_parser('frame-pacing')
+    frames.add_argument('--vsync', choices=('on', 'off'), required=True)
+    frames.add_argument('--fps', type=int, choices=FRAME_LIMITS, required=True)
     end = commands.add_parser('stop')
     end.add_argument('--force', action='store_true')
     arguments = parser.parse_args(argv)
@@ -595,6 +625,11 @@ def main(argv=None):
             print(json.dumps(delete(arguments.version)))
         elif arguments.command == 'play':
             play(arguments.version)
+        elif arguments.command == 'frame-pacing':
+            set_frame_pacing(arguments.vsync == 'on', arguments.fps)
+            print('Minecraft for iOS: VSync ' + arguments.vsync + ', frame limit ' +
+                  (str(arguments.fps) + ' FPS' if arguments.fps else 'unlimited') + '. Applies on the next launch.',
+                  flush=True)
         elif arguments.command == 'stop':
             stop(arguments.force)
     except StepError as error:

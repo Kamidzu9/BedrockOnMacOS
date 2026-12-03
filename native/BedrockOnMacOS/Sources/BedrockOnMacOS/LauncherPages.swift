@@ -156,7 +156,7 @@ struct SettingsPage: View {
         } content: {
             LauncherColumns {
                 VStack(spacing: 20) {
-                    VideoSettingsView().id(model.selectedProfileID + model.engine)
+                    VideoSettingsView(ios: model.ios).id(model.selectedProfileID + model.engine)
                     RuntimeSettingsView()
                     LauncherPanel(title: "MINECRAFT STARTUP") {
                         LauncherDetail(title: "Applies to", value: model.selectedProfileName + " · " + model.treatmentCacheEditionName)
@@ -216,21 +216,27 @@ struct SettingsPage: View {
 
 private struct VideoSettingsView: View {
     @EnvironmentObject var model: LauncherModel
+    /// An iOS edition build keeps its VSync and frame limit with the iOS edition (scripts/launcher_ios.py)
+    @ObservedObject var ios: IOSEditionModel
     @State private var proposedVSync = true
     @State private var proposedFPS = 0
     private let limits = [0, 30, 60, 90, 120, 144, 165, 240]
-    /// Minecraft for iOS: VSync is locked on and its frame rate isn't adjustable yet.
     private var isIOS: Bool { model.selectedBuild?.edition == "ios" }
+    private var available: Bool { isIOS ? ios.status != nil : model.videoAvailable }
+    private var currentVSync: Bool { isIOS ? ios.status?.vsync ?? true : model.vsync }
+    private var currentFPS: Int { isIOS ? ios.status?.frameLimit ?? 0 : model.fps }
     var body: some View {
         LauncherPanel(title: "DISPLAY & PERFORMANCE") {
-            if !isIOS {   // a Wine option: Minecraft for iOS doesn't use it
+            // HiDPI is the Wine renderer's resolution: Minecraft for iOS renders at the display's own scale.
+            if !isIOS {
                 LauncherToggle(title: "HiDPI resolution", detail: model.automaticMetalFXInput ? "MetalFX manages the rendering resolution automatically and preserves native output." : "Render at Retina resolution. Higher resolution may reduce performance.",
                                isOn: Binding(get: { model.highDPI }, set: model.setHighDPI))
                     .disabled(!model.supportedRuntime || model.automaticMetalFXInput)
                 LauncherDivider()
             }
-            LauncherToggle(title: "VSync", detail: "Match presentation to your display’s refresh rate.",
-                           isOn: isIOS ? .constant(true) : $proposedVSync).disabled(isIOS || !model.videoAvailable)
+            LauncherToggle(title: "VSync", detail: isIOS
+                ? "Match presentation to your display’s refresh rate. Off runs Minecraft for iOS’s frames uncapped, or at the frame limit: lower latency, with more power and heat, and possible tearing."
+                : "Match presentation to your display’s refresh rate.", isOn: $proposedVSync).disabled(!available)
             HStack(alignment: .center, spacing: 20) {
                 Text("Frame limit").font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 0)
@@ -239,29 +245,38 @@ private struct VideoSettingsView: View {
                     if !limits.contains(proposedFPS) { Text("\(proposedFPS) FPS") }
                 }.fixedSize().frame(width: 150, alignment: .trailing)
                     .accessibilityLabel("Frame limit")
-            }.disabled(isIOS || !model.videoAvailable)
+            }.disabled(!available)
             HStack(spacing: 12) {
-                Button("Apply frame pacing") { model.applyVideo(vsync: proposedVSync, fps: proposedFPS) }
-                    .buttonStyle(MintButtonStyle()).disabled(isIOS || !model.videoAvailable)
+                Button("Apply frame pacing") {
+                    if isIOS { ios.setFramePacing(vsync: proposedVSync, fps: proposedFPS) }
+                    else { model.applyVideo(vsync: proposedVSync, fps: proposedFPS) }
+                }
+                    .buttonStyle(MintButtonStyle()).disabled(!available || ios.busy)
                 Text(isIOS ? "iOS" : model.selectedBuild?.edition == "preview" ? "Preview" : model.selectedBuild?.edition == "uwp" ? "Windows 10 (UWP)" : "Release")
                     .font(.system(size: 10)).foregroundStyle(LauncherTheme.muted)
             }
-            if isIOS {
-                LauncherNote("Turning VSync off for Minecraft for iOS is coming soon. For now it runs with VSync on, at your display’s refresh rate.")
-            } else if !model.videoAvailable {
+            if !available && !isIOS {
                 LauncherNote("Launch this Minecraft edition once to create its video settings.")
             }
             LauncherDetails(title: "About these settings") {
-                LauncherNote("Settings stay with this profile. HiDPI and Metal 3 apply on the next launch; frame pacing is saved separately for Release and Preview.")
-                LauncherNote("Close Minecraft before applying. Original options are backed up. A frame limit is a ceiling; performance depends on the scene and graphics settings.")
+                if isIOS {
+                    LauncherNote("Minecraft for iOS’s own VSync option stays locked on its settings screen; these apply to it instead, on the next launch. With VSync off it runs as fast as this Mac allows, or at the frame limit.")
+                    LauncherNote("A frame limit is a ceiling; performance depends on the scene and graphics settings.")
+                } else {
+                    LauncherNote("Settings stay with this profile. HiDPI and Metal 3 apply on the next launch; frame pacing is saved separately for Release and Preview.")
+                    LauncherNote("Close Minecraft before applying. Original options are backed up. A frame limit is a ceiling; performance depends on the scene and graphics settings.")
+                }
             }
         }.disabled(!model.canOperate)
-            .onAppear { proposedVSync = model.vsync; proposedFPS = model.fps }
+            .onAppear { proposedVSync = currentVSync; proposedFPS = currentFPS }
+            .task { if isIOS { await ios.refresh() } }
             .onChange(of: model.videoAvailable) {
-                if model.videoAvailable { proposedVSync = model.vsync; proposedFPS = model.fps }
+                if model.videoAvailable && !isIOS { proposedVSync = model.vsync; proposedFPS = model.fps }
             }
-            .onChange(of: model.vsync) { proposedVSync = model.vsync }
-            .onChange(of: model.fps) { proposedFPS = model.fps }
+            .onChange(of: model.vsync) { if !isIOS { proposedVSync = model.vsync } }
+            .onChange(of: model.fps) { if !isIOS { proposedFPS = model.fps } }
+            .onChange(of: ios.status) { if isIOS { proposedVSync = currentVSync; proposedFPS = currentFPS } }
+            .onChange(of: model.selectedBuild?.edition) { proposedVSync = currentVSync; proposedFPS = currentFPS }
     }
 }
 

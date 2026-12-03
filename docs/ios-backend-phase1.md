@@ -102,34 +102,42 @@ Checked on 1.26.62 in Fancy and Vibrant Visuals with drags (growing and shrinkin
 full screen in and out: the drawable matches the window each time (Metal HUD).
 `BOM_ENGINE_RESIZE=0` turns it off.
 
-### VSync off: not shipped yet
+### Frame rate and VSync
 
-Minecraft for iOS always runs with VSync on (its option is locked on, and
-`gfx_vsync:0` is ignored); the launcher's Display & performance card says turning
-it off is coming soon. An attempt was withdrawn because the game stopped following
-window resizes and full screen with VSync off. That boxing was most likely Fancy's
-(above, fixed by BlockintoshEngineResize.mm), not VSync's, so VSync off is worth
-retrying. What it found:
+Minecraft for iOS runs each frame from its view controller's display link
+(`minecraftpeViewControllerImpl -drawFrame`, created through
+`-[UIScreen displayLinkWithTarget:selector:]`) and draws through an MTKView fixed at
+60 frames a second; its Metal layer always waits for the display, its VSync option
+is locked on, and `gfx_vsync:0` is ignored. `native/ios_runtime/BlockintoshFramePacing.mm`:
 
-- The game runs each frame from a `CADisplayLink` it makes with
-  `-[UIScreen displayLinkWithTarget:selector:]` (target `minecraftpeViewControllerImpl`,
-  selector `drawFrame`) and draws through an `MTKView` whose own link is fixed at 60.
-  The Mac ignores lower rates asked of the game's link.
-- Uncapped frames worked by pausing the game's link, calling `drawFrame` from a
-  timer, and setting `displaySyncEnabled = NO` on its `CAMetalLayer` (120 to 450 FPS
-  at the menu on a 60 Hz display). The timer must be a run-loop timer in common
-  modes: an always-due main-queue dispatch timer stops UIKit layout and Core
-  Animation commits.
-- With frames run that way, after a resize the game kept rendering at an old size,
-  boxed into the window (the Metal HUD showed the old drawable size). The game's
-  renderer sets the layer's `drawableSize` itself (bgfx), partly from another thread,
-  and fights MetalKit's own resizing. The game reads its link's `timestamp`; giving the
-  paused link live times stopped one stale-size path but not the boxing.
-- The game picks up its size in `-[minecraftpeViewControllerBase viewDidLayoutSubviews]`,
-  where the runtime's screen size lags the view's by one layout.
-- Scripted resizes (`setFrame:display:`, even in steps) did not match a real drag:
-  they boxed the game with VSync on too. A real check needs a drag through AppKit's
-  live resize, by hand or with mouse events.
+- with VSync on and no lower limit, asks the game's display link and view for the
+  display's real maximum (120 on a 120 Hz Mac);
+- with VSync off, or a frame limit below the display's refresh, stops the game's
+  display link and calls its frame callback from Blockintosh's own timer, at the limit
+  or as fast as the Mac runs it (the Mac ignores a lower rate asked of the game's
+  display link, which the game also sets itself); with VSync off the Metal layer also
+  stops waiting for the display. The game's own pause and stop of its link still
+  decide when nothing runs. The timer is a run-loop timer on the main run loop, not a
+  main-queue dispatch timer: an always-due dispatch timer keeps the run loop from
+  reaching the point where UIKit lays out and Core Animation commits, so the game
+  never followed a window resize with VSync off.
+
+The controls are the existing Settings → Display & performance card's VSync and Frame
+limit: for an iOS build they're saved with the iOS edition (`iosVSync`,
+`iosFrameLimit`, `launcher_ios.py frame-pacing`) and passed as `BOM_VSYNC` and
+`BOM_FRAME_LIMIT`; HiDPI, a Wine option, is hidden there.
+
+Measured at the main menu on a 60 Hz display (drawables acquired per 5 s, PearRuntime's
+`PEAR_PERF_TRACE`): VSync on, unlimited: 60 FPS; VSync on, limit 30: 30; VSync off,
+limit 90: 90; VSync off, unlimited: 120 to 450 depending on the window's presentation
+mode (the GPU needs about 0.25 ms a frame there). Metal's HUD reports "inf" FPS with
+VSync off; the drawable count is the reliable figure.
+
+With VSync off the game follows window resizes and full screen in every graphics mode
+(BlockintoshEngineResize.mm, above): checked in Fancy and Vibrant Visuals with drags
+and a full screen round trip, the drawable matching the window at about 220 to 300 FPS.
+The few seconds after leaving full screen run at the display's rate while the game
+rebuilds its graphics.
 
 ### Other findings
 
