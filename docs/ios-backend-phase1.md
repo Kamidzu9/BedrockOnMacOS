@@ -81,12 +81,35 @@ Side effects to watch: each recovery ends and restarts the game's analytics
 session and reconnects its signaling websocket, and in a world the game may pause
 as it would when the window loses focus.
 
+### Window resizes: the engine is told its new size
+
+On iOS a game's screen only changes size when the device rotates, so Minecraft tells
+its engine the size once: `-[minecraftpeViewControllerBase initView]` stores
+`nativeWidth`/`nativeHeight` in its platform object and passes `width`/`height` to two
+virtual methods of `_minecraftGame` (`IMinecraftGame`, vtable `+0x300` and `+0x310` in
+1.26.62: the rendering and UI size). Vibrant Visuals draws through MetalKit and follows
+a window resize anyway; every other mode (Fancy) kept rendering and laying its UI out at
+the size from launch, boxed in white or stretched in a resized or full screen window.
+Its renderer (bgfx, in RenderDragon) is created at that size and never reset: calling
+bgfx's `Context::reset` with the new size fixed the frame but not the engine's views.
+
+**`native/ios_runtime/BlockintoshEngineResize.mm`** calls those two methods with the
+view controller's `width`/`height` whenever the game's view lays out at a new size (once
+per run-loop pass while dragging); the engine then resets bgfx and lays its UI out again.
+It finds the methods in `-initView`'s own code (its last two vtable calls, which must be
+adjacent slots) rather than hard-coding them, and turns itself off if they aren't found.
+Checked on 1.26.62 in Fancy and Vibrant Visuals with drags (growing and shrinking) and
+full screen in and out: the drawable matches the window each time (Metal HUD).
+`BOM_ENGINE_RESIZE=0` turns it off.
+
 ### VSync off: not shipped yet
 
 Minecraft for iOS always runs with VSync on (its option is locked on, and
 `gfx_vsync:0` is ignored); the launcher's Display & performance card says turning
 it off is coming soon. An attempt was withdrawn because the game stopped following
-window resizes and full screen with VSync off. What it found:
+window resizes and full screen with VSync off. That boxing was most likely Fancy's
+(above, fixed by BlockintoshEngineResize.mm), not VSync's, so VSync off is worth
+retrying. What it found:
 
 - The game runs each frame from a `CADisplayLink` it makes with
   `-[UIScreen displayLinkWithTarget:selector:]` (target `minecraftpeViewControllerImpl`,
