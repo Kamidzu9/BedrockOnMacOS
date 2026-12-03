@@ -1,6 +1,9 @@
-# PlayStation controllers
+# Controllers
 
-The launcher configures mcSoda's bundled SDL2 controller backend for DualShock 4
+Blockintosh maps controllers through WineBus's SDL backend. This page covers
+the Sony mapping, the WineBus/SDL setup, and the generic-HID workaround.
+
+The launcher configures the runtime's bundled SDL2 controller backend for DualShock 4
 (both revisions and Sony's wireless adapter), DualSense and DualSense Edge.
 SDL handles USB/Bluetooth input reports and maps the standard buttons, sticks,
 D-pad and analog triggers to Wine's Xbox-compatible gamepad interface. Minecraft
@@ -15,17 +18,41 @@ their next launch; no runtime rebuild or separate mapper is needed.
 
 The launcher enables SDL controller mapping and disables raw HID preference only
 for the known Sony product IDs. This avoids Wine exposing the raw Sony device in
-place of the mapped gamepad. Setup restarts only the selected profile's Wine
-session when these settings change. Other devices retain their HID policy.
-Custom `SDL_GAMECONTROLLERCONFIG` mappings are preserved.
+place of the mapped gamepad. If the engine's SDL library is missing, the raw-HID
+policy is left usable instead of being disabled without a replacement. Setup
+restarts only the selected profile's Wine session when these settings change.
+Other devices keep their WineBus HID policy. Custom `SDL_GAMECONTROLLERCONFIG`
+mappings are preserved.
 
 Touchpad gestures, gyro, adaptive triggers, controller audio and PlayStation
 button artwork are outside this change. Rumble is provided by the existing
 Wine/SDL implementation and has not been hardware-tested here.
 
-## Blockintosh Wine 3.0
+## Generic HID gamepads
 
-Wine's controller service (WineBus) loads SDL by its bare name, `libSDL2-2.0.0.dylib`. Blockintosh Wine 3.0's
+The bundled SDL 2.32 build enables its MFi backend on macOS. Its IOKit driver calls `IOS_SupportedHIDDevice()`, an iOS
+check: when GameController reports a generic HID gamepad as supported (`+[GCController supportsHIDDevice:]` returns
+true), the driver returns before adding it. GameController can report support without exposing a usable `GCController`,
+and the MFi driver has nothing to add, so SDL reports no joystick and WineBus reports no controller. The report is not
+limited to macOS 27; it has also been reported on macOS 15, and the fault is in the SDL 2.32 build rather than one macOS
+release.
+
+Blockintosh sets `SDL_JOYSTICK_MFI=0` for the Wine session by default: WineBus enumerates generic HID pads through
+IOKit, while DualShock 4 and DualSense remain on the HIDAPI drivers above. The setting is applied on all four launch
+paths: Bedrock, Dungeons, Dungeons II and Legends. The experimental Windows 10 Edition (UWP) path is unchanged. The
+setting covers every pad in the session, so an MFi-native controller that only works through GameController may not be
+detected; start Blockintosh with `SDL_JOYSTICK_MFI=1` in its environment to keep the GameController path. This is a
+workaround for [libsdl-org/SDL#16473](https://github.com/libsdl-org/SDL/issues/16473); the SDL2 fix is
+[libsdl-org/SDL#16648](https://github.com/libsdl-org/SDL/pull/16648). Remove this default when the bundled SDL includes
+the upstream fix.
+
+Verified on macOS 27.0.1 with a Bluetooth 8BitDo Ultimate 2C Wireless (2dc8:301b): SDL reports zero joysticks by
+default and one with `SDL_JOYSTICK_MFI=0`, on both the x86_64 and arm64 SDL builds. That was a raw SDL probe; live game
+input was checked on the x86_64 build under Rosetta.
+
+## Blockintosh Wine 6.0
+
+Wine's controller service (WineBus) loads SDL by its bare name, `libSDL2-2.0.0.dylib`. Blockintosh Wine 6.0's
 x86_64 `winebus.so` looks only in its own folder, not in `lib/` where the engine keeps SDL, so on Rosetta the SDL bus
 never started and, with raw Sony HID turned off, no controller reached the game. The arm64 (FEX) engine finds SDL
 through its rpath.
