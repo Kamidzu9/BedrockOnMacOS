@@ -187,9 +187,10 @@ rebuilds its graphics.
   the game used ~125 at the menu. Raise it before launch.
 - `os_proc_available_memory` is interposed for the game only; code inside the
   runtime dylib sees the system stub (0).
-- Packaging: the iOS scripts are not yet in the packaged backend, and the runtime
-  is built from a local PearRuntime checkout with Xcode. Both are needed before a
-  beta ships the iOS edition.
+- Packaging: the app ships PearRuntime. Packaging builds it at the pinned commit
+  (`ios_native_poc.py build --output`) into `backend/runtime/pearruntime`, and a
+  packaged backend uses that copy; a development copy still builds its own into the
+  data folder. See `docs/beta-release.md`.
 
 ## Host baseline
 

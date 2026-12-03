@@ -28,6 +28,8 @@ to it.
 | MetalSharp Wine | [metalsharp/MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine) | Wine LGPL-2.1-or-later. Build glue AGPL-3.0. WineMetalGL LGPL-3.0 | Base of Blockintosh Wine, patched |
 | FEX | [FEX-Emu/FEX](https://github.com/FEX-Emu/FEX) | MIT | Bundled inside the runtime |
 | Mullion | [aaf2tbz/mullion](https://github.com/aaf2tbz/mullion) | LGPL-2.1-or-later | Bundled inside the runtime, patched |
+| PearRuntime | [denizomer10/PearRuntime](https://github.com/denizomer10/PearRuntime) | MIT | Minecraft for iOS (Blockintosh Native): built at a pinned commit with Blockintosh's own modules and bundled |
+| ipsw | [blacktop/ipsw](https://github.com/blacktop/ipsw) | See upstream | Minecraft for iOS: installed with Homebrew on the player's Mac when they set it up, not bundled |
 | MetalVulkan (VKD3D-Proton-MacOS) | [metalsharp/MetalVulkan](https://github.com/metalsharp/MetalVulkan) | LGPL-2.1 | Bundled inside the runtime, patched. Test shaders in `tests/` |
 | DXVK-MacOS and DXGI | Shipped with the runtime | zlib | Bundled inside the runtime |
 | MoltenVK | [KhronosGroup/MoltenVK](https://github.com/KhronosGroup/MoltenVK) | Apache-2.0 | Bundled inside the runtime |
@@ -267,6 +269,19 @@ the optional download. Minecraft, profiles and credentials are excluded.
 
 GPTK is not covered by the AGPL. Anyone who redistributes it must follow
 Apple's license.
+
+## PearRuntime (MIT)
+
+Minecraft for iOS (Blockintosh Native, `scripts/ios_native_poc.py`) runs with
+PearRuntime by PearSilicon contributors, at the pinned commit
+`f25e65e12f839556b0df04884e398695846a276a` (its Objective-C++ Mac Catalyst
+runtime). Packaging builds its core, input, graphics, Metal, device, storage,
+services and performance modules together with Blockintosh's own modules
+(`native/ios_runtime`) into `runtime/pearruntime/libPearRuntime.dylib` in the
+app's backend, with its `libcxxcompat.dylib`. Copyright (c) 2026 PearSilicon
+contributors. The license is in
+[licenses/PearRuntime-MIT.txt](licenses/PearRuntime-MIT.txt), and a copy ships
+beside the runtime.
 
 ## Sparkle (MIT)
 

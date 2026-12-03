@@ -82,11 +82,15 @@ Draft notes in `docs/build85-release-notes.md` / `news/launcher.json`: the iOS e
 experimental), controllers in Steam copies of the Dungeons games and Legends, the Stop button, Dungeons mod
 uninstall and the new look's polish.
 
-The iOS edition is not packaged yet. `scripts/ios_native_poc.py` now ships with the backend (`launcher_ios`
-imports it when the backend starts, so without it no command would run), but PearRuntime
-(`libPearRuntime.dylib`, built by `ios_native_poc.py build` from the pinned PearRuntime commit with Xcode)
-is neither built nor bundled by the release packaging: a packaged build would offer the iOS edition but
-couldn't run it.
+The iOS edition ships in the app. Packaging (`package-native-backend.py`, and test candidates in
+`build-native-app.py`) builds PearRuntime at its pinned commit with Blockintosh's modules for Mac Catalyst
+(`ios_native_poc.py build --output`) into `backend/runtime/pearruntime`, so players need no Xcode; a packaged
+backend uses that copy, and `sign_release_app.py` signs it with the rest of the app's Mach-O files.
+`ios_native_poc.py` ships with the backend scripts (`launcher_ios` imports it at startup), and relocation leaves
+`/System/iOSSupport` frameworks alone. Checked on 2026-12-03: the packaged layout finds the bundled runtime, and
+Play runs Minecraft 1.26.62 with it signed with the Developer ID and hardened runtime. A full local candidate
+stopped earlier, at the pinned Blockintosh Wine 6.0 input check (not installed on that Mac); the Release
+workflow installs it.
 
 ## 0.7.0 beta build 84 (in preparation)
 

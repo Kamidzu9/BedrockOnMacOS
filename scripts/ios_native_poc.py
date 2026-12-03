@@ -24,7 +24,7 @@ import time
 import zipfile
 
 import launcher_ios_acquire as acquire
-from launcher_paths import DATA
+from launcher_paths import DATA, PACKAGED, ROOT as BACKEND_ROOT
 
 RUNTIME_REPOSITORY = 'https://github.com/denizomer10/PearRuntime.git'
 # The Objective-C++ runtime that ran Minecraft in PearSilicon's 2026-11-13 test; upstream has since dropped Catalyst.
@@ -34,7 +34,10 @@ CATALYST_TARGET = 'arm64-apple-ios15.0-macabi'
 CATALYST_MINIMUM = '15.0'
 IOS_SUPPORT = '/System/iOSSupport'
 STATE = DATA / 'ios'
-RUNTIME = STATE / 'runtime' / RUNTIME_COMMIT[:12]
+# A packaged app carries PearRuntime, built at packaging and signed with the app (scripts/package-native-backend.py);
+# a development copy builds its own into the data folder (`build`).
+BUNDLED_RUNTIME = BACKEND_ROOT / 'runtime' / 'pearruntime'
+RUNTIME = BUNDLED_RUNTIME if PACKAGED else STATE / 'runtime' / RUNTIME_COMMIT[:12]
 APPS = STATE / 'apps'
 HOMES = STATE / 'homes'
 # The Xcode to build with when it isn't the selected developer directory (DEVELOPER_DIR), e.g. one on another volume.
@@ -64,8 +67,10 @@ def xcrun(*arguments):
 # PearRuntime
 
 
-def build_runtime(source=None):
-    """Compile PearRuntime at RUNTIME_COMMIT into RUNTIME. `source` is an existing checkout of that commit."""
+def build_runtime(source=None, destination=None):
+    """Compile PearRuntime at RUNTIME_COMMIT into `destination` (RUNTIME by default). `source` is an existing checkout
+    of that commit."""
+    destination = Path(destination) if destination else RUNTIME
     work = Path(tempfile.mkdtemp(prefix='pearruntime-'))
     try:
         if source is None:
@@ -122,11 +127,11 @@ def build_runtime(source=None):
         (output / 'build.json').write_text(json.dumps(
             {'repository': RUNTIME_REPOSITORY, 'commit': RUNTIME_COMMIT, 'modules': RUNTIME_MODULES,
              'version': version, 'sdk': sdk, 'target': CATALYST_TARGET}, indent=2) + '\n')
-        RUNTIME.parent.mkdir(parents=True, exist_ok=True)
-        if RUNTIME.exists():
-            shutil.rmtree(RUNTIME)
-        shutil.move(str(output), RUNTIME)
-        return RUNTIME
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists():
+            shutil.rmtree(destination)
+        shutil.move(str(output), destination)
+        return destination
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -296,6 +301,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     build = commands.add_parser('build')
     build.add_argument('--source', type=Path, help='An existing PearRuntime checkout of the pinned commit')
+    build.add_argument('--output', type=Path, help='Where to put the built runtime (packaging); the data folder by default')
     get = commands.add_parser('prepare')
     get.add_argument('ipa', nargs='?')
     start = commands.add_parser('launch')
@@ -307,7 +313,7 @@ def main(argv=None):
     end.add_argument('--profile', default='poc')
     arguments = parser.parse_args(argv)
     if arguments.command == 'build':
-        result = str(build_runtime(arguments.source))
+        result = str(build_runtime(arguments.source, arguments.output))
     elif arguments.command == 'prepare':
         result = str(prepare(arguments.ipa))
     elif arguments.command == 'launch':

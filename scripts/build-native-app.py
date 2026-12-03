@@ -253,6 +253,9 @@ elif args.test_base_app:
     for path in ROOT.joinpath('scripts').glob('*.py'):
         if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name in ('install-metalsharp.py', 'dungeons-handoff.py', 'ios_native_poc.py'):
             shutil.copy2(path, backend / 'scripts' / path.name)
+    # Minecraft for iOS's PearRuntime, built for this candidate (scripts/package-native-backend.py does the same)
+    subprocess.run([sys.executable, str(ROOT / 'scripts/ios_native_poc.py'), 'build', '--output',
+                    str(backend / 'runtime/pearruntime')], env=env, check=True)
     # the Dungeons and Legends compatibility DLLs (launcher_dungeons.py)
     (backend / 'artifacts/dll-injector').mkdir(parents=True, exist_ok=True)
     for name in ('dungeons_version.dll', 'legends_d3d12.dll'):

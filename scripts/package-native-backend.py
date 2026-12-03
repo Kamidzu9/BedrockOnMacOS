@@ -91,7 +91,7 @@ def relocate_libraries(folder, mappings, minimum_os=None, game_minimum_os=None, 
             if replacement:
                 changes += ['-change', dependency, '@loader_path/' + os.path.relpath(replacement, binary.parent)]
                 continue
-            if not dependency.startswith('/') or dependency.startswith(('/usr/lib/', '/System/Library/')):
+            if not dependency.startswith('/') or dependency.startswith(('/usr/lib/', '/System/Library/', '/System/iOSSupport/')):
                 continue
             source = Path(dependency).resolve()
             destination = next((target / source.relative_to(origin)
@@ -214,7 +214,7 @@ def package(destination, runtime_source, python_source):
     for path in ROOT.joinpath('scripts').glob('*.py'):
         if path.name.startswith('launcher_') or path.name in (
                 'launch-experiment.py', 'wine-handoff.py', 'dungeons-handoff.py', 'install-metalsharp.py', 'prefix_setup.py',
-                'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py', 'build_runtime.py'):
+                'threading_runtime.py', 'offline_registry.py', 'xbox_preauth.py', 'build_runtime.py', 'ios_native_poc.py'):
             shutil.copy2(path, scripts / path.name)
     for name in ('sources.lock.json', 'levilamina-index.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
         shutil.copy2(ROOT / name, destination / name)
@@ -259,6 +259,9 @@ def package(destination, runtime_source, python_source):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, target)
     shutil.copytree(ROOT / 'artifacts/BlockintoshFilePicker.app', destination / 'artifacts/BlockintoshFilePicker.app', symlinks=True)
+    # Minecraft for iOS (Blockintosh Native): PearRuntime at its pinned commit with Blockintosh's own modules, built for
+    # Mac Catalyst here and shipped in the app (scripts/ios_native_poc.py), so players need no Xcode
+    run([sys.executable, ROOT / 'scripts/ios_native_poc.py', 'build', '--output', destination / 'runtime/pearruntime'])
     # Windows 10 Edition (UWP) experiment: the DLLs scripts/uwp_cache.py installs, and the pinned Microsoft root
     # certificate Windows Update downloads are checked with (scripts/launcher_uwp.py)
     shutil.copytree(ROOT / 'artifacts/uwp-build', destination / 'artifacts/uwp-build')
