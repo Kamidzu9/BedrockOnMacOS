@@ -11,7 +11,11 @@
 // the middle of the game's window and detaches it from the mouse; the game keeps reading the mouse's movement from
 // GCMouse. It lets go as soon as the game stops asking (a menu, the inventory, Esc) or the window loses focus.
 //
-// On by default; BOM_QUIET_KEYS=0 and BOM_POINTER_LOCK=0 turn the two parts off.
+// The game marks its buttons as pointer regions (-pointerInteraction:regionForRequest:defaultRegion:) without a pointer
+// style, so UIKit gives them its automatic effect, which on the Mac snaps the cursor onto each button like an iPad's.
+// This gives the game's view controller a style for its regions: the plain system pointer, which doesn't snap.
+//
+// On by default; BOM_QUIET_KEYS=0, BOM_POINTER_LOCK=0 and BOM_SYSTEM_POINTER=0 turn the three parts off.
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -90,22 +94,27 @@ static void BOMSetLocked(BOOL locked, id window) {
         gAssociate(true);
         ((void (*)(id, SEL))objc_msgSend)(cursor, NSSelectorFromString(@"unhide"));
     }
-    if (getenv("BOM_DIAGNOSTICS")) PearLog(@"[Blockintosh][input] pointer %@", locked ? @"locked" : @"released");
+    PearLog(@"[Blockintosh][input] pointer %@", locked ? @"locked" : @"released");
 }
 
 static void BOMUpdatePointerLock(void) {
     id window = BOMKeyGameWindow();
-    BOOL wanted = NO;
-    if (window) {
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if (![scene isKindOfClass:UIWindowScene.class]) continue;
-            for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
-                if (!BOMIsGameWindow(candidate)) continue;
-                UIViewController *controller = candidate.rootViewController;
-                if ([controller respondsToSelector:@selector(prefersPointerLocked)]) wanted = controller.prefersPointerLocked;
-            }
+    BOOL asked = NO;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
+            if (!BOMIsGameWindow(candidate)) continue;
+            UIViewController *controller = candidate.rootViewController;
+            if ([controller respondsToSelector:@selector(prefersPointerLocked)]) asked = controller.prefersPointerLocked;
         }
     }
+    static int lastAsked = -1;
+    if (asked != lastAsked) {
+        PearLog(@"[Blockintosh][input] the game %@ the pointer (window %@)", asked ? @"asks to lock" : @"releases",
+                window ? @"key" : @"not key");
+        lastAsked = asked;
+    }
+    BOOL wanted = window && asked;
     BOMSetLocked(wanted, window);
     if (gLocked) gWarp(BOMWindowCenter(window));   // keep the hidden cursor over the game for its clicks
 }
@@ -124,13 +133,30 @@ static void BOMStartPointerLock(void) {
     }
 }
 
+#pragma mark Pointer style
+
+/// The plain system pointer for the game's pointer regions: no snapping onto its buttons.
+static BOOL BOMSystemPointer(void) {
+    Class controller = NSClassFromString(@"minecraftpeViewControllerBase");
+    SEL style = @selector(pointerInteraction:styleForRegion:);
+    if (!controller || !UIPointerStyle.class || ![UIPointerStyle respondsToSelector:@selector(systemPointerStyle)]) return NO;
+    if (class_getInstanceMethod(controller, style)) return NO;   // the game chooses its own style
+    IMP implementation = imp_implementationWithBlock(^UIPointerStyle *(__unused id self, __unused UIPointerInteraction *interaction,
+                                                                      __unused UIPointerRegion *region) {
+        return UIPointerStyle.systemPointerStyle;
+    });
+    return class_addMethod(controller, style, implementation, "@@:@@");
+}
+
 __attribute__((constructor)) static void BOMInputInit(void) {
-    const char *keys = getenv("BOM_QUIET_KEYS"), *pointer = getenv("BOM_POINTER_LOCK");
+    const char *keys = getenv("BOM_QUIET_KEYS"), *pointer = getenv("BOM_POINTER_LOCK"), *style = getenv("BOM_SYSTEM_POINTER");
     BOOL quietKeys = !(keys && strcmp(keys, "0") == 0), lockPointer = !(pointer && strcmp(pointer, "0") == 0);
+    BOOL systemPointer = !(style && strcmp(style, "0") == 0);
     dispatch_async(dispatch_get_main_queue(), ^{
         if (quietKeys) BOMQuietKeys();
         if (lockPointer) BOMStartPointerLock();
-        PearLog(@"[Blockintosh][input] quiet keys %@, pointer lock %@", quietKeys ? @"on" : @"off",
-                lockPointer && gAssociate ? @"on" : @"off");
+        BOOL plain = systemPointer && BOMSystemPointer();
+        PearLog(@"[Blockintosh][input] quiet keys %@, pointer lock %@, system pointer %@", quietKeys ? @"on" : @"off",
+                lockPointer && gAssociate ? @"on" : @"off", plain ? @"on" : @"off");
     });
 }

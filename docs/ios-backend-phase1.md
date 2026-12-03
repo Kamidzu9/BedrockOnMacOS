@@ -145,10 +145,18 @@ rebuilds its graphics.
   destructor locks a destroyed mutex (`mutex lock failed: Invalid argument`) and
   the game's crash handler loops through `std::terminate`. Needs an exit fix like
   mcbe-macos's `exit` → `_exit` (clean-room). Until then `stop` does not close it.
-- **Catalyst iPad scaling.** UIKit sees 1330×998 points for a 1024×768 window (77%),
-  so the game renders ~30% more pixels than shown and macOS scales down. The Mac
-  idiom (`UIDeviceFamily` with 6) renders 1:1 but changes the game's UI layout;
-  not adopted.
+- **Catalyst iPad scaling.** Catalyst shows an iPad app at 77%: UIKit saw 1330×998
+  points for a 1024×768 window, so the game rendered ~30% more pixels than shown and
+  macOS scaled them down. The Mac idiom (`UIDeviceFamily` with 6) renders 1:1 but
+  changes the game's UI layout; not adopted. Instead
+  **`native/ios_runtime/BlockintoshNativeScale.mm`** sets the scene view's
+  `fixedSceneToSceneViewScaleFactor` to 1 (and keeps it there: Catalyst sets 0.77 again
+  on full screen changes), so the game's screen is the window in Mac points at the
+  display's backing scale. Minecraft sizes its UI from the resolution, so the layout
+  looks the same. In full screen on a 1920×1080 display: 2494×1403 became 1920×1080,
+  presented directly instead of composited, Metal memory 652 MB became 488 MB, GPU time
+  7.5 ms became 4.8 ms a frame. Checked windowed, with drags and in full screen, in Fancy
+  and Vibrant Visuals. `BOM_NATIVE_SCALE=0` keeps Catalyst's 77%.
 - **Title bar.** PearRuntime's WindowChromeShim moves the game's view below the title
   bar, but Catalyst keeps sizing the scene for the whole window (the scene view's
   `sceneSize` and its 41 px top `sceneContentInsets` describe the window, and setting
@@ -166,7 +174,15 @@ rebuilds its graphics.
   asks for pointer lock and its window is key, hides the cursor, holds it in the middle
   of the window and detaches it from the mouse (the game keeps reading `GCMouse`),
   letting go in menus or when the window loses focus. Checked in a world, windowed and
-  in full screen. `BOM_QUIET_KEYS=0` and `BOM_POINTER_LOCK=0` turn the parts off.
+  in full screen. The game marks its buttons as pointer regions without a pointer style,
+  so UIKit's automatic effect snapped the cursor onto them; the module gives its view
+  controller `pointerInteraction:styleForRegion:` returning the system pointer.
+  `BOM_QUIET_KEYS=0`, `BOM_POINTER_LOCK=0` and `BOM_SYSTEM_POINTER=0` turn the parts off.
+- **No mouse-to-touch.** PearRuntime's `PEAR_MOUSE_TOUCH` fallback synthesizes a finger
+  when a click's own touch is late; one such finger put the game in touch mode on a
+  full screen change, which hides the cursor and asks for the pointer lock on the menus
+  (stuck on Play until Cmd+Tab). Catalyst already sends clicks as pointer touches, so the
+  launch no longer sets it.
 - **File limit.** Games started from the launcher inherit macOS's 256 open files;
   the game used ~125 at the menu. Raise it before launch.
 - `os_proc_available_memory` is interposed for the game only; code inside the

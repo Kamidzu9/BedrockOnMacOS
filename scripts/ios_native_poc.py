@@ -232,8 +232,10 @@ def launch_environment(app, home, runtime=RUNTIME, extra=()):
         'PEAR_HOME_DIR': str(home), 'PEAR_SUPPORT_ROOT': str(home / 'keychain'),
         'PEAR_KEYCHAIN_DIR': str(home / 'keychain'), 'PEAR_LOG_FILE': str(home / 'pearruntime.log'),
         # Minecraft has its own keyboard, mouse and controller support: native pointer lock, no keymapping or
-        # virtual gamepad (PearSilicon's working Minecraft profile).
-        'PEAR_ALLOW_POINTER_LOCK': '1', 'PEAR_MOUSE_TOUCH': '1', 'PEAR_NO_BACKGROUND_EXIT': '1',
+        # virtual gamepad (PearSilicon's working Minecraft profile). No mouse-to-touch fallback either: Catalyst
+        # already sends its clicks as pointer touches, and a synthetic finger (when a click's own touch was late)
+        # put the game in touch mode, hiding the cursor and asking for the pointer lock on the menus.
+        'PEAR_ALLOW_POINTER_LOCK': '1', 'PEAR_NO_BACKGROUND_EXIT': '1',
         'PEAR_CONTROLLER_COMPAT': '1', 'PEAR_CONTROLLER_REPLAY': '1',
         # The game fills the whole window under a transparent title bar. PearRuntime's default moves the game's view
         # below the title bar, but Catalyst keeps sizing the game for the whole window, so the game drew a title bar
