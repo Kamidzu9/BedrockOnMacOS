@@ -45,7 +45,7 @@ or graphics translation.
 | Runtime build | `scripts/ios_native_poc.py build` | PearRuntime `f25e65e1` without `graphics-gl`, plus `native/ios_runtime/*.mm`; 612 KB Catalyst dylib, built in ~3 s |
 | Preparation | `scripts/ios_native_poc.py prepare` | `vtool` platform rewrite to Mac Catalyst (keeping each binary's SDK), execute bits restored, Info.plist patched, ad hoc signing inside out |
 | Launch | `scripts/ios_native_poc.py launch`, `scripts/launcher_ios.py play` | `DYLD_INSERT_LIBRARIES`, iOSSupport framework paths, own `HOME`/Keychain folder, `PEAR_ALLOW_POINTER_LOCK=1` |
-| Launcher GUI | `IOSEdition.swift`, `scripts/launcher_ios.py` | Install a build → iOS (behind Settings → Advanced compatibility); both looks share the panel |
+| Launcher GUI | `IOSEdition.swift`, `scripts/launcher_ios.py` | Install a build → iOS (behind Settings → Experimental); both looks share the panel |
 
 Main menu: 60 FPS (vsync), ~393 MB Metal, ~800 MB resident, ~97% CPU at the menu.
 

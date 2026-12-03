@@ -37,9 +37,6 @@ struct AccountsPage: View {
                             LauncherDivider()
                             LauncherToggle(title: "Show me online", detail: "Share Minecraft presence on the next launch. Offline play keeps presence off.",
                                            isOn: Binding(get: { model.xboxPresence }, set: model.setXboxPresence)).disabled(!model.canOperate)
-                            LauncherToggle(title: "Xbox achievements (experimental)",
-                                           detail: "Sends the game's own Xbox Live events for this account, as Minecraft for Windows does, so Xbox can grant achievements. Blockintosh never creates or changes events. Third-party clients are a gray area under Xbox's terms; off by default.",
-                                           isOn: Binding(get: { model.xboxAchievements }, set: model.setXboxAchievements)).disabled(!model.canOperate || !LauncherRelease.isUnifiedAuth)
                             if !model.xboxMessage.isEmpty { LauncherNote(model.xboxMessage) }
                             LauncherDetails(title: "Account details") {
                                 LauncherDetail(title: "Global selection", value: model.globalAccount?.name ?? "Offline")

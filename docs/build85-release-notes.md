@@ -4,7 +4,7 @@
 
 ## What's new since build 84?
 
-- Minecraft for iOS, running natively, as an experiment. Turn on "iOS edition (Blockintosh Native)" in Settings → Advanced compatibility, then choose iOS under Install a build. The launcher walks you through getting your own copy with your Apple Account: it installs ipsw (blacktop's tool, from Homebrew) and sets it up, then downloads the newest Minecraft for iOS your account owns, decrypts it on this Mac, checks every part and adds it to your library as a build. Already have a decrypted copy? Add it instead. Your administrator password goes only to macOS, and your Apple Account sign-in only to ipsw. Minecraft for iOS isn't included: you need your own copy on your Apple Account.
+- Minecraft for iOS, running natively, as an experiment. Turn on "iOS edition (Blockintosh Native)" in Settings → Experimental, then choose iOS under Install a build. The launcher walks you through getting your own copy with your Apple Account: it installs ipsw (blacktop's tool, from Homebrew) and sets it up, then downloads the newest Minecraft for iOS your account owns, decrypts it on this Mac, checks every part and adds it to your library as a build. Already have a decrypted copy? Add it instead. Your administrator password goes only to macOS, and your Apple Account sign-in only to ipsw. Minecraft for iOS isn't included: you need your own copy on your Apple Account.
 
 - The iOS edition runs on Apple silicon with Metal, without Wine, through PearRuntime. It's the mobile edition: its worlds are kept apart from your Windows builds, and the Windows enhancements (LeviLamina, BetterRTX, DLL injection) don't apply to it. It renders at your Mac's real resolution instead of iPad scaling, and follows window resizes and full screen in every graphics mode, filling the window under the title bar. Keyboard and mouse work like a Mac game: no beep on every key press, Esc stays in the game, and the cursor hides and locks while you play and moves freely in menus. VSync and the frame limit in Settings → Display & performance apply to it (VSync off runs uncapped), and quitting closes it cleanly.
 
@@ -27,6 +27,8 @@
 - The launcher no longer redraws itself on every frame while it's open, so it uses less CPU and power.
 
 - iOS builds show an "iOS EDITION" banner on the Play page, like Windows 10 Edition builds.
+
+- A new Experimental card in Settings, between Minecraft Startup and App & Storage, gathers the experiments in one place, whichever game or runtime is selected: Windows 10 Edition builds, the iOS edition and Xbox achievements (which was in Accounts).
 
 ## requirements
 

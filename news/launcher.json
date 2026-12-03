@@ -12,7 +12,7 @@
     },
     {
       "kind": "bullet",
-      "text": "Minecraft for iOS, running natively, as an experiment. Turn on \"iOS edition (Blockintosh Native)\" in Settings → Advanced compatibility, then choose iOS under Install a build. The launcher walks you through getting your own copy with your Apple Account: it installs ipsw (blacktop's tool, from Homebrew) and sets it up, then downloads the newest Minecraft for iOS your account owns, decrypts it on this Mac, checks every part and adds it to your library as a build. Already have a decrypted copy? Add it instead. Your administrator password goes only to macOS, and your Apple Account sign-in only to ipsw. Minecraft for iOS isn't included: you need your own copy on your Apple Account."
+      "text": "Minecraft for iOS, running natively, as an experiment. Turn on \"iOS edition (Blockintosh Native)\" in Settings → Experimental, then choose iOS under Install a build. The launcher walks you through getting your own copy with your Apple Account: it installs ipsw (blacktop's tool, from Homebrew) and sets it up, then downloads the newest Minecraft for iOS your account owns, decrypts it on this Mac, checks every part and adds it to your library as a build. Already have a decrypted copy? Add it instead. Your administrator password goes only to macOS, and your Apple Account sign-in only to ipsw. Minecraft for iOS isn't included: you need your own copy on your Apple Account."
     },
     {
       "kind": "bullet",
@@ -57,6 +57,10 @@
     {
       "kind": "bullet",
       "text": "iOS builds show an \"iOS EDITION\" banner on the Play page, like Windows 10 Edition builds."
+    },
+    {
+      "kind": "bullet",
+      "text": "A new Experimental card in Settings, between Minecraft Startup and App & Storage, gathers the experiments in one place, whichever game or runtime is selected: Windows 10 Edition builds, the iOS edition and Xbox achievements (which was in Accounts)."
     },
     {
       "kind": "heading",

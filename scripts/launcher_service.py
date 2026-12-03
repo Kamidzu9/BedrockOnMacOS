@@ -1272,7 +1272,7 @@ def main():
                         renewal = xbox.title_renewal(args.profile, env) if online else None
                         uploader = xbox.event_uploader(args.profile, env, events) if achievements else None
                         if online and not achievements:
-                            print('Xbox achievements: off for this profile (Accounts > Xbox achievements).', flush=True)
+                            print('Xbox achievements: off for this profile (Settings > Experimental).', flush=True)
                         import launcher_overlay
                         launcher_overlay.configure_launch(args.profile, env)
                         if online:

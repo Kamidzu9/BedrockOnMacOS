@@ -38,7 +38,7 @@ struct BuildsPage: View {
                             IOSEditionPanel(ios: model.ios)
                         } else {
                         if model.uwpAvailable && !model.uwpExperimental && !LauncherRelease.isUWPPrototype {
-                            LauncherNote("Windows 10 Edition (UWP) builds are an experiment: turn them on in Settings → Advanced compatibility.")
+                            LauncherNote("Windows 10 Edition (UWP) builds are an experiment: turn them on in Settings → Experimental.")
                         }
                         versionList.disabled(!model.canOperate)
                         BuildDownloadOptions(edition: model.edition, latest: model.downloadVersion == "latest")
@@ -170,6 +170,7 @@ struct SettingsPage: View {
                         }
                         LauncherNote("Close Minecraft first. Worlds, game options and sign-ins are kept. Switch the selected build to configure its Release or Preview edition.")
                     }
+                    ExperimentalSettingsView()
                     LauncherPanel(title: "APP & STORAGE") {
                         LauncherDetail(title: "Version", value: LauncherRelease.label)
                         LauncherToggle(title: "Classic launcher", detail: "Blockintosh’s earlier look: icon rails, rounded panels, light or dark appearance and your desktop wallpaper behind the window. Off, the launcher uses the Minecraft Launcher layout with themes and Liquid Glass.", isOn: $classic)
@@ -352,6 +353,30 @@ struct WallpaperSettingsView: View {
                 }
                 LauncherNote("Only the wallpaper is captured. Snapshots stay in memory. The background only changes when your wallpaper does.")
             }
+        }
+    }
+}
+
+/// Settings → Experimental: the features still being tried out, in one place whichever game or runtime is selected.
+struct ExperimentalSettingsView: View {
+    @EnvironmentObject private var model: LauncherModel
+    var body: some View {
+        LauncherPanel(title: "EXPERIMENTAL") {
+            LauncherNote("Features still being tried out. They can change, or stop working, from one build to the next.")
+            LauncherToggle(title: "Windows 10 Edition (UWP) builds", detail: model.uwpAvailable
+                ? (model.uwpFEXAvailable
+                    ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta (GPTK 4, GPTK 3 or Mullion) or FEX (Mullion) and sign in with the profile’s Xbox account."
+                    : "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta and sign in with the profile’s Xbox account.")
+                : "This Blockintosh build doesn’t include the Windows 10 Edition components.",
+                isOn: Binding(get: { model.uwpExperimental }, set: model.setUWPExperimental))
+                .disabled(!model.canOperate || !model.uwpAvailable)
+            LauncherDivider()
+            IOSEditionToggle(ios: model.ios)
+            LauncherDivider()
+            LauncherToggle(title: "Xbox achievements",
+                           detail: "Sends the game's own Xbox Live events for the profile's Xbox account, as Minecraft for Windows does, so Xbox can grant achievements. Blockintosh never creates or changes events. Third-party clients are a gray area under Xbox's terms; off by default.",
+                           isOn: Binding(get: { model.xboxAchievements }, set: model.setXboxAchievements))
+                .disabled(!model.canOperate || !LauncherRelease.isUnifiedAuth)
         }
     }
 }

@@ -120,16 +120,6 @@ struct RuntimeSettingsView: View {
                     isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility))
                     .disabled(!model.canOperate || !model.supportedRuntime || uwpSelected)
                 LauncherDivider()
-                LauncherToggle(title: "Windows 10 Edition (UWP) builds · Experimental", detail: model.uwpAvailable
-                    ? (model.uwpFEXAvailable
-                        ? "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta (GPTK 4, GPTK 3 or Mullion) or FEX (Mullion) and sign in with the profile’s Xbox account."
-                        : "Offer the pre-GDK Windows 10 Edition builds under Install a build (WIN 10). Your Store account must own Minecraft for Windows. They run on Rosetta and sign in with the profile’s Xbox account.")
-                    : "This Blockintosh build doesn’t include the Windows 10 Edition components.",
-                    isOn: Binding(get: { model.uwpExperimental }, set: model.setUWPExperimental))
-                    .disabled(!model.canOperate || !model.uwpAvailable)
-                LauncherDivider()
-                IOSEditionToggle(ios: model.ios)
-                LauncherDivider()
                 TransitionRestoreView()
                 LauncherDivider()
                 LauncherToggle(title: "Detailed launch logging", detail: "Record module loading in the launch log to diagnose missing or rejected components. Leave off for normal play.", isOn: $model.verboseLogging)

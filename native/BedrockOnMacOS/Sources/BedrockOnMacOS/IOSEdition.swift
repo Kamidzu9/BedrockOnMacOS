@@ -558,11 +558,11 @@ private struct IOSButtonLabel: View {
     }
 }
 
-/// Settings → Advanced compatibility: the experiment switch.
+/// Settings → Experimental: the experiment switch.
 struct IOSEditionToggle: View {
     @ObservedObject var ios: IOSEditionModel
     var body: some View {
-        LauncherToggle(title: "iOS edition (Blockintosh Native) · Experimental",
+        LauncherToggle(title: "iOS edition (Blockintosh Native)",
                        detail: "Offer your own Minecraft for iOS under Install a build (iOS). It runs natively with Metal, needs ipsw from Homebrew, and keeps its worlds apart from your Windows builds.",
                        isOn: Binding(get: { ios.enabled }, set: ios.setEnabled))
             .disabled(ios.busy || ios.status == nil)

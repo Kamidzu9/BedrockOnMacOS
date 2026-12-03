@@ -76,13 +76,13 @@ Known limits:
 - **Windows 10 Edition** (0.7.0, experimental). The old UWP builds, 0.x
   included, with your Store licence and Xbox sign-in. Most builds run on both
   Rosetta and FEX; some only on Rosetta with GPTK. Turn it on in Settings →
-  Advanced compatibility.
+  Experimental.
 - **Launcher look** (0.7.0). A Minecraft Launcher layout with theme colours
   and Liquid Glass, or the classic look from Settings → App & Storage.
 - **Minecraft for iOS** (0.7.1, experimental). Your own Minecraft for iOS,
   downloaded with your Apple Account through ipsw and run natively on Apple
   silicon with Metal (PearRuntime), at the Mac's own resolution, with keyboard
-  and mouse. Turn it on in Settings → Advanced compatibility. See
+  and mouse. Turn it on in Settings → Experimental. See
   [docs/ios-backend-phase1.md](docs/ios-backend-phase1.md).
 - **Controllers.** Navigate the launcher and play with a controller.
   DualSense and DualShock 4 mappings are set up automatically.

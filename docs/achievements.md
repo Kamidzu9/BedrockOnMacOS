@@ -83,7 +83,7 @@ Live results, main account:
 
 ## Uploader (2026-11-27, not yet sent live)
 
-`scripts/launcher_xbox_events.py`, behind **Accounts → Xbox achievements (experimental)**, per
+`scripts/launcher_xbox_events.py`, behind **Settings → Experimental → Xbox achievements** (in Accounts before 0.7.1), per
 profile, off by default, unified sign-in only. It sends only sessions that were Minecraft for
 Windows from launch and opted in (marked eligible at launch), only the signed-in user's events,
 exactly as recorded, in order; its position in the file advances only after the collector answers
