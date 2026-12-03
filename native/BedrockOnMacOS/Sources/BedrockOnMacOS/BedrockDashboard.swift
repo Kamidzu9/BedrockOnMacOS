@@ -56,8 +56,8 @@ struct BedrockDashboard: View {
             }
             LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
             VStack(spacing: 10) {
-                if edition == "uwp" {
-                    Text("WINDOWS 10 EDITION").font(.system(size: 13, weight: .heavy)).tracking(2)
+                if edition == "uwp" || edition == "ios" {
+                    Text(edition == "ios" ? "iOS EDITION" : "WINDOWS 10 EDITION").font(.system(size: 13, weight: .heavy)).tracking(2)
                         .padding(.horizontal, 10).padding(.vertical, 5).background(Color.black.opacity(0.45))
                 }
                 BuildWordmark(edition: edition).frame(maxWidth: 440, maxHeight: 110)
