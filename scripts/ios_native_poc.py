@@ -254,7 +254,11 @@ def launch(app=None, profile='poc', wait=None, extra=()):
     home = HOMES / profile
     env = launch_environment(app, home, extra=extra)
     log = home / 'launch.log'
-    with open(log, 'ab') as output:
+    # Each launch starts fresh logs and keeps the previous launch's beside them, so they never grow without bound.
+    for current in (log, Path(env['PEAR_LOG_FILE'])):
+        if current.is_file():
+            current.replace(current.with_name(current.stem + '.previous' + current.suffix))
+    with open(log, 'wb') as output:
         output.write(('\n=== %s launch %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), executable)).encode())
         output.flush()
         child = subprocess.Popen([str(executable)], cwd=str(app), env=env, stdin=subprocess.DEVNULL,
