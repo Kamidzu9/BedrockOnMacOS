@@ -157,6 +157,16 @@ rebuilds its graphics.
   `PEAR_KEEP_TITLEBAR_OVERLAP=1`: the game fills the window under the transparent title
   bar, its size matches the window exactly (windowed and full screen), and UIKit reports
   the title bar as a top safe area.
+- **Keyboard and mouse.** The game reads them through GameController (`GCKeyboard`,
+  `GCMouse`), not UIKit key presses, so every key press also went unhandled back to
+  AppKit: a beep each time, and Esc left full screen. Mac Catalyst also doesn't grant the
+  game's `prefersPointerLocked` in a window, so the cursor stayed free in play.
+  **`native/ios_runtime/BlockintoshInput.mm`** marks key presses in the game's window as
+  handled (added to `UIWindow` only; text fields still get theirs), and while the game
+  asks for pointer lock and its window is key, hides the cursor, holds it in the middle
+  of the window and detaches it from the mouse (the game keeps reading `GCMouse`),
+  letting go in menus or when the window loses focus. Checked in a world, windowed and
+  in full screen. `BOM_QUIET_KEYS=0` and `BOM_POINTER_LOCK=0` turn the parts off.
 - **File limit.** Games started from the launcher inherit macOS's 256 open files;
   the game used ~125 at the menu. Raise it before launch.
 - `os_proc_available_memory` is interposed for the game only; code inside the
