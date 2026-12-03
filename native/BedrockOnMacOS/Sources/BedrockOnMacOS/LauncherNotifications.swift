@@ -165,8 +165,8 @@ struct AccountNotificationButton: View {
 
     var body: some View {
         Button { showingInbox.toggle() } label: {
-            PlayerPortrait(name: model.effectiveAccountName, imagePath: model.playerImagePath,
-                           skin: model.showingSkin, size: 44)
+            // A bell, not the player's picture: the account is already shown at the top of the sidebar.
+            NotificationBell(size: 44)
                 .overlay(alignment: .bottomTrailing) {
                     TimelineView(.periodic(from: .now, by: 30)) { _ in
                         if inbox.unreadCount > 0 {
@@ -180,14 +180,34 @@ struct AccountNotificationButton: View {
                     }.allowsHitTesting(false)
                 }
         }.buttonStyle(RailButtonStyle())
-            .help("Account & notifications · " + model.effectiveAccountName)
-            .accessibilityLabel("Account & notifications, \(inbox.unreadCount) unread")
+            .help("Notifications · " + model.effectiveAccountName)
+            .accessibilityLabel("Notifications, \(inbox.unreadCount) unread")
             .popover(isPresented: $showingInbox, arrowEdge: .leading) {
                 NotificationPopover(inbox: inbox, accountName: model.effectiveAccountName) {
                     showingInbox = false
                     manageAccounts()
                 }.environmentObject(model)
             }
+    }
+}
+
+/// The notifications button's face: the new look's 8-bit bell, or an SF Symbol bell in the classic look.
+private struct NotificationBell: View {
+    let size: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().fill(LauncherTheme.frame)
+            if !LauncherLook.classic, let bell = LauncherImages.asset(.notificationBell) {
+                // 2 points per pixel keeps the 9×9 bell sharp
+                Image(nsImage: bell).renderingMode(.template).interpolation(.none).resizable()
+                    .frame(width: 18, height: 18)
+            } else {
+                Image(systemName: "bell.fill").font(.system(size: size * 0.36, weight: .semibold))
+            }
+        }
+        .foregroundStyle(Color.white.opacity(0.9))
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

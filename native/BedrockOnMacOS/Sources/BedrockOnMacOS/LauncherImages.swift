@@ -116,6 +116,8 @@ enum LauncherAsset: String, CaseIterable {
     case legendsKeyArt = "legends-key-art.webp"
     /// The new UI's Editor button: an 8×8 pixel pencil, drawn as a template
     case editorPencil = "editor-pencil.png"
+    /// The new UI's notifications button: a 9×9 pixel bell, drawn as a template
+    case notificationBell = "notification-bell.png"
     /// The new UI's delete button on the Dungeons, Dungeons II and Legends pages: a 9×9 pixel trash can, a template
     case deleteTrash = "delete-trash.png"
 }
