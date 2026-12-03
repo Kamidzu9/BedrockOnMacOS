@@ -24,7 +24,7 @@ static __weak CADisplayLink *gLink;   // the game's frame display link, once cre
 static __weak id gTarget;
 static SEL gSelector;
 static BOOL gGameWantsPause = NO;     // what the game last asked of its display link
-static dispatch_source_t gDriver;
+static CFRunLoopTimerRef gDriver;
 static IMP gOriginalLinkSetPaused;
 static IMP gOriginalLinkInvalidate;
 
@@ -65,19 +65,21 @@ static BOOL IsGameTarget(id target) {
 
 static void StartDriver(void) {
     if (gDriver) return;
-    gDriver = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    // A run-loop timer, not a main-queue dispatch timer: an overdue run-loop timer still lets the run loop reach its
+    // "before waiting" point between frames, where UIKit lays out views and commits Core Animation, so the game's
+    // view follows window resizes. A dispatch timer that is always due keeps the main queue busy and starves that.
     // At the frame limit, else as often as every millisecond: each frame then takes as long as the game and GPU
     // need, which sets the pace.
-    uint64_t interval = FrameLimit() ? NSEC_PER_SEC / (uint64_t)FrameLimit() : NSEC_PER_MSEC;
-    dispatch_source_set_timer(gDriver, DISPATCH_TIME_NOW, interval, interval / 5);
-    dispatch_source_set_event_handler(gDriver, ^{
+    CFTimeInterval interval = FrameLimit() ? 1.0 / (double)FrameLimit() : 0.001;
+    gDriver = CFRunLoopTimerCreateWithHandler(kCFAllocatorDefault, CFAbsoluteTimeGetCurrent(), interval, 0, 0,
+                                              ^(__unused CFRunLoopTimerRef timer) {
         id target = gTarget;
         CADisplayLink *link = gLink;
         if (!target || !link || gGameWantsPause) return;
         if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
         ((void (*)(id, SEL, id))objc_msgSend)(target, gSelector, link);
     });
-    dispatch_resume(gDriver);
+    CFRunLoopAddTimer(CFRunLoopGetMain(), gDriver, kCFRunLoopCommonModes);
 }
 
 static void Adopt(CADisplayLink *link, id target, SEL selector) {

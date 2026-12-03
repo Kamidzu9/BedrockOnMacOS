@@ -7,7 +7,7 @@
 // "<seconds>:<action>" steps, timed from launch. Actions:
 //   tap:<x>,<y>     a touch at that point, as fractions of the window (0.5,0.5 is the centre)
 //   hide / unhide   NSApplication hide: and unhide: (the app resigns and regains active, as when clicking away)
-//   resize:<w>,<h>  resizes the key window to that many points
+//   resize:<w>,<h>  resizes the game's window to that many points, as a live resize
 //   fullscreen      toggles the main window's full screen
 //   cycle           the app delegate's resign-active then become-active
 //   layers          logs the game's Metal layers and whether they wait for VSync
@@ -78,12 +78,22 @@ static void BOMRun(NSString *action) {
         // Resize the key window to <width>,<height> points, keeping its top-left corner.
         NSArray<NSString *> *size = [argument componentsSeparatedByString:@","];
         id app = BOMApplication();
+        // The key window, else the app's first visible one (the game may not be frontmost).
         id window = ((id (*)(id, SEL))objc_msgSend)(app, NSSelectorFromString(@"keyWindow"));
-        if (size.count != 2 || !window) return;
+        if (!window) {
+            for (id candidate in ((NSArray *(*)(id, SEL))objc_msgSend)(app, NSSelectorFromString(@"windows"))) {
+                if (((BOOL (*)(id, SEL))objc_msgSend)(candidate, NSSelectorFromString(@"isVisible"))) { window = candidate; break; }
+            }
+        }
+        if (size.count != 2 || !window) { PearLog(@"[Blockintosh][diag] resize: no window"); return; }
         CGRect frame = ((CGRect (*)(id, SEL))objc_msgSend)(window, NSSelectorFromString(@"frame"));
         CGFloat height = size[1].doubleValue;
         CGRect resized = CGRectMake(frame.origin.x, frame.origin.y + frame.size.height - height, size[0].doubleValue, height);
+        // As a drag by the window's edge does: live resize start, the new frame, live resize end.
+        [NSNotificationCenter.defaultCenter postNotificationName:@"NSWindowWillStartLiveResizeNotification" object:window];
         ((void (*)(id, SEL, CGRect, BOOL))objc_msgSend)(window, NSSelectorFromString(@"setFrame:display:"), resized, YES);
+        [NSNotificationCenter.defaultCenter postNotificationName:@"NSWindowDidEndLiveResizeNotification" object:window];
+        PearLog(@"[Blockintosh][diag] resized the window to %@", NSStringFromCGRect(resized));
     } else if ([verb isEqualToString:@"cycle"]) {
         // The app delegate's resign/become-active pair, as when the player clicks away and back: the game drops and
         // rebuilds its graphics context.
@@ -108,8 +118,8 @@ static void BOMRun(NSString *action) {
                     ? ((BOOL (*)(id, SEL))objc_msgSend)(metal, NSSelectorFromString(@"displaySyncEnabled")) : YES;
                 NSUInteger drawables = ((NSUInteger (*)(id, SEL))objc_msgSend)(metal, NSSelectorFromString(@"maximumDrawableCount"));
                 CGSize size = ((CGSize (*)(id, SEL))objc_msgSend)(metal, NSSelectorFromString(@"drawableSize"));
-                PearLog(@"[Blockintosh][diag] CAMetalLayer displaySyncEnabled=%d maximumDrawableCount=%lu drawable=%@ delegate=%@",
-                        sync, (unsigned long)drawables, NSStringFromCGSize(size), NSStringFromClass([layer.delegate class]));
+                PearLog(@"[Blockintosh][diag] CAMetalLayer displaySyncEnabled=%d maximumDrawableCount=%lu drawable=%@ bounds=%@ delegate=%@",
+                        sync, (unsigned long)drawables, NSStringFromCGSize(size), NSStringFromCGSize(layer.bounds.size), NSStringFromClass([layer.delegate class]));
                 id view = layer.delegate;
                 if ([view isKindOfClass:NSClassFromString(@"MTKView")]) {
                     // How the game's MTKView is driven: its own timer (not paused) or the game's draw calls.

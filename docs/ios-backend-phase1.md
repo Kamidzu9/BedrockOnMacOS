@@ -96,7 +96,10 @@ is locked on, and `gfx_vsync:0` is ignored. `native/ios_runtime/BlockintoshFrame
   or as fast as the Mac runs it (the Mac ignores a lower rate asked of the game's
   display link, which the game also sets itself); with VSync off the Metal layer also
   stops waiting for the display. The game's own pause and stop of its link still
-  decide when nothing runs.
+  decide when nothing runs. The timer is a run-loop timer on the main run loop, not a
+  main-queue dispatch timer: an always-due dispatch timer keeps the run loop from
+  reaching the point where UIKit lays out and Core Animation commits, so the game
+  never followed a window resize with VSync off.
 
 The controls are the existing Settings → Display & performance card's VSync and Frame
 limit: for an iOS build they're saved with the iOS edition (`iosVSync`,
