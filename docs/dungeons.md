@@ -71,6 +71,13 @@ Prefixes live in `dungeons/prefixes/<lane>/<game>/<profile>`. Xbox sign-out scru
   finds that internal function by CrossOver's pattern (once in Blockintosh Wine 6.0's `advapi32`) and makes it
   return 0. The runtime stays as signed, and Steam and other programs are unaffected. The Microsoft Store and Xbox PC
   (GDK) build goes through WineGDK like Dungeons II, and the same fix applies inside its `Dungeons.exe`.
+- **Controllers.** Every launch (Dungeons, Dungeons II and Legends, any edition) sets up Wine's SDL controller bus as
+  Bedrock's does (`scripts/launcher_controllers.py`): its environment before `wineboot` starts WineBus, then the
+  prefix's WineBus settings (SDL on, controllers mapped, Sony pads through SDL). Without it a controller never became
+  an XInput pad in these prefixes: `tests/controller_probe.c`, run in Dungeons II's prefix with the game's
+  environment, found none until the bus was set up. Steam wasn't the cause. Wine's crash window is also off in these
+  prefixes (`WineDbg\ShowCrashDialog`), so Steam's `steamwebhelper.exe`, which can crash and is restarted by Steam,
+  doesn't interrupt the launch.
 - **Game hosts.** `MinecraftDungeons{,2}{,FEX}GameHost.app` are built by `scripts/build-game-host.py --dungeons` from
   the compiled icons in `assets/compiled-icon-cache` (`dungeonscontainer`, `dungeons2container`, and `legendscontainer`
   for Legends' hosts). An icon changed in its `.icon` source must be recompiled with Xcode 27's actool

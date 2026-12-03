@@ -41,6 +41,19 @@ class DungeonsTests(unittest.TestCase):
             scope = patch.object(dungeons, name, value)
             scope.start(); self.addCleanup(scope.stop)
 
+    def test_crash_windows_are_turned_off_in_the_games_prefix(self):
+        with patch('prefix_setup.configure_registry') as configure:
+            dungeons.quiet_crash_dialogs(Path('/wine'), Path('/prefix'), {})
+        configure.assert_called_once_with(Path('/wine'), Path('/prefix'), {},
+                                          {r'Software\Wine\WineDbg': {'ShowCrashDialog': 0}}, hive='HKEY_CURRENT_USER')
+
+    def test_the_launch_sets_up_controllers_before_the_prefix_starts_and_applies_them_after(self):
+        import inspect
+        source = inspect.getsource(dungeons.play)
+        self.assertLess(source.index('launcher_controllers.environment('), source.index('prepare_prefix('))
+        self.assertLess(source.index('prepare_prefix('), source.index('launcher_controllers.apply('))
+        self.assertLess(source.index('launcher_controllers.apply('), source.index('start_steam('))
+
     def test_locate_finds_the_installation_from_inside_it_and_remembers_it(self):
         root = installation(self.folder / 'Minecraft Dungeons II', 'Microsoft.MinecraftDungeons2', agility=True)
         record = dungeons.locate('dungeons2', root / 'Dungeons/Binaries/Win64')

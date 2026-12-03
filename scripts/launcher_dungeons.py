@@ -28,6 +28,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 from launcher_paths import DATA, ENGINE, ROOT, RUNTIME_ROOT, engine_root
+import launcher_controllers
 import launcher_dungeons_store as store
 
 # steamAppId: each game's own Steam app, for an installation outside a Steam library (a copy) whose Steam client the
@@ -382,6 +383,13 @@ def gptk_without_d3d12(item):
     return (','.join(kept) + separator + mode) if kept else ''
 
 
+def quiet_crash_dialogs(wine, prefix, env):
+    """No Wine crash window for a helper that crashes in the game's prefix (Steam's steamwebhelper.exe does, and
+    Steam restarts it): the game and Steam carry on, and the window only interrupts the launch."""
+    from prefix_setup import configure_registry
+    configure_registry(wine, prefix, env, {r'Software\Wine\WineDbg': {'ShowCrashDialog': 0}}, hive='HKEY_CURRENT_USER')
+
+
 def prepare_prefix(game, profile, backend, env):
     """The game's prefix for this profile and lane, created on first use."""
     prefix = Path(env['WINEPREFIX'])
@@ -702,7 +710,13 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     backend = resolve_backend(game, engine, backend, announce=True)
     prefix = prefix_for(game, profile, backend)
     env, plan = environment(game, backend, prefix)
+    # Controllers reach the game through Wine's SDL bus, as they do Bedrock (scripts/launcher_controllers.py). Its
+    # environment must be in place before wineboot starts WineBus; without the bus, a controller never becomes an
+    # XInput pad in these prefixes, with or without Steam.
+    launcher_controllers.environment(env, wine_for(backend))
     prepare_prefix(game, profile, backend, env)
+    launcher_controllers.apply(wine_for(backend), prefix, env)
+    quiet_crash_dialogs(wine_for(backend), prefix, env)
     display_settings(backend, prefix, env)
     online = False
     if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
