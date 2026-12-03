@@ -113,7 +113,8 @@ struct LauncherSidebar: View {
 
 struct SidebarItemStyle: ButtonStyle {
     @State private var hovered = false
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         configuration.label.brightness(configuration.isPressed ? -0.04 : hovered ? 0.05 : 0)
             .onHover { hovered = $0 }
     }
@@ -127,6 +128,9 @@ struct LauncherHeader: View {
     let navigate: (LauncherPage) -> Void
     @Namespace private var underline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The tab the underline is under. It follows the page in its own animated transaction: pages switch without
+    /// animation (LauncherView.navigate), which would otherwise stop the underline sliding too.
+    @State private var underlined: LauncherPage?
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
@@ -139,10 +143,12 @@ struct LauncherHeader: View {
                     ForEach(page.isGameTab ? game.tabs : [page]) { tab in
                         Button { navigate(tab) } label: {
                             Text(page.isGameTab ? game.tabTitle(tab) : tab.tabTitle).font(.system(size: 15, weight: page == tab ? .semibold : .regular))
+                                // one line at its own width: a narrow window must not break "Installations" in two
+                                .lineLimit(1).fixedSize()
                                 .foregroundStyle(page == tab ? Color.white : Color.white.opacity(0.72))
                                 .padding(.bottom, 9)
                                 .overlay(alignment: .bottom) {
-                                    if page == tab {
+                                    if (underlined ?? page) == tab {
                                         Rectangle().fill(LauncherTheme.mint).frame(height: 3)
                                             .matchedGeometryEffect(id: "tab", in: underline)
                                     }
@@ -155,7 +161,10 @@ struct LauncherHeader: View {
                     }
                 }
                 .padding(.leading, -15).padding(.top, -8)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: page)
+                .onAppear { underlined = page }
+                .onChange(of: page) {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { underlined = page }
+                }
             }
             Spacer(minLength: 20)
             HStack(spacing: 12) {
@@ -241,7 +250,8 @@ struct ThemeButton: View {
 struct PlayButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 21, weight: .heavy)).tracking(1.5)
             .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.55))

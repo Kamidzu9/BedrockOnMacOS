@@ -135,7 +135,8 @@ struct LauncherButtonStyle: ButtonStyle {
     var fillWidth = false
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
-    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         if LauncherLook.classic {
             configuration.label
                 .font(.system(size: 11, weight: .semibold))
@@ -165,7 +166,8 @@ struct LauncherButtonStyle: ButtonStyle {
 struct LauncherIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
-    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         if LauncherLook.classic {
             configuration.label
                 .font(.system(size: 16, weight: .bold))
@@ -194,13 +196,24 @@ struct LauncherIconButtonStyle: ButtonStyle {
     }
 }
 
+/// The pointing hand over something clickable while it is enabled, so buttons and tabs read as clickable.
+private struct LauncherPointer: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    func body(content: Content) -> some View { content.pointerStyle(enabled ? .link : nil) }
+}
+
+extension View {
+    func launcherPointer() -> some View { modifier(LauncherPointer()) }
+}
+
 /// The launcher's primary button: a green block with a lighter top edge and a darker bottom edge.
 struct MintButtonStyle: ButtonStyle {
     var fillWidth = false
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         if LauncherLook.classic {
             configuration.label
                 .font(.system(size: 11, weight: .heavy))
@@ -281,7 +294,8 @@ struct RailButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         configuration.label
             .brightness(hovered && enabled ? 0.1 : 0)
             .scaleEffect(reduceMotion ? 1 : configuration.isPressed ? 0.93 : hovered ? 1.06 : 1)
@@ -295,7 +309,8 @@ struct RailButtonStyle: ButtonStyle {
 // Disabled capability cards still need readable explanations. The lock and
 // disabled accessibility state convey availability without dimming the copy.
 struct LauncherCapabilityButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
@@ -595,7 +610,8 @@ struct LauncherRowButtonStyle: ButtonStyle {
     var destructive = false
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { styledBody(configuration: configuration).launcherPointer() }
+    @ViewBuilder private func styledBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 11, weight: .medium))
             .foregroundStyle(destructive ? LauncherTheme.sand : LauncherTheme.mint)
             .padding(.vertical, 9).padding(.horizontal, 10)
@@ -784,7 +800,7 @@ struct LauncherChoice: View {
                             in: RoundedRectangle(cornerRadius: LauncherLook.radius(LauncherLook.capsule, LauncherGlass.radius(3, glass: 16)), style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(LauncherLook.capsule, LauncherGlass.radius(3, glass: 16)), style: .continuous)
                     .strokeBorder(Color.black.opacity(selected && !LauncherGlass.on && !LauncherLook.classic ? 0.4 : 0), lineWidth: 1))
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+        }.buttonStyle(.plain).launcherPointer().accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

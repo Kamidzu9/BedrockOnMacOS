@@ -149,12 +149,14 @@ struct LauncherView: View {
                     HStack(spacing: 0) {
                         LauncherSidebar(page: page, game: game, select: selectGame, navigate: navigate)
                         VStack(spacing: 0) {
-                            LauncherHeader(page: page, game: game, navigate: navigate)
-                            ZStack {
+                            // Above the page for drawing and clicks: clipping is only visual, and a page taller than a
+                            // short window would otherwise take the tabs' clicks.
+                            LauncherHeader(page: page, game: game, navigate: navigate).zIndex(1)
+                            ZStack(alignment: .top) {
                                 pageContent
                                     .id(page.rawValue + ":" + game.rawValue)
                                     .launcherTransition()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                             }
                             .clipped()
                         }
