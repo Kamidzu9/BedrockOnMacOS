@@ -668,29 +668,94 @@ def start_steam(record, env, backend):
                  if key not in ('DYLD_INSERT_LIBRARIES', 'BOM_GAME_HOST_EXEC', 'BOM_GAME_DIR', 'SteamAppId', 'SteamGameId')}
     print('Starting Steam from ' + str(Path(client).parent) + ' (Steam edition, app ' + str(app_id) + '). Sign in '
           'there if it asks: Steam keeps that sign-in in Blockintosh\'s prefix for this game.', flush=True)
+    sign_in = SteamSignIn(Path(client).parent)   # from here on: only what this Steam writes
     process = subprocess.Popen([str(wine), client, '-silent'], env=steam_env, cwd=str(Path(client).parent),
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        return _wait_for_steam(process, wine, steam_env)
+        return _wait_for_steam(process, wine, steam_env, sign_in)
     except BaseException:
         stop_steam(process, env, backend)
         raise
 
 
-def _wait_for_steam(process, wine, steam_env):
+STEAM_LOG_ON = re.compile(rb"RecvMsgClientLogOnResponse\(\) : \[U:1:\d+\] 'OK'")
+
+
+class SteamSignIn:
+    """Steam's own record of signing in: the 'OK' log-on response it writes to logs/connection_log.txt.
+
+    Reading the log costs nothing, so Play notices the sign-in within a fraction of a second. Asking Wine
+    (`wine reg query`, Steam's ActiveUser) starts a Wine process in the prefix Steam is starting in, and that
+    query can wait behind Steam's startup for its whole timeout: 45 s on one Dungeons II launch whose Steam had
+    signed in after 7 s. Only lines written after Play started count."""
+
+    def __init__(self, steam_folder):
+        self.log = Path(steam_folder) / 'logs' / 'connection_log.txt'
+        self.offset = self._size()
+        self.partial = b''
+
+    def _size(self):
+        try:
+            return self.log.stat().st_size
+        except OSError:
+            return 0
+
+    def signed_in(self):
+        size = self._size()
+        if size < self.offset:   # Steam started a new log (connection_log.previous.txt has the old one)
+            self.offset, self.partial = 0, b''
+        if size == self.offset:
+            return False
+        try:
+            with self.log.open('rb') as log:
+                log.seek(self.offset)
+                data = log.read(size - self.offset)
+        except OSError:
+            return False
+        self.offset += len(data)
+        lines = (self.partial + data).split(b'\n')
+        self.partial = lines.pop()
+        return any(STEAM_LOG_ON.search(line) for line in lines)
+
+
+STEAM_REGISTRY_FIRST = 10   # seconds before also asking Wine, for a Steam that doesn't log its sign-in (offline)
+STEAM_REGISTRY_EVERY = 5
+
+
+def _wait_for_steam(process, wine, steam_env, sign_in=None):
+    import threading
     import time
-    deadline = time.monotonic() + STEAM_SIGN_IN_WAIT
-    waiting = False
-    while time.monotonic() < deadline:
-        if _steam_user(wine, steam_env):
-            print('Steam is running and signed in.', flush=True)
-            return process
-        if process.poll() is not None and not waiting:
-            print('Steam is updating or restarting itself…', flush=True)
-        if not waiting:
-            print('Waiting for Steam to start and sign in…', flush=True)
-            waiting = True
-        time.sleep(3)
+    started = time.monotonic()
+    deadline = started + STEAM_SIGN_IN_WAIT
+    registry = threading.Event()
+    stop = threading.Event()
+
+    def ask_wine():
+        # In the background, so a query stuck behind Steam's startup never holds up the log.
+        if stop.wait(0 if sign_in is None else STEAM_REGISTRY_FIRST):
+            return
+        while not stop.is_set():
+            if _steam_user(wine, steam_env):
+                registry.set()
+                return
+            stop.wait(STEAM_REGISTRY_EVERY)
+
+    threading.Thread(target=ask_wine, name='steam-active-user', daemon=True).start()
+    waiting = updating = False
+    try:
+        while time.monotonic() < deadline:
+            if (sign_in is not None and sign_in.signed_in()) or registry.is_set():
+                print('Steam is running and signed in.', flush=True)
+                return process
+            if process.poll() is not None and not updating:
+                print('Steam is updating or restarting itself…', flush=True)
+                updating = True
+            if not waiting:
+                print('Waiting for Steam to start and sign in…', flush=True)
+                waiting = True
+            time.sleep(0.2)
+    finally:
+        stop.set()
     print('Steam didn\'t sign in within ' + str(STEAM_SIGN_IN_WAIT // 60) + ' minutes; starting the game anyway.',
           flush=True)
     return process
@@ -762,6 +827,9 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     quiet_crash_dialogs(wine_for(backend), prefix, env)
     display_settings(backend, prefix, env)
     online = False
+    title = None
+    # BOM_DUNGEONS_SKIP_STEAM=1: test the Xbox side alone (the game will likely close without Steam)
+    skip_steam = os.environ.get('BOM_DUNGEONS_SKIP_STEAM') == '1'
     if record['gdk'] and os.environ.get('BOM_DUNGEONS_GAME_RUNTIME') != '1':
         install_gdk_runtime(prefix)
         register_gdk_classes(wine_for(backend), env)
@@ -790,7 +858,9 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
                                                  {**launcher_auth.WINDOWS_TITLE_RELYING_PARTIES,
                                                   'sisu': launcher_auth.PLAYFAB_RP})
             env['WINEGDK_PLAYFAB_RP'] = launcher_auth.PLAYFAB_RP
-        env, online = xbox.prepare_launch(profile, prefix, runtime_id(backend), env, title=title)
+        # a Steam edition mints its Xbox title tokens while Steam starts (finish_title, below)
+        env, online = xbox.prepare_launch(profile, prefix, runtime_id(backend), env, title=title,
+                                          defer_title=bool(record['steam']) and not skip_steam)
         if title == 'dungeons2':
             import launcher_auth
             # its login at vex.minecraftservices.com takes this relying party's token (patches/gdk/0012)
@@ -809,8 +879,9 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     shipping = Path(record['executable'])
     command = hosted(game, profile, env, folder / shipping, backend, Path(record['path']))
     # after the host has stopped the prefix's earlier session: Steam belongs to this one
-    # BOM_DUNGEONS_SKIP_STEAM=1: test the Xbox side alone (the game will likely close without Steam)
-    steam = start_steam(record, env, backend) if record['steam'] and os.environ.get('BOM_DUNGEONS_SKIP_STEAM') != '1' else None
+    steam = start_steam(record, env, backend) if record['steam'] and not skip_steam else None
+    if online:
+        xbox.finish_title(profile, title)
     print('Starting ' + details['name'] + ' (' + backend + ', ' +
           ('signed in to Xbox' if online else 'not signed in to Xbox') + ').', flush=True)
     renewal = xbox.title_renewal(profile, env) if online else None

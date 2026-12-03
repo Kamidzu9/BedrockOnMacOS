@@ -1,7 +1,7 @@
 {
   "id": "blockintosh-0.7.1-beta-build85",
   "title": "Blockintosh 0.7.1 Beta · Build 85",
-  "summary": "0.7.1-beta build 85: Minecraft for iOS runs natively on your Mac (experimental), controllers work in the Steam copies of Dungeons, Dungeons II and Legends, Play turns into Stop while a game is open, Dungeons mods can be uninstalled from their page, and the new look gets a bell, a pixel theme button and smoother tabs.",
+  "summary": "0.7.1-beta build 85: Minecraft for iOS runs natively on your Mac (experimental), controllers work in the Steam copies of Dungeons, Dungeons II and Legends, games start sooner, Play turns into Stop while a game is open, Dungeons mods can be uninstalled from their page, and the new look gets a bell, a pixel theme button and smoother tabs.",
   "publishedAt": "2026-12-03T15:03:05Z",
   "source": "Blockintosh",
   "sourceUrl": null,
@@ -21,6 +21,10 @@
     {
       "kind": "bullet",
       "text": "Controllers work in the Steam copies of Minecraft Dungeons, Dungeons II and Legends. Blockintosh now sets up Wine's SDL controller bus before the game starts, so the game finds your controller. Wine's crash dialog no longer pops up over those games either."
+    },
+    {
+      "kind": "bullet",
+      "text": "Games start sooner. Minecraft's Windows builds reach their window in about 8 seconds instead of 14, Dungeons in 13.5 instead of 19, Dungeons II in 11 and Legends in 10 (on our test Mac, from the second launch on). Blockintosh signs in to Xbox while it checks the installation (and, for Steam copies, while Steam starts), checks the installation once instead of twice, sets up the licensed game's RAM disk in a tenth of the time and remembers what Wine says about your user. Steam copies start as soon as Steam has signed in: Blockintosh reads Steam's own log instead of asking Wine every few seconds, a question that once kept Dungeons II waiting 45 seconds after Steam was ready."
     },
     {
       "kind": "bullet",

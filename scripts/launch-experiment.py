@@ -82,7 +82,10 @@ def main(launch_context):
         metalsharp.require_supported()
     else:
         require_rosetta()
-    launcher_installation.verify(args.game_dir or ROOT / 'artifacts/Minecraft')
+    game_dir = args.game_dir or ROOT / 'artifacts/Minecraft'
+    # Play verified this build a moment ago (launcher_service.py); a direct run verifies it here.
+    if os.environ.get('BOM_INSTALL_VERIFIED') != str(Path(game_dir).resolve()):
+        launcher_installation.verify(game_dir)
     if args.metal_compatibility_library and (not args.experimental_vkd3d_runtime or not args.metal_compatibility_library.resolve().is_file()):
         parser.error('--metal-compatibility-library requires an existing dylib and --experimental-vkd3d-runtime')
     if args.experimental_vkd3d_runtime and (not args.prefix or args.disable_d3d12 or args.engine != ENGINE or args.graphics not in (None, 'builtin')):

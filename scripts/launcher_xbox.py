@@ -365,7 +365,87 @@ def title_renewal(profile, env):
         emit=lambda message: print(message, flush=True)).start()
 
 
-def prepare_launch(profile, prefix, engine, env, title='minecraft'):
+class TitlePrefetch:
+    """The game's Windows-title Xbox tokens, minted in the background while the launch gets ready.
+
+    Minting is a few seconds on the network (the Store engine's xbox-title). Play starts it before verifying the
+    installation, and prepare_launch takes the result where it used to ask. The thread isn't a daemon: the engine
+    hands back refreshed Store credentials, which are written to the vault even if this launch stops early.
+    """
+
+    def __init__(self, identifier, title):
+        self.identifier, self.title = identifier, title
+        self._done = threading.Event()
+        self._result = self._error = None
+        threading.Thread(target=self._mint, name='xbox-title-prefetch').start()
+
+    def _mint(self):
+        import launcher_auth
+        try:
+            self._result = launcher_auth.windows_title_tokens(self.identifier, title=self.title)
+        except BaseException as error:  # handed to the launch, as the call itself would raise it
+            self._error = error
+        finally:
+            self._done.set()
+
+    def result(self):
+        self._done.wait()
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+_prefetched = {}
+
+
+def prefetch_title(profile, title='minecraft'):
+    """Start minting the profile's Windows-title tokens now, when this launch will ask for them.
+
+    prepare_launch takes them for the same account and title; a launch that never gets there leaves them unused."""
+    import launcher_auth
+    identifier = accounts.resolve(profile)
+    if identifier is None or not launcher_auth.windows_title_enabled() or not account_status(identifier)['linked']:
+        return None
+    prefetch = _prefetched[identifier, title] = TitlePrefetch(identifier, title)
+    return prefetch
+
+
+def _apply_title(identifier, title, payload):
+    """Put the game's Windows-title tokens in its sign-in file, or say why this launch keeps the previous sign-in."""
+    import launcher_auth
+    name = launcher_auth.XBOX_TITLES[title][2]
+    current = preauth._load_online_preauth(payload)
+    try:
+        prefetched = _prefetched.pop((identifier, title), None)
+        if prefetched is not None:
+            tokens = prefetched.result()
+        else:
+            tokens = launcher_auth.windows_title_tokens(identifier, title=title)
+        windows = launcher_auth.windows_title_preauth(current, tokens)
+        if not preauth._store_online_preauth(payload, windows, expected_epoch=current.get('_account_epoch')):
+            raise RuntimeError('the credentials changed while they were prepared')
+        print('Xbox sign-in: ' + name + ' title.', flush=True)
+    except RuntimeError as error:
+        # Play on the whole Android-title set this launch, never a mix.
+        # A session without the Windows title is never used for events.
+        print('Xbox sign-in: ' + name + ' tokens unavailable (' + str(error).rstrip('.') +
+              '); using the previous sign-in for this launch.', flush=True)
+
+
+_deferred = {}
+
+
+def finish_title(profile, title='minecraft'):
+    """The Windows-title tokens prepare_launch(defer_title=True) left minting: in the sign-in file before the game
+    starts. Nothing to do when none were deferred."""
+    pending = _deferred.pop((profile, title), None)
+    if pending is not None:
+        _apply_title(*pending)
+
+
+def prepare_launch(profile, prefix, engine, env, title='minecraft', defer_title=False):
+    """defer_title: mint the Windows-title tokens in the background and leave them for finish_title, for a launch
+    that has other waiting to do before its game starts (a Steam edition starting Steam)."""
     env = dict(env)
     env.pop('WINEGDK_PREAUTH_DEVICE', None)
     identifier = accounts.resolve(profile)
@@ -387,17 +467,12 @@ def prepare_launch(profile, prefix, engine, env, title='minecraft'):
         # The game's Xbox tokens vouch for its own Windows title (Minecraft for Windows unless another is named).
         name = launcher_auth.XBOX_TITLES[title][2]
         print('Preparing ' + name + ' Xbox sign-in…', flush=True)
-        current = preauth._load_online_preauth(payload)
-        try:
-            windows = launcher_auth.windows_title_preauth(current, launcher_auth.windows_title_tokens(identifier, title=title))
-            if not preauth._store_online_preauth(payload, windows, expected_epoch=current.get('_account_epoch')):
-                raise RuntimeError('the credentials changed while they were prepared')
-            print('Xbox sign-in: ' + name + ' title.', flush=True)
-        except RuntimeError as error:
-            # Play on the whole Android-title set this launch, never a mix.
-            # A session without the Windows title is never used for events.
-            print('Xbox sign-in: ' + name + ' tokens unavailable (' + str(error).rstrip('.') +
-                  '); using the previous sign-in for this launch.', flush=True)
+        if defer_title:
+            if (identifier, title) not in _prefetched:
+                _prefetched[identifier, title] = TitlePrefetch(identifier, title)
+            _deferred[profile, title] = (identifier, title, payload)
+        else:
+            _apply_title(identifier, title, payload)
     if not stop_prefix(prefix, engine):
         raise RuntimeError('Prepare the selected runtime before launching with Xbox sign-in.')
     changes = [reg_sz(GDK_KEY, 'RefreshToken', refresh),

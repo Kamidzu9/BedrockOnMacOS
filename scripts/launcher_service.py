@@ -1178,6 +1178,9 @@ def main():
                                                      operation='launch' if args.command == 'play' else args.command)
                     if game_record(args.game_dir.resolve()) is None:
                         raise RuntimeError('Select a complete installed build before launching.')
+                    if args.command == 'play':
+                        # The Xbox title tokens take a few seconds on the network: mint them while the launch gets ready.
+                        xbox.prefetch_title(args.profile)
                     if game_record(args.game_dir.resolve()).get('edition') == uwp.EDITION:
                         if args.command != 'play':
                             print('Windows 10 Edition builds set up their own prefix when they start.', flush=True)
@@ -1203,6 +1206,8 @@ def main():
                         print('Minecraft for Windows 10 exited (status ' + str(code) + ').', flush=True)
                         return
                     launcher_installation.verify(args.game_dir)
+                    # launch-experiment.py doesn't verify the same build again
+                    env['BOM_INSTALL_VERIFIED'] = str(args.game_dir.resolve())
                     if args.command == 'play':
                         # Configure a new Arke profile before deriving DLSS/DXR launch flags.
                         # Subsequent launches preserve the player's settings.

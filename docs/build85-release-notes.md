@@ -1,6 +1,6 @@
 # Blockintosh 0.7.1 Beta · Build 85
 
-0.7.1-beta build 85: Minecraft for iOS runs natively on your Mac (experimental), controllers work in the Steam copies of Dungeons, Dungeons II and Legends, Play turns into Stop while a game is open, Dungeons mods can be uninstalled from their page, and the new look gets a bell, a pixel theme button and smoother tabs.
+0.7.1-beta build 85: Minecraft for iOS runs natively on your Mac (experimental), controllers work in the Steam copies of Dungeons, Dungeons II and Legends, games start sooner, Play turns into Stop while a game is open, Dungeons mods can be uninstalled from their page, and the new look gets a bell, a pixel theme button and smoother tabs.
 
 ## What's new since build 84?
 
@@ -9,6 +9,8 @@
 - The iOS edition runs on Apple silicon with Metal, without Wine, through PearRuntime. It's the mobile edition: its worlds are kept apart from your Windows builds, and the Windows enhancements (LeviLamina, BetterRTX, DLL injection) don't apply to it. It renders at your Mac's real resolution instead of iPad scaling, and follows window resizes and full screen in every graphics mode, filling the window under the title bar. Keyboard and mouse work like a Mac game: no beep on every key press, Esc stays in the game, and the cursor hides and locks while you play and moves freely in menus. VSync and the frame limit in Settings → Display & performance apply to it (VSync off runs uncapped), and quitting closes it cleanly.
 
 - Controllers work in the Steam copies of Minecraft Dungeons, Dungeons II and Legends. Blockintosh now sets up Wine's SDL controller bus before the game starts, so the game finds your controller. Wine's crash dialog no longer pops up over those games either.
+
+- Games start sooner. Minecraft's Windows builds reach their window in about 8 seconds instead of 14, Dungeons in 13.5 instead of 19, Dungeons II in 11 and Legends in 10 (on our test Mac, from the second launch on). Blockintosh signs in to Xbox while it checks the installation (and, for Steam copies, while Steam starts), checks the installation once instead of twice, sets up the licensed game's RAM disk in a tenth of the time and remembers what Wine says about your user. Steam copies start as soon as Steam has signed in: Blockintosh reads Steam's own log instead of asking Wine every few seconds, a question that once kept Dungeons II waiting 45 seconds after Steam was ready.
 
 - While a game is open, its Play button turns into a red Stop button, in both looks and whatever theme you pick. Stop closes the game the way Cmd+Opt+Q does, for Bedrock (Windows and iOS builds), Dungeons, Dungeons II and Legends.
 
