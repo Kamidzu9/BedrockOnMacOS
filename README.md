@@ -119,17 +119,48 @@ Setup help and troubleshooting are on the
 
 Building is macOS-only and needs:
 
-- an Apple silicon Mac with Xcode and Swift 6.2
+- an Apple silicon Mac with the full Xcode app and Swift 6.2. The standalone
+  Command Line Tools are not enough: they have no SwiftUI, and the launcher
+  fails to compile with SwiftUI errors
 - Python 3.9 or later
-- Rust 1.98 or later and `protoc`, to build Xodus. The helper uses the
+- Rust 1.98 or later, CMake and `protoc`, to build Xodus. The helper uses the
   installed nightly toolchain. Set `BOM_RUST_TOOLCHAIN=stable` to use a new
   enough stable toolchain instead
 - Homebrew's `mingw-w64` (`x86_64-w64-mingw32-gcc`), for the Windows modules
-- the GitHub CLI, for downloading the pinned runtime releases
+- the GitHub CLI, signed in, for downloading the pinned runtime releases
+
+Install the tools with [Homebrew](https://brew.sh) and
+[rustup](https://rustup.rs):
+
+```bash
+brew install cmake protobuf mingw-w64 gh
+```
+
+```bash
+rustup toolchain install nightly
+```
+
+```bash
+gh auth login
+```
+
+Point the build at Xcode rather than the Command Line Tools, and let Xcode
+finish its first-launch setup:
+
+```bash
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+```
+
+```bash
+sudo xcodebuild -runFirstLaunch
+```
 
 Upstream sources, runtimes and build output go in `upstream/` and
 `artifacts/`, which Git ignores. Everything is pinned by checksum in
-[sources.lock.json](sources.lock.json). The usual order is:
+[sources.lock.json](sources.lock.json). Run the steps below in order from the
+repository root. Each step needs the ones before it, so if a command fails,
+fix that before going on: a later step will only fail in a less obvious way.
+The usual order is:
 
 ```bash
 python3 scripts/prepare-sources.py --gdk
@@ -147,13 +178,36 @@ python3 scripts/install-metalsharp.py
 python3 scripts/build-gdk.py && python3 scripts/build-winrt.py && python3 scripts/build-gameinput.py
 ```
 
+`install-metalsharp.py` downloads the pinned Wine runtimes with the GitHub CLI,
+and `build-gdk.py` needs them, so check it finished before building the GDK.
+
 Xbox-linked launches also need the GDK threading delegate. Download the pinned
 [GDK-Proton 10-32 archive](https://github.com/Weather-OS/GDK-Proton/releases/tag/release10-32)
-to `artifacts/runtimes/downloads/GDK-Proton10-32.tar.gz`, then run:
+(about 525 MB) to `artifacts/runtimes/downloads/GDK-Proton10-32.tar.gz`:
+
+```bash
+gh release download release10-32 --repo Weather-OS/GDK-Proton --pattern GDK-Proton10-32.tar.gz --dir artifacts/runtimes/downloads
+```
+
+Then extract the delegate from it:
 
 ```bash
 python3 scripts/prepare-threading.py
 ```
+
+The launcher's private Python is built from pinned Homebrew bottles: Python
+3.13.16 and the OpenSSL, xz, SQLite and mpdecimal libraries it links, about
+33 MB in all. Download them to `artifacts/` (the names, addresses and
+checksums are under `launcher_python` and `launcher_native_libraries` in
+[sources.lock.json](sources.lock.json)):
+
+```bash
+python3 -c "import json; d = json.load(open('sources.lock.json')); [print(r['archive'], r['url']) for r in [d['launcher_python'], *d['launcher_native_libraries']]]" | while read archive url; do curl -fL -H 'Authorization: Bearer QQ==' -o "artifacts/$archive" "$url" || break; done
+```
+
+`QQ==` is the anonymous token GitHub's package registry accepts for public
+bottles; no account is involved. `prepare-launcher-auth.py` checks each
+archive's checksum and names any that is missing or wrong.
 
 Build the DLL-injection helper and the launcher's private Python, then the
 app:
