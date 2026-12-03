@@ -205,7 +205,13 @@ struct ThemeButton: View {
             // bell shows its unread count.
             ZStack {
                 Circle().fill(LauncherTheme.frame)
-                Image(systemName: "paintpalette.fill").font(.system(size: 16, weight: .semibold))
+                if let palette = LauncherImages.asset(.themePalette) {
+                    // one point per pixel keeps the 20×20 palette sharp, at the bell's visual size
+                    Image(nsImage: palette).renderingMode(.template).interpolation(.none).resizable()
+                        .frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: "paintpalette.fill").font(.system(size: 16, weight: .semibold))
+                }
             }
             .foregroundStyle(Color.white.opacity(0.9))
             .frame(width: 44, height: 44)

@@ -118,6 +118,8 @@ enum LauncherAsset: String, CaseIterable {
     case editorPencil = "editor-pencil.png"
     /// The new UI's notifications button: a 9×9 pixel bell, drawn as a template
     case notificationBell = "notification-bell.png"
+    /// The new UI's theme button: Streamline's 20×20 pixel painting palette (CC BY 4.0, THIRD_PARTY_NOTICES.md), a template
+    case themePalette = "theme-palette.png"
     /// The new UI's delete button on the Dungeons, Dungeons II and Legends pages: a 9×9 pixel trash can, a template
     case deleteTrash = "delete-trash.png"
 }

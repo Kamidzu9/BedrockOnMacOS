@@ -53,6 +53,7 @@ to it.
 | BetterRTX presets | [bedrock.graphics](https://bedrock.graphics/) | Each author's terms | Chosen and supplied by the player |
 | Gcenx Wine builds | [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds) | LGPL-2.1-or-later | Optional local download for testing, not redistributed |
 | Microsoft GameInput | Microsoft, from the licensed game | Microsoft terms | Extracted on the player's Mac, not redistributed |
+| Streamline Pixel icons | [Streamline](https://www.streamlinehq.com) ([webalys-hq/streamline-vectors](https://github.com/webalys-hq/streamline-vectors)) | CC-BY-4.0 | One icon, `design-color-painting-palette`, converted to a 20×20 PNG and bundled as the new look's theme button |
 
 Credit for ideas and references that did not contribute code is in
 [CONTRIBUTORS.md](CONTRIBUTORS.md).
@@ -276,6 +277,18 @@ Corporation, Big Nerd Ranch and others. The full license, including the
 external licenses Sparkle lists, is in
 [licenses/Sparkle-MIT.txt](licenses/Sparkle-MIT.txt). The framework keeps its
 upstream signature.
+
+## Streamline Pixel icon (CC BY 4.0)
+
+The new look's theme button uses the "design color painting palette" icon
+from Streamline's free Pixel icons, by Streamline
+([streamlinehq.com](https://www.streamlinehq.com),
+[webalys-hq/streamline-vectors](https://github.com/webalys-hq/streamline-vectors)),
+licensed under
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+Changes: its vector drawing was rasterized onto its own 20×20 pixel grid as
+`native/BedrockOnMacOS/Sources/BedrockOnMacOS/Resources/theme-palette.png`, and
+the launcher draws it as a template in the button's colour.
 
 ## Private Python and native libraries
 
