@@ -547,6 +547,12 @@ final class LauncherModel: ObservableObject {
             env["SSL_CERT_FILE"] = workspace + "/python/cert.pem"
             env.removeValue(forKey: "PYTHONPATH")
             env.removeValue(forKey: "VIRTUAL_ENV")
+        } else if env["SSL_CERT_FILE"] == nil, FileManager.default.fileExists(atPath: "/etc/ssl/cert.pem") {
+            // The development Python (artifacts/launcher-python, a Homebrew build) looks for Homebrew OpenSSL's
+            // certificate list, which a Mac without that package lacks, and then every HTTPS connection fails
+            // (Microsoft sign-in reports no connection). Packaging falls back to macOS's list too
+            // (package-native-backend.py).
+            env["SSL_CERT_FILE"] = "/etc/ssl/cert.pem"
         }
         // values that stay out of the arguments, such as a Nexus Mods download link's key (dungeons-mods-nxm)
         env.merge(extra) { _, new in new }
